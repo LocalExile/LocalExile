@@ -225,6 +225,7 @@ effect is refused with "type mismatch" (`0x1424f2440`, 0xb27; live 2026-10-23 wi
 fits the slot (`0x1424b2cb0`) when its MtxTypeGameSpecific `__col4` and ItemisedVisualEffect `__col8` hold 27, its
 `EffectSlotType` is the slot's type (`MicrotransactionSkillGemEffectSlotTypes`: 0 PrimaryVisuals, 1 TotemSkin; a gem's
 types are its SkillGems `MtxSlotTypes`), and its `BaseItemTypes` and `ItemClasses` lists hold the gem's or are empty.
+A malformed `BaseItemTypes` list disables the skill pick. An empty list still allows any gem that satisfies the other checks.
 **A skill effect's art.** The effect's `skill_art_variation` (its ItemisedVisualEffect stats) selects the skill's
 art: `SkillArtVariations` names the variants (Righteous Fire: Default, NoRing, White, …, Zana), and
 `MiscAnimatedArtVariations` / `BuffVisualsArtVariations` give the MiscAnimated object and the BuffVisuals row per
@@ -263,13 +264,16 @@ range (Arc uses its shipped range). On zero-base skills both sources fall back t
 values (Fireball accepts 0 through 27). Shipped limits and reserved slots still apply. Ground Slam's missing Blood
 art and Sunder's reserved indices 2–4 fall back to safe art from either source.
 The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
+Valid `GrantedEffect` and `ActiveSkill` links still constrain the range when another member of the array is invalid.
+Positional lists such as `ProjectileArt` are rejected as a whole to preserve slot numbering.
 Ground Slam falls back to its own art for Blood Slam (1), whose ancestral impact and cluster rows are missing.
 The Solartwine and Biting Braid novas keep their intrinsic indices 1 and 2: `simple_nova_spell` names only Default,
 while its animated slot has both rows.
 Arc and Holy Sweep keep
 their shipped ranges if the local index is incomplete. Xoph Molten Shell and Tul Tornado retain their authored
-animated variants (8 and 2) without an offset, even though the names lists omit them, and preserve the supplied index
-when the offset is nonzero. Ice Spear's projectile draws the
+animated variants (8 and 2) for zero or unsupported inputs. Worn and contributed indices 1 through 8 for Xoph
+and 1 through 2 for Tul select those slots directly. The last slot exists in each animation despite its omission
+from the names list. Proxies keep original indices from zero through that slot and otherwise use zero. Ice Spear's projectile draws the
 same variation; its speed still comes from the server's combat definition before the art swap (`ProjectileRelease`).
 Unparented suspended mirages and Mirage Warriors copy resolved art
 when the skill has a positive base and the valid variants are known, including Ice Nova's explicit choices without a

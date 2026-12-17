@@ -455,7 +455,8 @@ public sealed class CosmeticEffects
                 Finishers = row.Has("OnKillEffect") ? onKills.ReadAll(row.Ints("OnKillEffect")) : null,
                 Skill = skillEffects.Contains(hash) && row.Ints("__col8").Contains(27)
                     && Int(row, "EffectSlotType") is int slotType
-                    ? new(slotType, SkillCatalog.ReadSkillArtLinks(row, "BaseItemTypes"), row.Ints("ItemClasses")) : null,
+                    && SkillCatalog.ReadSkillGemRestriction(row) is { } gems
+                    ? new(slotType, gems, row.Ints("ItemClasses")) : null,
             });
         }
         // Pets have no ItemisedVisualEffect row; each Pet row names its MtxTypeGameSpecific row. The server spawns the

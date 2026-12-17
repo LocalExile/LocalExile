@@ -23,7 +23,7 @@ public static class SkillArtBase
     /// Zero bases respect named ranges except for signed or sparse values linked to the gem's cosmetics.
     /// Without a known bound they retain the supplied value. For positive bases,
     /// invalid offsets normally keep the skill's own art. An authored base outside its known range falls back to zero.
-    /// Xoph Molten Shell and Tul Tornado retain their authored animated art with no offset and otherwise use the offset directly.</summary>
+    /// Xoph Molten Shell and Tul Tornado use only supported positive indices, defaulting to their authored art.</summary>
     public static int Variation(SkillCatalog skills, int effectRow, int? worn, int stat = 0) =>
         Resolve(skills, effectRow, worn ?? stat, contributed: worn is null && stat != 0)!.Value;
 
@@ -85,9 +85,19 @@ public static class SkillArtBase
         };
     }
 
+    // The last animated slot is authored but omitted from each names list.
+    static int GraftBase(string? id) => id switch
+    {
+        "GraftSkillXophMoltenShell" => 8,
+        "GraftSkillTulTornado" => 2,
+        _ => 0,
+    };
+
     static int Fallback(SkillCatalog skills, int effectRow, int value, int? count)
     {
         string? id = skills.EffectId(effectRow);
+        int graft = GraftBase(id);
+        if (graft > 0) return value >= 0 && value <= graft ? value : 0;
         int limit = ShippedArt(id).Count;
         if ((limit == 0 || IsFireball(id)) && count is not null
             && (value < 0 || value >= count) && !(KnownCosmetic(id, value) && skills.HasGemArt(effectRow, value))) return 0;
@@ -110,9 +120,8 @@ public static class SkillArtBase
                 : (authored is null or 1 && offset == 1 ? 2 : 1);
         var shipped = ShippedArt(id);
         int own = authored ?? shipped.Base;
-        // The animated slots contain these authored variants even though the names lists omit them.
-        if (id == "GraftSkillXophMoltenShell" && own == 8 || id == "GraftSkillTulTornado" && own == 2)
-            return proxy ? null : offset == 0 ? own : offset;
+        int graft = GraftBase(id);
+        if (graft > 0) return proxy ? null : offset > 0 && offset <= graft ? offset : graft;
         var (bound, failed) = skills.ArtVariantLimit(effectRow);
         int? count = failed ? 0 : bound;
         if (Reserved(id, own)) own = sunder && (count is null or 0 or > 5) ? 5 : 0;

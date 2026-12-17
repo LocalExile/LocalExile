@@ -1134,11 +1134,14 @@ public sealed class SkillCatalog
     private readonly SkillArt _skillArt;
 
     /// <summary>Reads one optional list of art row links, ignoring malformed cells independently.</summary>
-    public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false);
+    public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false) ?? [];
 
-    public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true);
+    // An empty restriction allows any gem. A malformed restriction must disable the pick.
+    public static int[]? ReadSkillGemRestriction(ClientRow row) => ReadArtIntegers(row, "BaseItemTypes", signed: false);
 
-    static int[] ReadArtIntegers(ClientRow row, string field, bool signed)
+    public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true) ?? [];
+
+    static int[]? ReadArtIntegers(ClientRow row, string field, bool signed)
     {
         try
         {
@@ -1155,7 +1158,7 @@ public sealed class SkillCatalog
         catch (Exception ex) when (ex is InvalidCastException or JsonException or InvalidOperationException or OverflowException)
         {
             Console.WriteLine($"[gateway] {row.Table.Name} row {row.Index}, {field}: {ex.Message}; ignoring this field");
-            return [];
+            return null;
         }
     }
 

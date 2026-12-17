@@ -557,6 +557,14 @@ public readonly struct ClientRow(ClientTable table, int index)
         if (List(column) is not { } c) return [];
         if (c.ItemKind == ClientTable.Items.Json)
         {
+            // Effect associations are unordered. Dropping a bad sibling must not erase a valid art bound.
+            if (Table.Name == "SkillArtVariations" && c.Name is "GrantedEffect" or "ActiveSkill")
+                return Parse<double>(c, "a list of art links", static (ref Utf8JsonReader r) =>
+                {
+                    if (r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && id >= 0) return id;
+                    r.Skip();
+                    return -1;
+                }, validate: true).Where(id => id >= 0).ToArray();
             if (ClientTable.ValidateArtList(Table.Name, c.Name) && c.Name != "Variants")
                 return Parse<double>(c, "a list of art integers", (ref Utf8JsonReader r) =>
                     r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && (id >= 0 || c.Name == "__col7") ? id : throw new FormatException(), validate: true);
