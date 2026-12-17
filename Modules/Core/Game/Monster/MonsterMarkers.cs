@@ -118,6 +118,8 @@ public static partial class Game
         await DefiledExtractorSawblade.Tick(player);
         await TickMercenaryImmolation(player);
         await TickMercenaryStaticStrike(player);
+        await TickMercenaryTrarthus(player);
+        await TickMercenaryChains(player);
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;

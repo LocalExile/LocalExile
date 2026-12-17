@@ -144,6 +144,8 @@ public static partial class MonsterSkills
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
     {
         if (effect == TrialmasterTether.Effect) return TrialmasterTether.Use(skills, level);
+        if (effect is MercenaryTrarthusBladefall or MercenarySpiderAspect)
+            return new(MonsterSkillShape.Self, 0, double.PositiveInfinity, GolemData.Skill(skills, effect, level).Stats);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;
         // shortcut: use the ordinary self-buff duration until the server-side enrage duration is known.
@@ -367,6 +369,8 @@ public static partial class MonsterSkills
         && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
         && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
+        && (a.Effect != MercenaryTrarthusBladefall || MercenaryTrarthusReady(m, now))
+        && (a.Effect != MercenarySpiderAspect || !MonsterSpiderAspectActive(m))
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
