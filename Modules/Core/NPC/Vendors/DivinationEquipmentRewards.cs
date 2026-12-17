@@ -192,7 +192,7 @@ static class DivinationEquipmentRewards
         int[] late = type.Class switch
         {
             "Helmet" => [40063],
-            "Body Armour" => [40065],
+            "Body Armour" => [40062, 40065],
             "Shield" => [40064, 40066],
             _ => [],
         };
