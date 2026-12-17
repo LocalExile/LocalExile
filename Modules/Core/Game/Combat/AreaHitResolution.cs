@@ -138,7 +138,7 @@ public static partial class Game
             if (offInputs is not null) offInputs = offInputs with { AilmentSourceType = DamageType.Cold };
         }
         WeaponHitTrigger[]? weaponTriggers = null;
-        bool splitDualStrike = offInputs is not null && state.EffectId is "DualStrike" or "DualStrikeAltX";
+        bool splitDualStrike = offInputs is not null && IsDualStrike(state.EffectId);
         if (state.OwnerContact && attackContact && !capturedInputs.Secondary
             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
         {
@@ -573,9 +573,11 @@ public static partial class Game
             {
                 mainHit = HandHits(WithSwordMeleeAccuracy(player, snap.Accuracy, playerStats, state.OwnerContact), out mainAccuracy);
                 offHit = HandHits(snap.OffHandAccuracy, out _);
+                if (isSplashVictim && state.OffHandSplash) mainHit = false;
                 if (!mainHit && !offHit)
                     return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, Evaded: true);
             }
+            bool mainApplies = mainHit && !(isSplashVictim && state.OffHandSplash);
 
             bool HandHits(AttackAccuracyProfile accuracy, out int chance)
             {
@@ -626,8 +628,7 @@ public static partial class Game
                     lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player),
                         ailmentSourceType: coldSplash ? DamageType.Cold : null, physicalAsExtraFire: flameGain);
                 var conditionalHit = snap.MainHandMore == 1 ? woven.Hit : woven.Hit.Scale(snap.MainHandMore);
-                if (!mainHit) conditionalHit = DamagePacket.Empty;
-                if (isSplashVictim && state.OffHandSplash) conditionalHit = DamagePacket.Empty;
+                if (!mainApplies) conditionalHit = DamagePacket.Empty;
                 if (snap.DoubleMainHand) conditionalHit = conditionalHit.Scale(2);
                 var conditionalMain = conditionalHit;
                 PlacedSkills.DamageProfile? offWoven = null;
@@ -651,20 +652,20 @@ public static partial class Game
                 double contactMore = state.Ruthless.HitMore * snap.DualWieldMore;
                 if (splitDualStrike)
                 {
-                    if (mainHit) mainContact = woven.Hit.Scale(snap.MainHandMore * contactMore * (snap.DoubleMainHand ? 2 : 1));
+                    if (mainApplies) mainContact = woven.Hit.Scale(snap.MainHandMore * contactMore * (snap.DoubleMainHand ? 2 : 1));
                     offContact = offWoven?.Hit.Scale(contactMore) ?? DamagePacket.Empty;
                     if (overlay.ScaledBlastChaos > 0)
                     {
-                        if (mainHit) mainContact = mainContact.Add(DamageType.Chaos, new(overlay.ScaledBlastChaos, overlay.ScaledBlastChaos));
+                        if (mainApplies) mainContact = mainContact.Add(DamageType.Chaos, new(overlay.ScaledBlastChaos, overlay.ScaledBlastChaos));
                         else offContact = offContact.Add(DamageType.Chaos, new(overlay.ScaledBlastChaos, overlay.ScaledBlastChaos));
                     }
                 }
                 if (contactMore != 1) conditionalHit = conditionalHit.Scale(contactMore);
                 if (overlay.ScaledBlastChaos > 0) conditionalHit = conditionalHit.Add(DamageType.Chaos, new(overlay.ScaledBlastChaos, overlay.ScaledBlastChaos));
                 profile = new(conditionalHit,
-                    MergeSwingAilment(mainHit ? woven.Ignite : default, offWoven?.Ignite, snap.MainHandMore, snap.DualWieldMore),
-                    MergeSwingAilment(mainHit ? woven.Bleed : default, offWoven?.Bleed, snap.MainHandMore, snap.DualWieldMore),
-                    MergeSwingPoison(mainHit ? woven.Poison : default, offWoven?.Poison, snap.MainHandMore, snap.DualWieldMore)) { HandHits = handHits };
+                    MergeSwingAilment(mainApplies ? woven.Ignite : default, offWoven?.Ignite, snap.MainHandMore, snap.DualWieldMore),
+                    MergeSwingAilment(mainApplies ? woven.Bleed : default, offWoven?.Bleed, snap.MainHandMore, snap.DualWieldMore),
+                    MergeSwingPoison(mainApplies ? woven.Poison : default, offWoven?.Poison, snap.MainHandMore, snap.DualWieldMore)) { HandHits = handHits };
             }
             if (InfernalIgniteMore(state.WarcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                 profile = profile with { Ignite = RepeatAilment(profile.Ignite, igniteMore) };
