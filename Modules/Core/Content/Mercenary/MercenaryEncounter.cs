@@ -268,7 +268,7 @@ public sealed partial class MercenaryModule
         var duelMods = MercenaryEquipment.EncounterShrine(player, stats, 0,
             MercenaryEquipment.DuelEffects(build, level, AreaLevelOf(player), run.Equipment, area: stats));
         var kit = MercenaryActorSkills.RemapKit(
-            KitOf(player, variety, build, level, seed, run.Skills, stats) ?? [], run.Skills, encounter: true);
+            KitOf(player, variety, build, level, seed, run.Equipment, run.Skills, stats) ?? [], run.Skills, encounter: true);
         var actorSkills = MercenaryActorSkills.Build(player, variety, level, run.Skills, encounter: true, kit, duelMods.Effects);
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
             friendly: true, instanceOwned: true, extraMods: duelMods, extraStats: [(Stat.IsEncounterMercenary, 1)],
@@ -872,16 +872,23 @@ public sealed partial class MercenaryModule
     }
 
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
-        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
+        byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment,
+        IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null,
+        MonsterModEffects? modifiers = null)
     {
+        equipment ??= [];
         var encounterEffects = rolled is { Count: > 0 } ? MercenaryTables.EncounterEffectsFromRolled(rolled) : [];
         var effects = rolled is { Count: > 0 }
             ? encounterEffects.Select(e => e.Effect).ToArray()
             : MercenaryTables.SkillsOf(build, level, new Random(unchecked(seed * 397 ^ build.Row)));
-        var kit = BossKits.KitFromEffects(player, variety, level, effects);
+        const int encounterTempestShield = 1572;
+        if (effects.Contains(encounterTempestShield) && !equipment.Any(worn =>
+            worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
+            effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
+        var kit = BossKits.KitFromEffects(player, variety, level, effects, modifiers);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects]);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects], modifiers);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
@@ -945,7 +952,7 @@ public sealed partial class MercenaryModule
         {
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             var builtKit = MercenaryActorSkills.RemapKit(
-                KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
+                KitOf(player, variety, build, run.Level, run.Seed, run.Equipment, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
             if (builtKit.Count > 0) duelKit = builtKit;
         }
         body.CombatParticipants = participants;
@@ -1006,7 +1013,7 @@ public sealed partial class MercenaryModule
             uint oldBody = wild.Body;
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             var kit = MercenaryActorSkills.RemapKit(
-                KitOf(player, variety, build, run.Level, run.Seed, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
+                KitOf(player, variety, build, run.Level, run.Seed, wild.Equipment, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
                 wild.Skills, encounter: true);
             if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
                 && idle.Variety?.Id == kind.Path)
@@ -1043,7 +1050,12 @@ public sealed partial class MercenaryModule
                 : null;
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
                 instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
-                owned: (_, escort) => escort.CombatParticipants = participants,
+                owned: (_, escort) =>
+                {
+                    escort.CombatParticipants = participants;
+                    if (kit.Count > 0 && escort.Mods.Effects.Ids.Count > 0)
+                        escort.SetKit(BossKits.ScaleOwnedKit(kit, escort.Mods.Effects, run.Level));
+                },
                 ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)

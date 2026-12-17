@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const int ShockNovaRadius = 26, ShockNovaRingOuter = 20, ShockNovaRingInner = 13;
+    internal const int ShockNovaRadius = 26, ShockNovaRingOuter = 20, ShockNovaRingInner = 13;
     const double ShockNovaOuterDelay = .045;
 
     static bool ShockNovaEffect(string? effect) => effect is "ShockNova" or "ShockNovaAltX" or "ShockNovaRoyale";

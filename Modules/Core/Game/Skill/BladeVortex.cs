@@ -15,6 +15,196 @@ public static partial class Game
     static bool IsBladeVortex(string? effect) => effect is
         "BladeVortex" or "BladeVortexAltX" or "BladeVortexAltY" or "BladeVortexRoyale" or "NewNewBladeVortex";
 
+    internal const int MercenaryBladeVortexEffect = 5324;
+    internal const int MercenaryBladeVortexBaseRadius = 14;
+
+    sealed class MercenaryBladeVortexRun(InstanceState instance, Player preferred, SpawnedMonster monster, ushort actorSkill,
+        (ushort Id, ushort Action)? active, double duration, double radius, int cap, int hitRate, int damagePct, int baseInterval, uint art,
+        MonsterAttack attack)
+    {
+        public readonly InstanceState Instance = instance;
+        public readonly Player Preferred = preferred;
+        public readonly SpawnedMonster Monster = monster;
+        public readonly MonsterAttack Attack = attack;
+        public readonly ushort ActorSkill = actorSkill;
+        public readonly (ushort Id, ushort Action)? Active = active;
+        public readonly double Duration = duration;
+        public readonly double Radius = radius;
+        public readonly int Cap = cap, HitRate = hitRate, DamagePct = damagePct, BaseInterval = baseInterval;
+        public readonly uint Art = art;
+        public readonly PriorityQueue<ushort, double> Blades = new();
+        public double Spacing, NextHit, Wake = double.MaxValue, CounterEnd;
+        public ushort NextTag;
+    }
+
+    static readonly RuleTable<GameArea, Dictionary<uint, MercenaryBladeVortexRun>> MercenaryBladeVortices = new();
+
+    static void ReleaseMercenaryBladeVortex(Player player, uint actor, SpawnedMonster monster, MonsterAttack attack)
+    {
+        if (player.Instance is not { } instance) return;
+        var catalog = SkillsFor(player);
+        var stats = GolemData.Skill(catalog, MercenaryBladeVortexEffect, monster.Level).Stats;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int cap = Get(Stat.MaximumNumberOfSpinningBlades);
+        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => monster.Effects[key], Get);
+        ushort row = BuffRows.Find("new_new_blade_vortex");
+        if (cap <= 0 || duration <= 0 || row == 0 || attack.AreaRadius <= 0) return;
+
+        var area = player.Area;
+        double now = AreaTime(player);
+        var runs = MercenaryBladeVortices.GetOrCreateValue(area);
+        if (!runs.TryGetValue(actor, out var run) || !ReferenceEquals(run.Monster, monster) || run.Duration != duration)
+        {
+            if (run is not null) ClearMercenaryBladeVortex(area, actor, run);
+            int interval = Get(Stat.BaseBladeVortexHitRateMs);
+            var active = catalog.ActionHash(MercenaryBladeVortexEffect) is ushort action ? (attack.SkillId, action) : ((ushort, ushort)?)null;
+            runs[actor] = run = new(instance, player, monster, attack.SkillId, active, duration,
+                attack.AreaRadius, cap, Get(Stat.BladeVortexHitRatePlusPctPerBlade),
+                Get(Stat.BladeVortexDamagePlusPctPerBladeFinal), interval > 0 ? interval : 600,
+                (uint)Math.Max(0, catalog.ArtVariation(MercenaryBladeVortexEffect)), attack);
+        }
+        System.Diagnostics.Debug.Assert(attack.CorruptedBlood is not null);
+        RemoveExpiredMercenaryBlades(area, actor, run, now);
+        bool startsEmpty = run.Blades.Count == 0;
+        if (startsEmpty) run.Spacing = 0;
+        for (int i = 0; i < 1; i++)
+        {
+            while (run.Blades.Count >= run.Cap) run.Blades.Dequeue();
+            ushort tag = ++run.NextTag;
+            if (tag == 0) tag = ++run.NextTag;
+            run.Blades.Enqueue(tag, now + duration);
+        }
+        UpdateMercenaryBladeSpacing(run);
+        if (startsEmpty)
+        {
+            run.NextHit = now + run.Spacing;
+            if (catalog.EffectId(MercenaryBladeVortexEffect) == "BladeVortexAltX") run.NextHit = now;
+        }
+        SyncMercenaryBladeVortexBuffs(area, actor, run, now);
+        ScheduleMercenaryBladeVortex(area, actor, run);
+    }
+
+    static void ScheduleMercenaryBladeVortex(GameArea area, uint actor, MercenaryBladeVortexRun run)
+    {
+        if (!run.Blades.TryPeek(out _, out double expiry)) return;
+        double wake = Math.Min(expiry, run.NextHit);
+        if (wake >= run.Wake) return;
+        run.Wake = wake;
+        double delay = Math.Max(0, wake - area.Time);
+        MonsterAreaAfter(null, area, delay, async () =>
+        {
+            run.Wake = double.MaxValue;
+            if (!MercenaryBladeVortices.TryGetValue(area, out var runs) || !ReferenceEquals(runs.GetValueOrDefault(actor), run)) return;
+            if (!MonsterAreaAlive(area, actor, run.Monster) || !run.Monster.Hostile)
+            {
+                ClearMercenaryBladeVortex(area, actor, run);
+                runs.Remove(actor);
+                return;
+            }
+            var view = AreaViewer(run.Preferred, run.Instance, area);
+            double now = view is not null ? AreaTime(view) : area.Time;
+            int previous = run.Blades.Count;
+            RemoveExpiredMercenaryBlades(area, actor, run, now);
+            int count = run.Blades.Count;
+            if (count == 0)
+            {
+                runs.Remove(actor);
+                SyncMercenaryBladeVortexBuffs(area, actor, run, now);
+                return;
+            }
+            if (count != previous) UpdateMercenaryBladeSpacing(run);
+            SyncMercenaryBladeVortexBuffs(area, actor, run, now);
+            if (now >= run.NextHit)
+            {
+                run.NextHit = now + run.Spacing;
+                if (view is not null && !view.Paused && run.Radius > 0)
+                {
+                    ushort sequence = run.Monster.NextSequence();
+                    var pulse = run.Attack;
+                    double scale = Math.Max(0, 1 + (long)count * run.DamagePct / 100d);
+                    pulse = pulse with { Damage = pulse.Damage.Scale(scale) };
+                    double radius = run.Radius * run.Monster.Effects.AreaScaleFactor;
+                    var at = run.Monster.Walk.Position(now);
+                    bool Current() => MonsterAreaAlive(area, actor, run.Monster) && run.Monster.Hostile;
+                    await Task.WhenAll(AreaPlayersIn(run.Instance, area).Select(peer => MonsterPeerAreaHit(peer, area, actor,
+                        run.Monster, pulse, at, radius, sequence, current: Current)));
+                }
+            }
+            if (runs.TryGetValue(actor, out var still) && ReferenceEquals(still, run))
+                ScheduleMercenaryBladeVortex(area, actor, run);
+        });
+    }
+
+    static void RemoveExpiredMercenaryBlades(GameArea area, uint actor, MercenaryBladeVortexRun run, double now)
+    {
+        int before = run.Blades.Count;
+        while (run.Blades.TryPeek(out _, out double expiry) && expiry <= now) run.Blades.Dequeue();
+        if (run.Blades.Count != before) SyncMercenaryBladeVortexBuffs(area, actor, run, now);
+    }
+
+    static void UpdateMercenaryBladeSpacing(MercenaryBladeVortexRun run)
+    {
+        double old = run.Spacing;
+        double rate = Math.Max(.01, 1 + (long)run.Blades.Count * run.HitRate / 100d);
+        run.Spacing = Math.Max(1.0 / ProjectileRuntime.QuantaPerSecond, run.BaseInterval / 1000d / rate);
+        if (old != 0 && run.NextHit > 0 && old != run.Spacing) run.NextHit += (run.Spacing - old);
+    }
+
+    static void SyncMercenaryBladeVortexBuffs(GameArea area, uint actor, MercenaryBladeVortexRun run, double now)
+    {
+        ushort row = BuffRows.Find("new_new_blade_vortex"), counter = BuffRows.Find("blade_vortex_counter");
+        int count = run.Blades.Count;
+        area.Stats.Set(actor, Stat.CurrentNumberOfSpinningBlades, count);
+        area.Stats.Set(actor, Stat.VirtualCurrentNumberOfSpinningBlades, count);
+        if (count == 0)
+        {
+            if (row != 0) area.Buffs.Clear(actor, row, actor);
+            if (counter != 0) area.Buffs.Clear(actor, counter, actor);
+            run.CounterEnd = 0;
+            return;
+        }
+        if (row != 0)
+            area.Buffs.Set(actor, BuffRows.Spec(row, actor, null) with
+            {
+                SourceSkill = run.ActorSkill, ActiveSkill = run.Active, Stacks = (ushort)count, Values = [run.Art], List = [0],
+            });
+        if (counter == 0) return;
+        double last = double.MinValue;
+        foreach (var item in run.Blades.UnorderedItems) last = Math.Max(last, item.Priority);
+        bool deadlineChanged = run.CounterEnd == 0 || last != run.CounterEnd;
+        if (deadlineChanged) run.CounterEnd = last;
+        double remaining = Math.Max(0, last - now);
+        area.Buffs.Set(actor, BuffRows.Spec(counter, actor, null, remaining) with
+        {
+            SourceSkill = run.ActorSkill, ActiveSkill = run.Active, Stacks = (ushort)count,
+            KeepInstance = !deadlineChanged,
+        });
+    }
+
+    static void ClearMercenaryBladeVortex(GameArea area, uint actor, MercenaryBladeVortexRun run)
+    {
+        run.Blades.Clear();
+        SyncMercenaryBladeVortexBuffs(area, actor, run, area.Time);
+    }
+
+    static void RemoveMercenaryBladeVorticesOnUnload()
+    {
+        foreach (var (area, runs) in MercenaryBladeVortices)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var (actor, run) in runs)
+                {
+                    run.Blades.Clear();
+                    SyncMercenaryBladeVortexBuffs(world, actor, run, world.Time);
+                }
+                runs.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+    }
+
     public sealed partial class ProjectileSession
     {
         sealed class BladeVortexRun(ushort skill, SupportedGem source)

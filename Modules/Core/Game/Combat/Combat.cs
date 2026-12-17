@@ -993,7 +993,9 @@ public static partial class Game
                 int initialChaosDamage = chaosDamage;
                 bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
-                int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
+                int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, damage - directDamage,
+                    chaosDamage, defaultTaken, null, contactAt);
+                int afterShell = AbsorbSomaticShell(m, afterAegis, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
@@ -4558,19 +4560,9 @@ public static partial class Game
     static uint CaptureMonsterShieldForDotLocked(GameArea area, SpawnedMonster m) =>
         GameEvents.MonsterDamageOverTime.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
-    static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
-        int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
-        double now, DamagePacket? breakdown = null, DamageType? singleType = null)
+    static (int Physical, int Fire, int Cold, int Lightning, int Chaos) MonsterHitDamageByType(
+        SpawnedMonster m, int damage, int impaleBonus, int chaosDamage, DamagePacket? breakdown, DamageType? singleType)
     {
-        if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
-            GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
-        if (!GameEvents.MonsterHitDealt.Any) return;
-        int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
-        int shieldLost = shieldBefore > 0
-            ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
-            : 0;
-        if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
-
         int phys = 0, fire = 0, cold = 0, lightning = 0, chaos = 0;
         int clampedDamage = Math.Max(0, damage);
         int extraPhys = Math.Clamp(impaleBonus, 0, clampedDamage);
@@ -4615,8 +4607,27 @@ public static partial class Game
         else
         {
             chaos = Math.Clamp(chaosDamage, 0, baseDamage);
+            phys = Math.Max(0, baseDamage - chaos);
         }
         phys += extraPhys;
+        return (phys, fire, cold, lightning, chaos);
+    }
+
+    static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
+        int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
+        double now, DamagePacket? breakdown = null, DamageType? singleType = null)
+    {
+        if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
+            GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
+        if (!GameEvents.MonsterHitDealt.Any) return;
+        int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
+        int shieldLost = shieldBefore > 0
+            ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
+            : 0;
+        if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
+
+        var (phys, fire, cold, lightning, chaos) = MonsterHitDamageByType(
+            m, damage, impaleBonus, chaosDamage, breakdown, singleType);
 
         GameEvents.RunMonsterHitDealt(new MonsterHitDealt(
             player, targetId, m, damage, lifeLost, shieldLost,
@@ -4707,7 +4718,11 @@ public static partial class Game
         uint shieldBefore = dot
             ? CaptureMonsterShieldForDotLocked(player.Area, m)
             : CaptureMonsterShieldForHitLocked(player.Area, m);
-        int afterShell = dot ? damage : AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
+        // Non-DOT indirect hits (impale, Call of Steel, reflected guards, secondary explosions) are hits for Aegis absorption too.
+        int afterAegis = damageOverTimeType is null
+            ? AbsorbMonsterAegisLocked(player.Area, m, damage, totalImpaleBonus, chaosDamage, breakdown, singleType, hitNow)
+            : damage;
+        int afterShell = dot ? damage : AbsorbSomaticShell(m, afterAegis, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = dot ? afterShell : AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);

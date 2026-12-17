@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -25,6 +26,10 @@ public static partial class Game
     {
         RemoveMercenaryConflagrationOnUnload();
         DefiledExtractorSawblade.RemoveOnUnload();
+        RemoveMercenaryFlameWallsOnUnload();
+        RemoveMercenaryImmolationOnUnload();
+        RemoveMercenaryStaticStrikeOnUnload();
+        RemoveMercenaryBladeVorticesOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)
@@ -97,6 +102,8 @@ public static partial class Game
     {
         await TickMercenaryConflagration(player);
         await DefiledExtractorSawblade.Tick(player);
+        await TickMercenaryImmolation(player);
+        await TickMercenaryStaticStrike(player);
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;
@@ -224,6 +231,134 @@ public static partial class Game
         System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(8, 4), elapsedSeconds);
         System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(12, 4), MathF.Max(0.05f, durationSeconds));
         return data;
+    }
+
+    // ---- Area-owned monster action helpers ---------------------------------------------------------------------------
+    // A hostile mercenary action belongs to the area and its monster, not to the connection that happened to
+    // drive the AI pass that started it. These keep its delayed stages and hits alive for the remaining peers.
+
+    internal static bool MonsterAreaAlive(GameArea area, uint id, SpawnedMonster monster) =>
+        CurrentGameWork && !monster.Dead && monster.Life > 0 && !StagedAttack.HeldGeneral(monster)
+        && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster);
+
+    internal static bool MonsterActionRunning(GameArea area, uint id, SpawnedMonster monster, int action)
+    {
+        if (!MonsterAreaAlive(area, id, monster) || monster.StageRunning || monster.ActionGeneration != action
+            || !(monster.Hostile || KingInMists.IsFetish(monster.Variety))) return false;
+        double now = area.Time;
+        if (monster.SwingGeneration == action && monster.Attack is { InPlace: true } && !monster.Ailments.Idle
+            && MonsterActionFactor(monster, now) == 0) return false;
+        return now >= monster.FlinchUntil && MonsterSummonMayActForArea(area, monster, now);
+    }
+
+    static bool MonsterSummonMayActForArea(GameArea area, SpawnedMonster child, double now)
+    {
+        if (child.SummonerId is null || !MonsterSummonParents.TryGetValue(child, out var parent)
+            || parent.ActivationRange is not double range) return true;
+        return area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
+            && !held.Dead && held.Life > 0 && Dist(child.Walk.Position(now), held.Walk.Position(now)) <= range;
+    }
+
+    internal static Player? AreaViewer(Player preferred, InstanceState instance, GameArea area)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && ReferenceEquals(preferred.Instance, instance)
+            && ReferenceEquals(preferred.Area, area)) return preferred;
+        foreach (var peer in instance.PlayersSnapshot)
+            if (!peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance)
+                && ReferenceEquals(peer.Area, area)) return peer;
+        return null;
+    }
+
+    internal static Player[] AreaPlayersIn(InstanceState instance, GameArea area)
+    {
+        List<Player> players = [];
+        foreach (var peer in instance.PlayersSnapshot)
+            if (!peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance)
+                && ReferenceEquals(peer.Area, area)) players.Add(peer);
+        return [.. players];
+    }
+
+    /// <summary>Waits on the area's clock (its frames, which pause and stop with the area), not on a connection.</summary>
+    internal static Task AreaClockDelay(GameArea area, double seconds)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long frames = AreaDelayFrames(seconds);
+        void Add(GameArea world)
+        {
+            world.Timers.Add(new AreaTimer
+            {
+                EndFrame = world.Frame + frames,
+                OnEnd = _ => done.TrySetResult(),
+                OnCancel = () => done.TrySetCanceled(),
+                Source = CombatLifetime,
+            }, world.Frame);
+        }
+        if (area.Driven)
+        {
+            if (area.Owned) Add(area); else area.Defer(Add);
+            return done.Task;
+        }
+        return Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)));
+    }
+
+    /// <summary>Runs delayed work on the area's frames even when the initiating player has left; the work resolves the
+    /// live viewer and monster itself. A module unload drops the timer with <see cref="CombatLifetime"/>.</summary>
+    internal static void MonsterAreaAfter(Player? preferred, GameArea area, double seconds, Func<Task> work)
+    {
+        if (!area.Driven)
+        {
+            if (preferred is not null) StagedAttack.After(preferred, seconds, work);
+            else _ = Delayed();
+            return;
+        }
+        void Queue(GameArea world)
+        {
+            world.Timers.After(world.Frame, AreaDelayFrames(seconds), timer =>
+            {
+                if (!CurrentGameRules) return;
+                _ = Run();
+            }, source: CombatLifetime);
+        }
+        async Task Delayed()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)));
+            await Run();
+        }
+        async Task Run()
+        {
+            AreaUpdateContext.Value = null;
+            Program.ActingPlayer.Value = null;
+            Program.ProjectileOutputGuard.Value = null;
+            try { await work(); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            catch (Exception ex) { Console.WriteLine($"[gateway] monster area work failed: {ServerLog.Describe(ex)}"); }
+        }
+        if (area.Owned) Queue(area); else area.Defer(Queue);
+    }
+
+    /// <summary>Creates a server-owned effect object for a monster's timed visual, tracked in
+    /// <see cref="MonsterMarkers"/> so area teardown and hot reload remove it. The sender is resolved from the area so
+    /// a guest still sees it after the initiating player leaves.</summary>
+    internal static async Task<uint> SpawnMonsterEffectObject(Player preferred, InstanceState instance, GameArea area,
+        (int X, int Y) at, string art, double seconds, float scale = 1f, float rotation = 0f)
+    {
+        if (AreaViewer(preferred, instance, area) is not { } sender) return 0;
+        uint spawned = 0;
+        await SendWorldBatch(sender, [], admission =>
+        {
+            if (!CurrentGameWork || sender.Closed || sender.LeavingArea || !ReferenceEquals(sender.Area, area)) return null;
+            var markers = MonsterMarkers.GetOrCreateValue(area);
+            uint id = sender.TakeObjectId();
+            markers.Impacts[id] = AreaTime(sender) + Math.Max(.05, seconds);
+            spawned = id;
+            var bytes = new WorldRecordBuilder(sender, admission);
+            bytes.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, art)
+                { Flags0 = EffectObject.FixedRotation, Rotation = rotation, Scale = scale }.Blob()));
+            bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+            return bytes.Build();
+        });
+        return spawned;
     }
 
     /// <summary>Spawns a scaled server-owned area effect (e.g. a ChargedBlast telegraph ring) tracked in
