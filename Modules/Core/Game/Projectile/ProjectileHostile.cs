@@ -51,7 +51,7 @@ public static partial class Game
     internal const int MercenaryShatteringSteel = 10038;
     internal const int MercenarySplittingSteel = 11456;
 
-    const int MercenaryFireball = 4, MercenaryFireballImpact = 6;
+    const int MercenaryFireball = 4;
     internal const int MercenaryCausticArrow = 690;
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
@@ -145,13 +145,13 @@ public static partial class Game
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : IsMercenaryBarrage(grantedEffect) ? projectile.Count : MonsterVolleyCount(m, projectile.Count, skill);
+        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar
+            ? 1 : IsMercenaryBarrage(grantedEffect) ? projectile.Count : MonsterVolleyCount(m, projectile.Count, skill);
         bool mercenaryMagma = grantedEffect == 5101 && SkillStat(Stat.DisplayProjectilesChainWhenImpactingGround) != 0;
         if (mercenaryMagma)
             count = (int)Math.Clamp((long)Math.Max(1, SkillStat(Stat.BaseNumberOfProjectiles))
                 + SkillStat(Stat.NumberOfAdditionalProjectiles) + effects.AdditionalProjectiles
                 - m.Mods.Effects.AdditionalProjectiles, 1, 256);
-        projectile = projectile with { Count = count };
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -633,7 +633,6 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
-        if (nativeEffect == MercenaryChaoticShot)
         if (nativeEffect == MercenaryFireball)
         {
             var fireball = GatewayProjectileSkillProfiles.Resolve("Fireball", projectile.Metadata, SkillStat, speed, attack: false);
@@ -642,6 +641,7 @@ public static partial class Game
                 areaMore: areaScale * areaScale);
             profile = profile with { EndArea = fireball.EndArea, EndAreaReasons = fireball.EndAreaReasons };
         }
+        if (nativeEffect == MercenaryChaoticShot)
             profile = ChaoticShotProfile(profile, SkillStat, distance);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
