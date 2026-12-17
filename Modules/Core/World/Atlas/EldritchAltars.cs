@@ -22,7 +22,6 @@ public static class EldritchAltars
     public const int TargetInfluencedMonsters = 1;
     public const int TargetMapBoss = 2;
 
-    const int MaxAltarsPerMap = 8;
     const int BasePackAltarSpawnChancePct = 24;
 
     public sealed record AltarModDef(
@@ -638,11 +637,6 @@ public static class EldritchAltars
         // Not inside another league encounter's own space (a Hive Fortress's interior).
         if (GameEvents.BlocksLeagueContentAt(player, at)) return null;
         var areaStats = player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player));
-
-        lock (ctx.Gate)
-        {
-            if (ctx.AltarsSpawned >= MaxAltarsPerMap) return null;
-        }
 
         if (!guaranteed)
         {
