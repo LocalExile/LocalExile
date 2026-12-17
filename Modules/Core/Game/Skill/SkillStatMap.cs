@@ -139,9 +139,10 @@ public static partial class Game
         [ThreadStatic] internal static SkillStatTracker? Tracker;
         [ThreadStatic] internal static SkillBuildScope? Scope;
         internal const ulong AllKeysMask = (1UL << (int)SkillDynamicKey.Count) - 1;
-        // Keys whose value readers scan live game state; do not poll them from the Stats phase every frame.
+        // Only skip polling when the state owner signals changes. NearbyEnemies can change
+        // while the player stands still, so check it for skills that read the threshold.
         internal const ulong ExpensiveKeysMask =
-            (1UL << (int)SkillDynamicKey.ActionFactor) | (1UL << (int)SkillDynamicKey.NearbyEnemies)
+            (1UL << (int)SkillDynamicKey.ActionFactor)
             | (1UL << (int)SkillDynamicKey.AuraSummary) | (1UL << (int)SkillDynamicKey.LivingSpectres)
             | (1UL << (int)SkillDynamicKey.VaalMinionRoster) | (1UL << (int)SkillDynamicKey.TotemLiving);
         internal const ulong CheapPollMask = AllKeysMask & ~ExpensiveKeysMask;

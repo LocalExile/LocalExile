@@ -688,7 +688,12 @@ public static partial class Game
         On(PlayerStatChangeReaders[(int)PlayerStatChange.IncomingAilments],
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
-            a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
+            a => player.ElementalAilments.Changed = () =>
+            {
+                a();
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.ActionFactor);
+                PresentStats(player);
+            });
         On([PlayerStatStep.Sources, PlayerStatStep.ClassAttributes, PlayerStatStep.OvercapCrit, PlayerStatStep.BlockDamage, PlayerStatStep.TailCritical], a =>
         {
             Action onRuleAilmentsChanged = () => { a(); PresentStats(player); };
