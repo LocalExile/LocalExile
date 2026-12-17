@@ -630,6 +630,23 @@ public static partial class Game
                 EndArea = new("creeping-frost-burst", creepingFrostBurst),
             };
         }
+        if (nativeEffect == MercenaryCausticArrow
+            && SkillStat(Stat.CausticArrowExplodeOnHitBaseAreaOfEffectRadius) is > 0 and var impactRadius)
+        {
+            int AreaStat(uint key) => key == SkillArea.BaseIncreased
+                ? SkillStat(key) + SkillStat(Stat.CausticArrowRadiusPlusPct) : SkillStat(key);
+            var radius = SkillArea.Radius(impactRadius, AreaStat, spell: false) * effects.AreaScaleFactor;
+            profile = profile with
+            {
+                ContactArea = new("caustic-arrow-explosion", radius)
+                {
+                    CentreOnContactTarget = true,
+                    ExcludeContactTarget = true,
+                    RequiresEnemyHit = true,
+                },
+                ContactAreaReplacesDirectContact = true,
+            };
+        }
         MonsterGroundSpec? mercenaryTrail = null;
         if (nativeEffect == MercenaryVaalCausticArrow)
         {

@@ -1896,6 +1896,12 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
         }
+        if (effect == MercenaryCausticArrow)
+            attack = attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToChaos))),
+            };
         if (effect == MercenaryVaalCausticArrow && catalog.Projectile(VaalCausticArrowProjectile) is { } causticArrow)
         {
             var vaalShot = new SkillCatalog.MonsterProjectileInfo(causticArrow.Id, causticArrow.Speed, false,
