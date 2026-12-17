@@ -1300,7 +1300,7 @@ public static partial class Game
         }
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
-            if ((shot.ExcludedTargetId is not null || shot.Attack.Effect is MercenaryVaalMoltenStrikeEffect or MercenarySoulrendEffect)
+            if ((shot.ExcludedTargetId is not null || shot.Attack.Effect is MercenaryVaalMoltenStrikeEffect or MercenarySoulrendEffect || IsMercenaryMoltenStrike(shot.Attack.Effect))
                 && !ReferenceEquals(effigy.Owner, player)) return ProjectileHitResult.Miss;
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             var damage = shot.Attack.Damage;

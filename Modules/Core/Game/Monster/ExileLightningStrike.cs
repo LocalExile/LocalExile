@@ -14,7 +14,7 @@ public static partial class Game
         {
             var origin = outcome is { Blocked: false }
                 ? ProjectileSession.Vector(here) : MoltenStrikeGeometry.SwingOrigin(from, here, attack.Range);
-            ReleaseMercenaryVaalMoltenStrike(player, id, monster, attack, origin, here, now, sequence);
+            ReleaseMercenaryMoltenStrike(player, id, monster, attack, origin, here, now, sequence);
         }
         if (attack.Effect == ExileLightningStrikeEffect && CurrentGameWork)
             QueueExileLightningStrike(player, id, monster, attack, from, aim ?? here, outcome, sequence);

@@ -101,14 +101,17 @@ public static partial class Game
     internal const int MercenaryVaalMoltenStrikeEffect = 3731;
     const ushort MoltenStrikeFifthAttackBuffRow = 2353;
 
-    static void ReleaseMercenaryVaalMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+    internal static bool IsMercenaryMoltenStrike(int? effect) => effect is >= 3723 and <= 3725;
+
+    static void ReleaseMercenaryMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         ProjectileVector origin, (int X, int Y) target, double now, ushort sequence)
     {
         if (!MonsterPresent(player, id, monster) || !monster.CanFight(player) || MonsterDamageSuppressed(monster, now)) return;
         var catalog = SkillsFor(player);
         const string metadata = "Metadata/Projectiles/MoltenStrikeChunk";
         if (catalog.Projectile(metadata) is not { } art) return;
-        var own = GolemData.Skill(catalog, MercenaryVaalMoltenStrikeEffect, monster.Level).Stats;
+        if (attack.Effect is not int effect) return;
+        var own = GolemData.Skill(catalog, effect, monster.Level).Stats;
         int Get(uint stat) => own.GetValueOrDefault(stat);
         int count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles));
         int chains = Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) == 0 ? 0 : Math.Max(0, Get(Stat.NumberOfChains));
@@ -127,7 +130,10 @@ public static partial class Game
         int seed = AreaRng(player).Next();
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && monster.CanFight(peer)).ToArray();
         var at = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
-        ReleaseMercenaryProjectiles(player, peers, id, monster, attack, projectile, null, at, forward, sequence, use =>
+        var ballAttack = IsMercenaryMoltenStrike(effect)
+            ? attack with { Damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal))) }
+            : attack;
+        ReleaseMercenaryProjectiles(player, peers, id, monster, ballAttack, projectile, null, at, forward, sequence, use =>
         {
             var random = new Random(seed);
             var targets = new ProjectileVector[use.Profile.Count];

@@ -1338,6 +1338,15 @@ public static class BossKits
                 AreaRadius = SkillArea.Radius(ToxicRainPodRadius, Get, spell: false),
                 Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
                     Get(Stat.SkillPhysicalDamagePctToConvertToChaos))) };
+        if (IsMercenaryMoltenStrike(effect))
+            return attack with
+            {
+                Ranged = false, Projectile = null, AreaRadius = 0,
+                Damage = attack.Damage.Convert(new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))
+                    .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))
+                    .AddSkill(DamageType.Physical, DamageType.Chaos, Get(Stat.SkillPhysicalDamagePctToConvertToChaos))),
+            };
         if (effect is Game.MercenaryConvictionWave or Game.MercenaryReturningConvictionWave)
             return attack with
             {
