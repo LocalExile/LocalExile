@@ -189,6 +189,8 @@ public readonly record struct DropContext(
     string? LeagueId = null,
     bool HardMode = false)
 {
+    public Func<Random, byte>? RollStrands { get; init; }
+
     /// <summary>Optional per-item adjustment before rolling sockets and affixes.</summary>
     public Func<int, Random, int>? AdjustItemLevel { get; init; }
 

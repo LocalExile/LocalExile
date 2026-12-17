@@ -37,19 +37,20 @@ internal static class OriginatorStrandDrops
         double chancePct = ChancePct(BaseChancePct, mods, player);
         int luckyPct = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         int extra = mods.Get(Stat.MapItemZanaInfluencePlus);
-        roll.Changes.Add((drop, random) =>
+        var previous = roll.RollStrands;
+        roll.RollStrands = random =>
         {
-            if (!Eligible(drop)) return [drop];
-            int strands = drop.Item.MemoryStrands;
+            int strands = previous?.Invoke(random) ?? 0;
             if (strands == 0 && random.NextDouble() * 100 < chancePct)
             {
                 strands = Roll(random);
                 if (random.Next(100) < luckyPct) strands = Math.Max(strands, Roll(random));
             }
-            if (strands > 0) strands = Math.Clamp(strands + extra, 1, byte.MaxValue);
-            return strands == drop.Item.MemoryStrands ? [drop]
-                : [drop with { Item = drop.Item with { MemoryStrands = (byte)strands } }];
-        });
+            return strands == 0 ? (byte)0 : (byte)Math.Clamp(strands + extra, 1, byte.MaxValue);
+        };
+        roll.Changes.Add((drop, random) => drop.StrandsRolled || !Eligible(drop) ? [drop] :
+            [drop with { Item = drop.Item with { MemoryStrands = drop.Item.MemoryStrands > 0
+                ? (byte)Math.Clamp(drop.Item.MemoryStrands + extra, 1, byte.MaxValue) : roll.RollStrands(random) }, StrandsRolled = true }]);
     }
 
     // 1-50, low counts likelier (mean about 17).

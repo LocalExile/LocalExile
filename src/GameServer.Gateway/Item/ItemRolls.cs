@@ -838,6 +838,27 @@ public sealed class ItemRolls
         ModCatalog.Mod? guaranteed = null, int? maxModLevel = null, bool respectMetamods = false) =>
         RollCore(item, rarity, rng, shape, guaranteed, maxModLevel, respectMetamods, null, null)!;
 
+    internal Item RollStrandedDrop(Item item, ItemRarity rarity, Random random) =>
+        RollCore(item, rarity, random, null, null, null, false, null, null, memoryStrands: item.MemoryStrands)!;
+
+    // shortcut: 3.29 observed tier cutoffs, until the official roll is available.
+    static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> MemoryStrandTiers(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, byte strands)
+    {
+        if (strands == 0) return pool;
+        var allowed = new List<(ModCatalog.Mod, int)>(pool.Count);
+        foreach (var series in pool.GroupBy(p =>
+            (p.Mod.GenerationType, Family: p.Mod.Families.Count == 0 ? -p.Mod.Row - 1 : p.Mod.Families[0],
+                Stats: string.Join(",", p.Mod.Stats.Select(s => s.Id)))))
+        {
+            var tiers = series.GroupBy(p => p.Mod.Level).OrderByDescending(tier => tier.Key).ToArray();
+            int count = 200 * (tiers.Length - 1) / (5 * strands + 295) + 1;
+            foreach (var tier in tiers.Take(count))
+                allowed.AddRange(tier.Select(p => (p.Mod, (int)((long)p.Weight * tiers.Length / count))));
+        }
+        return allowed;
+    }
+
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
     /// the base has no room for one at this item level.</summary>
     public Item? RollRequiredTag(Item item, ItemRarity rarity, Random rng, string tag) =>
@@ -857,7 +878,7 @@ public sealed class ItemRolls
 
     Item? RollCore(Item item, ItemRarity rarity, Random rng, (int Count, int MaxEach)? shape,
         ModCatalog.Mod? guaranteed, int? maxModLevel, bool respectMetamods, string? requiredTag, int? affinityPercent,
-        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null)
+        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null, byte memoryStrands = 0)
     {
         var fractured = item.FracturedIndexes();
         var rules = new MetacraftRules(item, catalog.Mods);
@@ -902,7 +923,7 @@ public sealed class ItemRolls
         HashSet<string>? rolledTags = t.Cluster is null ? null : new(StringComparer.Ordinal);
         List<(ModCatalog.Mod Mod, int Weight)> CurrentPool()
         {
-            var current = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags)
+            var current = MemoryStrandTiers(ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags), memoryStrands)
                 .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                     && (allow is null || allow(p.Mod))).ToList();
             if (t_affixFilter is { } filter) current = filter(current).ToList();

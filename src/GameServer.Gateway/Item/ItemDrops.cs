@@ -535,7 +535,10 @@ public sealed class ItemDrops
     volatile CardAreaIndex? _cardAreaIndex;
     int _minCampaignMapDropLevel = -1;
 
-    public sealed record Drop(Item Item, ItemCatalog.BaseType Type);
+    public sealed record Drop(Item Item, ItemCatalog.BaseType Type)
+    {
+        public bool StrandsRolled { get; init; }
+    }
 
     static HashSet<int> DisabledCardRows() => !ClientTables.Has("CurrencyItems") ? []
         : [.. ClientTables.Table("CurrencyItems")
@@ -2819,8 +2822,26 @@ public sealed class ItemDrops
                 item = uniqueDrop.Item with { Identified = false, Quality = UniqueQuality(uniqueDrop, quality) };
                 type = uniqueDrop.Type;
             }
-            else if (rolledUnique || rng.NextDouble() < chances.Rare) item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
-            else if (type.Class is "Jewel" or "AbyssJewel" || rng.NextDouble() < chances.Magic) item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
+            else
+            {
+                var rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare
+                    : type.Class is "Jewel" or "AbyssJewel" || rng.NextDouble() < chances.Magic
+                        ? ItemRarity.Magic : ItemRarity.Normal;
+                if (!item.Corrupted && CurrencyEffects.MemoryStrandEquipment(type)
+                    && context.RollStrands?.Invoke(rng) is > 0 and byte strands)
+                {
+                    // shortcut: 3.28 specifies a higher base bias, but gives no weights; keep the higher of two eligible rolls.
+                    if (equipmentBases is { Count: > 1 } && PickLevelWeighted(equipmentBases, level, rng) is { } next
+                        && next.DropLevel > type.DropLevel)
+                    {
+                        type = next;
+                        item = CreateBase(type);
+                    }
+                    item = item with { MemoryStrands = strands };
+                }
+                if (rarity != ItemRarity.Normal)
+                    item = rolls.RollStrandedDrop(item, rarity, rng) with { Identified = false };
+            }
         }
         else if (rolls is not null && IsFlask(type))
         {
@@ -2846,7 +2867,7 @@ public sealed class ItemDrops
             else
                 item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         }
-        return new Drop(item, type);
+        return new Drop(item, type) { StrandsRolled = context.RollStrands is not null };
     }
 
     Drop? RollUniqueOutcome(PoolState state, ItemCatalog.BaseType type, int level, int itemLevel, bool inMap,
