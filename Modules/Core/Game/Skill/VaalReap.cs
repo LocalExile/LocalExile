@@ -8,7 +8,7 @@ public static partial class Game
 
     static MonsterGroundSpec? MercenaryVaalReapGround(Player player, SpawnedMonster monster, double radius)
     {
-        if (MercenaryReapDebuff(player, monster, MercenaryVaalReapEffect) is not { } blood) return null;
+        if (MercenaryBloodSpellDebuff(player, monster, MercenaryVaalReapEffect) is not { } blood) return null;
         var own = NativeMonsterSkillStats(SkillsFor(player), MercenaryVaalReapEffect, monster.Level);
         double linger = NativeMonsterStat(own, Stat.BloodGroundLeavingAreaLastsForMs) / 1000d;
         System.Diagnostics.Debug.Assert(linger > 0);

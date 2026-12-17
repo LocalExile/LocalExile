@@ -6195,7 +6195,7 @@ public static partial class Game
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim, now) : null;
         if (!blocked && !damageSuppressed && life > 0 && a.Effect == MercenaryReapEffect
-            && MercenaryReapDebuff(player, m, MercenaryReapEffect) is { } reap)
+            && MercenaryBloodSpellDebuff(player, m, MercenaryReapEffect) is { } reap)
             hitDebuffs = hitDebuffs is null ? [reap] : [.. hitDebuffs, reap];
         // Defender-side when-hit penalties still trigger on a block. Use normal debuff admission for immunities.
         if (life > 0)
