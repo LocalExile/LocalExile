@@ -954,6 +954,8 @@ public static partial class Game
         player.Minions.StatRevision++;
     }
 
+
+
     // A sustained trap keeps its first release until the effect ends before replaying its Arm action.
     static double TrapRepeatReadyAt(PlacedSkills.Placed trap, string? effect, double now)
     {
@@ -2185,10 +2187,11 @@ public static partial class Game
         int killingBlowImpale = placed.Own.GetValueOrDefault(Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance);
         var secondaryImpale = killingBlowImpale > 0
             ? WithRingImpaleDuration(ImpaleStats.FromSecondaryHit(playerStats, placed.Own), playerStats) : default;
-        var spellImpaleNormal = spellImpale
-            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own), playerStats) : default;
-        var spellImpaleCritical = spellImpale
-            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own, critical: true), playerStats) : default;
+        bool skillImpale = attack || spellImpale;
+        var skillImpaleNormal = skillImpale
+            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack, placed.Own, offenseSnapshot?.WeaponLocal), playerStats) : default;
+        var skillImpaleCritical = skillImpale
+            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack, placed.Own, offenseSnapshot?.WeaponLocal, critical: true), playerStats) : default;
         (int Chance, int? VsBlinded, GroundCritical? VsGround) CriticalChances(int extra) => (
             SupportedCriticalChanceFor(player, placed.Skill, release: true, extra),
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
@@ -2375,9 +2378,9 @@ public static partial class Game
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, critical, rules: takenRules);
             int directDamage = damage;
-            if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
+            var impale = skillImpale ? (critical ? skillImpaleCritical : skillImpaleNormal) : secondaryImpale;
+            if (impale.Chance > 0 || m.Impale.Stacks > 0)
             {
-                var impale = spellImpale ? (critical ? spellImpaleCritical : spellImpaleNormal) : secondaryImpale;
                 int physicalMultiplier = spellImpale ? criticalDamageMultiplier : critical ? multiplier : 100;
                 double physical = rolled[DamageType.Physical].Min * Math.Max(0, physicalMultiplier) / 100d;
                 damage = ApplyPlayerImpaleContact(player, m, damage, physical, now, now, impale, AreaRng(player)).Damage;
