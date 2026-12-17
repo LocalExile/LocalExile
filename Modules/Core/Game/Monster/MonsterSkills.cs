@@ -1029,11 +1029,33 @@ public static partial class MonsterSkills
             monster.Walk.Teleport(destination.X, destination.Y, now);
             return MonsterPositionCorrection(id, monster, destination);
         })) return;
+        await LayMonsterBoilingBlood(player, id, monster, attack, departure, destination);
         if (attack.Damage.IsZero) return;
         double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 16) * monster.Effects.AreaScaleFactor;
         var hit = attack with { Use = null };
         await MonsterAreaHit(player, id, monster, hit, action, departure, radius, sequence);
         await MonsterAreaHit(player, id, monster, hit, action, destination, radius, sequence);
+    }
+
+    internal const int MercenaryBoilingBlood = 5760;
+
+    static Task LayMonsterBoilingBlood(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) from, (int X, int Y) to)
+    {
+        if (from == to || !attack.LeavesBoilingBlood
+            || attack.Effect is not int effect || !SkillsFor(player).IsTravel(effect)) return Task.CompletedTask;
+        var area = player.Area;
+        var own = GolemData.Skill(SkillsFor(player), MercenaryBoilingBlood, monster.Level).Stats;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        if (GroundKindOf("Blood", Get(Stat.GroundBloodArtVariation)) is not { } kind) return Task.CompletedTask;
+        int baseDamage = Get(Stat.BasePhysicalDamageToDealPerMinute);
+        System.Diagnostics.Debug.Assert(baseDamage > 0 && Get(Stat.BaseSkillEffectDuration) > 0);
+        int damage = (int)Math.Clamp(Math.Round(monster.Effects.OverTime(baseDamage, DamageType.Physical)), 0, int.MaxValue);
+        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => monster.Effects[key], Get);
+        double radius = SkillArea.Radius((int)Math.Round(kind.ArtCells), Get, spell: true) * monster.Effects.AreaScaleFactor;
+        // shortcut: place the pool at the committed destination, verify its anchor in the live mercenary encounter.
+        return PlaceHostileGround(player, id, kind, new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage },
+            to, radius, duration, combatParticipants: monster.CombatParticipants, expectedArea: area);
     }
 
     static async Task LandAxisLeapSlamFire(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
@@ -1216,6 +1238,7 @@ public static partial class MonsterSkills
         if (use.Shape == MonsterSkillShape.Travel)
         {
             m.Walk.Teleport(corpseAt.X, corpseAt.Y, AreaTime(player));
+            await LayMonsterBoilingBlood(player, id, m, a, origin, corpseAt);
             var travelHit = AttackForCorpse(corpses[0].MaxLife);
             if (!travelHit.Damage.IsZero)
             {
