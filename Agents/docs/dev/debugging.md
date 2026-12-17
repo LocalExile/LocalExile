@@ -80,9 +80,11 @@ call; with the probe off each measuring point is one check. Times are millisecon
 | `[cold]` | the first item-stat build of the process: one-time loads, not a steady cost |
 
 `LockstepResponse` appears in `[latency-totals]` only with the lag probe or verbose latency trace (`Game_TRACE=lag` or
-`latency`): it times the latest lockstep request batch's read time to the action record queued for this player
-(S→C `0x1ab`, `0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation; an ordinary server pays one static
-check and records nothing.
+`latency`): it times a matching lockstep request's read time to the action record written for this player (S→C `0x1ab`,
+`0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation. Pending requests are kept per request kind for one
+second and matched only to responding kinds (`0x1ab` ← `0x18e`/`0x18f`/`0x192`, `0x1ad` ← `0x18e`/`0x192`, `0x1ae` ←
+`0x195`/`0x196`, `0x1b7` ← `0x18e`/`0x18f`/`0x192`), so ignored or superseded requests and multiple responses in one
+frame cannot charge stale waits; an ordinary server pays one static check and records nothing.
 
 Set it in the PowerShell session before `live.ps1`, for example `$env:Game_TRACE = 'move,packets'`.
 

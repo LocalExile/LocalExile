@@ -940,8 +940,9 @@ static class PerfBench
     // 33 ms frame grid at fixed, varied offsets across frame boundaries: 0x18e move and ground skill (Incinerate
     // channel), 0x192 held target/aim updates at the client's ~72 ms cadence, 0x195 releases, 0x18f object use
     // (interaction 0x0266 and a default attack on a far target), a queued Move (extra u8 3) while the attack swings,
-    // and 0x1b ticks every 3 frames. Program.Outgoing timestamps every S2C packet before encryption, so response
-    // latency is the server-side wait to the next frame boundary plus input handler, frame-end and record work.
+    // and 0x1b ticks every 3 frames. Program.Outgoing fires from Written when a packet is recorded into the frame
+    // buffer, before encryption and the socket write, so the latencies below are request read to record assembly
+    // (server input wait, handler and frame-end work), excluding client transport and socket write completion.
     // Game_PERF_SECONDS (default 8) sets the frames per phase (rounded to 60-frame periods, ~1.98 s) and Game_PERF_WARMUP
     // (default 2) the quiet warm-up before requests; Game_PERF_LOCKSTEP_PROBE=1 prints the slowest area systems to stderr.
     // Counts follow the fixed 60-frame script, so a missing response is visible as a leftover request count.
@@ -960,7 +961,7 @@ static class PerfBench
         }
     }
 
-    enum LockstepKind { MoveClick, MoveHeld, QueuedMove, GroundSkill, ObjectUse, AttackUse, ChannelAim, ChannelEnd, Release, Tick, Count }
+    enum LockstepKind { MoveClick, FreshClick, MoveHeld, QueuedMove, GroundSkill, ObjectUse, AttackUse, ChannelAim, ChannelEnd, Release, Tick, Count }
 
     sealed class LockstepSeries
     {
@@ -1035,7 +1036,7 @@ static class PerfBench
         {
             lock (Gate)
             {
-                if (kind is LockstepKind.MoveClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove)
+                if (kind is LockstepKind.MoveClick or LockstepKind.FreshClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove)
                     return pendingMoves.Count(p => p.Kind == kind);
                 return pendingResponse[(int)kind].Count;
             }
@@ -1049,7 +1050,8 @@ static class PerfBench
                 requestedByKind[(int)kind]++;
                 moveHeldActive = kind == LockstepKind.MoveHeld;
                 pendingFrameEnd.Enqueue((readAt, kind));
-                if (kind is LockstepKind.MoveClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove) pendingMoves.Enqueue((readAt, kind));
+                if (kind is LockstepKind.MoveClick or LockstepKind.FreshClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove)
+                    pendingMoves.Enqueue((readAt, kind));
                 else if (kind != LockstepKind.Release) pendingResponse[(int)kind].Enqueue(readAt);
             }
         }
@@ -1433,6 +1435,7 @@ static class PerfBench
                 self.Refresh();
                 var cpuBefore = self.TotalProcessorTime;
                 lock (trace.Gate) trace.Active = true;
+                player.Frames.BeginBudgetRecording();
                 var clock = Stopwatch.StartNew();
                 Dictionary<string, double>? systemMax = null;
                 string systemParts = "";
@@ -1454,9 +1457,13 @@ static class PerfBench
                     })
                     : null;
                 await Task.Run(() => Inject(frameCount));
-                var drain = Stopwatch.StartNew();
-                while (trace.HasPending && drain.Elapsed < TimeSpan.FromMilliseconds(1000)) await Task.Delay(2);
-                lock (trace.Gate) trace.Active = false;
+                // The measured active window ends with the last injected request, before waiting for the final
+                // responses to drain; CPU/allocation/GC rates use this window, not the drain poll.
+                double elapsed = clock.Elapsed.TotalSeconds;
+                int gen0Delta = GC.CollectionCount(0) - gen0Before, gen2Delta = GC.CollectionCount(2) - gen2Before;
+                self.Refresh();
+                double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+                long allocated = Allocated() - allocatedBefore;
                 probeStop.Cancel();
                 if (probeTask is not null)
                 {
@@ -1466,15 +1473,16 @@ static class PerfBench
                     foreach (var (name, ms) in max.OrderByDescending(p => p.Value).Take(12))
                         Console.Error.WriteLine($"[lockstep-probe] {phase} {name}={ms:0.00} ms");
                 }
-                double elapsed = clock.Elapsed.TotalSeconds;
+                var drain = Stopwatch.StartNew();
+                while (trace.HasPending && drain.Elapsed < TimeSpan.FromMilliseconds(1000)) await Task.Delay(2);
+                double drainMs = drain.Elapsed.TotalMilliseconds;
+                lock (trace.Gate) trace.Active = false;
+                var measuredBudgets = player.Frames.EndBudgetRecording();
                 long frameAfter = player.Frames.Frame;
-                self.Refresh();
-                double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
-                long allocated = Allocated() - allocatedBefore;
                 Program.Outgoing = null;
                 loadStop.Cancel();
 
-                Report(frameBefore, frameAfter, elapsed, cpuMs, allocated, gen0Before, gen2Before);
+                Report(frameBefore, frameAfter, elapsed, cpuMs, allocated, gen0Delta, gen2Delta, drainMs, measuredBudgets);
             }
             finally
             {
@@ -1484,6 +1492,7 @@ static class PerfBench
                 player.Closed = true;
                 inbox.Complete();
                 inbox.DiscardPending();
+                player.Frames.EndBudgetRecording();
                 player.Frames.Detach(player);
                 if (area is not null) await area;
             }
@@ -1568,7 +1577,8 @@ static class PerfBench
                     case 24: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
                     case 25: reqKind = (int)LockstepKind.ObjectUse; packetId = 0x018f; packet = objectUse; break;
                     case 26: reqKind = (int)LockstepKind.MoveClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 1) % moveClicks.Length]; break;
-                    case 27: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
+                    // A fresh click one frame after the Move at m=26 started: it must bypass the 2-frame held-Move tick.
+                    case 27: reqKind = (int)LockstepKind.FreshClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 3) % moveClicks.Length]; break;
                     case 28: reqKind = (int)LockstepKind.ObjectUse; packetId = 0x018f; packet = objectUse; break;
                     case 29: reqKind = (int)LockstepKind.MoveClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 2) % moveClicks.Length]; break;
                     case 30: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
@@ -1580,7 +1590,7 @@ static class PerfBench
                 double reqOffset = offsets[(i * 5 + m) % offsets.Length] / 1000.0;
                 if (m is 11 or 13 or 15 or 17 or 19) reqOffset = (4 + ((m - 11) / 2) * 6) / 1000.0;
                 else if (m == 22) reqOffset = 0.001;
-                else if (m is 24 or 27 or 30 or 45) reqOffset = 0.007;
+                else if (m is 24 or 30 or 45) reqOffset = 0.007;
                 bool tickNow = i % 3 == 0;
                 double tickOffset = offsets[(i * 3 + 2) % offsets.Length] / 1000.0;
                 if (tickNow && Math.Abs(tickOffset - reqOffset) < 0.0005) tickOffset = Math.Min(0.032, reqOffset + 0.0015);
@@ -1621,7 +1631,8 @@ static class PerfBench
             }
         }
 
-        void Report(long frameBefore, long frameAfter, double elapsed, double cpuMs, long allocated, int gen0Before, int gen2Before)
+        void Report(long frameBefore, long frameAfter, double elapsed, double cpuMs, long allocated, int gen0Delta, int gen2Delta,
+            double drainMs, AreaFrames.FrameBudget[] measuredBudgets)
         {
             string prefix = phase;
             Record("lockstep", $"{prefix} entry ready ms", entryReadyMs, "ms");
@@ -1653,6 +1664,7 @@ static class PerfBench
                 string name = kind switch
                 {
                     LockstepKind.MoveClick => "0x18e move click -> 0x1ab",
+                    LockstepKind.FreshClick => "0x18e fresh click -> 0x1ab",
                     LockstepKind.MoveHeld => "0x192 held move -> 0x1ab",
                     LockstepKind.QueuedMove => "0x18e queued move -> 0x1ab",
                     LockstepKind.GroundSkill => "0x18e ground skill -> 0x1ab",
@@ -1730,8 +1742,8 @@ static class PerfBench
                 if (trace.ResponseToFrameEnd.Count > 0)
                 {
                     var same = trace.ResponseToFrameEnd.Order().ToArray();
-                    Record("lockstep", $"{prefix} echo with frame end <=1 ms", same.Count(v => v <= 1.0) * 100.0 / same.Length, "%");
-                    RecordDist("lockstep", prefix, "echo write -> frame end", same, "ms");
+                    Record("lockstep", $"{prefix} echo recorded with frame end <=1 ms", same.Count(v => v <= 1.0) * 100.0 / same.Length, "%");
+                    RecordDist("lockstep", prefix, "echo record -> frame end", same, "ms");
                 }
             }
             Record("lockstep", $"{prefix} superseded lockstep requests", trace.SupersededRequests, "");
@@ -1752,13 +1764,15 @@ static class PerfBench
                 Record("lockstep", $"{prefix} LockstepResponse telemetry avg ms", lockstepResponse.TotalMilliseconds / lockstepResponse.Count, "ms");
                 Record("lockstep", $"{prefix} LockstepResponse telemetry max ms", lockstepResponse.MaximumMilliseconds, "ms");
             }
+            Record("lockstep", $"{prefix} active window seconds", elapsed, "s");
+            Record("lockstep", $"{prefix} drain ms", drainMs, "ms");
             Record("lockstep", $"{prefix} allocated KB per frame", allocated / 1024.0 / Math.Max(1, frameEnds), "KB");
             Record("lockstep", $"{prefix} allocated MB per second", allocated / 1048576.0 / Math.Max(1e-9, elapsed), "MB/s");
             Record("lockstep", $"{prefix} process CPU ms per second", cpuMs / Math.Max(1e-9, elapsed), "ms/s");
-            Record("lockstep", $"{prefix} gen0 GCs", GC.CollectionCount(0) - gen0Before, "");
-            Record("lockstep", $"{prefix} gen2 GCs", GC.CollectionCount(2) - gen2Before, "");
+            Record("lockstep", $"{prefix} gen0 GCs", gen0Delta, "");
+            Record("lockstep", $"{prefix} gen2 GCs", gen2Delta, "");
 
-            var budgets = player.Frames.Budget().Where(b => b.Frame > frameBefore && b.Frame <= frameAfter).ToArray();
+            var budgets = measuredBudgets.Where(b => b.Frame > frameBefore && b.Frame <= frameAfter).ToArray();
             if (budgets.Length > 0)
             {
                 Record("lockstep", $"{prefix} frame budget frames", budgets.Length, "");
