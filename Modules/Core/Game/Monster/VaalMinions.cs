@@ -52,12 +52,7 @@ public static partial class Game
         bool absolution = SkillsFor(player).EffectId(gem.Effect) == "VaalAbsolution";
         string regular = absolution ? "Absolution" : "Dominating";
         string family = absolution ? "VaalAbsolution" : "VaalDomination";
-        int limit = GolemStat(gem.Stats, absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance);
-        var playerStats = CharacterPlayerStats(player);
-        int PlayerStat(uint key) => GolemStat(playerStats, key);
-        string cap = absolution ? "absolution_sentinels" : "dominated_monsters";
-        limit = ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
-            + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family);
+        int limit = VaalAscendedLimit(gem.Stats, CharacterPlayerStats(player), absolution);
         double now = AreaTime(player);
         var living = player.Summons.Fighters.Values.Where(g => LivingSummonAt(player, g, now));
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();

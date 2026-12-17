@@ -570,6 +570,8 @@ public static partial class Game
     static int SummonLimit(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> skillStats,
         IReadOnlyDictionary<uint, int> playerStats)
     {
+        if (definition.Family is "VaalAbsolution" or "VaalDomination")
+            return VaalAscendedLimit(skillStats, playerStats, definition.Family == "VaalAbsolution");
         if (!MinionFamilyAllowed(key => GolemStat(playerStats, key), definition.Family)) return 0;
         if (definition.LimitStat == 0) return definition.LimitWithoutStat;
         if (definition.Family == "Phantasm" && GolemStat(playerStats, Stat.NumberOfSupportGhostsIsLimitedTo3) != 0)
@@ -601,6 +603,19 @@ public static partial class Game
         // Clones have no ordinary cap; duration is their lifetime constraint.
         if (value == 0 && definition.Family == "Clone") return 100;
         return SupportedMinionLimit(DarkMonarchLimit(definition.Family, value, playerStats), skillStats);
+    }
+
+    static int VaalAscendedLimit(IReadOnlyDictionary<uint, int> skillStats,
+        IReadOnlyDictionary<uint, int> playerStats, bool absolution)
+    {
+        uint baseStat = absolution ? Stat.BaseMaxNumberOfVaalAbsolutionSentinels : Stat.BaseMaxNumberOfVaalDominatedMonsters;
+        uint finalStat = Stat.Of(absolution ? "max_number_of_vaal_absolution_sentinels" : "max_number_of_vaal_dominated_monsters");
+        uint displayStat = absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance;
+        int basis = GolemStat(skillStats, baseStat);
+        if (basis == 0) basis = GolemStat(skillStats, displayStat);
+        int limit = (int)Math.Clamp((long)basis + GolemStat(playerStats, baseStat) + GolemStat(playerStats, finalStat), 0, 200);
+        return SupportedMinionLimit(ApplyDarkMonarchLimit(limit, key => GolemStat(playerStats, key),
+            absolution ? "VaalAbsolution" : "VaalDomination"), skillStats);
     }
 
     static int SupportedMinionLimit(long limit, IReadOnlyDictionary<uint, int> skillStats) =>
