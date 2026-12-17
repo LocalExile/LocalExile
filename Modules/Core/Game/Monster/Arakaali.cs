@@ -120,9 +120,12 @@ public static class Arakaali
     public static async Task Tick(Player c)
     {
         if (c.Layout.Id != Area || !CurrentGameWork || !c.Connection.PlayerSent || c.Closed || c.LeavingArea || c.Paused) return;
-        var found = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && IsBoss(p.Value.Variety));
-        if (found.Value is null) return;
-        var fight = Fights.GetValue(c.Instance, _ => new(found.Key, found.Value, c));
+        if (!Fights.TryGetValue(c.Instance, out var fight))
+        {
+            var found = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && IsBoss(p.Value.Variety));
+            if (found.Value is null) return;
+            fight = Fights.GetValue(c.Instance, _ => new(found.Key, found.Value, c));
+        }
         await fight.Gate.WaitAsync();
         try { await fight.Bind(c); if (IsMonsterRunner(c)) await fight.Step(c, AreaTime(c)); }
         finally { fight.Gate.Release(); }
@@ -160,7 +163,7 @@ public static class Arakaali
         double hideDeadline = double.NaN;
         (int X, int Y) hideDestination;
         bool hideUsedNative;
-        double nextRelocate, nextEgg, nextWeb, nextSpecial, nextWebCheck;
+        double nextRelocate, nextEgg, nextWeb, nextSpecial, nextWebCheck, nextBasic, nextChaseAt;
         int cornerIndex, castStep;
         bool engaged, stopped, cleaned;
 
@@ -191,11 +194,19 @@ public static class Arakaali
 
         public async Task Bind(Player c)
         {
+            players.RemoveWhere(p => p.Closed || p.LeavingArea || !ReferenceEquals(p.Instance, instance));
             players.Add(c);
             if (markers.Count > 0 && MonsterShown(c, id) && !MonsterAsleep(c, id))
                 await CampaignBossHelpers.BindSceneMarkers(c, markers, "[Arakaali] arena teleport marker");
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+        Player ActionActor(Player runner)
+        {
+            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
+            foreach (var p in Present)
+                if (p.PlayerLife > 0 && !p.Paused) return p;
+            return runner;
+        }
 
         async Task All(Func<Player, byte[]?> message)
         {
@@ -303,7 +314,7 @@ public static class Arakaali
             }
 
             var pos = boss.Walk.Position(now);
-            var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 140, id);
+            var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 240, id);
             if (target is null) return;
             boss.Target = target;
             boss.Aggro = true;
@@ -314,6 +325,8 @@ public static class Arakaali
                 nextEgg = now + 7;
                 nextWeb = now + 5;
                 nextSpecial = now + 1.5;
+                nextBasic = 0;
+                nextChaseAt = 0;
             }
             if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true })
             {
@@ -349,9 +362,11 @@ public static class Arakaali
                     hideDestination = (corner.X, corner.Y);
                     hideUsedNative = true;
                     CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
-                    bool sent = await SendMonsterAction(c, id, boss, boss.ActionGeneration, () =>
+                    var hideActor = ActionActor(c);
+                    ushort hideSeq = boss.NextSequence();
+                    bool sent = await SendMonsterAction(hideActor, id, boss, boss.ActionGeneration, () =>
                         InstanceProtocol.ActionStarted(id, pos.X, pos.Y, corner.X, corner.Y,
-                            Skill(HideEffect), c.NextActionSequence(), 0x0408, targetObjectId: corner.MarkerId),
+                            Skill(HideEffect), hideSeq, hideActor.MonsterOrderFlags, targetObjectId: corner.MarkerId),
                         "[Arakaali] ArakaaliHide");
                     if (!sent)
                     {
@@ -416,74 +431,98 @@ public static class Arakaali
             }
 
             // Primary Phase 1 / Phase 2 combat rotation.
-            if (now < nextSpecial) return;
             int step = castStep++;
-            int chosen;
-            if (!second)
+            int chosen = 0;
+            if (now >= nextSpecial)
             {
-                chosen = dist <= 18 && step % 3 == 0 ? CleaveEffect
-                    : step % 2 == 0 ? (step % 6 == 0 ? TendrilsLeft : step % 6 == 2 ? TendrilsRight : TendrilsCenter)
-                    : MortarEffect;
-            }
-            else
-            {
-                chosen = dist <= 20 && step % 4 == 0 ? ComboEffect
-                    : step % 3 == 0 ? (step % 6 == 0 ? SuperRiptideEffect : RiptideEffect)
-                    : (step % 3 == 1 ? LaserCenter : AreaRng(c).Next(2) == 0 ? LaserLeft : LaserRight);
+                if (!second)
+                {
+                    chosen = dist <= 18 && step % 3 == 0 ? CleaveEffect
+                        : step % 2 == 0 ? (step % 6 == 0 ? TendrilsLeft : step % 6 == 2 ? TendrilsRight : TendrilsCenter)
+                        : MortarEffect;
+                }
+                else
+                {
+                    chosen = dist <= 20 && step % 4 == 0 ? ComboEffect
+                        : step % 3 == 0 ? (step % 6 == 0 ? SuperRiptideEffect : RiptideEffect)
+                        : (step % 3 == 1 ? LaserCenter : AreaRng(c).Next(2) == 0 ? LaserLeft : LaserRight);
+                }
+
+                if (await Cast(c, chosen, aim, now) is { } actionGen)
+                {
+                    var atk = Attack(c, boss.Variety!, boss.Level, chosen);
+                    nextSpecial = now + Math.Max(1.2, atk.Seconds * 0.8);
+                    if (chosen is CleaveEffect or ComboEffect)
+                    {
+                        hits.Add(new(now + atk.Seconds * 0.45, actionGen, chosen, aim, pos, 20, true));
+                    }
+                    else if (chosen is TendrilsCenter or TendrilsLeft or TendrilsRight)
+                    {
+                        for (int pulse = 0; pulse < 3; pulse++)
+                            hits.Add(new(now + 0.55 + pulse * 0.7, actionGen, chosen, aim, pos, 46, true));
+                    }
+                    else if (chosen is LaserCenter or LaserLeft or LaserRight)
+                    {
+                        await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, BeamNovaArt, now + atk.Seconds);
+                        for (int pulse = 0; pulse < 4; pulse++)
+                            hits.Add(new(now + 0.65 + pulse * 0.65, actionGen, chosen, aim, pos, 62, true));
+                    }
+                    else if (chosen is RiptideEffect or SuperRiptideEffect)
+                    {
+                        int waves = chosen == SuperRiptideEffect ? 3 : 1;
+                        for (int w = 0; w < waves; w++)
+                        {
+                            var burst = CampaignBossHelpers.RingSpot(c, aim, w * 2.09, w == 0 ? 0 : 12);
+                            await CampaignBossHelpers.SpawnTimedEffect(c, effects, burst, BeamNovaArt, now + 1.2 + w * 0.55);
+                            hits.Add(new(now + 0.6 + w * 0.55, actionGen, chosen, burst, pos, 18, false));
+                        }
+                    }
+                    else if (chosen == MortarEffect)
+                    {
+                        for (int m = 0; m < 3; m++)
+                        {
+                            var drop = m == 0 ? aim : CampaignBossHelpers.RingSpot(c, aim, m * Math.PI, 11);
+                            await CampaignBossHelpers.SpawnTimedEffect(c, effects, drop, WebBurstArt, now + 1.2);
+                            hits.Add(new(now + 0.75 + m * 0.15, actionGen, chosen, drop, pos, 11, false));
+                        }
+                    }
+                    return;
+                }
             }
 
-            if (await Cast(c, chosen, aim, now) is { } actionGen)
+            // Basic melee/chase between specials so cooldown gaps never leave Arakaali idle.
+            if (dist <= 20 && now >= nextBasic && hits.Count == 0)
             {
-                var atk = Attack(c, boss.Variety!, boss.Level, chosen);
-                nextSpecial = now + Math.Max(1.2, atk.Seconds * 0.8);
-                if (chosen is CleaveEffect or ComboEffect)
+                nextBasic = now + 1.2;
+                int basicEffect = second ? ComboEffect : CleaveEffect;
+                if (await Cast(c, basicEffect, aim, now) is { } basicGen)
                 {
-                    hits.Add(new(now + atk.Seconds * 0.45, actionGen, chosen, aim, pos, 20, true));
+                    var atk = Attack(c, boss.Variety!, boss.Level, basicEffect);
+                    hits.Add(new(now + atk.Seconds * 0.45, basicGen, basicEffect, aim, pos, 20, true));
                 }
-                else if (chosen is TendrilsCenter or TendrilsLeft or TendrilsRight)
-                {
-                    for (int pulse = 0; pulse < 3; pulse++)
-                        hits.Add(new(now + 0.55 + pulse * 0.7, actionGen, chosen, aim, pos, 46, true));
-                }
-                else if (chosen is LaserCenter or LaserLeft or LaserRight)
-                {
-                    await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, BeamNovaArt, now + atk.Seconds);
-                    for (int pulse = 0; pulse < 4; pulse++)
-                        hits.Add(new(now + 0.65 + pulse * 0.65, actionGen, chosen, aim, pos, 62, true));
-                }
-                else if (chosen is RiptideEffect or SuperRiptideEffect)
-                {
-                    int waves = chosen == SuperRiptideEffect ? 3 : 1;
-                    for (int w = 0; w < waves; w++)
-                    {
-                        var burst = CampaignBossHelpers.RingSpot(c, aim, w * 2.09, w == 0 ? 0 : 12);
-                        await CampaignBossHelpers.SpawnTimedEffect(c, effects, burst, BeamNovaArt, now + 1.2 + w * 0.55);
-                        hits.Add(new(now + 0.6 + w * 0.55, actionGen, chosen, burst, pos, 18, false));
-                    }
-                }
-                else if (chosen == MortarEffect)
-                {
-                    for (int m = 0; m < 3; m++)
-                    {
-                        var drop = m == 0 ? aim : CampaignBossHelpers.RingSpot(c, aim, m * Math.PI, 11);
-                        await CampaignBossHelpers.SpawnTimedEffect(c, effects, drop, WebBurstArt, now + 1.2);
-                        hits.Add(new(now + 0.75 + m * 0.15, actionGen, chosen, drop, pos, 11, false));
-                    }
-                }
+                return;
+            }
+            if (now >= nextChaseAt)
+            {
+                nextChaseAt = now + 0.7;
+                if (dist > 14)
+                    await Act6To8Driver.MoveToward(ActionActor(c), id, boss, aim, now, stopRange: 12, requireArrival: true);
             }
         }
 
         async Task<int?> Cast(Player c, int effect, (int X, int Y) aim, double now)
         {
-            var atk = Attack(c, boss.Variety!, boss.Level, effect);
+            var actor = ActionActor(c);
+            var atk = Attack(actor, boss.Variety!, boss.Level, effect);
             var pos = boss.Walk.Position(now);
             boss.Walk.Order(pos.X, pos.Y, now);
             int generation = ++boss.ActionGeneration;
             boss.SwingGeneration = null;
-            boss.BusyUntil = now + Math.Max(0.7, atk.Seconds) + 0.15;
-            bool sent = await SendMonsterAction(c, id, boss, generation, () =>
-                InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), c.NextActionSequence(), 0x0408),
-                $"[Arakaali] {Game.SkillsFor(c).EffectId(effect)}");
+            boss.BusyUntil = now + Math.Max(0.7, atk.Seconds) + 0.15 + actor.LockstepActionTail;
+            ushort seq = boss.NextSequence();
+            bool sent = await SendMonsterAction(actor, id, boss, generation, () =>
+                InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags),
+                $"[Arakaali] {Game.SkillsFor(actor).EffectId(effect)}");
             return sent ? generation : null;
         }
 
@@ -571,6 +610,14 @@ public static class Arakaali
             foreach (var p in webAffected.ToArray())
                 _ = ReleasePlayerDebuff(p, webHolder);
             webAffected.Clear();
+            hits.Clear(); webs.Clear();
+            var retiring = eggs.Select(e => e.Id).Concat(spiders).ToArray();
+            eggs.Clear(); spiders.Clear();
+            if (retiring.Length > 0)
+                CampaignBossHelpers.RetireMonsters(area, instance.World, retiring);
+            foreach (var fx in effects)
+                area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
+            effects.Clear();
         }
     }
 }

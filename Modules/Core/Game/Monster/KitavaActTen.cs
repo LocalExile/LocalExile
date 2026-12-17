@@ -162,6 +162,13 @@ static partial class KitavaActTen
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
         bool Awake(Player p) => MonsterShown(p, id) && !MonsterAsleep(p, id);
+        Player Actor(Player c)
+        {
+            if (c.PlayerLife > 0 && !c.Paused && !c.Closed && !c.LeavingArea) return c;
+            foreach (var p in Present)
+                if (p.PlayerLife > 0 && !p.Paused) return p;
+            return c;
+        }
         public async Task Bind(Player c)
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea);
@@ -184,7 +191,8 @@ static partial class KitavaActTen
         Task All(uint target, byte[] bytes, bool actor = false) => All(target, new[] { bytes }, actor);
         async Task All(uint target, byte[][] records, bool actor = false)
         {
-            if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
+            var candidates = Present.Where(p => !actor || Awake(p)).ToArray();
+            if ((candidates.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? candidates.FirstOrDefault()) is { } p)
             {
                 await SendWorldRecords(p, target, () => records.Select(r => r.ToArray()).ToArray(), null,
                     still: () => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
@@ -192,14 +200,21 @@ static partial class KitavaActTen
         }
         async Task AllRemoval(uint target)
         {
-            if (Present.FirstOrDefault() is { } p)
+            if ((Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? Present.FirstOrDefault()) is { } p)
                 await SendWorldRemoval(p, target);
         }
         async Task Basic(Player c, uint actor, ushort action, double now, double seconds, uint? target = null)
         {
-            if (c.Area.Monsters.TryGetValue(actor, out var m)) { m.ActionGeneration++; m.SwingGeneration = null; m.BusyUntil = now + seconds; }
+            if (actor == 0) return;
+            var user = Actor(c);
+            ushort seq = 0;
+            if (c.Area.Monsters.TryGetValue(actor, out var m))
+            {
+                m.ActionGeneration++; m.SwingGeneration = null; m.BusyUntil = now + seconds;
+                seq = m.NextSequence();
+            }
             var from = actor == id ? (anchor.X, anchor.Y) : actor == sinId ? sinAt : innocenceAt;
-            await All(actor, [InstanceProtocol.ActionStarted(actor, from.Item1, from.Item2, anchor.X, anchor.Y, action, c.NextActionSequence(), 0x0408, targetObjectId: target), InstanceProtocol.ActionEnded(actor)], true);
+            await All(actor, [InstanceProtocol.ActionStarted(actor, from.Item1, from.Item2, anchor.X, anchor.Y, action, seq, user.MonsterOrderFlags, targetObjectId: target), InstanceProtocol.ActionEnded(actor)], true);
         }
         async Task Bar(bool shown)
         {
@@ -221,10 +236,19 @@ static partial class KitavaActTen
         }
         async Task<uint> Ally(Player c, string type, (int X, int Y) at)
         {
-            var v = Monsters.Find(type) ?? throw new InvalidOperationException("Missing Kitava ally");
+            var v = Monsters.Find(type);
+            if (v is not { Supported: true })
+            {
+                Console.WriteLine($"[Kitava A10] missing Kitava ally {type}");
+                return 0;
+            }
             uint obj = await SpawnMonster(c, v, body.Level, MonsterRarity.Unique,
                 at.X, at.Y, friendly: true, rotation: anchor.Angle, scripted: true, instanceOwned: true);
-            if (obj == 0) throw new InvalidOperationException("Unsupported Kitava ally");
+            if (obj == 0)
+            {
+                Console.WriteLine($"[Kitava A10] could not create Kitava ally {type}");
+                return 0;
+            }
             var m = c.Area.Monsters[obj]; m.SummonerId = id; m.EntranceGrace = true;
             return obj;
         }
@@ -234,8 +258,9 @@ static partial class KitavaActTen
             if (innocenceId == 0) innocenceId = await Ally(c, Innocence, innocenceAt);
             foreach (uint obj in new[] { sinId, innocenceId })
             {
+                if (obj == 0 || !c.Area.Monsters.TryGetValue(obj, out var m)) continue;
                 KeepAllyVisible(c, obj);
-                var m = c.Area.Monsters[obj]; int index = m.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
+                int index = m.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
                 if (index >= 0) await All(obj, InstanceEntities.TransitionableUpdate(obj, (byte)index, 2));
                 await Basic(c, obj, 16641, now, 4.833, id);
             }
@@ -262,8 +287,8 @@ static partial class KitavaActTen
                 }
                 return;
             }
-            var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p) && Distance(p.Walk.Position(now), heartAt) < 170);
-            if (target is null) return;
+            var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p)
+                && Distance(p.Walk.Position(now), heartAt) < 260);
             if (!initialized)
             {
                 initialized = true;
@@ -293,27 +318,40 @@ static partial class KitavaActTen
             if (stage == 2)
             {
                 if (body.LifePhases!.Begin(body.Life, body.MaxLife)) { await Expose(c, now); return; }
+                if (target is null) return;
                 await Combat(target, now); return;
             }
             if (stage == 3 && now >= deadline)
             {
                 if (heart is null)
                 {
-                    heartId = await SpawnMonster(c, Monsters.Find(Heart)!, body.Level,
-                        MonsterRarity.Unique, heartAt.X, heartAt.Y, rotation: anchor.Angle, scripted: true);
-                    if (heartId == 0) throw new InvalidOperationException("Unsupported final Kitava heart");
-                    heart = c.Area.Monsters[heartId]; heart.SummonerId = id; heart.LifePhases ??= Phases(heart.Variety!);
+                    var heartVariety = Monsters.Find(Heart);
+                    if (heartVariety is not { Supported: true } || heartVariety.Id != Heart)
+                    {
+                        Console.WriteLine("[Kitava A10] missing final Kitava heart variety; retrying");
+                        deadline = now + 2; return;
+                    }
+                    heartId = await SpawnMonster(c, heartVariety, body.Level,
+                        MonsterRarity.Unique, heartAt.X, heartAt.Y, rotation: anchor.Angle, scripted: true,
+                        owned: (_, m) => { m.Aggro = true; });
+                    if (heartId == 0 || !c.Area.Monsters.TryGetValue(heartId, out heart))
+                    {
+                        Console.WriteLine("[Kitava A10] final Kitava heart spawn failed; retrying");
+                        heartId = 0; heart = null; deadline = now + 2; return;
+                    }
+                    heart.SummonerId = id; heart.LifePhases ??= Phases(heart.Variety!);
                     for (int i = 0; i < Round; i++) { heart.Life = (uint)((ulong)heart.MaxLife * (uint)heart.LifePhases!.NextPercent / 100); heart.LifePhases.Begin(heart.Life, heart.MaxLife); heart.LifePhases.Finish(); }
                 }
                 heart.EntranceGrace = false; stage = 4; nextWave = now; guardAt = now; guardStep = 0;
                 SyncInvulnerability(c);
                 while (c.Instance.HasState(Flag($"Guard-{Round}-{guardStep}"))) guardStep++;
-                await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 16641, c.NextActionSequence(), 0x0408), InstanceProtocol.ActionEnded(heartId)]);
+                await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 16641, heart.NextSequence(), Actor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                 Console.WriteLine($"[Kitava A10] heart interval {Round + 1}");
             }
             if (stage == 4)
             {
-                if (heart!.LifePhases!.Begin(heart.Life, heart.MaxLife))
+                if (heart is null) return;
+                if (heart.LifePhases!.Begin(heart.Life, heart.MaxLife))
                 {
                     heart.EntranceGrace = true; await RetireGuards(c); CancelCombat();
                     if (Round == 2)
@@ -327,7 +365,7 @@ static partial class KitavaActTen
                     stage = 5; deadline = now + 6;
                     SyncInvulnerability(c);
                     // The heart sinks back (its Emerge2, kitavafinalheart.ot; Act 5 does the same) before it is removed.
-                    await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, c.NextActionSequence(), 0x0408), InstanceProtocol.ActionEnded(heartId)]);
+                    await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, heart.NextSequence(), Actor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                     Console.WriteLine($"[Kitava A10] heart interval {Round + 1} ends; the heart sinks back");
                     await Basic(c, id, 5831, now, 6);
                     return;
@@ -414,13 +452,19 @@ static partial class KitavaActTen
         }
         async Task Guard(Player c, string type, int ordinal, MonsterRarity rarity)
         {
-            var v = Monsters.Find(type); if (v is not { Supported: true } || v.Id != type) throw new InvalidOperationException($"Unsupported Kitava guard {type}");
+            var v = Monsters.Find(type);
+            if (v is not { Supported: true } || v.Id != type)
+            {
+                Console.WriteLine($"[Kitava A10] unsupported Kitava guard {type}");
+                return;
+            }
             double a = ordinal * 2.1;
             var at = c.Layout.Near((heartAt.X + (int)(Math.Cos(a) * 23), heartAt.Y + (int)(Math.Sin(a) * 23)));
-            await SpawnMonster(c, v, body.Level, rarity, at.X, at.Y,
+            uint spawned = await SpawnMonster(c, v, body.Level, rarity, at.X, at.Y,
                 instanceOwned: true,
                 owned: (obj, m) => { m.SummonerId = id; m.NoRewards = true; m.Aggro = true; guards.Add(obj); },
                 ownedCurrent: () => !stopped);
+            if (spawned == 0) Console.WriteLine($"[Kitava A10] failed to spawn guard {type}");
         }
         async Task Wave(Player c, double now)
         {

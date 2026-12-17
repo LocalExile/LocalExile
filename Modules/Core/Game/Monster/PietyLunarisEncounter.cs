@@ -159,9 +159,6 @@ public static class PietyLunarisEncounter
             }
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null) return;
-
             if (!initialized)
             {
                 initialized = true;
@@ -179,6 +176,8 @@ public static class PietyLunarisEncounter
                     slot.RespawnAt = now + 15;
                 }
             }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
 
             if (form == Form.Normal)
             {
@@ -217,6 +216,7 @@ public static class PietyLunarisEncounter
                 else
                 {
                     nextFormActionAt = now + 2.6;
+                    if (target is null) return;
                     var aim = target.Walk.Position(now);
                     var atk = ElementalSpellAttack(boss, DamageType.Cold, 1.10, radius: 12);
                     foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))

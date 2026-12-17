@@ -213,13 +213,6 @@ public static class DaressoKaomEncounters
             uint bossId = entry.Key;
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
-            if (target is null)
-            {
-                ResetGroundExposures(runner);
-                return;
-            }
-
             if (!initialized)
             {
                 initialized = true;
@@ -234,20 +227,6 @@ public static class DaressoKaomEncounters
             {
                 wavesTriggered++;
                 await SpawnKaomWave(runner, bossId, boss, pos);
-            }
-
-            if (now >= nextEruptionAt)
-            {
-                nextEruptionAt = now + 10;
-                var rng = AreaRng(runner);
-                var vSpot = volcanoes[rng.Next(volcanoes.Count)];
-                await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
-                var aim = target.Walk.Position(now);
-                for (int i = 0; i < 3; i++)
-                {
-                    var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
-                    impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
-                }
             }
 
             var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
@@ -281,6 +260,27 @@ public static class DaressoKaomEncounters
             else
             {
                 ResetGroundExposures(runner);
+            }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
+            if (target is null)
+            {
+                ResetGroundExposures(runner);
+                return;
+            }
+
+            if (now >= nextEruptionAt)
+            {
+                nextEruptionAt = now + 10;
+                var rng = AreaRng(runner);
+                var vSpot = volcanoes[rng.Next(volcanoes.Count)];
+                await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
+                var aim = target.Walk.Position(now);
+                for (int i = 0; i < 3; i++)
+                {
+                    var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
+                    impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
+                }
             }
         }
 
@@ -687,22 +687,6 @@ public static class DaressoKaomEncounters
         {
             var pos = boss.Walk.Position(now);
             daressoLastPos = pos;
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null)
-            {
-                await SetDaressoLocked(runner, false);
-                ResetGroundExposures(runner);
-                return;
-            }
-
-            if (!daressoInitialized)
-            {
-                daressoInitialized = true;
-                nextVortexAt = now + 5;
-                nextReaveAt = now + 9;
-                Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
-            }
-            await SetDaressoLocked(runner, true);
 
             if (enrageEndsAt > 0 && now >= enrageEndsAt)
             {
@@ -732,6 +716,23 @@ public static class DaressoKaomEncounters
                 }
                 Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
             }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
+            if (target is null)
+            {
+                await SetDaressoLocked(runner, false);
+                ResetGroundExposures(runner);
+                return;
+            }
+
+            if (!daressoInitialized)
+            {
+                daressoInitialized = true;
+                nextVortexAt = now + 5;
+                nextReaveAt = now + 9;
+                Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
+            }
+            await SetDaressoLocked(runner, true);
 
             if (now >= nextVortexAt)
             {
