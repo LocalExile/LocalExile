@@ -45,7 +45,7 @@ public sealed partial class DeepwaterModule
     {
         var modPlayer = PlayerOf(player);
         // Dredge left by a run that ended another way (a crash, a relog): gone, unless this is that run, still going.
-        if (RunOf(player) is not { Phase: not DeepwaterRun.RunPhase.Ended } && DeepwaterDredge.Ids(player).Count > 0)
+        if (RunOf(player) is not { Phase: not DeepwaterRun.RunPhase.Ended })
             await DeepwaterDredge.Remove(module, player, live: true, "found at the next entry");
         if (!DeepwaterGrid.IsEncounter(modPlayer.AreaId))
         {

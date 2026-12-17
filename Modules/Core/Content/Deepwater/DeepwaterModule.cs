@@ -162,7 +162,6 @@ public sealed partial class DeepwaterModule : IModule
             _hubOwners.Clear();
             _light.Clear();
             DeepwaterBuffs.ClearCache();
-            DeepwaterDredge.ClearCache();
             DeepwaterLanterns.ClearCache();
             DeepwaterClientCalls.Log = static _ => { };
         }));
@@ -328,22 +327,25 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterVelka.Tick(module, player, run);
             await DeepwaterSpawners.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
-            await DeepwaterDredge.Tick(module, player);
         }));
-        // Dredge: a pickup from the ground during a run, or in a failed run's dead instance, is noted (never for quest items,
-        // upgrade pieces, Cursed Ducats, or Fairgraves'/Velka's Allflame); the Game module picks it up. What is noted after
-        // a failure goes at the next entry elsewhere (StartRun). The first chart picked up sets DeepwaterChartFound
-        // (QuestFlags 3560, the tracker's "found a Chart"; G: the trigger is unsourced).
-        GameEvents.GroundItemUse.Add(id, async (player, groundId, ground, _, _) =>
+        // Flag loot before inventory insertion so it cannot merge into a secured stack.
+        // Loot picked up after failure is removed at the next entry elsewhere (StartRun).
+        GameEvents.GroundItemUse.Add(id, async (player, groundId, ground, use, requestedAt) =>
         {
             var catalog = ItemsFor(player);
             bool questPickup = DeepwaterVelka.IsQuestDrop(catalog, ground.Item)
                 || DeepwaterUpgrades.IsUpgradePiece(ground.Item)
                 || DeepwaterCursedDucats.IsCursedDucat(ground.Item)
                 || ground.Item.TypeHash == DeepwaterFairgraves.AllflameItemHash;
-            if (!questPickup && RunOf(player) is { } run && (run.Phase != DeepwaterRun.RunPhase.Ended || run.Failed))
-                DeepwaterDredge.Noted(player, groundId, ground);
-            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId, ground.Item.TypeHash);
+            if (questPickup)
+                DeepwaterProgression.NoteQuestPickup(player, groundId, ground.Item.TypeHash);
+            else if (RunOf(player) is { } run && (run.Phase != DeepwaterRun.RunPhase.Ended || run.Failed)
+                && !IsGold(ground))
+            {
+                await PickUpGroundItem(player, groundId, ground, use, requestedAt,
+                    allowAutoEquip: false, pickupHeaderFlags: DeepwaterDredge.DredgeFlags);
+                return true;
+            }
             if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(catalog, ground.Item))
             {
                 await SetQuestFlags(player, [DeepwaterCharts.ChartFound]);
@@ -388,7 +390,7 @@ public sealed partial class DeepwaterModule : IModule
         // Inventory 113 takes only Dredge items, through an open capsule window; a Dredge item goes nowhere else but the
         // main and expanded inventories (the client's own gate).
         GameEvents.InventoryRefusal.Add(id, (player, row, item) => row == DeepwaterExtraction.CapsuleRow
-            ? DeepwaterExtraction.CapsuleRefusal(player, RunOf(player), row, item) : DeepwaterExtraction.DredgeRefusal(player, row, item));
+            ? DeepwaterExtraction.CapsuleRefusal(player, RunOf(player), row, item) : DeepwaterExtraction.DredgeRefusal(row, item));
         GameEvents.InventoryPick.Add(id, (player, pick) => DeepwaterExtraction.PickCapsule(player, RunOf(player), pick));
         GameEvents.InventoryPlace.Add(id, (player, place) => DeepwaterExtraction.PlaceCapsule(player, RunOf(player), place));
         GameEvents.InventoryItemAction.Add(id, (player, action) => DeepwaterExtraction.PlaceOnCapsuleItem(player, RunOf(player), action));

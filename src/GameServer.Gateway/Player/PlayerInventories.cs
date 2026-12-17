@@ -296,7 +296,7 @@ public sealed partial class PlayerInventories
 
     // A completed stack inherits the pieces' mark. Treat their mark alone as stackable data
     // so a new drop can grow another stolen stack but cannot contaminate an ordinary one.
-    static Item Combine(Item pieces, Func<Item> full) => full().WithStolen(pieces.Stolen);
+    static Item Combine(Item pieces, Func<Item> full) => full().WithStolen(pieces.Stolen) with { HeaderFlags = (ushort)((pieces.HeaderFlags & 6) == 6 ? 6 : 0) };
 
     static bool Stackable(Item item) => item.MercenaryContract is null && !HasSocketedGem(item)
         && (item.ContentData is not { Count: > 0 } data || data.Count == 1 && item.Stolen);
@@ -308,6 +308,7 @@ public sealed partial class PlayerInventories
         && Stackable(target)
         && Stackable(incoming)
         && target.Stolen == incoming.Stolen
+        && target.HeaderFlags == incoming.HeaderFlags
         && CanMergeNotes(target.Note, incoming.Note);
 
     /// <summary>Preserves an existing note when merging an unmarked stack with a noted one.</summary>
@@ -369,7 +370,7 @@ public sealed partial class PlayerInventories
                 && shapeOf(held.Item) is { MaxStack: > 1 } shape
                 && Stackable(held.Item) && Stackable(under.Item)
                 && under.Item.StackSize < shape.MaxStack
-                && CanMergeNotes(under.Item.Note, held.Item.Note) ? null : under;
+                && CanMergeStacks(under.Item, held.Item) ? null : under;
         }
     }
 
@@ -449,7 +450,7 @@ public sealed partial class PlayerInventories
                 && mergeTarget.Item.Stolen == held.Item.Stolen
                 && Stackable(held.Item) && Stackable(mergeTarget.Item)
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack
-                && CanMergeNotes(mergeTarget.Item.Note, held.Item.Note);
+                && CanMergeStacks(mergeTarget.Item, held.Item);
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
             { why = "locked mercenary gear cannot be removed"; return null; }
@@ -1653,6 +1654,9 @@ public sealed partial class PlayerInventories
     /// <summary>Whether an item currently holds any socketed gem, jewel, or Delve fossil (making it unstackable).</summary>
     internal static bool HasSocketedGem(Item item) => item.Sockets.Any(s => s.Gem is not null);
 
+    static bool CanMergeStacks(Item target, Item incoming) =>
+        target.HeaderFlags == incoming.HeaderFlags && CanMergeNotes(target.Note, incoming.Note);
+
     /// <summary>Whether two stacks' notes are compatible for merging: either side may be unmarked, or both carry the same note.</summary>
     internal static bool CanMergeNotes(string? targetNote, string? incomingNote) =>
         string.IsNullOrEmpty(targetNote) || string.IsNullOrEmpty(incomingNote)
@@ -1675,7 +1679,7 @@ public sealed partial class PlayerInventories
         var gone = new List<uint>();
         if (max > 1 && Stackable(item))
             foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == item.TypeHash && Stackable(i.Item)
-                         && i.Item.Stolen == item.Stolen && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
+                         && i.Item.Stolen == item.Stolen && i.Item.StackSize < max && CanMergeStacks(i.Item, item))
                          .OrderBy(i => string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
                          .ThenByDescending(i => i.Item.StackSize).ToList())
             {

@@ -163,8 +163,6 @@ public static class DeepwaterCrafting
         if (row != InputRow) return null;
         if (ItemsOf(player).Items(OutputRow).Count > 0 || player.Character.HasQuestFlag(CraftInProgress))
             return "claim a Ghostly Copy from the display cases before crafting again";
-        if (DeepwaterDredge.Unmarked(player, item))
-            return "contraband items cannot be Allflame crafted";
         return InputItemRefusal(ItemsFor(player), item);
     }
 
