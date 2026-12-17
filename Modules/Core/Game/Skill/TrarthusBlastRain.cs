@@ -209,8 +209,8 @@ public static partial class Game
         var shot = (ProjectileOffense)use.Payload!;
         var caster = shot.ActualCaster ?? playerStats;
         double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            caster.GetValueOrDefault, own.GetValueOrDefault);
-        var burn = BowRainBurnDamage(shot, own, caster, seconds, trap, mine,
+            caster.GetValueOrDefault, own.GetValueOrDefault, BowDurationKind(player, effect));
+        var burn = BowRainBurnDamage(player, shot, own, caster, seconds, trap, mine,
             mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
         int radius = SkillRadius(player, own, spell: false, effect);
         int waveRadius = SkillSecondaryRadius(player, own, spell: false, effect);
