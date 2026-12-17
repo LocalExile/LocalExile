@@ -90,17 +90,18 @@ mirrored items `cannot be altered in any way except through the use of currency 
 items, such as Reflective Oil`.
 
 The [Equipment](https://www.poewiki.net/wiki/Equipment) page defines equipment as weapons, off-hands, armour and
-jewellery. Flasks and trinkets are equippable but are not "equipped items"; jewels are socketables, not equipment.
-The game data agrees: `ItemClasses.__col21` (unnamed in the dat schema) is true for the equipment classes (weapons,
-armour, jewellery and quivers) and false for flasks, jewels, maps and currency. `ItemCatalog.BaseType.CanBeMirrored`
-reads that column.
+jewellery, which matches `ItemClasses.__col21` (`ItemCatalog.BaseType.CanBeMirrored`). The 3.29.3c client validator
+for `CurrencyItems.Action = "duplicate"` (`0x140030480` → vtable `0x1434677d0` → `0x141f88650` → `0x1421f3080`, after
+the shared currency gate `0x141f84a30`) does not gate on `__col21`: it checks `ItemClasses.__col28 != 0`,
+`!Unmodifiable`, `!Corrupted`, a `Mods` component, `!Mirrored`, `Identified`, `Rarity < Unique` and excludes only
+`HideoutDoodad` (39), `UniqueShard` (54), `GiftBox` (86) and non-domain-25 `MetamorphosisDNA` (60). Jewels (regular,
+cluster and abyss) pass the client validator and are valid Mirror targets.
 
-The beta engine has no Mirror method; it only carries a mirrored item flag. The wiki is therefore the rule source
-for the target class and the uniqueness check.
+The beta engine has no Mirror method; it only carries a mirrored item flag.
 
-Local rule (`ItemRolls.Mirror`): the item must be non-unique, not corrupted, not already mirrored, have a supported
-base with `Mods`, not be `Unmodifiable`, and its class must have `CanBeMirrored` or be a flask or tier 1–16 map.
-Flask/map admission is a LocalExile extension to the equipment rule above. The copy keeps the item's properties,
+Local rule (`ItemRolls.Mirror`): the item must be identified, non-unique, not corrupted, not already mirrored, have no
+skin transfer, have a supported base with `Mods`, not be `Unmodifiable`, and its class must have `CanBeMirrored`, be
+`Jewel` or `AbyssJewel`, a flask, an Expedition Logbook, or a tier 1–16 map. The copy keeps the item's properties,
 including socket colours and links, and sets `Item.Mirrored`. Socketed items stay in the original.
 `Game.UseItemOn` puts the copy on the cursor and spends one Mirror.
 A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil, Split and Sanctified items
