@@ -315,6 +315,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartAstralDaemons);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));

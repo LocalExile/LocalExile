@@ -48,6 +48,16 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
+    /// <summary>On area start or a module reload (AreaStarted), restarts the loops of the living Astral-touched bosses already in
+    /// the area: RuleTables.Empty drops both the loop set and the parked bosses when the module unloads.</summary>
+    internal static void RestartAstralDaemons(GameArea area, Player player)
+    {
+        foreach (var (id, monster) in area.Monsters.ToArray())
+            if (!monster.Dead && monster.Life > 0 && IsAstralTouched(monster.Mods)) ShowAstralTouched(player, id, monster.Mods);
+        foreach (var (id, monster) in area.DormantMonsters)
+            if (IsAstralTouched(monster.Mods)) ShowAstralTouched(player, id, monster.Mods);
+    }
+
     static async Task AstralDaemonLoop(Player player, uint id, HashSet<uint> set)
     {
         var instance = player.Instance;
