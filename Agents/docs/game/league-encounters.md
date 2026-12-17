@@ -452,6 +452,13 @@ cells from that cell in any direction (GeometryTrigger 160), not on the line to 
 hits at .1, .25, .4, .5, .6, .7, .8 and .9 s in a rectangle of 60 by 15 cells. Whether one target takes all eight hits
 is not known.
 
+Crushing Terror (Mods row 22731, the light is visual 1314) was in none of the five areas; the server has it in one encounter
+of five, there with Banishing Flame's share. `AfflictionSkillDaemonSlamma` has the same four kinds of skill as the daemon
+of Banishing Flame, so the server gives it the same use and beam; its spot is 5 to 10 cells from the target
+(GeometryTrigger 165). `AfflictionSkillDaemonMonsterSlamma_` casts its second skill (`EASAfflictionSlamma`, 2170 ms as long
+as the clip `groundslam_01`, with the cast speed) and at the clip's contact (1.404 s, 4 cells ahead) a 0x1ce of the first
+goes out, `AfflictionDaemonSlam`: a circle of 20 cells (GeometryAttack 432).
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

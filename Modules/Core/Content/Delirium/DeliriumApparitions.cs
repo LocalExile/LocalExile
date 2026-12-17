@@ -22,9 +22,10 @@ static class DeliriumApparitions
 {
     /// <summary>One such modifier. <paramref name="Effects"/> are the daemon's skills in the order of their ids: the beam is
     /// the second, <paramref name="Use"/> the one it uses on the target, with the cooldown. With <paramref name="Clip"/>
-    /// an action of the first skill, set off by the daemon's clip, goes out before the beam.</summary>
+    /// an action of the first skill, set off by the daemon's clip, goes out before the beam. <paramref name="Skills"/> are the
+    /// apparition's, <paramref name="Cast"/> the one it casts.</summary>
     internal sealed record Kind(string Name, string Daemon, string[] Effects, int Use, InstanceProtocol.ActionAnimationEvent? Clip,
-        string Apparition, string Cast, Func<Player, (int X, int Y), (int X, int Y), (int X, int Y)> Spot,
+        string Apparition, string[] Skills, int Cast, Func<Player, (int X, int Y), (int X, int Y), (int X, int Y)> Spot,
         Func<Player, DeliriumDeathDaemon, Player, SpawnedMonster, Run, Task> Work);
 
     /// <summary>The module generation that a use belongs to: with its end the work in flight stops.</summary>
@@ -133,7 +134,7 @@ static class DeliriumApparitions
             sequence: daemon.Monster.NextSequence(), triggered: true), $"0x01ce {kind.Name} beam 0x{daemon.Id:x} at ({spot.X}, {spot.Y})");
 
         if (!await Follow(start + LandAfter) || daemon.Viewer(player) is not { } landing) return;
-        await DeliriumDeathDaemon.Leave(landing, state, monster.Level, id, spot, kind.Apparition, [kind.Cast], Frame,
+        await DeliriumDeathDaemon.Leave(landing, state, monster.Level, id, spot, kind.Apparition, kind.Skills, Frame,
             apparition => Guarded(run, () => kind.Work(player, apparition, target, monster, run)), active: run.Current);
         await Follow(start + LandAfter + 1);   // the beam's end is not cut
 
@@ -161,12 +162,29 @@ static class DeliriumApparitions
         if (!StagedAttack.Eligible(target, apparition.Instance) && Target(first, apparition.Instance, apparition.At, start) is { } other) target = other;
         if (!StagedAttack.Eligible(target, apparition.Instance)) return null;
         var aim = target.Walk.Position(start);
-        int effect = SkillsFor(first).EffectRow(kind.Cast);
+        int effect = SkillsFor(first).EffectRow(kind.Skills[kind.Cast]);
+        ushort skill = (ushort)(FirstSkill + kind.Cast);
         if (effect < 0) return null;
-        var attack = BossKits.TriggeredHit(first, apparition.Monster, variety, effect, FirstSkill);
-        await SendWorldRecord(first, apparition.Id, InstanceProtocol.ActionStartedNow(apparition.Id, apparition.At.X, apparition.At.Y, aim.X, aim.Y, FirstSkill,
+        var attack = BossKits.TriggeredHit(first, apparition.Monster, variety, effect, skill);
+        await SendWorldRecord(first, apparition.Id, InstanceProtocol.ActionStartedNow(apparition.Id, apparition.At.X, apparition.At.Y, aim.X, aim.Y, skill,
             apparition.Monster.NextSequence(), first.MonsterOrderFlags, target.Id), $"0x01ab {kind.Name} apparition 0x{apparition.Id:x}");
         return (attack, effect, start, aim);
+    }
+
+    /// <summary>A free cell at a random distance in a ring around the target, in any direction.</summary>
+    public static (int X, int Y) Ring(Player player, (int X, int Y) aim, int min, int max)
+    {
+        const int Tries = 16;
+        var random = AreaRng(player);
+        var spot = aim;
+        // RingSpot moves a blocked place to the nearest free cell, which can lie far out of the ring: then another one is drawn.
+        for (int i = 0; i < Tries; i++)
+        {
+            spot = CampaignBossHelpers.RingSpot(player, aim, random.NextDouble() * Math.Tau, min + random.NextDouble() * (max - min));
+            double far = Dist(spot, aim);
+            if (far >= min - 1 && far <= max + 1) break;
+        }
+        return spot;
     }
 
     /// <summary>When its work is done the apparition dies, lies there for a moment and is removed.</summary>

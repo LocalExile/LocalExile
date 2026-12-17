@@ -26,7 +26,7 @@ static class DeliriumPackTeleport
 
     public static readonly DeliriumApparitions.Kind Kind = new("Spatial Distortion", "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonPackTeleport",
         ["AfflictionBeamMonsterGTPackTeleport", "AfflictionBeamMonsterTBPackTeleport"], 0, null,
-        "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonMonsterPackTeleport__", "AfflictionPackTeleport", Spot, Teleport);
+        "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonMonsterPackTeleport__", ["AfflictionPackTeleport"], 0, Spot, Teleport);
 
     static readonly IReadOnlyDictionary<uint, int> CorpseProtection = new Dictionary<uint, int> { [Stat.CorpseCannotBeDestroyed] = 1 };
 

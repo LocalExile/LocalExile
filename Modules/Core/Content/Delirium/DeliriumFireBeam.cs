@@ -15,27 +15,14 @@ namespace GameServer.Modules.Delirium;
 /// </summary>
 static class DeliriumFireBeam
 {
-    const int SpotMin = 20, SpotMax = 25, SpotTries = 16;
+    const int SpotMin = 20, SpotMax = 25;
     const double Contact = 1.8292 / 3, Ahead = 7, Length = 60, Width = 15;
     static readonly double[] Hits = [.1, .25, .4, .5, .6, .7, .8, .9];   // seconds after the contact
 
     public static readonly DeliriumApparitions.Kind Kind = new("Banishing Flame", "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonFireSnap",
         ["AfflictionBeamMonsterGTFire", "AfflictionBeamMonsterTBFire", "AfflictionBeamMonsterSSM2", "EmptyActionSpellAfflictionSkillDaemonFire"], 3,
-        new(2, .95f, 0x9b8d, 0, 0, 0), "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonMonsterFireSnap_", "AfflictionFireDemonBeam", Spot, Burn);
-
-    static (int X, int Y) Spot(Player player, (int X, int Y) from, (int X, int Y) aim)
-    {
-        var random = AreaRng(player);
-        var spot = aim;
-        // RingSpot moves a blocked place to the nearest free cell, which can lie far out of the ring: then another one is drawn.
-        for (int i = 0; i < SpotTries; i++)
-        {
-            spot = CampaignBossHelpers.RingSpot(player, aim, random.NextDouble() * Math.Tau, SpotMin + random.NextDouble() * (SpotMax - SpotMin));
-            double dx = spot.X - aim.X, dy = spot.Y - aim.Y;
-            if (Math.Sqrt(dx * dx + dy * dy) is >= SpotMin - 1 and <= SpotMax + 1) break;
-        }
-        return spot;
-    }
+        new(2, .95f, 0x9b8d, 0, 0, 0), "Metadata/Monsters/LeagueAffliction/AfflictionSkillDaemonMonsterFireSnap_", ["AfflictionFireDemonBeam"], 0,
+        (player, _, aim) => DeliriumApparitions.Ring(player, aim, SpotMin, SpotMax), Burn);
 
     static async Task Burn(Player player, DeliriumDeathDaemon apparition, Player target, SpawnedMonster carrier, DeliriumApparitions.Run run)
     {
