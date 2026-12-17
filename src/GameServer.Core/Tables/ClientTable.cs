@@ -559,7 +559,7 @@ public readonly struct ClientRow(ClientTable table, int index)
         {
             if (ClientTable.ValidateArtList(Table.Name, c.Name) && c.Name != "Variants")
                 return Parse<double>(c, "a list of art integers", (ref Utf8JsonReader r) =>
-                    r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && (id >= 0 || c.Name == "__col7") ? id : throw new FormatException());
+                    r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && (id >= 0 || c.Name == "__col7") ? id : throw new FormatException(), validate: true);
             return Parse(c, "a list of numbers", static (ref Utf8JsonReader r) =>
                 r.TokenType != JsonTokenType.Number ? throw new FormatException() : r.GetDouble());
         }
@@ -579,7 +579,7 @@ public readonly struct ClientRow(ClientTable table, int index)
     {
         if (List(column) is not { } c) return [];
         if (c.ItemKind == ClientTable.Items.Json) return Parse(c, "a list of strings", static (ref Utf8JsonReader r) =>
-            r.TokenType != JsonTokenType.String ? throw new FormatException() : r.GetString()!);
+            r.TokenType != JsonTokenType.String ? throw new FormatException() : r.GetString()!, validate: ClientTable.ValidateArtList(Table.Name, c.Name));
         var (from, to) = Slice(c);
         return c.ItemKind switch
         {
@@ -601,14 +601,13 @@ public readonly struct ClientRow(ClientTable table, int index)
     delegate T Item<T>(ref Utf8JsonReader reader);
 
     // A list column whose items are of more than one kind keeps its text: parsed on every read.
-    T[] Parse<T>(ClientTable.Column c, string wanted, Item<T> item)
+    T[] Parse<T>(ClientTable.Column c, string wanted, Item<T> item, bool validate = false)
     {
         var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(c.Texts![Index]!));
         var values = new List<T>();
         try
         {
             reader.Read();
-            bool validate = ClientTable.ValidateArtList(Table.Name, c.Name);
             if (validate && reader.TokenType != JsonTokenType.StartArray) throw Mismatch(c.Name, wanted);
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray) values.Add(item(ref reader));
             if (validate && (reader.TokenType != JsonTokenType.EndArray || reader.Read())) throw Mismatch(c.Name, wanted);

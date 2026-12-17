@@ -1102,17 +1102,20 @@ public sealed class SkillCatalog
 
     /// <summary>Common range of the effect's named variants, including lite art (Firestorm: 41 rather than 42).
     /// Rows driven by other stats or without variant names supply no bound.</summary>
-    public int? ArtVariantCount(int effectRow) => ArtVariantLimit(effectRow) is > 0 and var count ? count : null;
+    public int? ArtVariantCount(int effectRow) => ArtVariantLimit(effectRow).Count;
 
-    // Zero means a matching range failed to decode. Null means no named range applies.
-    internal int? ArtVariantLimit(int effectRow)
+    // A damaged row blocks offsets but cannot erase a sibling's bound on the authored base.
+    internal (int? Count, bool Failed) ArtVariantLimit(int effectRow)
     {
         int? count = null;
+        bool failed = false;
         void Include(List<int> matches)
         {
             foreach (int row in matches)
             {
-                if (_skillArt.VariantCounts[row] is int length && (count is null || length < count))
+                if (_skillArt.VariantCounts[row] is not int length) continue;
+                if (length == 0) failed = true;
+                else if (count is null || length < count)
                     count = length;
             }
         }
@@ -1121,7 +1124,7 @@ public sealed class SkillCatalog
         if (_activeSkillOfEffect.TryGetValue(effectRow, out int active) && active >= 0
             && _skillArt.ByActive.TryGetValue(active, out rows))
             Include(rows);
-        return count;
+        return (count, failed);
     }
 
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
@@ -1132,6 +1135,8 @@ public sealed class SkillCatalog
 
     /// <summary>Reads one optional list of art row links, ignoring malformed cells independently.</summary>
     public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false);
+
+    public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true);
 
     static int[] ReadArtIntegers(ClientRow row, string field, bool signed)
     {
@@ -1169,7 +1174,7 @@ public sealed class SkillCatalog
         {
             int at = Array.IndexOf(ReadSkillArtLinks(row, "Stats"), (int)Stat.SkillArtVariation - 1);
             if (at < 0) continue;
-            var values = ReadArtIntegers(row, "__col7", signed: true);
+            var values = ReadCosmeticValues(row);
             if (at >= values.Length) continue;
             foreach (int item in ReadSkillArtLinks(row, "BaseItemTypes"))
             {
