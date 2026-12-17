@@ -207,11 +207,11 @@ static class QuestObjectsFeature
         return true;
     }
 
-    // C→S 0x24 on a Rhoa Nest: walk up, open it (once per instance) and drop its glyph, unless the character has it already.
+    // C→S 0x24 on a Rhoa Nest: walk up, open it (once per character in the instance) and drop its glyph, unless the character has it already.
     internal static async Task OpenRhoaNest(Player player, InstanceTransfer.UseSkillOnObject use, GlyphQuest.Nest nest)
     {
         var at = nest.At;
-        if (player.Instance.ChestOpened(at.X, at.Y)) return;
+        if (player.Instance.ChestOpened(at.X, at.Y, CharacterName(player))) return;
         int action = Interlocked.Increment(ref player.ActionCount);
         double now = AreaTime(player);
         var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, GlyphQuest.NestSize, now);
@@ -225,13 +225,13 @@ static class QuestObjectsFeature
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
 
-    // A Rhoa Nest opens (walked up to, or a warcry with open_nearby_chests_on_warcry): once per instance.
+    // A Rhoa Nest opens (walked up to, or a warcry with open_nearby_chests_on_warcry): once per character in the instance.
     internal static async Task<bool> OpenRhoaNestCore(Player player,
         uint id, GlyphQuest.Nest nest)
     {
         var at = nest.At;
         int index = player.Glyphs is { } layout ? layout.Nests.ToList().IndexOf(nest) : -1;
-        if (index < 0 || !player.Instance.OpenChest(at.X, at.Y)) return false;
+        if (index < 0 || !player.Instance.OpenChest(at.X, at.Y, CharacterName(player))) return false;
         int miIdx = QuestObjectTypes.Find(nest.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
         if (miIdx >= 0)
             await global::Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);

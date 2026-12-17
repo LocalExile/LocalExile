@@ -15,7 +15,9 @@ public sealed record VaalUseReservation(ushort Skill, int Effect, int Action, in
     internal int SoulRefundChance { get; init; }
     internal Game.KtashEmpowerment? Ktash { get; init; }
     internal Game.RighteousFireSacrifice? FireSacrifice { get; init; }
-    internal double PactDamageMore => Ktash?.DamageMore ?? 1;
+    internal double SoulDamageMore { get; init; } = 1;
+    // Every more-damage factor of this one use.
+    internal double PactDamageMore => (Ktash?.DamageMore ?? 1) * SoulDamageMore;
 }
 
 public static partial class Game
@@ -107,6 +109,9 @@ public static partial class Game
         return new(id, gem.Effect, player.ActionCount, player.ProjectileEpoch, rage, souls, mana, life, prevention)
         {
             RageConverted = conversion,
+            // Priest of Kopec: "Vaal Skills deal 1% more Damage per Soul Required", the souls of this very use.
+            SoulDamageMore = Math.Max(0, 1 + (double)souls
+                * playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillsDamagePlusPctFinalPerSoulRequired) / 100),
             SoulRefundChance = Math.Clamp(Get(Stat.VaalSkillSoulRefundChancePct), 0, 100),
             SacrificePools = Get(Stat.SkillsSacrificeAllButOneLifeAndEnergyShieldOnUse) != 0,
             TemptationPerMinute = Math.Max(0, Get(Stat.SupportVaalTemptationPhysicalDamageTakenPerMinuteInsteadOfSoulGainPrevention)),
@@ -313,8 +318,19 @@ public static partial class Game
         VaalUseReservation paid)
     {
         var previous = Program.ProjectileOutputGuard.Value;
-        bool Current() => VaalAdmissionCurrent(player, paid) && PlayerActionCurrent(player, paid.Action)
-            && (previous?.Invoke() ?? true);
+        // A use paid in Rage reads the equipment again, and that read asks CurrentGameWork: it must not meet this guard,
+        // or the two call each other without end.
+        bool Current()
+        {
+            var held = Program.ProjectileOutputGuard.Value;
+            Program.ProjectileOutputGuard.Value = previous;
+            try
+            {
+                return VaalAdmissionCurrent(player, paid) && PlayerActionCurrent(player, paid.Action)
+                    && (previous?.Invoke() ?? true);
+            }
+            finally { Program.ProjectileOutputGuard.Value = held; }
+        }
         Program.ProjectileOutputGuard.Value = Current;
         try
         {

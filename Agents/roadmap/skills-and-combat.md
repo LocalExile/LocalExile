@@ -10,6 +10,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+  Check the Berserking ragestorm from a second player's view during movement and area changes.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
   and area transitions.
@@ -19,6 +20,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The suspend/restore lifecycle is LocalExile policy ([11](../docs/protocol/11-skills.md) §10c and §13).
 
 ## 3. Gameplay
+
+- In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
+  the same enemy. Compare attack and spell poison when the enemy already has stacks.
 
 - Compare a bow clone with and without inherited gloves that hold an Abyss jewel. Check the guardian's
   attribute bonuses when the owner swaps shields with Necromantic Aegis active.

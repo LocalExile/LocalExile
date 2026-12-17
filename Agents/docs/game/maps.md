@@ -29,6 +29,11 @@ Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItem
   estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density roll into the area,
   including on maps from Nessa.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
+- **Guardian and Conqueror map drops:** a tier 14+ map's final boss drops a Shaper Guardian map at 3%, an Elder
+  Guardian map at 3% and a Conqueror map at 2% (poewiki). Remnants of the Past adds its chance; Conquered Conquerors
+  scales the 2%.
+  Elder Guardian and Conqueror maps are tier 14-16 maps carrying a `MapElderContainsBoss` or
+  `MapConquerorContainsBoss` implicit.
 - **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
   (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
 - **Valdo Map:** acquired from a Valdo's Puzzle Box. Each is a supporter-made outcome: a layout, fixed MapSupporter

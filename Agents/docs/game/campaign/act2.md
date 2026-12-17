@@ -467,7 +467,7 @@ Book of Skill).
 ### Objects, NPCs and bosses
 | What | Type / BIT | Where | Server today | Needed |
 |---|---|---|---|---|
-| Altar | `Metadata/Chests/QuestChests/ChurchAltar`: no `.ot` of its own, Chests 189 `InheritsFrom` `Metadata/Chests/QuestChests/QuestChest` (as the Rhoa Nests), AOFiles `Barrel1.ao` | tile `Metadata/Terrain/Church/Features/church_relic_altar_v01_01.tdt` record `dungeon_church_relic_altar_v01_01_dungeon_church_relic_altar`, cell (20, 34) | not created (not in `AreaObjects.QuestTypes`) | a1q4 nest pattern: chest at the tile record, drops the hand once per instance unless carried, delivered or the book is held/used |
+| Altar | `Metadata/Chests/QuestChests/ChurchAltar`: no `.ot` of its own, Chests 189 `InheritsFrom` `Metadata/Chests/QuestChests/QuestChest` (as the Rhoa Nests), AOFiles `Barrel1.ao` | tile `Metadata/Terrain/Church/Features/church_relic_altar_v01_01.tdt` record `dungeon_church_relic_altar_v01_01_dungeon_church_relic_altar`, cell (20, 34) | not created (not in `AreaObjects.QuestTypes`) | a1q4 nest pattern: chest at the tile record, drops the hand once per character in the instance unless carried, delivered or the book is held/used |
 | Golden Hand | BIT 1544 `GoldenHand` | the altar | - | pickup flags and removal on delivery |
 | Geofri | MV 547 `Skeletons/SkeletonBossMelee` | `Unique/treasure.arm` `mapboss` | placed | nothing |
 

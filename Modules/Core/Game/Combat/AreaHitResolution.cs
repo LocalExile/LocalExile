@@ -1721,6 +1721,7 @@ public static partial class Game
                 {
                     Melee = overlay.Melee,
                     DamageMore = state.DamageMore,
+                    HitAndAilmentMore = overlay.HitAndAilmentMore,
                     ExcludeMonster = overlay.ExcludeMonster,
                     CriticalRoll = state.CriticalRoll,
                     RadiusOverride = state.RadiusOverride,

@@ -36,6 +36,8 @@ public sealed class PlacedSkills
         public bool VaalPayloadUsed;
         public double VaalPreventionSeconds { get; init; }
         public int VaalTemptationPerMinute { get; init; }
+        // The more-damage factor of the Vaal use that placed the device.
+        public double VaalDamageMore { get; init; } = 1;
         public int TrapRepeatChance { get; init; }
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;

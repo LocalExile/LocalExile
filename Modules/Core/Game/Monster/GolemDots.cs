@@ -555,7 +555,9 @@ public static partial class Game
         double bleedSeconds = bleedSpeed <= 0 ? 0 : bleedBase
             * Math.Max(0, 1 + bleedDuration / 100) * durationMultiplier / bleedSpeed
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
-        if (bleedChance > 0 && bleedDamage > 0 && Get(Stat.CannotCauseBleeding) == 0)
+        if (bleedChance > 0 && bleedDamage > 0 && Get(Stat.CannotCauseBleeding) == 0
+            && Get(Stat.DealNoBleedDamageOverTime) == 0
+            && !DamageStats.ProhibitedOverTime(DamageType.Physical, Get, attack))
         {
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
                 bleedDamage, bleedDamage, bleedSeconds) { DoubleDamageChance = Get(Stat.BleedingDamagePlus100PctFinalChance) };

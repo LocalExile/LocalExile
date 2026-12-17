@@ -1,0 +1,94 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using static Program;
+
+namespace GameServer.Modules.Delirium;
+
+/// <summary>
+/// The daemon that a monster of the fog leaves where it died: nobody sees or hurts it, it uses the skills of its Vengeful
+/// modifier, and it lasts no longer than the encounter.
+/// </summary>
+sealed class DeliriumDeathDaemon
+{
+    /// <summary>The id of the daemon's first skill, the others count up from it.</summary>
+    public const ushort FirstSkill = 0x4000;
+
+    readonly DeliriumMirrorEncounter.MirrorState state;
+    readonly GameArea area;
+
+    DeliriumDeathDaemon(DeliriumMirrorEncounter.MirrorState state, GameArea area, InstanceState instance, (int X, int Y) at)
+    {
+        (this.state, this.area) = (state, area);
+        (Instance, At) = (instance, at);
+    }
+
+    public InstanceState Instance { get; }
+    public (int X, int Y) At { get; }
+    public uint Id { get; private set; }
+    public SpawnedMonster Monster { get; private set; } = null!;
+
+    bool Burning => state.Stage == DeliriumMirrorEncounter.MirrorStage.Active;
+
+    /// <summary>A player who is in the area with the daemon, or null once it is gone or the encounter is over.</summary>
+    public Player? Viewer(Player player) => Burning && ReferenceEquals(area.Monsters.GetValueOrDefault(Id), Monster)
+        ? StagedAttack.Viewer(player, Instance, area) : null;
+
+    /// <summary>Puts the daemon there and starts its work after a time. The daemon goes when the work ends.</summary>
+    public static async Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at,
+        string varietyId, string[] effects, double after, Func<DeliriumDeathDaemon, Task> work)
+    {
+        var skills = SkillsFor(player);
+        if (player.Instance is not { } instance || Monsters.Find(varietyId) is not { Supported: true } variety) return;
+        var owned = new List<GrantedSkill>();
+        foreach (var name in effects)
+        {
+            int effect = skills.EffectRow(name);
+            if (effect < 0 || skills.FindByRow((ushort)(FirstSkill + owned.Count), effect, level,
+                [(Stat.SkillBehaviourVariation, skills.BehaviourVariation(effect))]) is not { } skill) return;
+            owned.Add(skill);
+        }
+
+        var daemon = new DeliriumDeathDaemon(state, player.Area, instance, at);
+        StagedAttack? body = null;
+        uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
+            unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
+            extraStats: DeliriumVolatiles.InvulnerableClientStats(), ownedSkills: owned, placement: MonsterPlacement.Established,
+            shape: o => o with { Blocking = false }, ownedCurrent: () => daemon.Burning,
+            owned: (born, monster) =>
+            {
+                monster.NoRewards = true;
+                monster.ExcludedFromRemaining = true;
+                // Not kept with the instance: a death daemon lasts only for its encounter's effect.
+                monster.SummonerId = owner;
+                monster.Attack = null;
+                monster.Aggro = false;
+                monster.DamageImmune = true;
+                monster.EncounterStats = DeliriumVolatiles.InvulnerableStats;
+                (daemon.Id, daemon.Monster) = (born, monster);
+                body = StagedAttack.Body(player, born, monster);
+            });
+        if (id == 0 || body is null)
+        {
+            body?.Dispose();
+            return;
+        }
+        StagedAttack.After(player, after, async () =>
+        {
+            using var lifetime = body;
+            await work(daemon);
+        });
+    }
+
+    /// <summary>Waits for a time of the area. False: the daemon is gone or the encounter is over.</summary>
+    public async Task<bool> Until(Player player, double time)
+    {
+        while (Viewer(player) is { } present)
+        {
+            double left = time - AreaTime(present);
+            if (left <= .001) return true;
+            await AreaDelay(present, left);
+        }
+        return false;
+    }
+}

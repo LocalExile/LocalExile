@@ -2993,7 +2993,7 @@ public static partial class Game
                 sequence, swingAt, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
         if (IsSmite(gem.Effect))
             return ScheduleSmite(player, skillId, gem, from, to, targetId,
-                recoveryGeneration, cooldownUse, criticalRoll, sequence, swingAt, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
+                recoveryGeneration, cooldownUse, criticalRoll, sequence, swingAt, cryExerted, ancestralTargets, rallyingDamage, traumaUse, useDamageMore);
         if (IsStaticStrike(gem.Effect))
             return ScheduleStaticStrike(player, skillId, gem, from, to, targetId,
                 recoveryGeneration, cooldownUse, criticalRoll, sequence, swingAt, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
@@ -4582,6 +4582,7 @@ public static partial class Game
     static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
         int damage, uint lifeBefore, uint shieldBefore, double now)
     {
+        StoreBrineRotLocked(m, damage);
         if (!GameEvents.MonsterDamageOverTime.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0

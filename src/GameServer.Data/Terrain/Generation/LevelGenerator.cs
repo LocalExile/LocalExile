@@ -408,6 +408,28 @@ public static class LevelGenerator
             Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
                 feature: row.Name, featureWorldArea: row.WorldArea);
         }
+        // 0x14204e21e (after stat 0x13ae's sub-area): map_elder_boss_variation (stat 0x1a13, an Elder Guardian map)
+        // adds one of the guardian's arenas: the ElderBossArenas rows whose +0x10 is the variation, in row order
+        // (0x14205b740 sorts by row), Next(count) picks one, then 0x14204d8e0 with the row's WorldAreas key.
+        // The arena tables are read when present so an older game pack (before game-pack 11) still generates the map.
+        if (area.Stat(0x1a13) is var elder and not 0 && files.Table("Data/ElderBossArenas.datc64") is { } arenas)
+        {
+            var rows = Enumerable.Range(0, arenas.Count).Where(r => arenas.I32(r, 0x10) == elder).ToList();
+            if (rows.Count > 0)
+            {
+                int wa = arenas.Ref(rows[(int)rng.Next((uint)rows.Count)], 0);
+                if (wa >= 0)
+                    Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+            }
+        }
+        // 0x14204e41b: map_contains_citadel (stat 0x36eb, a Conqueror map) is an AtlasExiles row + 1; the
+        // AtlasExileBossArenas row of that Conqueror (0x140833450) adds its WorldArea (+0x10) through 0x14204d8e0.
+        if (area.Stat(0x36eb) is var conqueror and not 0 && files.Table("Data/AtlasExileBossArenas.datc64") is { } citadels)
+        {
+            int row = citadels.Find(r => citadels.Ref(r, 0) == conqueror - 1);
+            if (row >= 0 && citadels.Ref(row, 0x10) is var wa and >= 0)
+                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+        }
         return result;
     }
 
