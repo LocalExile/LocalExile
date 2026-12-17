@@ -62,6 +62,9 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterMarkersOnUnload();
         Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
+        Rules.RemoveMonsterAegisOnUnload();
+        Rules.RemoveMonsterArcticArmoursOnUnload();
+        MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         global::HunterCitadel.CleanupOnUnload();
@@ -69,6 +72,7 @@ public sealed class GameModule : IModule, IDisposable
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
         Rules.RemoveHostileGroundsOnUnload();
+        Rules.RemoveHostileVoidSphereHindersOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
         global::ErsiVolatileRing.CleanupOnUnload();
@@ -800,7 +804,11 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         {
             Rules.RetireFlameblastLocked(player, player.ChannelGeneration);
             Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
-            player.PaidChannel = null;
+            if (player.PaidChannel is not null)
+            {
+                player.PaidChannel = null;
+                Rules.SkillDynamic.MarkChanged(player, Rules.SkillDynamicKey.PaidChannel);
+            }
         }
         player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
             player.ChaosDotBypassCarry = player.ChaosDotManaCarry = player.LightningGroundDotCarry = 0;

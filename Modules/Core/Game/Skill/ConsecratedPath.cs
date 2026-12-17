@@ -3,6 +3,9 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryConsecratedPathEffect = 9627;
+    const int ConsecratedPathGroundRadius = 15;
+
     readonly record struct ConsecratedPathUse((int X, int Y) Landing, (int X, int Y) Impact);
 
     static bool IsConsecratedPath(string? effect) => effect is "ConsecratedPath" or "ConsecratedPathAltX";
@@ -57,10 +60,27 @@ public static partial class Game
         return new(from, impact);
     }
 
+    internal static Task LayMercenaryConsecratedPathGround(Player player, uint id, SpawnedMonster source,
+        int action, (int X, int Y) at)
+    {
+        var area = player.Area;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryConsecratedPathEffect, source.Level).Stats;
+        double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => source.Effects[key], stats.GetValueOrDefault);
+        if (duration <= 0) return Task.CompletedTask;
+
+        return SendMonsterAction(player, id, source, action, () =>
+        {
+            if (!ReferenceEquals(player.Area, area) || !source.Hostile) return null;
+            MonsterConsecratedGrounds.GetOrCreateValue(area).Add(
+                CreateMonsterConsecrationLocked(area, [player], at, AreaTime(player), ConsecratedPathGroundRadius, duration));
+            return null;
+        });
+    }
+
     static void CreateConsecratedPathGroundLocked(Player player, (int X, int Y) at,
         IReadOnlyDictionary<uint, int> skillStats, double now)
     {
-        const int groundRadius = 15;
         var stats = CharacterPlayerStats(player);
         int Skill(uint key) => skillStats.GetValueOrDefault(key);
         int PlayerStat(uint key) => stats.GetValueOrDefault(key);
@@ -71,8 +91,8 @@ public static partial class Game
         bool profane = Has(Stat.ConsecratedPathAndPurifyingFlameCreateProfaneGroundInsteadOfConsecratedGround)
             || Has(Stat.CreateProfaneGroundInsteadOfConsecratedGround);
         var ground = profane
-            ? CreateOwnProfaneGroundLocked(player, at, groundRadius, now + seconds, stats)
-            : CreateOwnConsecratedGroundLocked(player, at, groundRadius, now + seconds, stats);
+            ? CreateOwnProfaneGroundLocked(player, at, ConsecratedPathGroundRadius, now + seconds, stats)
+            : CreateOwnConsecratedGroundLocked(player, at, ConsecratedPathGroundRadius, now + seconds, stats);
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);
     }

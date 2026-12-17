@@ -472,7 +472,7 @@ public sealed class ItemDrops
         bool KnownUnique(string name)
         {
             if (uniques is null) return true;
-            uniqueKeys ??= [.. uniques.All.Select(d => UniqueCatalog.NameKey(d.Name))];
+            uniqueKeys ??= [.. uniques.All.SelectMany(uniques.Selectable).Select(s => UniqueCatalog.NameKey(s.Name))];
             return uniqueKeys.Contains(UniqueCatalog.NameKey(name));
         }
         void Report(string table, IEnumerable<string> ids)
@@ -3294,6 +3294,12 @@ public sealed class ItemDrops
         }
         Inspect(definition.Implicits);
         Inspect(definition.Mods);
+        if (definition.RollGroups is { } groups)
+            foreach (var group in groups)
+                Inspect(group.Options);
+        if (definition.Variants is { } variants)
+            foreach (var variant in variants)
+                Inspect(variant.Mods);
         int level = over is int o ? Math.Max(0, o) : Math.Max(0, required + plus);
         return Math.Max(baseDropLevel, level);
     }

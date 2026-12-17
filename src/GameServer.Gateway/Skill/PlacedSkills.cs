@@ -68,9 +68,7 @@ public sealed class PlacedSkills
     public bool Dirty;
     public bool DetonationPublished;
     public static int Reserved(CharacterStats.Pools pools, IEnumerable<Placed> all, bool life) =>
-        AuraCatalog.Required(life ? pools.Life : pools.Mana, life ? pools.LifeReservationEfficiencyPct : pools.ManaReservationEfficiencyPct,
-            all.Where(p => p.ReservesLife == life).Select(p => new AuraCatalog.Aura(p.Skill, p.Effect, "", "", 0, 0,
-                p.Flat, p.Percent, ReservationEfficiencyPct: p.Efficiency)));
+        AuraCatalog.RequiredPlaced(pools, all, life);
 }
 
 public sealed partial class Player

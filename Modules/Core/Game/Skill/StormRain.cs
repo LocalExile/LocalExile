@@ -5,6 +5,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryStormRain = 12014;
     const string StormRainEffect = "StormRain";
     const string StormRainConduit = "StormRainAltX";
     const string StormRainFence = "StormRainAltY";
@@ -126,6 +127,67 @@ public static partial class Game
         }
     }
 
+    static void ReleaseMercenaryStormRain(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) from, (int X, int Y) aim, ushort sequence, double startedAt)
+    {
+        var area = player.Area;
+        var session = EncounterProjectiles(player);
+        if (!session.Active) return;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryStormRain, monster.Level).Stats;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int count = StormRainArrowCount(Get, Math.Max(1, Get(Stat.BaseNumberOfArrows))
+            + Get(Stat.NumberOfAdditionalProjectiles) + monster.Effects.AdditionalProjectiles);
+        int limit = Math.Clamp(Get(Stat.NumberOfAllowedStormArrows), 1, 100);
+        int pulses = Get(Stat.StormRainPulseCount);
+        System.Diagnostics.Debug.Assert(limit == 100 && pulses == 4);
+
+        var caster = session.ActorKey(id, monster);
+        var origin = ProjectileSession.Vector(from);
+        var target = ProjectileSession.Vector(aim);
+        bool Current() => MonsterAreaAlive(area, id, monster) && monster.Hostile;
+        var use = new ProjectileUse(new("Storm Rain"), caster, caster, 2, origin, target)
+        {
+            Sequence = sequence,
+            CanEmit = Current,
+            Payload = new HostileProjectileOffense(id, monster, attack, monster.ActionGeneration, "mercenary Storm Rain")
+            {
+                Sequence = sequence,
+                MinionDamageFactor = Math.Max(0, 1 + Get(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
+                CloseRangePenaltyPct = Math.Clamp(Get(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
+                    + monster.Effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
+                ProjectileDamagePct = monster.Effects[Stat.ProjectileDamagePlusPct],
+                PointBlank = !attack.Spell && !attack.Secondary && monster.Effects[Stat.KeystonePointBlank] != 0,
+            },
+        };
+        double scale = monster.Effects.AreaScaleFactor;
+        double radius = attack.AreaRadius * scale;
+        double halfWidth = SkillArea.Radius(6, Get, spell: false) * scale;
+        int spread = (int)Math.Round(SkillArea.Radius(7, Get, spell: false) * scale);
+        long period = ProjectileRuntime.Time(StormRainBeamInterval(Get) / 1000d);
+        var plan = new StormRainPlan("StormRain", limit, pulses, period, halfWidth, caster);
+        var layout = player.Layout;
+        var barrier = player.SightBarrier;
+        bool Clear(ProjectileVector point)
+        {
+            var cell = ((int)point.X, (int)point.Y);
+            return layout.WalkableFor(cell.Item1, cell.Item2, 0) && !player.Barrier.Contains(cell)
+                && (layout.Sight is not { } sight || !ClientPathfinder.LineBelow(cell, aim, sight, 1))
+                && (barrier.Count == 0 || !ClientPathfinder.Line(cell, aim).Any(barrier.Contains));
+        }
+
+        long landAt = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(startedAt + .55));
+        float facing = (float)Math.Atan2(target.X - origin.X, origin.Y - target.Y);
+        foreach (var (point, step) in StormRainLandings(use, count, spread, Clear))
+            session.Runtime.Schedule(landAt + step * ProjectileRuntime.Time(.07), () =>
+            {
+                if (!session.Active || !Current()) return;
+                session.Runtime.Impact(use, point, new("Storm Rain landing", radius));
+                session.RainArt(point, Art.Animated("storm_rain_impact", 0), .75, radius);
+                session.ShareHostileStormRain(use, point, radius);
+                session.PlantStormRain(point, facing, use, plan);
+            });
+    }
+
     // PrismaticRain samples expanding annuli using the action's sequence and emitting actor.
     static IEnumerable<(ProjectileVector Point, int Step)> StormRainLandings(ProjectileUse use, int count, int radius,
         Func<ProjectileVector, bool> clear)
@@ -151,7 +213,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        readonly Dictionary<(string Effect, ProjectileActorKey? Companion), LinkedList<StormRainArrow>> stormRainArrows = [];
+        readonly Dictionary<(string Effect, ProjectileActorKey? Companion, bool Hostile), LinkedList<StormRainArrow>> stormRainArrows = [];
         readonly HashSet<uint> stormRainObjects = [];
 
         sealed class StormRainArrow(ProjectileVector at, uint id, int pulses)
@@ -171,21 +233,26 @@ public static partial class Game
 
         internal bool StormRainArrowNear(ProjectileVector at)
         {
-            foreach (var group in stormRainArrows.Values)
+            foreach (var (key, group) in stormRainArrows)
+            {
+                if (key.Hostile) continue;
                 foreach (var arrow in group)
                 {
                     var delta = arrow.At - at;
                     if (delta.Dot(delta) <= 4) return true;
                 }
+            }
             return false;
         }
 
         internal void PlantStormRain(ProjectileVector at, float facing, ProjectileUse use, StormRainPlan plan)
         {
-            var key = (plan.Effect, use.Payload is ObjectProjectileOffense ? (ProjectileActorKey?)plan.Caster : null);
+            bool hostile = use.Payload is HostileProjectileOffense;
+            var key = (plan.Effect, use.Payload is ObjectProjectileOffense || hostile ? (ProjectileActorKey?)plan.Caster : null, hostile);
             if (!stormRainArrows.TryGetValue(key, out var arrows))
                 stormRainArrows.Add(key, arrows = new());
             while (arrows.Count >= plan.Limit) Remove(arrows.First!);
+            stormRainArrows[key] = arrows;
             uint id = Player.TakeObjectId();
             var arrow = arrows.AddLast(new StormRainArrow(at, id, plan.Pulses));
             stormRainObjects.Add(id);
@@ -210,7 +277,7 @@ public static partial class Game
             void Pulse()
             {
                 if (arrow.List is null) return;
-                if (!Active || Player.PlayerLife == 0 || use.CanEmit?.Invoke() == false)
+                if (!Active || (!hostile && Player.PlayerLife == 0) || use.CanEmit?.Invoke() == false)
                 {
                     Remove(arrow);
                     return;
@@ -242,12 +309,15 @@ public static partial class Game
                 if (endId != 0)
                 {
                     Runtime.ImpactAlong(use, at, end, plan.HalfWidth, "Storm Rain beam");
+                    if (hostile) ShareHostileStormRain(use, end, plan.HalfWidth, at);
                     ShowStormRainBeam(at, id, end, endId);
                 }
                 else if (waitForNeighbour)
                 {
-                    // A lone arrow keeps its shots without polling until another one lands nearby.
+                    // A lone arrow keeps its shots until another one lands nearby. Hostile arrows check the caster's
+                    // liveness each period so a dead or removed monster does not leave a server object behind.
                     arrow.Value.ResumeBeams = SchedulePulse;
+                    if (hostile) Guard();
                     return;
                 }
 
@@ -263,12 +333,49 @@ public static partial class Game
                 else Remove(arrow);
             }
 
+            void Guard()
+            {
+                Runtime.Schedule(Runtime.Now + plan.Period, () =>
+                {
+                    if (arrow.List is null || arrow.Value.ResumeBeams is null) return;
+                    if (!Active || use.CanEmit?.Invoke() == false)
+                    {
+                        Remove(arrow);
+                        return;
+                    }
+                    Guard();
+                });
+            }
+
             void Remove(LinkedListNode<StormRainArrow> node)
             {
                 arrows.Remove(node);
+                if (arrows.Count == 0) stormRainArrows.Remove(key);
                 // Leave the visual endpoints in place until shots already in flight have finished playing.
                 long removeAt = Runtime.Now + ProjectileRuntime.Time(StormRainBeamSeconds);
                 Runtime.Schedule(removeAt, () => RemoveStormRainObject(node.Value.Id));
+            }
+        }
+
+        internal void ShareHostileStormRain(ProjectileUse use, ProjectileVector centre, double radius, ProjectileVector? from = null)
+        {
+            if (use.Payload is not HostileProjectileOffense shot) return;
+            var area = Player.Area;
+            double distance = ((from ?? centre) - use.Origin).Length;
+            var attack = HostileAreaAttack(shot, 1, distance, radius);
+            Enqueue(Impact);
+
+            async Task Impact()
+            {
+                if (!Active || !ReferenceEquals(Player.Area, area)
+                    || !MonsterAreaAlive(area, shot.MonsterId, shot.Monster) || !shot.Monster.Hostile) return;
+                HashSet<uint> hit = [];
+                foreach (var peer in AreaPlayers(Player).Where(peer => !ReferenceEquals(peer, Player)
+                    && !peer.Paused && peer.PlayerLife > 0).ToArray())
+                    await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, RoundCell(centre), radius,
+                        shot.Sequence, pathFrom: from is { } start ? RoundCell(start) : null, hitOnce: hit,
+                        current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                        minionDamageFactor: shot.MinionDamageFactor);
             }
         }
 

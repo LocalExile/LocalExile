@@ -262,6 +262,14 @@ public static partial class Game
             return;
         }
         if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + contact)) return;
+        if (attack.Effect == MercenaryDivineRetribution)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, attacker, action))
+                    ProjectilesFor(player).ReleaseMercenaryDivineRetribution(id, attacker, attack,
+                        attacker.Walk.Position(startedAt), totem.At, sequence);
+            return;
+        }
         if (attack.Projectile is { } shot)
         {
             LaunchMonsterProjectile(player, id, attacker, attack, shot, action, totem.At, sequence: sequence);
@@ -273,7 +281,7 @@ public static partial class Game
             double now = AreaTime(player);
             var from = attacker.Walk.Position(now);
             if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1)) return null;
+                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
             return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
                 code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
         });
@@ -498,16 +506,18 @@ public static partial class Game
     }
 
     static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
-        MonsterAttack attack, double now, double multiplier)
+        MonsterAttack attack, double now, double multiplier, ushort sequence = MonsterActionSequence)
     {
         double clock = AreaTime(player);
         if (!totem.Alive(clock) || FriendlyCastShieldBlocksLocked(player, attacker, totem.At, now)) return false;
+        if (MercenaryChainHookContact(player, attackerId, attacker, attack, totem.At, now)) return false;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         var snapshot = player.Instance?.PlayersSnapshot;
         var defences = HasAnyDefensiveSharedAura(player, snapshot)
             ? TotemDefensiveAuras(player, totem.At, now, snapshot) : default;
         if (!attack.Spell && !attack.Secondary && defences.Evasion > 0
+            && !attack.GuaranteedAccuracy
             && attacker.Effects[Stat.GlobalAlwaysHit] == 0
             && attacker.Effects[Stat.ResoluteTechnique] == 0
             && attacker.Effects[Stat.MapMonstersAlwaysHit] == 0)
@@ -519,9 +529,13 @@ public static partial class Game
                 : baseAccuracy;
             if (random.Next(100) >= DamageModel.AccuracyHitChance(defences.Evasion, accuracy)) return false;
         }
+        ApplyMercenaryStrikeContact(player, attackerId, attacker, attack, totem.Id, totem.At, now, sequence);
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
-        var rolled = MonsterModHit(attacker, MonsterTemporaryHit(attacker, attack, random, nearbyStats: null,
-            altarAura: EldritchAltarAuraStats(player, attacker, PlayerStatValues(player), now)).Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+        uint sourceId = attackerId != 0 ? attackerId : attacker.ObjectId;
+        var tempHit = ApplyEnemyAttackResources(player.Area, sourceId, attacker, attack,
+            MonsterTemporaryHit(attacker, attack, random, nearbyStats: null,
+                altarAura: EldritchAltarAuraStats(player, attacker, PlayerStatValues(player), now)), now);
+        var rolled = MonsterModHit(attacker, tempHit.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
             out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
         double incoming = multiplier * CompanionTauntedHitAgainstOtherFactor(player, attacker, now) * SappedDamageFactor(attacker, now) * attacker.Ailments.ChillDamageDealtFactor(now);
@@ -622,6 +636,12 @@ public static partial class Game
             TotemVitality.Remove(totem);
             totem.DiedAt = clock;
             if (totem.MercenaryOwner is null) TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
+        }
+        if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(attacker, now))
+        {
+            MercenaryRelicOnAttackHitLocked(player, attacker, now);
+            GainEnemyTraumaLocked(player, sourceId, attacker, attack, now);
+            GainMercenaryChainRage(player, sourceId, attacker, attack, totem.Id, totem.At, now);
         }
         return true;
     }

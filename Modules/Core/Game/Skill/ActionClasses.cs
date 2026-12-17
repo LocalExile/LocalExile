@@ -11,7 +11,9 @@ using GameServer.Core;
 /// ColdSnap FUN_14130bc40 +15, CorpseErruption FUN_141adbae0 +15, StormCall FUN_1414d2b80 +20, LightningWarp
 /// FUN_14138f120 +16, RainOfArrows FUN_141439820/FUN_141bd7150 +24, BlastRain FUN_141b5faf0 24, TrapGroundFire
 /// FUN_141ce4510 +16, Wither FUN_141412ee0 18, VaalColdSnap FUN_141cc33b0 60, TeleportExplodeKill +20 (from the
-/// Delirium Vengeful Stalker recording's action-class inspection; no 3.29.3c factory address recorded yet); CausticArrow FUN_1412e1450 reads
+/// Delirium Vengeful Stalker recording's action-class inspection; no 3.29.3c factory address recorded yet), PackTeleport
+/// +30 (from the Delirium Spatial Distortion recording's action-class inspection; no 3.29.3c factory address recorded
+/// yet); CausticArrow FUN_1412e1450 reads
 /// caustic_arrow_explode_on_hit_base_area_of_effect_radius instead. The projectile resolvers: TetheringArrow
 /// FUN_141ab3dc0 (skill_art_variation), TotemSnipe FUN_141a85c90 (totem_art_variation 12), Flamethrower FUN_141b85f40
 /// (skill_art_variation, the first stage). The farthest a spell class acts (its vtable +0x160, which the player's click
@@ -198,6 +200,7 @@ public static class ActionClasses
         new("StormCall") { BaseRadius = 20 },
         new("LightningWarp") { BaseRadius = 16 },
         new("TeleportExplodeKill") { BaseRadius = 20 },
+        new("PackTeleport") { BaseRadius = 30 },
         new("RainOfArrows") { BaseRadius = 24 },
         new("BlastRain") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },

@@ -1,5 +1,40 @@
 public static partial class Game
 {
+    internal const int MercenaryGlacialHammer = 995;
+
+    sealed class MercenaryGlacialHammerSequence
+    {
+        public int? Action;
+        public int Strikes;
+        public (double Moving, int Teleports) Travel;
+    }
+
+    static readonly RuleTable<SpawnedMonster, MercenaryGlacialHammerSequence> MercenaryGlacialHammerSequences = new();
+
+    static MonsterAttack MercenaryGlacialHammerContact(Player player, SpawnedMonster monster, MonsterAttack attack, double now)
+    {
+        var state = MercenaryGlacialHammerSequences.GetValue(monster, static _ => new());
+        int action = monster.ActionGeneration;
+        if (state.Action != action)
+        {
+            var travel = monster.Walk.ObserveTravel(now);
+            bool successive = state.Action == unchecked(action - 1) && state.Travel == travel;
+            state.Action = action;
+            state.Travel = travel;
+            state.Strikes = successive ? (state.Strikes + 1) % 3 : 1;
+        }
+        if (state.Strikes != 0) return attack;
+
+        var stats = NativeMonsterSkillStats(SkillsFor(player), MercenaryGlacialHammer, monster.Level);
+        return attack with
+        {
+            Ailments = attack.Ailments with
+            {
+                FreezeAsThoughDamagePlusPct = NativeMonsterStat(stats, Stat.GlacialHammerThirdHitFreezeAsThoughDealtDamagePlusPct),
+            },
+        };
+    }
+
     const string VaalGlacialHammerEffect = "VaalGlacialHammer";
 
     static void ReleasePlayerVaalGlacialHammerRing(Player player, int effect, IReadOnlyDictionary<uint, int> stats,

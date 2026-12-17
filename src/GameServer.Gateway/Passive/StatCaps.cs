@@ -19,7 +19,10 @@ public static class StatCaps
         set
         {
             if (!ReferenceEquals(Interlocked.Exchange(ref _hook, value), value))
+            {
                 Interlocked.Increment(ref _hookRevision);
+                SourceRevisionClock.Bump();
+            }
         }
     }
 

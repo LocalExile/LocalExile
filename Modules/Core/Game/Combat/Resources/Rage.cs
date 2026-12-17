@@ -288,17 +288,76 @@ public static partial class Game
         public int SeismicSlamArea { get; init; }
         public (double More, ushort Skill) LyciaPanel { get; init; }
         public int BowArrows { get; init; }
+        public ushort[] Passives { get; init; } = [];
+        public ushort[] Ascendancy { get; init; } = [];
+        public ushort[] Descendancy { get; init; } = [];
+        public ushort[] ClusterPassives { get; init; } = [];
+        public object? AscendancySelection { get; init; }
+        public byte DescendancyRow { get; init; }
+        public int TattooRevision { get; init; }
+        public HashSet<uint>? Inactive { get; init; }
+        public long RequirementExemptionsRevision { get; init; }
+        public long GrantedPassivesRevision { get; init; }
+        public int QuantityRevision { get; init; }
+        public int WorldRevision { get; init; }
+        public long CatalogRevision { get; init; }
+        public int EffectRulesRevision { get; init; }
+        internal SkillDynamicSnapshot Dynamic { get; init; } = SkillDynamicSnapshot.Empty;
 
-        public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
-            new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
-                new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
-            { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, FxOverlayRevision = GameData.OverlayRevision,
-              ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
-              LyciaPanel = LyciaPanelState(player), BowArrows = NextBowArrows(player, stats) };
-
-        public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
+        public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats)
         {
+            var character = player.Character;
+            var name = CharacterName(player);
+            var inactive = InactiveItems.GetValueOrDefault(name);
+            return new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
+                new(CharacterSaves.SkillCosmetics(name)), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
+            {
+                LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player),
+                ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+                SkillHooksRevision = GameHooks.SkillHooksRevision, FxOverlayRevision = GameData.OverlayRevision,
+                ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
+                LyciaPanel = LyciaPanelState(player), BowArrows = NextBowArrows(player, stats),
+                Passives = [.. character.Passives], Ascendancy = [.. character.MainAscendancy.Allocated],
+                Descendancy = SortedNodes(character.DescendancyNodes), ClusterPassives = SortedNodes(character.ClusterPassives),
+                AscendancySelection = character.MainAscendancy.Selection, DescendancyRow = character.DescendancyRow,
+                TattooRevision = character.TattooRevision,
+                Inactive = inactive is { Count: > 0 } ? new HashSet<uint>(inactive) : null,
+                RequirementExemptionsRevision = GameEvents.RequirementExemptions.Revision,
+                GrantedPassivesRevision = GameEvents.GrantedPassives.Revision,
+                QuantityRevision = Quantities.Version, WorldRevision = GameData.Current.Revision,
+                CatalogRevision = ItemsFor(player).Revision, EffectRulesRevision = EffectRules.Revision,
+            };
+        }
+
+        static ushort[] SortedNodes(HashSet<ushort> nodes)
+        {
+            var result = nodes.ToArray();
+            Array.Sort(result);
+            return result;
+        }
+
+        static bool SameNodes(ushort[] snapshot, IReadOnlyList<ushort> current)
+        {
+            if (snapshot.Length != current.Count) return false;
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i] != current[i]) return false;
+            return true;
+        }
+
+        static bool SameNodeSet(ushort[] sorted, HashSet<ushort> current)
+        {
+            if (sorted.Length != current.Count) return false;
+            foreach (ushort node in current)
+                if (Array.BinarySearch(sorted, node) < 0) return false;
+            return true;
+        }
+
+        public bool StatsMatch(IReadOnlyDictionary<uint, int> stats) =>
+            Stats.Count == stats.Count && Stats.All(kv => stats.TryGetValue(kv.Key, out int value) && value == kv.Value);
+
+        public bool MatchesNonStat(Player player, IReadOnlyDictionary<uint, int> stats)
+        {
+            var character = player.Character;
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
@@ -306,15 +365,30 @@ public static partial class Game
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
                 || BowArrows != NextBowArrows(player, stats)
-                || Stats.Count != stats.Count
-                || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
-            var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
-            if (equipment.Length != Equipment.Length) return false;
-            for (int i = 0; i < equipment.Length; i++)
-                if (equipment[i].Id != Equipment[i].Id || !SameSkillItem(equipment[i].Item, Equipment[i].Item, ItemsFor(player))) return false;
+                || RequirementExemptionsRevision != GameEvents.RequirementExemptions.Revision
+                || GrantedPassivesRevision != GameEvents.GrantedPassives.Revision
+                || QuantityRevision != Quantities.Version || WorldRevision != GameData.Current.Revision
+                || CatalogRevision != ItemsFor(player).Revision || EffectRulesRevision != EffectRules.Revision
+                || DescendancyRow != character.DescendancyRow || TattooRevision != character.TattooRevision
+                || !Equals(AscendancySelection, character.MainAscendancy.Selection)
+                || !SameNodes(Passives, character.Passives) || !SameNodes(Ascendancy, character.MainAscendancy.Allocated)
+                || !SameNodeSet(Descendancy, character.DescendancyNodes)
+                || !SameNodeSet(ClusterPassives, character.ClusterPassives)) return false;
+            var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+            if (Inactive is null ? inactive is { Count: > 0 } : inactive is null || !Inactive.SetEquals(inactive)) return false;
+            var equipment = ItemsOf(player).EquipmentSnapshot();
+            if (equipment.Count != Equipment.Length) return false;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var held = equipment[i].Item;
+                if (held.Id != Equipment[i].Id || !SameSkillItem(held.Item, Equipment[i].Item, ItemsFor(player))) return false;
+            }
             var cosmetics = CharacterSaves.SkillCosmetics(CharacterName(player));
             return cosmetics.Count == Cosmetics.Count && Cosmetics.All(kv => cosmetics.TryGetValue(kv.Key, out var value) && value == kv.Value);
         }
+
+        public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats) =>
+            StatsMatch(stats) && MatchesNonStat(player, stats) && Dynamic.Matches(player);
     }
 
     // Gem XP rewrites an equipped host on every kill. XP within the same gem level changes neither its requirements
@@ -359,6 +433,9 @@ public static partial class Game
             if (!CurrentGameWork) return Task.CompletedTask;
             var inputs = SkillSnapshotInputs.Capture(player, stats);
             var skills = PlayerSkills(player);
+            if (PlayerSkillsStates.TryGetValue(player, out var skillState)
+                && ReferenceEquals(player.PlayerSkillsCache, skillState.Container))
+                inputs = inputs with { Dynamic = skillState.Inputs.Dynamic };
             // A change during the build cannot be cached under the earlier inputs.
             if (inputs.Matches(player, new Dictionary<uint, int>(CharacterPlayerStats(player)))) prepared = new(next, skills, inputs);
         }

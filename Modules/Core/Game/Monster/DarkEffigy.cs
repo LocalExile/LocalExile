@@ -120,18 +120,21 @@ public static partial class Game
         return DarkEffigyEnemyHitLocked(effigy, attacker, source, attack, now);
     }
 
-    static bool DarkEffigyEnemyHitLocked(DarkEffigy effigy, uint attacker, SpawnedMonster source, MonsterAttack attack, double now)
+    static bool DarkEffigyEnemyHitLocked(DarkEffigy effigy, uint attacker, SpawnedMonster source, MonsterAttack attack, double now,
+        ushort sequence = MonsterActionSequence)
     {
         if (!source.Hostile || !DarkEffigyCurrent(effigy, now)) return false;
         var player = effigy.Owner;
+        if (MercenaryChainHookContact(player, attacker, source, attack, effigy.Body.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
         var body = effigy.Body;
         if (FriendlyCastShieldBlocksLocked(player, source, body.Walk.Position(now), now)) return false;
+        ApplyMercenaryStrikeContact(player, attacker, source, attack, effigy.Id, body.Walk.Position(now), now, sequence);
         bool spell = attack.Spell && !attack.Secondary;
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, attack: false, spell: false, altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now)).Roll(random),
+        var rolled = MonsterModHit(source, ApplyEnemyAttackResources(player.Area, attacker, source, attack, MonsterTemporaryHit(source, attack.Damage, random, attack: false, spell: false, altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now)), now).Roll(random),
             body.Life, body.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));
@@ -147,9 +150,15 @@ public static partial class Game
         rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         var unimmune = PlayerDamageTaken.ShiftMonsterHit(body.Effects, rolled).Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
         var taken = DamageModel.Mitigate(unimmune, type =>
-            MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
+            MonsterHitResistance(body, type, default, now) with { Penetration = body.Effects.PreventsPenetration(type) ? 0 : Math.Max(0, MonsterPenetration(source.Effects, type)) });
         taken = taken.Scale(MonsterDamageTaken(body, spell, now, hit: true));
         int damage = (int)Math.Clamp(taken.MinTotal, 0, int.MaxValue);
+        if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+        {
+            MercenaryRelicOnAttackHitLocked(player, source, now);
+            GainEnemyTraumaLocked(player, attacker, source, attack, now);
+            GainMercenaryChainRage(player, attacker, source, attack, effigy.Id, body.Walk.Position(now), now);
+        }
         if (damage == 0) return true;
         int diverted = 0;
         if (effigy.RedirectToOwner > 0 && !player.Immune)

@@ -10,6 +10,7 @@ public static partial class Game
     const ushort SnareBeamRow = 229, DemonicSnareBeamRow = 230;
     // MiscBeams rows 229 and 230 use a 300-world-unit tether.
     const int SnareBaseRadius = 28;
+    const int MercenaryEnsnaringArrow = 10872;
 
     static bool IsEnsnaringArrow(string? effect) =>
         effect is "EnsnaringArrow" or "EnsnaringArrowAltX" or "EnsnaringArrowAltY" or "EnsnaringArrowRoyale";
@@ -33,11 +34,11 @@ public static partial class Game
             Scale(Stat.TetheredEnemiesTakeAttackProjectileDamageTakenPlusPct));
     }
 
-    sealed class Snare(ProjectileSession session, SpawnedMonster target, uint targetId, ProjectileVector anchor, double radius,
+    sealed class Snare(ProjectileSession session, SpawnedMonster? target, uint targetId, ProjectileVector anchor, double radius,
         int slow, int attackTaken, uint anchorId, uint beamId, uint sourceId, ushort buffRow, ushort buffTag)
     {
         public readonly ProjectileSession Session = session;
-        public readonly SpawnedMonster Target = target;
+        public readonly SpawnedMonster? Target = target;
         public readonly uint TargetId = targetId;
         public readonly ProjectileVector Anchor = anchor;
         public readonly double Radius = radius;
@@ -102,6 +103,10 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         readonly HashSet<Snare> activeSnares = new(ReferenceEqualityComparer.Instance);
+        readonly List<Snare> hostilePlayerSnares = [];
+        internal double HostileSnareMovementFactor { get; private set; } = 1;
+        double snareSampleAt = double.NaN;
+        ProjectileVector snareMoveDirection;
 
         sealed record HostileSnare(uint Anchor, uint Beam, (int X, int Y) At)
         {
@@ -190,6 +195,16 @@ public static partial class Game
         void ClearEnsnares()
         {
             while (hostileSnares.Count > 0) RemoveHostileSnare(hostileSnares[^1]);
+            bool hadTethers = HostileSnareMovementFactor != 1 || hostilePlayerSnares.Count > 0;
+            hostilePlayerSnares.Clear();
+            HostileSnareMovementFactor = 1;
+            snareSampleAt = double.NaN;
+            snareMoveDirection = default;
+            if (hadTethers)
+            {
+                if (Active) Enqueue(() => Active ? RefreshDebuffedPlayer(Player) : Task.CompletedTask);
+                else _ = AreaFrames.Start(() => RefreshDebuffedPlayer(Player));
+            }
             Snare[] owned;
             lock (activeSnares)
             {
@@ -200,7 +215,7 @@ public static partial class Game
             foreach (var rope in owned)
             {
                 rope.End();
-                if (EnsnaredEnemies.TryGetValue(rope.Target, out var ropes))
+                if (rope.Target is { } monster && EnsnaredEnemies.TryGetValue(monster, out var ropes))
                     lock (ropes) ropes.Remove(rope);
                 if (rope.ClaimRemoval() && rope.BuffRow != 0)
                     Player.Area.Buffs.Clear(rope.TargetId, rope.BuffRow, rope.SourceId, tag: rope.BuffTag);
@@ -211,6 +226,7 @@ public static partial class Game
 
         void EnsnaringArrowAtEnd(ProjectileEvent value)
         {
+            if (value.HitTarget is not { } key) return;
             var projectile = value.Projectile;
             var spec = projectile.Use.Payload switch
             {
@@ -218,11 +234,27 @@ public static partial class Game
                 ObjectProjectileOffense objectShot => objectShot.Ensnare,
                 _ => null,
             };
-            if (spec is null || value.HitTarget is not { } key || !Player.Area.Monsters.TryGetValue(key.Id, out var monster)
-                || Key(key.Id, monster) != key || monster.Dead || monster.Life == 0 || monster.Invulnerable) return;
+            bool hitPlayer = false;
+            if (projectile.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryEnsnaringArrow } shot)
+            {
+                hitPlayer = key.Id == Player.Id;
+                var stats = NativeMonsterSkillStats(SkillsFor(Player), MercenaryEnsnaringArrow, shot.Monster.Level);
+                int Native(uint stat) => NativeMonsterStat(stats, stat);
+                int Get(uint stat) => ActorScale.Saturate((long)Native(stat) + shot.Monster.Effects[stat]);
+                spec = CaptureEnsnare(Get, Get);
+            }
+            if (spec is null) return;
+            SpawnedMonster? monster = null;
+            if (hitPlayer)
+            {
+                if (Player.PlayerLife == 0 || Actor(key, value.At) is null) return;
+            }
+            else if (!Player.Area.Monsters.TryGetValue(key.Id, out monster) || Key(key.Id, monster) != key
+                || monster.Dead || monster.Life == 0 || monster.Invulnerable) return;
 
             double now = value.At / (double)ProjectileRuntime.QuantaPerSecond;
-            var centre = Vector(monster.Walk.Position(now));
+            var walker = monster?.Walk ?? Player.Walk;
+            var centre = Vector(walker.Position(now));
             // Place the anchor on the far side of the victim, stopping short of intervening terrain.
             var anchor = centre + projectile.Direction * Math.Min(8, spec.Radius * .5);
             if (TraceTerrain(centre, anchor) is { } wall)
@@ -231,7 +263,7 @@ public static partial class Game
             ushort row = BuffRows.Find("tethered_debuff");
             ushort tag = Player.NextBuff++;
             bool demonic = projectile.Profile.Id == DemonicSnareProjectile;
-            int slow = monster.Rarity switch
+            int slow = monster?.Rarity switch
             {
                 MonsterRarity.Unique => spec.UniqueSlow,
                 MonsterRarity.Rare => spec.RareSlow,
@@ -240,14 +272,17 @@ public static partial class Game
             uint anchorId = Player.TakeObjectId(), beamId = Player.TakeObjectId();
             var rope = new Snare(this, monster, key.Id, new(x, y), spec.Radius, slow, spec.AttackTaken,
                 anchorId, beamId, projectile.Use.Emitter.Id, row, tag);
-            if (monster.Bleeds.Burning) SettleBleeding(monster, now);
-            var ropes = EnsnaredEnemies.GetOrCreateValue(monster);
+            if (monster is { Bleeds.Burning: true }) SettleBleeding(monster, now);
+            var ropes = monster is null ? hostilePlayerSnares : EnsnaredEnemies.GetOrCreateValue(monster);
+            bool Holds(Snare snare, ProjectileVector at) => monster is null
+                ? !snare.Ended && Active && Player.PlayerLife > 0 && (at - snare.Anchor).Length <= snare.Radius
+                : snare.Holds(monster, at);
             List<Snare>? evicted = null;
             lock (ropes)
             {
                 for (int i = ropes.Count - 1; i >= 0; i--)
                 {
-                    if (ropes[i].Holds(monster, centre)) continue;
+                    if (Holds(ropes[i], centre)) continue;
                     var old = ropes[i];
                     old.End();
                     ropes.RemoveAt(i);
@@ -293,7 +328,8 @@ public static partial class Game
                         key.Id, beamRow).Blob());
             }, wake: true);
 
-            long interval = ProjectileRuntime.Time(.1);
+            if (hitPlayer) RefreshHostileSnareMovement(now, centre);
+            long interval = ProjectileRuntime.Time(hitPlayer ? .033 : .1);
             Runtime.Schedule(value.At + interval, Check);
             void Check()
             {
@@ -303,15 +339,17 @@ public static partial class Game
                     return;
                 }
                 double at = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-                var pos = monster.Walk.Position(at);
-                if (!Player.Area.Monsters.TryGetValue(key.Id, out var current) || !ReferenceEquals(current, monster)
-                    || !rope.Holds(monster, Vector(pos)))
+                var pos = walker.Position(at);
+                if (!Holds(rope, Vector(pos)) || (monster is not null
+                    && !ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(key.Id), monster)))
                 {
-                    if (monster.Bleeds.Burning) SettleBleeding(monster, at);
+                    if (monster is { Bleeds.Burning: true }) SettleBleeding(monster, at);
                     lock (ropes) ropes.Remove(rope);
                     RemoveEnsnare(rope);
+                    if (hitPlayer) RefreshHostileSnareMovement(at, Vector(pos));
                     return;
                 }
+                if (hitPlayer) RefreshHostileSnareMovement(at, Vector(pos));
                 if (rope.BeamCreated && pos != lastEnd)
                 {
                     lastEnd = pos;
@@ -324,6 +362,45 @@ public static partial class Game
                 Runtime.Schedule(Runtime.Now + interval, Check);
             }
         }
+
+        void RefreshHostileSnareMovement(double now, ProjectileVector position)
+        {
+            bool moving = Player.Walk.Moving(now);
+            if (moving)
+            {
+                if (!double.IsFinite(snareSampleAt))
+                    snareSampleAt = now;
+                else if (now > snareSampleAt)
+                {
+                    var delta = position - snareSamplePosition;
+                    if (delta.X != 0 || delta.Y != 0) snareMoveDirection = delta;
+                    snareSampleAt = now;
+                }
+                snareSamplePosition = position;
+            }
+            else
+            {
+                snareMoveDirection = default;
+                snareSampleAt = now;
+                snareSamplePosition = position;
+            }
+            double factor = 1;
+            if (moving && (snareMoveDirection.X != 0 || snareMoveDirection.Y != 0))
+            {
+                foreach (var rope in hostilePlayerSnares)
+                {
+                    var radial = position - rope.Anchor;
+                    if (radial.Length <= rope.Radius
+                        && radial.X * snareMoveDirection.X + radial.Y * snareMoveDirection.Y > 0)
+                        factor *= Math.Clamp(1 + rope.Slow / 100d, .01, 1);
+                }
+            }
+            if (factor == HostileSnareMovementFactor) return;
+            HostileSnareMovementFactor = factor;
+            Enqueue(() => Active ? RefreshDebuffedPlayer(Player) : Task.CompletedTask);
+        }
+
+        ProjectileVector snareSamplePosition;
 
         void RemoveEnsnare(Snare rope)
         {

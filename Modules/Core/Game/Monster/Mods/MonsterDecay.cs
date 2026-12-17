@@ -39,7 +39,13 @@ public static partial class Game
     {
         long basis = (long)caster.GetValueOrDefault(decayStat) + (skill?.GetValueOrDefault(decayStat) ?? 0);
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
+        ApplySkillDecayCoreLocked(player, id, target, caster, skill, spell, now, contact, basis);
+    }
 
+    static void ApplySkillDecayCoreLocked(Player player, uint id, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill, bool spell, double now,
+        DecayContact contact, long basis)
+    {
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
         if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || spell && Get(Stat.SpellSkillsDealNoDamage) != 0

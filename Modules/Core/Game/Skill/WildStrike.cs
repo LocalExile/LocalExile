@@ -3,6 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryWildStrikeEffect = 5169;
     const string WildStrikeEffect = "WildStrike";
     const string WildStrikeExtremesEffect = "WildStrikeAltX";
     const string WildStrikeColdWave = "Metadata/Projectiles/ElementalStrikeColdProjectile";
@@ -10,6 +11,57 @@ public static partial class Game
         new((get, speed, _) => GatewayProjectileDefaults.Resolve(WildStrikeColdWave, get, speed, attack: true)));
     static readonly RuleTable<Player, Dictionary<int, DamageType>> WildStrikeElements = new();
     static readonly RuleTable<Player, Dictionary<int, DamageType>> MirageWildStrikeElements = new();
+
+    static void ReleaseMercenaryWildStrike(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        uint primary, (int X, int Y) at, double now, ushort sequence)
+    {
+        if (attack.WildStrikeElement is not { } element || !MonsterPresent(player, id, source)
+            || !source.CanFight(player) || MonsterDamageSuppressed(source, now)) return;
+        var area = player.Area;
+        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && source.CanFight(peer)).ToArray();
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryWildStrikeEffect, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        var session = ProjectilesFor(player);
+        if (element == DamageType.Cold)
+        {
+            var catalog = SkillsFor(player);
+            if (catalog.Projectile(WildStrikeColdWave) is not { } art) return;
+            var direction = (ProjectileSession.Vector(at) - ProjectileSession.Vector(source.Walk.Position(now))).Unit;
+            if (direction.Length == 0) direction = new(0, -1);
+            var projectile = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false,
+                catalog.ProjectileContactCells(art.Id) ?? 1) { Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) };
+            ReleaseMercenaryProjectiles(player, peers, id, source, attack, projectile, primary, at, direction, sequence);
+            return;
+        }
+
+        var candidates = MercenaryCombatTargets(peers, area, source, now).Where(target => target.Id != primary).ToArray();
+        bool Visible((int X, int Y) from, (int X, int Y) target) =>
+            session.TraceTerrain(ProjectileSession.Vector(from), ProjectileSession.Vector(target)) is null;
+        HashSet<uint> selected;
+        double radius;
+        if (element == DamageType.Fire)
+        {
+            radius = SkillArea.Radius(24, Get, spell: false) * source.Effects.AreaScaleFactor;
+            selected = candidates.Where(target => Dist(at, target.Position) <= radius && Visible(at, target.Position))
+                .Select(target => target.Id).ToHashSet();
+        }
+        else
+        {
+            const double chainRange = 45;
+            int chains = Math.Max(0, Get(Stat.AdditionalBeamOnlyChains));
+            radius = chainRange * (1 + chains);
+            selected = SelectStaticStrikeBeamTargets(at, chainRange, chainRange, 1, chains,
+                candidates.Where(target => Visible(at, target.Position)),
+                (from, _) => candidates.Where(target => Visible(from, target.Position)))
+                .Select(target => target.Id).ToHashSet();
+        }
+        System.Diagnostics.Debug.Assert(!selected.Contains(primary));
+        if (selected.Count == 0) return;
+        var followup = attack with { Ranged = true, AreaRadius = radius };
+        session.Enqueue(() => Task.WhenAll(peers.Select(peer =>
+            MonsterPeerAreaHit(peer, area, id, source, followup, at, radius, sequence,
+                current: () => MonsterPresent(peer, id, source), targets: selected))));
+    }
 
     static bool IsWildStrike(string? effect) => effect is WildStrikeEffect or WildStrikeExtremesEffect;
     static bool IsWildStrike(int effect) => IsWildStrike(Skills.EffectId(effect));

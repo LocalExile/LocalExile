@@ -6,10 +6,24 @@ public static partial class Game
 {
     const string FlameWallEffect = "FlameWall";
     const string FlameWallType = "Metadata/Monsters/Anomalies/Firewall";
-    const int FlameWallHalfWidth = 4;
+    internal const int FlameWallHalfWidth = 4;
 
     static readonly StateMachineData FlameWallStates = new([0, 0, 0], 0,
         ["parent_gameobject_id", "firewall_action_id", "firewall_detach_id"]);
+
+    static byte[] FlameWallObject(uint id, uint actor, (int X, int Y) at, ProjectileVector direction, int length)
+    {
+        var states = FlameWallStates.Set("parent_gameobject_id", unchecked((int)actor));
+        var blob = new BlobWriter()
+            .U8(0).U8(0)
+            .Positioned(at.X, at.Y, (float)Math.Atan2(direction.Y, direction.X), blocking: false, blocksNoWalker: true)
+            .Stats([(Stat.WallMaximumLength, length)]).U32(0).U32(0).U8(0)
+            .U16(0) // Buffs.
+            .U32(1).Zeros(51) // Life.
+            .U8(0); // Animated uses the type's own rig.
+        states.Write(blob);
+        return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(FlameWallType), blob.U8(0).ToArray());
+    }
 
     public sealed partial class ProjectileSession
     {
@@ -111,19 +125,9 @@ public static partial class Game
             var wall = new FlameWall(area, id, capacityOwner, primary, secondary, surface);
             flameWalls.Add(wall);
 
-            var states = FlameWallStates.Set("parent_gameobject_id", unchecked((int)actor));
-            var blob = new BlobWriter()
-                .U8(0).U8(0)
-                .Positioned(at.X, at.Y, (float)Math.Atan2(direction.Y, direction.X), blocking: false, blocksNoWalker: true)
-                .Stats([(Stat.WallMaximumLength, length)]).U32(0).U32(0).U8(0)
-                .U16(0) // Buffs.
-                .U32(1).Zeros(51) // Life.
-                .U8(0); // Animated uses the type's own rig.
-            states.Write(blob);
-            var bytes = blob.U8(0).ToArray(); // Tasks.
             Player.TrackProjectileObject(wall.Id);
-            Create(wall.Id, () => wall.Ended ? null : InstanceEntities.CreateObject(wall.Id,
-                InstanceEntities.ObjectTypeHash(FlameWallType), bytes), wake: true, log: "Flame Wall");
+            Create(wall.Id, () => wall.Ended ? null : FlameWallObject(wall.Id, actor, at, direction, length),
+                wake: true, log: "Flame Wall");
             Runtime.Schedule(primary.End, () => EndFlameWall(wall, primary.End));
             return primary.End;
         }

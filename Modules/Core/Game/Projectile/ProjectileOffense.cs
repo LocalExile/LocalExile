@@ -159,7 +159,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public int DamageMorePerGroundBounce { get; init; }
     public int DamageMoreAfterPierce { get; init; }
     public int DamageMorePerElementalAilment { get; init; }
-    internal sealed class LancingSteelHitSeries(double repeatMultiplier)
+    public sealed class LancingSteelHitSeries(double repeatMultiplier)
     {
         public readonly HashSet<ProjectileActorKey> Targets = [];
         public double RepeatMultiplier { get; } = repeatMultiplier;

@@ -48,8 +48,12 @@ sealed class DeliriumDeathDaemon
         foreach (var name in effects)
         {
             int effect = skills.EffectRow(name);
-            if (effect < 0 || skills.FindByRow((ushort)(FirstSkill + owned.Count), effect, level,
-                [(Stat.SkillBehaviourVariation, skills.BehaviourVariation(effect))]) is not { } skill) return false;
+            if (effect < 0) return false;
+            ushort skillId = (ushort)(FirstSkill + owned.Count);
+            int rank = skills.MaxLevelAt(effect, level);
+            var attack = BossKits.AttackFor(player, variety, level, effect, skillId);
+            var stats = MonsterActionSkillStats(player, effect, rank, attack);
+            if (skills.FindByRow(skillId, effect, rank, stats) is not { } skill) return false;
             owned.Add(skill);
         }
 
@@ -94,14 +98,16 @@ sealed class DeliriumDeathDaemon
         await SendWorldRecord(viewer, Id, InstanceProtocol.Teleport(Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
     }
 
-    /// <summary>Waits for a time of the area. False: the daemon is gone or the encounter is over.</summary>
+    /// <summary>Waits for a time of the area, rechecking the daemon and encounter every few frames. False: the daemon is
+    /// gone or the encounter is over.</summary>
     public async Task<bool> Until(Player player, double time, CancellationToken stopping = default)
     {
+        const double Recheck = 4 * .033;
         while (Viewer(player) is { } present)
         {
             double left = time - AreaTime(present);
             if (left <= .001) return true;
-            await AreaDelay(present, left, stopping);
+            await AreaDelay(present, Math.Min(left, Recheck), stopping);
         }
         return false;
     }

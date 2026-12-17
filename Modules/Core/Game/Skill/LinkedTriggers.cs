@@ -122,7 +122,12 @@ public static partial class Game
             || enemy is not { Hostile: true, Invulnerable: false, EntranceGrace: false }
             || !ActivePlayerLink(incoming.Source, peer, incoming.Link, now)
             || !IntuitiveLinkSources.TryGetValue(incoming.Link, out var source)) return;
+        QueueIntuitivePlayerLinkLocked(peer, incoming, source, enemy, now);
+    }
 
+    static void QueueIntuitivePlayerLinkLocked(Player peer, (Player Source, LinkSkills.Link Link) incoming,
+        LinkedTriggerSource source, SpawnedMonster enemy, double now)
+    {
         var caster = incoming.Source;
         var contact = enemy.Walk.Position(now);
         var origin = peer.Walk.Position(now);

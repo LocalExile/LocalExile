@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Projectiles;
 using WalkEstimator = GameServer.Core.World.WalkEstimator;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
@@ -139,6 +141,7 @@ public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, str
     public double PulseRadius { get; init; }
     public double TargetRadius { get; init; }
     public bool StationaryPulses { get; init; }
+    public int PerOwnerLimit { get; init; }
 }
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
@@ -170,7 +173,13 @@ public sealed class MonsterPlacedObjects
         double Radius, double Until, bool Drawn, bool UsesEffectObject = false)
     {
         public IReadOnlySet<string>? CombatParticipants { get; init; }
+        public double LingerSeconds { get; init; }
+        public GroundMotion? Motion { get; init; }
+        public double ActionSlowDecaySeconds { get; init; }
+        public SpawnedMonster? AttachedTo { get; init; }
     }
+
+    public sealed record GroundMotion(ProjectileVector Centre, double LastStep, double CellsPerSecond);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -206,7 +215,10 @@ public sealed record MonsterSkillUse(MonsterSkillShape Shape, ushort BuffRow, do
 /// long. <paramref name="ClientDrawn"/>: the skill's own action draws it (a Fire Trap's burning ground, on the trap), so the
 /// server sends no object of its own and keeps the drawing object while it lasts.</summary>
 public sealed record MonsterGroundSpec(string Type, int ArtVariation, IReadOnlyDictionary<uint, int> Stats, double Radius,
-    double Seconds, bool ClientDrawn = false);
+    double Seconds, bool ClientDrawn = false)
+{
+    public double LingerSeconds { get; init; }
+}
 
 /// <summary>A debuff a monster skill puts on the player it hits (Game.PlayerDebuffs): a BuffDefinitions row, the stats it
 /// gives the player and how long it lasts.</summary>
@@ -237,6 +249,7 @@ public sealed class MonsterFirstBlow(int more)
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public Action? AreaHitConfirmed { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
@@ -248,6 +261,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
     /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
+    public int UnnerveOnHitPct { get; init; }
+    public int IntimidateOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
@@ -268,7 +283,13 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
+    public int FortifyOnMeleeHitMilliseconds { get; init; }
+    public int TraumaDurationMs { get; init; }
+    public int TraumaSelfDamagePerStack { get; init; }
+    public int TraumaDamagePerStackPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
+    public int EnduranceChargeOnHitPct { get; init; }
+    public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
@@ -276,11 +297,14 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool CannotBeKnockedBackDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    public bool CannotBeEvaded { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
+    public DamageType? WildStrikeElement { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
+    public int BleedChanceOnHitPct { get; init; }
     public int PoisonChance { get; init; }
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
@@ -313,6 +337,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterDelayedStrike? Strike { get; init; }
     public MonsterDelayedStrike? Aftershock { get; init; }
     public double AftershockDamageFactor { get; init; } = 1;
+    public double AftershockAilmentFactor { get; init; } = 1;
+    public bool LeavesBoilingBlood { get; init; }
+    public double AftershockRadius { get; init; }
     public (double X, double Y)? KnockbackDirection { get; init; }
     public bool GuaranteedAccuracy { get; init; }
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
@@ -486,10 +513,18 @@ public sealed record MonsterMovement
     public double? ReorderSeconds { get; init; }
 }
 
-public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
+public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife) : IHasComponents
 {
+    Components? components;
+    public Components Components => components ??= new();
     public uint ObjectId { get; set; }
     public bool IsWildRogueExile { get; set; }
+    /// <summary>Set while <see cref="Game"/> holds an active monster Aegis state for this monster, avoiding a
+    /// per-hit table lookup for the ordinary monsters that have none.</summary>
+    public bool HasMonsterAegis { get; set; }
+    /// <summary>Set while <see cref="Game"/> holds an active Vaal Arctic Armour state for this monster, avoiding a
+    /// per-hit and per-AI table lookup for the ordinary monsters that have none.</summary>
+    public bool HasMonsterArcticArmour { get; set; }
     public IReadOnlySet<string>? CombatParticipants { get; set; }
 
     public bool CanFight(Player player) =>
@@ -499,6 +534,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public Action? PresentationChanged;
     public MadnessExplosion? MadnessExplosion;
     public readonly SpiderWebState SpiderWebs = new();
+    /// <summary>Set once a projected bundle with when-hit monster rules is attached; a cheap gate for per-hit rule
+    /// dispatch (a stale true only runs the full rule check).</summary>
+    public bool HasProjectedMonsterRules;
 
     /// <summary>How it moves where its variety's row does not say (SpawnMonster's <c>movement</c>).</summary>
     public MonsterMovement Movement { get; init; } = MonsterMovement.Default;
@@ -643,6 +681,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double CooldownReadyAt;
     public double RampageBlindFrom = double.NegativeInfinity;
     public double RampageBlindUntil;
+    public double LastBlockedAt = double.NegativeInfinity;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
     public bool CannotBeStunned { get; init; }
@@ -821,7 +860,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var (id, value) in stats) if (value != 0) into.Add(id, value);
     }
-    void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
+    void MarkStats(int layer) { Graph.MarkLayer(layer); statsDirty = true; System.Threading.Interlocked.Increment(ref statsMarks); StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
     // A rejoin under the same ID is a new binding for work queued on the previous visit.
@@ -844,8 +883,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
     public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
-    MonsterModEffects? effects;
-    public bool StatsDirty { get; private set; } = true;
+    volatile MonsterModEffects? effects;
+    volatile bool statsDirty = true;
+    int statsMarks;
+    public bool StatsDirty => statsDirty;
     public bool StatsByFrame { get; set; }
     readonly List<Action<MonsterModEffects, MonsterModEffects>> afterRebuild = [];
     /// <summary>Runs once after the next build, with the stats before and after (a maximum life that follows them).</summary>
@@ -858,10 +899,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         get
         {
+            var cached = effects;
+            if (cached is not null && (StatsByFrame || !statsDirty)) return cached;
             var graph = Graph;
             lock (graph)
             {
-                if (effects is not null && (!StatsDirty || StatsByFrame)) return effects;
+                if (effects is not null && (!statsDirty || StatsByFrame)) return effects;
             }
             RebuildStats();
             lock (graph) return effects!;
@@ -876,9 +919,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         lock (graph)
         {
             before = effects ?? MonsterModEffects.None;
-            StatsDirty = false;
+            int marks = System.Threading.Volatile.Read(ref statsMarks);
             if (graph.Step() || effects is null) effects = new MonsterModEffects(graph.Values);
-            after = effects;
+            after = effects!;
+            if (System.Threading.Volatile.Read(ref statsMarks) == marks) statsDirty = false;
             if (afterRebuild.Count > 0)
             {
                 then = afterRebuild.ToArray();
@@ -1070,7 +1114,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// of this and an earlier mark).</summary>
     public void MarkSource(uint source, string key, double until)
     {
-        if (until > sourceMarks.GetValueOrDefault((source, key), double.NegativeInfinity)) sourceMarks[(source, key)] = until;
+        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
+        if (existed) { if (until > slot) slot = until; }
+        else if (until > double.NegativeInfinity) slot = until;
+        else sourceMarks.Remove((source, key));
     }
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
     public bool SourceMarked(uint source, string key, double now) =>
@@ -1147,6 +1194,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
+    public double CachedAilmentThresholdScale;
+    public int CachedAilmentThresholdLevel;
+    public MonsterCatalog.Variety? CachedAilmentThresholdVariety;
+    public bool CachedAilmentThresholdValid;
     uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
@@ -1979,6 +2031,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.
     public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
+    // Bumped when an external skill input outside the stat graph changes (a dynamic key's owner), so cached skill
+    // records/SupportedGem are not served stale before the next Stats phase refresh.
+    public long SkillDynamicRevision;
+    // Keys whose dynamic value may have changed since the cached skill set was built (bit of SkillDynamicKey).
+    public ulong SkillDynamicChangedMask;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
     public EnergyShield EnergyShield => energyShield ??= new()

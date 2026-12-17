@@ -45,10 +45,10 @@ public static partial class Game
             Budget = new() { Milliseconds = Timing.TickMilliseconds };
         }
     }
-    static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
+    static readonly Store<GameArea, AreaAiRuntime> AreaRuntimes = new();
     // One scheduler and one executor per area.
-    static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
-    static readonly RuleTable<GameArea, IntentExecutor> AreaExecutors = new();
+    static readonly Store<GameArea, AreaAiScheduler> AreaSchedulers = new();
+    static readonly Store<GameArea, IntentExecutor> AreaExecutors = new();
 
     internal static AreaAiScheduler SchedulerFor(GameArea area) =>
         AreaSchedulers.GetValue(area, static a => new AreaAiScheduler(a));
@@ -389,6 +389,9 @@ public static partial class Game
     static async Task MonsterAiUpkeep(Player player)
     {
         await ExpireSummonedMonsters(player);
+        await TickMercenaryWitheringStep(player);
+        if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
+        MonsterSkills.TickHostileFlameLinks(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
         await HostileGroundsTick(player);

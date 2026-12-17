@@ -98,7 +98,50 @@ public static class MoltenStrikeGeometry
 
 public static partial class Game
 {
+    internal const int MercenaryVaalMoltenStrikeEffect = 3731;
     const ushort MoltenStrikeFifthAttackBuffRow = 2353;
+
+    static void ReleaseMercenaryVaalMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        ProjectileVector origin, (int X, int Y) target, double now, ushort sequence)
+    {
+        if (!MonsterPresent(player, id, monster) || !monster.CanFight(player) || MonsterDamageSuppressed(monster, now)) return;
+        var catalog = SkillsFor(player);
+        const string metadata = "Metadata/Projectiles/MoltenStrikeChunk";
+        if (catalog.Projectile(metadata) is not { } art) return;
+        var own = GolemData.Skill(catalog, MercenaryVaalMoltenStrikeEffect, monster.Level).Stats;
+        int Get(uint stat) => own.GetValueOrDefault(stat);
+        int count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles));
+        int chains = Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) == 0 ? 0 : Math.Max(0, Get(Stat.NumberOfChains));
+        double radius = SkillArea.Radius(MoltenStrikeGeometry.BaseExplosionRadius + Get(Stat.ActiveSkillBaseRadiusPlus),
+            Get, spell: false) * monster.Effects.AreaScaleFactor;
+        var projectile = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, true,
+            catalog.ProjectileContactCells(art.Id) ?? 1) { Count = count, AreaRadius = radius };
+        int RadiusStat(uint stat) => Get(stat) + monster.Effects[stat];
+        var (min, max) = MoltenStrikeGeometry.DistanceBounds(SkillArea.RadiusPercent(RadiusStat, spell: false),
+            RadiusStat(Stat.ProjectileSpeedPlusPct), RadiusStat(Stat.ChainingRangePlusPct));
+        var forward = (ProjectileSession.Vector(target) - ProjectileSession.Vector(monster.Walk.Position(now))).Unit;
+        if (forward.Length == 0) forward = new(1, 0);
+        double clip = (catalog.Clips(metadata)?.Flight?.Ms ?? 633) / 1000d;
+        int animation = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(Get(Stat.MoltenStrikeProjectileAnimationSpeedPlusPct), count);
+        var area = player.Area;
+        int seed = AreaRng(player).Next();
+        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && monster.CanFight(peer)).ToArray();
+        var at = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
+        ReleaseMercenaryProjectiles(player, peers, id, monster, attack, projectile, null, at, forward, sequence, use =>
+        {
+            var random = new Random(seed);
+            var targets = new ProjectileVector[use.Profile.Count];
+            var speeds = new double[use.Profile.Count];
+            for (int i = 0; i < targets.Length; i++)
+                (targets[i], speeds[i]) = MoltenStrikeGeometry.SampleBall(origin, forward, min, max, clip, animation, random);
+            System.Diagnostics.Debug.Assert(targets.All(target => (target - origin).Length >= min - 1e-6));
+            return use with
+            {
+                Origin = origin, Aim = targets[0], ProjectileTargets = targets, ProjectileSpeeds = speeds,
+                Profile = use.Profile with { GroundChains = chains, GroundBounceKeepsRange = chains > 0 },
+            };
+        });
+    }
 
     /// <summary>Resolves Molten Strike's melee contact delay against the skill clip or the class ACT's defaultAttack pool
     /// (never clamped by EarlyAllowance or shifted earlier than the client's late pair view).</summary>
@@ -491,14 +534,16 @@ public static partial class Game
                         skillStats: skillStats, meleeKill: true);
                     continue;
                 }
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                LeechOnHitTargetLocked(player, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(damage, arctic), leech, id, critical);
                 int directDamage = damage;
                 var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player),
                     critical ? criticalImpale : impale, more);
                 damage = impaleResult.Damage;
                 ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
+                var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
                     var priorStun = stun.OnStunDuration;
@@ -549,7 +594,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, now, AreaRng(player));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.
-                CrueltyOnHitLocked(player, skillId, damage, lifeBefore, m.MaxLife, skillStats, now);
+                CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skillStats, now);
 
                 GainValourFromMeleeLocked(player, m, hit.Life == 0, now, playerStats);
                 if (isStrikeTarget) hitOrigins.Add(ProjectileSession.Vector(mAt));
@@ -632,7 +677,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, now, playerStats, skillStats);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
