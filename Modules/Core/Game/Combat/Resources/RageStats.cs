@@ -24,10 +24,22 @@ public static class RageStats
         LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute))
     {
         MinimumBonus = get(Stat.MinimumRage),
+        MaximumIncreasePercent = MaximumIncreasePercent(get),
         AdditionalLossPerMinute = get(Stat.ShouldNotLoseRage) == 0 ? Math.Max(0, get(Stat.AdditionalRageLossPerMinute)) : 0,
         ActiveDrainFractionPerUnitPerSecond = get(Stat.AffectedByBerserk) != 0 ? 0
             : Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
     };
+
+    // Overwhelming Hate: "Increases and reductions to Maximum Life also apply to Maximum Rage at 20% Value".
+    // Client 0x1428b39a0 truncates combined life +% / 5 to an integer percent before scaling base maximum Rage.
+    static int MaximumIncreasePercent(Func<uint, int> get)
+    {
+        if (get(Stat.KeystoneAbyssMurderous) == 0) return 0;
+        int abyssalJewels = Math.Max(0, get(Stat.NumberOfAbyssJewels));
+        long lifePct = (long)get(Stat.MaximumLifePlusPct) + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct)
+            + (long)get(Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou) * abyssalJewels;
+        return ActorScale.Saturate(lifePct / 5);
+    }
 
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {

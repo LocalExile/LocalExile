@@ -802,7 +802,7 @@ public sealed class MonsterModCatalog
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
-        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
+        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,

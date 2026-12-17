@@ -594,6 +594,10 @@ public static partial class Game
             if (GolemStat(playerStats, Stat.NumberOfRagingSpiritsIsLimitedTo3) != 0) return 3;
             value = (long)Math.Clamp(value * (1 + GolemStat(playerStats, Stat.PctNumberOfRagingSpiritsAllowed) / 100d), 0, 200);
         }
+        // The Loyal Few (Destructive Aspiration keystone): "Maximum number of raised Spectres, Skeletons and Zombies is 1".
+        if (GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0
+            && definition.Family is "Spectre" or "Skeleton" or "Zombie")
+            return 1;
         // Farrul's Bloodline sets the spectre cap outright ("Maximum number of Raised Spectres is 1"): no gem, item or
         // support adds to it.
         if (definition.Family == "Spectre" && GolemStat(playerStats, Stat.MaximumNumberOfRaisedSpectresIsX) is var fixedCap and > 0)

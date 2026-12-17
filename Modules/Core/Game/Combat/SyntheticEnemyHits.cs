@@ -58,7 +58,8 @@ public static partial class Game
             // Each part through armour and the rest, kept as the damage taken the ailments and recoup read.
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
-            double hitMore = InfusedChannellingHitFactor(player, now);
+            double hitMore = InfusedChannellingHitFactor(player, now)
+                * (stats.GetValueOrDefault(Stat.KeystoneAbyssSearching) != 0 ? 1.15 : 1);
             if (areaHit && RandomRolls.Chance(stats.GetValueOrDefault(Stat.TakeHalfAreaDamageFromHitPctChance), 100, player.IncomingHitRandom))
                 hitMore *= .5;
             int sourceTakenPct = source is { Hostile: true }

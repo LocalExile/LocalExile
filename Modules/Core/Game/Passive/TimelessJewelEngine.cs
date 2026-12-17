@@ -184,9 +184,6 @@ public sealed class TimelessJewelEngine
 
         if (type == 4)
         {
-            // The Abyss keystone marker stats have no modelled server mechanics yet; leave the original keystone
-            // intact instead of replacing it with an inert marker.
-            if (spec.IsAbyss) return null;
             if (!data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, spec.ConquerorVersion), out var stone)
                 && !data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, 0), out stone)
                 && (!spec.IsAbyss || !data.Keystones.TryGetValue((spec.TreeVersion, 0, 0), out stone))) return null;
@@ -232,12 +229,6 @@ public sealed class TimelessJewelEngine
         {
             var (min, max) = Additions(version, type);
             stats.AddRange(RollAdditions(rng, data, spec.TreeVersion, type, min + chosen.RandomMin, max + chosen.RandomMax));
-        }
-        else if (stats.Count != 1 || stats[0].Key != Stat.ReclaimedMalevolenceNotableAbyssSearching)
-        {
-            // Only the Searching Reclaimed Malevolence notable has a server consumer; the Ghastly/Hypnotic/
-            // Murderous markers are inert, so do not replace the original ascendancy notable with them.
-            return null;
         }
         return new(true, stats, chosen.Name);
     }

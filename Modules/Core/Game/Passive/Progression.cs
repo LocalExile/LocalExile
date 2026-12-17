@@ -3285,6 +3285,8 @@ public static partial class Game
         lifeMorePct = (100m + lifeMorePct) * (100m + reservedBloodLifeMore) / 100m - 100m;
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        if (Get(Stat.KeystoneAbyssMurderous) != 0)
+            lifeMorePct = (100m + lifeMorePct) * 80m / 100m - 100m;
         lifeMorePct = DissolutionOfTheFlesh.CombineLifeMorePct(lifeMorePct,
             Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal));
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));

@@ -189,6 +189,7 @@ public static partial class Game
         var body = minion.Monster;
         var effects = body.Effects;
         double basis = body.MaxLife * (percent / 100d) * MindlessAggressionDamage(minion.Player)
+            * LoyalFewDamageDealt(player, minion.Player, now)
             * Math.Max(0, 1 + GolemStat(minion.Own, Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + GolemStat(minion.Own, Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
