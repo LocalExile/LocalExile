@@ -2944,6 +2944,7 @@ public static partial class Game
         {
             MercenaryFlameblastEffect => MercenaryFlameblastStages(player, m),
             MercenaryBlightEffect => MercenaryBlightPulses,
+            MercenaryChargedDash => MercenaryChargedDashTicks + 1,
             MercenaryShockNovaEffect => 1 + MercenaryShockNovaRepeats(player, m.Level),
             _ => uses,
         };
@@ -3314,6 +3315,11 @@ public static partial class Game
         if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
         {
             await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == MercenaryChargedDash)
+        {
+            await RunMercenaryChargedDash(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
         if (ScoutQuicksand.Handles(m, a.Effect) && a.Projectile is { } snipe)
