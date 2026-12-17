@@ -36,7 +36,8 @@ static partial class Game
         double half = Math.Clamp(Get(Stat.TotalProjectileSpreadAngleOverride), 0, 360) * Math.PI / 360;
         var area = player.Area;
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && source.CanFight(peer)).ToArray();
-        var points = MercenaryCombatTargets(peers, area, source, now).Where(candidate => candidate.Id != target)
+        var points = MercenaryCombatTargets(peers, area, source, now, includeTotems: true)
+            .Where(candidate => candidate.Id != target)
             .Select(candidate => ProjectileSession.Vector(candidate.Position)).ToArray();
         ReleaseMercenaryProjectiles(player, peers, sourceId, source, shot, projectile, target, contact, forward, sequence, use =>
         {

@@ -12,6 +12,7 @@ public static partial class Game
         public MonsterAttack Attack = first;
         public ushort Sequence = sequence, Charges;
         public double Expires;
+        public bool BurstPending;
     }
 
     static readonly RuleTable<GameArea, List<MercenaryImmolation>> MercenaryImmolationByArea = new();
@@ -29,7 +30,7 @@ public static partial class Game
         if (time <= 0) return;
 
         var marks = MercenaryImmolationByArea.GetOrCreateValue(player.Area);
-        var mark = marks.FirstOrDefault(m => ReferenceEquals(m.Source, source) && m.Expires > now);
+        var mark = marks.FirstOrDefault(m => ReferenceEquals(m.Source, source) && !m.BurstPending && m.Expires > now);
         if (mark is null)
         {
             mark = new(id, source, attack, sequence);
@@ -39,10 +40,12 @@ public static partial class Game
         Debug.Assert(mark.Charges <= InfernalBlowChargeLimit);
         if (mark.Charges == InfernalBlowChargeLimit)
         {
-            // Expiry uses the strike that started the mark. A full mark uses the strike that filled it.
+            // Expiry uses the strike that started the mark. A full mark uses the strike that filled it and bursts on the
+            // next tick regardless of any lag between the projectile clock (`now`) and the area clock.
             mark.Attack = attack;
             mark.Sequence = sequence;
-            mark.Expires = now;
+            mark.BurstPending = true;
+            mark.Expires = double.NegativeInfinity;
             player.Area.Buffs.Clear(id, InfernalBlowDebuffRow, id);
         }
         else
@@ -66,9 +69,9 @@ public static partial class Game
             foreach (var mark in marks.ToArray())
             {
                 bool present = MonsterPresent(player, mark.Owner, mark.Source);
-                if (present && mark.Expires > now) continue;
+                if (present && !mark.BurstPending && mark.Expires > now) continue;
                 marks.Remove(mark);
-                if (!marks.Any(other => other.Owner == mark.Owner && other.Expires > now))
+                if (!marks.Any(other => other.Owner == mark.Owner && !other.BurstPending && other.Expires > now))
                     area.Buffs.Clear(mark.Owner, InfernalBlowDebuffRow, mark.Owner);
                 if (present) explode.Add((mark, mark.Source.Walk.Position(now)));
             }

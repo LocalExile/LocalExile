@@ -34,7 +34,6 @@ public static partial class Game
             return;
         }
 
-        if (sequence == MonsterActionSequence) sequence = source.Sequence;
         var candidates = MercenaryCombatTargets(peers, area, source, now).Where(target => target.Id != primary).ToArray();
         bool Visible((int X, int Y) from, (int X, int Y) target) =>
             session.TraceTerrain(ProjectileSession.Vector(from), ProjectileSession.Vector(target)) is null;

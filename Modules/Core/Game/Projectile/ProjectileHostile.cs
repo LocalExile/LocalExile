@@ -472,6 +472,10 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
+        // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
+        // not the melee/spell reach their kit action uses.
+        if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)
+            profile = profile with { Range = SystemSettings.Default.ProjectileMaximumRangeCells };
         double creepingFrostBurst = 0;
         if (nativeEffect == MercenaryCreepingFrostTrap)
         {
@@ -494,8 +498,8 @@ public static partial class Game
         MonsterDebuffSpec? travelDebuff = null;
         if (nativeEffect == MercenarySoulrendEffect)
         {
-            (profile, travelDebuff) = MercenarySoulrendTravel(profile, m, SkillStat);
-            System.Diagnostics.Debug.Assert(profile.Pierce == -1 && travelDebuff is not null);
+            (profile, travelDebuff) = MercenarySoulrendTravel(profile, m, SkillStat, now);
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1);
         }
         DamagePacket? coneDamage = null;
         if (nativeEffect == AntalieIceShot)
@@ -640,7 +644,17 @@ public static partial class Game
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : nativeEffect == MercenaryCreepingFrostTrap
-                                ? at => MercenaryCreepingFrostImpact(player, releaseArea, id, m, a, sequence, SkillStat, creepingFrostBurst, at)
+                                ? at =>
+                                {
+                                    // The destroying connection can leave while the burst still belongs to the area.
+                                    if (player.Instance is { } instance && StagedAttack.Viewer(player, instance, releaseArea) is { } viewer)
+                                        return MercenaryCreepingFrostImpact(viewer, releaseArea, id, m, a, sequence, SkillStat,
+                                            creepingFrostBurst, at);
+                                    return ReferenceEquals(player.Area, releaseArea)
+                                        ? MercenaryCreepingFrostImpact(player, releaseArea, id, m, a, sequence, SkillStat,
+                                            creepingFrostBurst, at)
+                                        : Task.CompletedTask;
+                                }
                                 : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
@@ -1004,7 +1018,8 @@ public static partial class Game
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, reflectedPhysical: false,
+                projectileContact: !contact.IsArea, sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1014,7 +1029,8 @@ public static partial class Game
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea,
+                sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1028,7 +1044,7 @@ public static partial class Game
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now);
+                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1044,7 +1060,7 @@ public static partial class Game
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact));
+                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
@@ -1074,32 +1090,33 @@ public static partial class Game
     {
         var area = player.Area;
         int action = source.ActionGeneration;
-        if (sequence == MonsterActionSequence) sequence = source.Sequence;
         var origin = ProjectileSession.Vector(at);
         var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
-        // shortcut: flights arbitrate contact per connection, use an area-owned volley if peers overlap one path.
-        ProjectilesFor(player).Enqueue(() => Task.WhenAll(peers.Select(Release)));
-
-        Task Release(Player peer)
+        // Each session independently owns its copy of the flight. Queue on the peer that will run it so the initiating
+        // connection leaving the area cannot cancel the volley for the remaining party members.
+        foreach (var peer in peers)
         {
-            if (peer.PlayerUpdatesState is not PlayerUpdatesState updates) return Task.CompletedTask;
-            return AsPlayer(peer, updates, () =>
+            if (peer.Closed || peer.LeavingArea || peer.PlayerUpdatesState is not PlayerUpdatesState updates
+                || !ReferenceEquals(peer.Area, area)) continue;
+            ProjectileSession peerSession;
+            try { peerSession = ProjectilesFor(peer); }
+            catch (OperationCanceledException) { continue; }
+            peerSession.Enqueue(() => AsPlayer(peer, updates, () =>
             {
                 using var mutation = ProjectileMutation(peer);
                 if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
                     || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
-                var session = ProjectilesFor(peer);
-                var use = MonsterProjectileUse(session, id, source, shot, projectile, action,
+                var use = MonsterProjectileUse(peerSession, id, source, shot, projectile, action,
                     orderedAim: aim, sequence: sequence, releasedFrom: at);
                 use = use with
                 {
                     Origin = origin, Aim = origin + direction,
                     Payload = ((HostileProjectileOffense)use.Payload!) with { ExcludedTargetId = primary },
                 };
-                session.ReleaseNow(configure?.Invoke(use) ?? use);
+                peerSession.ReleaseNow(configure?.Invoke(use) ?? use);
                 return Task.CompletedTask;
-            });
+            }));
         }
     }
 
