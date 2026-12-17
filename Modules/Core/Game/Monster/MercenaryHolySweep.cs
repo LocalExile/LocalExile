@@ -8,6 +8,7 @@ public static partial class Game
         var stats = GolemData.Skill(SkillsFor(player), MercenaryHolySweep, source.Level).Stats;
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         var area = player.Area;
+        var instance = player.Instance;
         bool Present() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, source)
             && !MonsterDamageSuppressed(source, AreaTime(player));
         bool Current() => Present() && MonsterActionCurrent(player, id, source, action);
@@ -32,17 +33,20 @@ public static partial class Game
         {
             AreaRadius = radius, Damage = attack.Damage.Scale(hammers.More), CannotBeEvaded = hammers.CannotBeEvaded,
         };
-        SendAfter(player, Math.Max(0, contactAt + HolySweepHammers.FallSeconds - AreaTime(player)), async () =>
+        MonsterAreaAfter(player, area, Math.Max(0, contactAt + HolySweepHammers.FallSeconds - AreaTime(player)), async () =>
         {
-            if (!Present()) return;
-            var nearby = AreaPlayers(player).ToArray();
-            var victims = MercenaryCombatTargets(nearby, area, source, AreaTime(player)).Select(target => target.Id).ToHashSet();
+            if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+            bool Here(Player peer) => ReferenceEquals(peer.Area, area) && MonsterPresent(peer, id, source)
+                && !MonsterDamageSuppressed(source, AreaTime(peer));
+            if (!Here(view)) return;
+            var nearby = AreaPlayersIn(instance, area);
+            var victims = MercenaryCombatTargets(nearby, area, source, AreaTime(view)).Select(target => target.Id).ToHashSet();
             foreach (var target in picked)
             {
                 seen.Clear();
                 foreach (var peer in nearby)
                     await MonsterPeerAreaHit(peer, area, id, source, hammer, target.At, radius, sequence,
-                        hitOnce: seen, current: Present, targets: victims);
+                        hitOnce: seen, current: () => Here(peer), targets: victims);
             }
         });
     }

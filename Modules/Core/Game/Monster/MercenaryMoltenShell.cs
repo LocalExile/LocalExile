@@ -80,6 +80,7 @@ public static partial class Game
         MercenaryMoltenShells.Remove(caster);
         shell.Timer?.Cancel();
         caster.RemoveTemporaryStats(MercenaryMoltenShellStats);
+        caster.RebuildStats();
         area.Buffs.Clear(shell.Id, MercenaryMoltenShellBuff, shell.Id);
         if (shell.Armour != 0) area.Buffs.Clear(shell.Id, MercenaryMoltenShellArmour, shell.Id);
     }
