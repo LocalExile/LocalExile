@@ -158,6 +158,7 @@ public sealed partial class MercenaryModule
                         {
                             if (body.Mods.Effects.Ids.Count > 0)
                                 body.SetKit(BossKits.ScaleOwnedKit(kit, body.Mods.Effects, area.Level));
+                            ClearMonsterKitState(body);
                         }
                         : null,
                     ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), ownedKit: kit.Count > 0 ? kit : null,
@@ -169,7 +170,11 @@ public sealed partial class MercenaryModule
             if (escort && player.Area.Monsters.TryGetValue(id, out var idle))
             {
                 if (States(variety, MercenaryWire.PartyIdleStates) is { } waiting) idle.States = waiting;
-                if (kit.Count > 0) idle.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+                if (kit.Count > 0)
+                {
+                    idle.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+                    ClearMonsterKitState(idle);
+                }
             }
             lock (run) run.Wilds.Add(new Wild { Body = id, Class = pick.Kind.Row, Build = pick.Build.Row, X = at.X, Y = at.Y, Equipment = equipment,
                 Escort = escort, Name = wildName, Skills = wildIdentity.Skills, Difficulty = difficulty });
@@ -249,7 +254,11 @@ public sealed partial class MercenaryModule
             ? [.. oldSkills.Select(static s => s.Id).Where(oldId => !nextIds.Contains(oldId)).Distinct()]
             : [];
 
-        if (kit.Count > 0) body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+        if (kit.Count > 0)
+        {
+            body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+            ClearMonsterKitState(body);
+        }
         body.SkillIds = skillIds;
         if (hasOrigin)
         {

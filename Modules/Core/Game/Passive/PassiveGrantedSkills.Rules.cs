@@ -712,12 +712,13 @@ public static partial class Game
                         cannotKill: cull.PreventsKill(m, hitAt), skillStats: own);
                     continue;
                 }
-                var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                var stun = OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true, critical, playerStats, own);
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, own, hitAt, AreaRng(player));
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
                     cull: cull, critical: critical, breakdown: mitigated);
-                if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
-                    critical, hitAt, playerStats, own, takenRules, spell: true);
+                if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(mitigated, arctic),
+                    MonsterArcticInt(damage, arctic), critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));

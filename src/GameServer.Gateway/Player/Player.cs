@@ -332,6 +332,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterDelayedStrike? Strike { get; init; }
     public MonsterDelayedStrike? Aftershock { get; init; }
     public double AftershockDamageFactor { get; init; } = 1;
+    public double AftershockAilmentFactor { get; init; } = 1;
+    public bool LeavesBoilingBlood { get; init; }
+    public double AftershockRadius { get; init; }
     public (double X, double Y)? KnockbackDirection { get; init; }
     public bool GuaranteedAccuracy { get; init; }
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
@@ -512,6 +515,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Set while <see cref="Game"/> holds an active monster Aegis state for this monster, avoiding a
     /// per-hit table lookup for the ordinary monsters that have none.</summary>
     public bool HasMonsterAegis { get; set; }
+    /// <summary>Set while <see cref="Game"/> holds an active Vaal Arctic Armour state for this monster, avoiding a
+    /// per-hit and per-AI table lookup for the ordinary monsters that have none.</summary>
+    public bool HasMonsterArcticArmour { get; set; }
     public IReadOnlySet<string>? CombatParticipants { get; set; }
 
     public bool CanFight(Player player) =>

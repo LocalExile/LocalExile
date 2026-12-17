@@ -10,7 +10,11 @@ public static partial class Game
     internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
+    internal const int MercenaryVaalBurningArrow = 3377;
+    const string HostileVaalBurningArrowBlast = "Vaal Burning Arrow explosion";
     internal const int AntalieIceShot = 2275;
+    internal const int MercenaryVaalLightningArrow = 12345;
+    internal static bool IsMercenaryLightningArrow(int? effect) => effect is 1943 or 1944 or MercenaryVaalLightningArrow;
     internal const int IncursionWaterVortex = 4395;
     const int SpectreHydraForkArrow = 6185;
 
@@ -31,6 +35,11 @@ public static partial class Game
 
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
+
+    const int MercenarySpectralThrowTrap = 2859;
+    internal const int MercenaryKineticBolt = 10999;
+    const string MercenaryKineticBlastStage = "mercenary kinetic blast";
+    internal static bool IsMercenaryKineticBlast(int? effect) => effect is 4601 or 4602;
 
     internal const int PoporoLightningOrbs = 6248;
 
@@ -124,6 +133,7 @@ public static partial class Game
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
+        bool spectralTrap = nativeEffect == MercenarySpectralThrowTrap && releasedFrom is not null;
         bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
@@ -349,9 +359,12 @@ public static partial class Game
                 || nativeEffect == MercenaryScourgeMenace && SkillStat(Stat.BaseArrowsAlwaysPierce) != 0
                 || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
                 || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
+            int skillPierce = SkillStat(Stat.ProjectileNumberOfTargetsToPierce);
+            if (nativeEffect == MercenaryVaalBurningArrow)
+                skillPierce = Math.Max(skillPierce, SkillStat(Stat.ProjectileBaseNumberOfTargetsToPierce));
             int pierce = alwaysPierce ? -1 : Math.Clamp(profile.Pierce
                 + EffectStat(Stat.ProjectileNumberOfTargetsToPierce) + EffectStat(Stat.ArrowNumberOfTargetsToPierce)
-                + SkillStat(Stat.ProjectileNumberOfTargetsToPierce) + SkillStat(Stat.ArrowBaseNumberOfTargetsToPierce), 0, 64);
+                + skillPierce + SkillStat(Stat.ArrowBaseNumberOfTargetsToPierce), 0, 64);
             int fork = EffectStat(Stat.ProjectilesFork) != 0 || EffectStat(Stat.ArrowsFork) != 0 || SkillStat(Stat.ProjectilesFork) != 0
                 ? Math.Clamp(1 + EffectStat(Stat.NumberOfAdditionalForksBase) + SkillStat(Stat.NumberOfAdditionalForksBase), 1, 4)
                 : profile.Fork;
@@ -365,6 +378,16 @@ public static partial class Game
                 Pierce = pierce,
                 Fork = fork,
             };
+        }
+        if (nativeEffect == MercenaryKineticBolt)
+        {
+            bool forksBecomeTurns = SkillStat(Stat.KineticBoltForksApplyToZigZags) != 0;
+            int turns = SkillStat(Stat.KineticWandBaseNumberOfZigZags) + (forksBecomeTurns ? profile.Fork : 0);
+            System.Diagnostics.Debug.Assert(turns >= 5);
+            profile = GatewayProjectileSkillProfiles.WithKineticBoltLegs(profile with
+            {
+                ZigZags = Math.Clamp(turns, 0, 64), CannotFork = forksBecomeTurns,
+            }, sequence);
         }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
         if (a.Effect == 6184) profile = HydraForkArrow(profile, distance);
@@ -399,6 +422,42 @@ public static partial class Game
                     ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true,
                     Delay = ProjectileRuntime.Time(.066), Interval = ProjectileRuntime.Time(.033), PlacementAttempts = 4,
                 },
+            };
+        }
+        if (IsMercenaryKineticBlast(nativeEffect))
+        {
+            bool clustering = SkillStat(Stat.KineticBlastModifiersToNumberOfProjectilesInsteadApplyToNumberOfClusters) != 0;
+            int boltBursts = SkillStat(Stat.ClusterBurstSpawnAmount);
+            double radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: false)
+                * effects.AreaScaleFactor;
+            double offset = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), SkillStat, spell: false)
+                * effects.AreaScaleFactor;
+            System.Diagnostics.Debug.Assert(boltBursts > 0 && radius > 0 && offset > 0);
+            var contactArea = new ProjectileAreaRecipe(MercenaryKineticBlastStage, radius,
+                Math.Clamp(boltBursts + (clustering ? count - 1 : 0), 1, 256), offset,
+                DamageFactor(SkillStat(Stat.ActiveSkillAreaDamagePlusPctFinal)))
+            {
+                ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true, UpdateTimer = true,
+                Delay = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterDelaySeconds),
+                Interval = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterIntervalSeconds),
+                PlacementAttempts = GatewayProjectileSkillProfiles.ClusterPlacementAttempts,
+                MinimumOffset = offset,
+                NativePlacementRandom = GatewayProjectileSkillProfiles.KineticBlastPlacementRandom,
+                IncludeTargetSize = true, RequireOpenAreaEndpoint = true,
+                CentreOnContactTargetBelowSize = 5,
+                ExtraCountChancePercent = SkillStat(Stat.KineticBlastPctChanceForAdditionalBlast),
+            };
+            profile = profile with
+            {
+                Count = clustering ? 1 : profile.Count,
+                CannotSplit = clustering,
+                CountConsumer = clustering ? ProjectileCountConsumer.ContactAreas : ProjectileCountConsumer.Primary,
+                ContactAreaOnForceWall = clustering,
+                ContactAreaReplacesDirectContact = false,
+                ContactArea = contactArea,
+                EndArea = contactArea,
+                EndAreaReasons = GatewayProjectileSkillProfiles.NonContactStops,
+                EndAreaOnReturnTurnaround = true,
             };
         }
         if (m.Variety?.Row is 5312 or 5313 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
@@ -507,16 +566,17 @@ public static partial class Game
         if (secondFormCritical != 0)
             profile = IceSpearForms("IceSpear", profile, SkillStat);
         if (a.Effect is int effect && SkillsFor(player).EffectId(effect) is { } effectId && effectId.Contains("TornadoShot", StringComparison.Ordinal))
-            profile = MonsterTornadoShot(profile, (aim - origin).Length,
-                SkillsFor(player).EffectStats(effect, m.Level).FirstOrDefault(s => s.Item1 == Stat.TornadoShotNumOfSecondaryProjectiles).Item2);
-        if (nativeEffect == AntalieVaalBurningArrow && NativeMonsterStat(skill, Stat.VaalBurningArrowExplodeOnHit) != 0)
+            profile = MonsterTornadoShot(profile, (aim - origin).Length, SkillsFor(player).EffectStats(effect, m.Level).FirstOrDefault(s => s.Item1 == Stat.TornadoShotNumOfSecondaryProjectiles).Item2);
+        if (nativeEffect is AntalieVaalBurningArrow or MercenaryVaalBurningArrow
+            && SkillStat(Stat.VaalBurningArrowExplodeOnHit) != 0)
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
             double blastRadius = SkillArea.Radius(SkillArea.BaseRadius("VaalBurningArrow", Own), Own, spell: false)
                 * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1);
+            System.Diagnostics.Debug.Assert(blastRadius > 0);
             profile = profile with
             {
-                ContactArea = new("Vaal Burning Arrow explosion", blastRadius)
+                ContactArea = new(HostileVaalBurningArrowBlast, blastRadius)
                 {
                     CentreOnContactTarget = true,
                     ExcludeContactTarget = true,
@@ -525,6 +585,8 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
+        if (nativeEffect == MercenaryChaoticShot)
+            profile = ChaoticShotProfile(profile, SkillStat, distance);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
         if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)
@@ -578,7 +640,8 @@ public static partial class Game
         }
         if (ballLightning)
         {
-            profile = BallLightningPulses("BallLightning", profile, SkillStat);
+            bool orbiting = nativeEffect == MercenaryOrbitingBallTrap;
+            profile = BallLightningPulses(orbiting ? "BallLightningAltX" : "BallLightning", profile, SkillStat);
             int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (nativeEffect == 2489) // IncaBossBallLightning has its own duration and +22% radius, no base.
             {
@@ -586,11 +649,16 @@ public static partial class Game
                 profile = profile with { Range = speed * SkillStat(Stat.BaseSkillEffectDuration) / 1000d };
             }
             if (profile.Pulse is { } pulse)
-                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
+                profile = profile with { Pulse = pulse with
+                    { Radius = SkillArea.Radius(radius, SkillStat, spell: true) * effects.AreaScaleFactor } };
         }
-        if (toruulThrow)
+        if (toruulThrow || spectralTrap)
         {
-            double deceleration = ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride));
+            double deceleration = toruulThrow
+                ? ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride))
+                : Math.Max(.01, 1 + SkillStat(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            int repeatMs = SkillStat(Stat.SpectralThrowForgetHitListTimeOverride);
+            System.Diagnostics.Debug.Assert(!spectralTrap || repeatMs > 0);
             profile = profile with
             {
                 Legs = _ => new SpectralThrowLegs(speed, deceleration, returnAtWall: true),
@@ -598,8 +666,19 @@ public static partial class Game
                 Pierce = -1,
                 Returns = true,
                 ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
-                HitRule = new(ProjectileHitScope.Projectile),
+                ReturnOvershoot = spectralTrap ? 0 : profile.ReturnOvershoot,
+                HitRule = spectralTrap && repeatMs > 0
+                    ? new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
+                    : new(ProjectileHitScope.Projectile),
             };
+        }
+        if (nativeEffect is MercenarySpectralHelix or MercenarySpectralHelixTrap)
+        {
+            int rotations = SkillStat(Stat.SpectralHelixRotationsPct);
+            System.Diagnostics.Debug.Assert(rotations > 0 && SkillStat(Stat.SpectralSpiralWeaponBaseNumberOfBounces) > 0);
+            profile = SpectralHelixFlight(SpectralHelixProfile(profile, SkillStat), rotations, winding: -1);
+            origin = new(Math.Round(origin.X), Math.Round(origin.Y));
+            nativeTargets = null;
         }
         MonsterAttack? walkerImpact = null;
         if (m.Variety is { Row: 10658 } walker && a.Effect == PitWalkerDeathMortar
@@ -672,12 +751,19 @@ public static partial class Game
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
-        var releaseArea = player.Area;
-        return new ProjectileUse(profile, owner, owner, 2, origin, target)
+        var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
+            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance) : null;
+        var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
+                ReturnPoint = spectralTrap ? origin : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
+                        LightningArrowTargets = IsMercenaryLightningArrow(nativeEffect)
+                            ? SkillStat(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0,
+                        LightningArrowRadius = IsMercenaryLightningArrow(nativeEffect)
+                            ? SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var nativeLightningRadius ? nativeLightningRadius : 18,
+                                SkillStat, spell: false) * effects.AreaScaleFactor : 0,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
@@ -685,7 +771,7 @@ public static partial class Game
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         LancingSteelHits = steelHits,
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
+                        OnEnd = chaoticBurst is not null ? chaoticBurst : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
@@ -701,15 +787,35 @@ public static partial class Game
                                 ? at =>
                                 {
                                     // The destroying connection can leave while the burst still belongs to the area.
-                                    if (player.Instance is { } instance && StagedAttack.Viewer(player, instance, releaseArea) is { } viewer)
-                                        return MercenaryCreepingFrostImpact(viewer, releaseArea, id, m, a, sequence, SkillStat,
+                                    if (player.Instance is { } instance && StagedAttack.Viewer(player, instance, projectileArea) is { } viewer)
+                                        return MercenaryCreepingFrostImpact(viewer, projectileArea, id, m, a, sequence, SkillStat,
                                             creepingFrostBurst, at);
-                                    return ReferenceEquals(player.Area, releaseArea)
-                                        ? MercenaryCreepingFrostImpact(player, releaseArea, id, m, a, sequence, SkillStat,
+                                    return ReferenceEquals(player.Area, projectileArea)
+                                        ? MercenaryCreepingFrostImpact(player, projectileArea, id, m, a, sequence, SkillStat,
                                             creepingFrostBurst, at)
                                         : Task.CompletedTask;
                                 }
                                 : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+        if (nativeEffect != MercenaryVaalLightningArrow) return use;
+        int redirects = SkillStat(Stat.VaalLightningArrowNumberOfRedirects);
+        bool replaceForkAndChain = SkillStat(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0;
+        System.Diagnostics.Debug.Assert(redirects == 9 && profile.Count >= 5 && profile.Pierce == -1);
+        var volley = use with
+        {
+            Profile = profile with
+            {
+                ZigZags = Math.Clamp(redirects + (replaceForkAndChain ? profile.Fork + profile.Chain : 0), 0, 64),
+                CannotFork = replaceForkAndChain,
+                CannotChain = replaceForkAndChain,
+                CannotSplit = SkillStat(Stat.ProjectilesCannotSplit) != 0,
+            },
+            Sequence = sequence,
+            ProjectileTargets = null,
+            CanEmit = () => MonsterActionCurrent(player, id, m, action),
+        };
+        double attackRemaining = m.BusyUntil - AreaTime(player);
+        return PrepareVaalLightningArrow(volley, attackRemaining > 0 ? attackRemaining : a.Seconds,
+            SkillStat(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct));
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
@@ -1155,6 +1261,72 @@ public static partial class Game
         }
     }
 
+    static void QueueMercenaryLightningArrow(ProjectileSession session, ProjectileDamage contact,
+        HostileProjectileOffense shot, ProjectileVector position)
+    {
+        var player = session.Player;
+        var area = player.Area;
+        var centre = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
+        uint primary = contact.Target.Id;
+        double radius = shot.LightningArrowRadius;
+        var attack = HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)) with { AreaRadius = 0 };
+        session.Enqueue(async () =>
+        {
+            if (!ReferenceEquals(player.Area, area)) return;
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+            HashSet<uint> targets = [];
+            await SendWorldBatch(player, [], _ =>
+            {
+                if (!ReferenceEquals(player.Area, area)
+                    || !MonsterAreaAlive(area, shot.MonsterId, shot.Monster) || !shot.Monster.Hostile) return null;
+                targets = MercenaryCombatTargets(peers, area, shot.Monster, AreaTime(player))
+                    .Where(target => target.Id != primary)
+                    .Select(target => (target.Id, Distance: Dist(centre, target.Position)))
+                    .Where(target => target.Distance <= radius)
+                    .OrderBy(target => target.Distance).ThenBy(target => target.Id)
+                    .Take(shot.LightningArrowTargets).Select(target => target.Id).ToHashSet();
+                return null;
+            });
+            if (targets.Count == 0) return;
+            HashSet<uint> struck = [];
+            foreach (var peer in peers)
+                await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
+                    hitOnce: struck, targets: targets,
+                    current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                    minionDamageFactor: shot.MinionDamageFactor);
+        });
+    }
+
+    static async Task ShareMercenaryKineticBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
+        ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
+    {
+        if (!ReferenceEquals(firingView.Area, area)) return;
+        double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
+        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
+        HashSet<uint> hit = [];
+        foreach (var peer in AreaPlayers(firingView)
+            .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
+            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
+                hitOnce: hit,
+                current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                minionDamageFactor: shot.MinionDamageFactor);
+    }
+
+    static async Task ShareMercenaryVaalBurningArrowBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
+        ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
+    {
+        if (!ReferenceEquals(firingView.Area, area)) return;
+        double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
+        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
+        HashSet<uint> struck = [];
+        foreach (var peer in AreaPlayers(firingView)
+            .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
+            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
+                hitOnce: struck,
+                current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                minionDamageFactor: shot.MinionDamageFactor);
+    }
+
     static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
         ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
@@ -1217,16 +1389,46 @@ public static partial class Game
 
     static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
     {
-        var damage = contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
-        if (HostileWallAugment(player, contact.Projectile) is { } wall)
+        double areaRadius = shot.Attack.AreaRadius;
+        if (contact.IsArea)
+        {
+            if (contact.Projectile.Profile.ContactArea is { } contactArea && contactArea.Stage == contact.Stage)
+                areaRadius = contactArea.Radius;
+            else if (contact.Projectile.Profile.EndArea is { } endArea && endArea.Stage == contact.Stage)
+                areaRadius = endArea.Radius;
+        }
+        return HostileContactAttack(player, shot, contact.Projectile, contact.IsArea, multiplier, areaRadius);
+    }
+
+    static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileEntity projectile,
+        bool isArea, double multiplier, double areaRadius)
+    {
+        var damage = isArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
+        if (HostileWallAugment(player, projectile) is { } wall)
             damage = damage.Add(DamageType.Fire, wall.AddedFire);
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
             Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
-            ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
-            ProjectileContact = !contact.IsArea,
+            AreaRadius = isArea ? areaRadius : shot.Attack.AreaRadius,
+            ProjectileFormCriticalIncreasePct = projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
+            ProjectileContact = !isArea,
+        };
+    }
+
+    internal static MonsterAttack HostileAreaAttack(HostileProjectileOffense shot, double baseMultiplier, double distance, double radius)
+    {
+        double multiplier = shot.ContactMultiplierAt(baseMultiplier, distance);
+        var damage = shot.AreaDamage ?? shot.Attack.Damage;
+        return shot.Attack with
+        {
+            Damage = damage.Scale(multiplier),
+            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+                ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
+            AreaRadius = radius,
+            ProjectileFormCriticalIncreasePct = 0,
+            ProjectileContact = false,
         };
     }
 }
@@ -1247,17 +1449,23 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    public int LightningArrowTargets { get; init; }
+    public double LightningArrowRadius { get; init; }
     internal static double CloseRangeFactor(int penaltyPct, double distance) =>
         1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
 
-    public double ContactMultiplier(ProjectileDamage contact)
+    public double ContactMultiplier(ProjectileDamage contact) =>
+        ContactMultiplierAt(contact.Multiplier, contact.Projectile.Distance)
+        * (LancingSteelHits is { } steel && steel.Targets.Contains(contact.Target) ? steel.RepeatMultiplier : 1);
+
+    public double ContactMultiplierAt(double baseMultiplier, double distance)
     {
-        double factor = contact.Multiplier;
+        double factor = baseMultiplier;
         if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
         if (CloseRangePenaltyPct != 0)
-            factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
-        if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
-        return LancingSteelHits is { } steel && steel.Targets.Contains(contact.Target) ? factor * steel.RepeatMultiplier : factor;
+            factor *= CloseRangeFactor(CloseRangePenaltyPct, distance);
+        if (PointBlank) factor *= WardBreakEffects.PointBlank(distance);
+        return factor;
     }
     /// <summary>The action that released this shot, retained for the client's hit lookup (0x141e977f0).</summary>
     public ushort Sequence { get; init; } = Game.MonsterActionSequence;

@@ -3,6 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryConvictionWave = 10478, MercenaryReturningConvictionWave = 10479;
+
     static bool IsWaveOfConviction(string? effect) => effect is "WaveOfConviction" or "WaveOfConvictionAltX"
         or "WaveOfConvictionAltY" or "WaveOfConvictionRoyale";
 
@@ -22,13 +24,60 @@ public static partial class Game
             int radiusPct = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect)) + .15;
-            // Purge (3.29.3c 0x141b3ef70, 0x141b4022a): the duration and radius percentage give the wave's
-            // bounds. Shorten unusually long waves at the client's 125-cell cap.
+            bool returning = SkillsFor(Player).BehaviourVariation(effect) == 1;
+            var origin = returning && caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0 ? aim : from;
+            ScheduleConvictionWave(actor, origin, aim, returning, radiusPct, duration, current, (scan, covers, seen) =>
+            {
+                double now = ProjectileWorldTime(Player);
+                HashSet<uint>? contacts = null;
+                foreach (var (id, monster) in Player.Area.MonstersNear(origin, scan))
+                {
+                    if (seen.Contains(id) || monster is not { Hostile: true, Dead: false, Life: > 0,
+                        OwnerId: null, Invulnerable: false, Asleep: false, WorldHidden: false } || MonsterAsleep(Player, id)
+                        || !covers(monster.Walk.Position(now))) continue;
+                    seen.Add(id);
+                    (contacts ??= []).Add(id);
+                }
+                if (contacts is { } admitted)
+                    hit(origin, scan, (id, _) => admitted.Contains(id));
+            });
+        }
+
+        internal void ReleaseMonsterConvictionWave(uint actor, SpawnedMonster monster, MonsterAttack attack,
+            (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
+        {
+            if (attack.Effect is not int effect) return;
+            var area = Player.Area;
+            var own = GolemData.Skill(SkillsFor(Player), effect, monster.Level).Stats;
+            int Get(uint key) => own.GetValueOrDefault(key) + monster.Effects[key];
+            int radiusPct = SkillArea.RadiusPercent(Get, spell: true);
+            double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                key => monster.Effects[key], own.GetValueOrDefault) + .15;
+            System.Diagnostics.Debug.Assert(own.GetValueOrDefault(Stat.BaseSkillEffectDuration) > 0);
+            bool Current() => ReferenceEquals(Player.Area, area)
+                && MonsterAreaAlive(area, actor, monster) && monster.Hostile;
+            ScheduleConvictionWave(actor, origin, aim, effect == MercenaryReturningConvictionWave, radiusPct, duration,
+                Current, (scan, covers, seen) =>
+                {
+                    var peers = AreaPlayers(Player).ToArray();
+                    Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, actor, monster,
+                        attack, origin, scan, sequence, coverage: covers, current: Current, admitContact: AdmitContact))));
+
+                    bool AdmitContact(uint entity)
+                    {
+                        lock (seen) return seen.Add(entity);
+                    }
+                });
+        }
+
+        void ScheduleConvictionWave(uint actor, (int X, int Y) origin, (int X, int Y) aim, bool returning,
+            int radiusPct, double duration, Func<bool> current,
+            Action<int, Func<(int X, int Y), bool>, HashSet<uint>> contacts)
+        {
+            // Purge (3.29.3c 0x141b3ef70, 0x141b4022a): duration and area determine the advancing edge.
             double fullReach = Math.Floor(16 + duration * (6 + 43 * (1 + radiusPct / 100d)));
             int reach = (int)Math.Min(125, fullReach);
             duration *= reach / fullReach;
-            bool returning = effect == 10479 || SkillsFor(Player).BehaviourVariation(effect) == 1;
-            var origin = returning && caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0 ? aim : from;
             var direction = GroundSlamWave.Direction(origin, aim);
             if (direction == default) direction = (1, 0);
             var token = new object();
@@ -52,23 +101,15 @@ public static partial class Game
                 double fraction = Math.Clamp((Runtime.Now - legStart) / (double)outward, 0, 1);
                 double front = reach * (inward ? 1 - fraction : fraction);
                 double inner = Math.Min(previous, front), outer = Math.Max(previous, front);
-                double now = ProjectileWorldTime(Player);
-                int scan = (int)Math.Ceiling(outer);
-                HashSet<uint>? contacts = null;
-                foreach (var (id, monster) in Player.Area.MonstersNear(origin, scan))
+                contacts((int)Math.Ceiling(outer), Covers, seen);
+
+                bool Covers((int X, int Y) point)
                 {
-                    if (seen.Contains(id) || monster is not { Hostile: true, Dead: false, Life: > 0,
-                        OwnerId: null, Invulnerable: false, Asleep: false, WorldHidden: false } || MonsterAsleep(Player, id)) continue;
-                    var at = monster.Walk.Position(now);
-                    double distance = Dist(at, origin);
-                    if (distance < inner || distance > outer
-                        || !returning && !GroundSlamWave.Covers(direction, origin, at, 45, outer)
-                        || TraceTerrain(start, Vector(at)) is not null) continue;
-                    seen.Add(id);
-                    (contacts ??= []).Add(id);
+                    double distance = Dist(point, origin);
+                    return distance >= inner && distance <= outer
+                        && (returning || GroundSlamWave.Covers(direction, origin, point, 45, outer))
+                        && TraceTerrain(start, Vector(point)) is null;
                 }
-                if (contacts is { } admitted)
-                    hit(origin, scan, (id, _) => admitted.Contains(id));
 
                 if (fraction < 1)
                 {
@@ -78,7 +119,7 @@ public static partial class Game
                 {
                     // Each pass gets one contact per enemy. The return starts after the outer edge, including
                     // when a target stood on the turnaround during the outgoing pass.
-                    seen.Clear();
+                    seen = [];
                     long turn = Runtime.Now;
                     Runtime.Schedule(turn + Math.Min(step, outward), () => Sweep(turn, reach, inward: true));
                 }
