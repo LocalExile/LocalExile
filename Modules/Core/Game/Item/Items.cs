@@ -1574,7 +1574,7 @@ public static partial class Game
             }
             await SendPickup(player, id, pickup);
             if (!ground.PlayerDropped && pickup.Quantity > 0)
-                await GameEvents.RunGroundItemPicked(player, ground.Item, pickup.Quantity);
+                await GameEvents.RunGroundItemPicked(player, picked, pickup.Quantity);
             return;
         }
         InventoryItem? placed = null;
@@ -1588,7 +1588,7 @@ public static partial class Game
             if (!toCursor)
             {
                 if (allowAutoEquip && (use.Flags & InstanceTransfer.InventoryOpenFlag) == 0 && use.AutoEquip
-                    && AutoEquipSlotLocked(player, items, ground.Item, shape) is var (equipRow, equipCell))
+                    && AutoEquipSlotLocked(player, items, picked, shape) is var (equipRow, equipCell))
                 {
                     row = equipRow;
                     cell = equipCell;
@@ -1675,7 +1675,7 @@ public static partial class Game
                 ? $"0x00bf inventory {inventoryId}: add item {placed.Id} at ({cell.X}, {cell.Y})"
             : $"0x00bf inventory {inventoryId}: auto-equip item {placed.Id} at ({cell.X}, {cell.Y})");
         if (!ground.PlayerDropped)
-            await GameEvents.RunGroundItemPicked(player, ground.Item, Math.Max(1, (int)placed.Item.StackSize));
+            await GameEvents.RunGroundItemPicked(player, picked, Math.Max(1, (int)placed.Item.StackSize));
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
         {
@@ -2006,7 +2006,7 @@ public static partial class Game
         var origin = player.Instance.Ground.Origin(id);
         if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || HardcoreProgressBlocked(player)) return null;
         if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
-        if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
+        if (!IsGold(ground) && ShapeOf(picked) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
             var heldGold = player.Instance.Ground.AllocationOf(id);

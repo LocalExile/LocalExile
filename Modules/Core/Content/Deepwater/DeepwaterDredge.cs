@@ -28,16 +28,39 @@ internal static class DeepwaterDredge
             return string.Join(',', ids.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
         });
 
+    // Offered items are not in RowOf; an end of the run takes them back so cleanup covers them too.
+    static (byte Row, InventoryItem Stack)? Locate(PlayerInventories items, uint id)
+    {
+        if (items.IsOffered(id))
+        {
+            foreach (var offered in items.OfferedInPlace())
+                if (offered.Item.Id == id) return offered;
+            return null;
+        }
+        if (items.RowOf(id) is { } row)
+        {
+            if (items.Items(row).FirstOrDefault(i => i.Id == id) is { } found) return (row, found);
+        }
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == id) is { } cursor)
+            return (PlayerInventories.Cursor, cursor);
+        return null;
+    }
+
     static async Task Unmark(Player player, IEnumerable<uint> ids, bool live)
     {
         var items = ItemsOf(player);
         var changed = new Dictionary<byte, List<InventoryItem>>();
         foreach (uint id in ids)
         {
-            byte? row = items.RowOf(id) ?? (items.Items(PlayerInventories.Cursor).Any(i => i.Id == id) ? PlayerInventories.Cursor : null);
-            if (row is not { } r || items.Items(r).FirstOrDefault(i => i.Id == id) is not { } it || !Dredged(it.Item)) continue;
-            if (items.Change(r, id, i => i with { HeaderFlags = (ushort)(i.HeaderFlags & ~DredgeFlags) }) is { } now)
-                (changed.TryGetValue(r, out var l) ? l : changed[r] = []).Add(now);
+            if (Locate(items, id) is not { } found || !Dredged(found.Stack.Item)) continue;
+            var row = found.Row;
+            if (items.IsOffered(id))
+            {
+                if (items.TakeBack(id) is not { } back) continue;
+                row = back.Row;
+            }
+            if (items.Change(row, id, i => i with { HeaderFlags = (ushort)(i.HeaderFlags & ~DredgeFlags) }) is { } now)
+                (changed.TryGetValue(row, out var l) ? l : changed[row] = []).Add(now);
         }
         if (!live) return;
         foreach (var (row, list) in changed)
@@ -82,9 +105,15 @@ internal static class DeepwaterDredge
         var removed = new Dictionary<byte, List<uint>>();
         foreach (uint id in ids)
         {
-            byte? row = items.RowOf(id) ?? (items.Items(PlayerInventories.Cursor).Any(i => i.Id == id) ? PlayerInventories.Cursor : null);
-            if (row is not { } r || items.Remove(r, id) is null) continue;
-            (removed.TryGetValue(r, out var l) ? l : removed[r] = []).Add(id);
+            if (Locate(items, id) is not { } found) continue;
+            var row = found.Row;
+            if (items.IsOffered(id))
+            {
+                if (items.TakeBack(id) is not { } back) continue;
+                row = back.Row;
+            }
+            if (items.Remove(row, id) is null) continue;
+            (removed.TryGetValue(row, out var l) ? l : removed[row] = []).Add(id);
         }
         Change(player, set => set.Clear());
         module.Log($"{CharacterName(player)}: Dredge lost ({why}): {removed.Values.Sum(l => l.Count)} of {ids.Count} items removed"

@@ -296,7 +296,7 @@ public sealed partial class PlayerInventories
 
     // A completed stack inherits the pieces' mark. Treat their mark alone as stackable data
     // so a new drop can grow another stolen stack but cannot contaminate an ordinary one.
-    static Item Combine(Item pieces, Func<Item> full) => full().WithStolen(pieces.Stolen) with { HeaderFlags = (ushort)((pieces.HeaderFlags & 6) == 6 ? 6 : 0) };
+    static Item Combine(Item pieces, Func<Item> full) => full().WithStolen(pieces.Stolen) with { HeaderFlags = pieces.HeaderFlags };
 
     static bool Stackable(Item item) => item.MercenaryContract is null && !HasSocketedGem(item)
         && (item.ContentData is not { Count: > 0 } data || data.Count == 1 && item.Stolen);
