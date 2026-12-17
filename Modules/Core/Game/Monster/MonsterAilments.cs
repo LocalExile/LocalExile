@@ -919,7 +919,7 @@ public static partial class Game
             Math.Max(granted.Strongest, Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow)));
         int lifeMovement = MonsterLifeMovementPct(m);
         int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
-        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lifeMovement + shockMove + extraMovementPct;
+        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lifeMovement + shockMove + extraMovementPct + HostileCryMovement(m, now);
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
         if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lifeMovement != 0 || shockMove != 0 || extraMovementPct != 0 || debilitated)
@@ -1778,7 +1778,7 @@ public static partial class Game
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
             && GlimpseOfEternityActionSlowPct(m, now) == 0
-            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lifeMovement && !temporaryMove) return;
+            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lifeMovement && !temporaryMove && (!m.Hostile || !MinionCryGifts.TryGetValue(m, out _))) return;
         if (!elementalIdle) PresentMonsterElementalAilmentsLocked(player, id, a, now);
         // Only fall back to freeze: false when freeze actually stops the monster (factor == 0), so a frozen boss
         // clamped by BossMods.ActionFloor (e.g. 0.5) still syncs -50% VirtualActionSpeedPlusPct to the client.
