@@ -6657,6 +6657,12 @@ public static partial class Game
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictLightningExposureOnHitPctChance], 100, random)) lightExp = Math.Min(lightExp, -10);
         double wither = e[Stat.WitheredOnHitFor2SecondsPctChance] == 0 && e[Stat.WitheredOnHitChancePct] == 0
             ? 0 : WitherRoll(key => e[key], random);
+        if (e[Stat.InflictAllExposureOnHit] != 0)
+        {
+            fireExp = Math.Min(fireExp, DefaultExposure);
+            coldExp = Math.Min(coldExp, DefaultExposure);
+            lightExp = Math.Min(lightExp, DefaultExposure);
+        }
         // Maim on hit (attacks) and Hinder on hit (spells), from any source of those monster stats (map mods, Oshabi's vine, Betrayal upgrades): four seconds each.
         int maimChance = ActorScale.Saturate((long)attack.MaimChance + (attack.Spell ? 0 : e[Stat.MaimOnHitPct]) + conditionalMaim);
         bool maim = GameServer.Core.World.RandomRolls.Chance(maimChance, 100, random);
