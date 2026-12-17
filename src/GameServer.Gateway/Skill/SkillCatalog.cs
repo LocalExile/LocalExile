@@ -1163,13 +1163,20 @@ public sealed class SkillCatalog
     }
 
     // Names omit some actual gem cosmetics, including signed aura art and Stygian Scourge Arrow.
-    readonly HashSet<(int Effect, int Value)> _gemArt = LoadGemArt();
+    // Share each base item's values across its effects instead of expanding every effect/value pair.
+    readonly Dictionary<int, HashSet<HashSet<int>>> _gemArt = LoadGemArt();
 
-    internal bool HasGemArt(int effect, int value) => _gemArt.Contains((effect, value));
-
-    static HashSet<(int, int)> LoadGemArt()
+    internal bool HasGemArt(int effect, int value)
     {
-        HashSet<(int, int)> result = [];
+        if (_gemArt.TryGetValue(effect, out var bases))
+            foreach (var art in bases)
+                if (art.Contains(value)) return true;
+        return false;
+    }
+
+    static Dictionary<int, HashSet<HashSet<int>>> LoadGemArt()
+    {
+        Dictionary<int, HashSet<HashSet<int>>> result = [];
         if (!ClientTables.Has("ItemisedVisualEffect") || !ClientTables.Has("SkillGems") || !ClientTables.Has("GemEffects"))
             return result;
         var byBase = new Dictionary<int, HashSet<int>>();
@@ -1197,7 +1204,10 @@ public sealed class SkillCatalog
                 if (variant >= effects.Count) continue;
                 foreach (string column in columns)
                     if (GemLink(effects[variant], column, effectCount) is int effect)
-                        foreach (int value in art) result.Add((effect, value));
+                    {
+                        if (!result.TryGetValue(effect, out var bases)) result[effect] = bases = [];
+                        bases.Add(art);
+                    }
             }
         }
         return result;
