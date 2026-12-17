@@ -1832,9 +1832,11 @@ public static partial class Game
     public static string? WeaponRestricted(Player player, int effect)
     {
         var skills = SkillsFor(player);
+        string? effectId = skills.EffectId(effect);
+        if (skills.RequiresShield(effect) && ActiveOffHand(player)?.Type?.Class != "Shield")
+            return effectId == "Eviscerate" ? "Eviscerate requires a shield" : "this skill requires a shield";
         var allowed = skills.WeaponRestrictions(effect);
         if (allowed.Count == 0) return null;
-        string? effectId = skills.EffectId(effect);
         if (effectId == "CleaveAltX" && !CleaveHasAxeAndSword(player))
             return "Cleave of Rage requires dual wielding a one-handed axe and a one-handed sword";
         bool Fits((Item Item, ItemCatalog.BaseType? Type)? hand, int? emptyClass) =>
@@ -1847,8 +1849,6 @@ public static partial class Game
             return WeaponIn(player, main) is { Melee: true } && OffhandWeaponFor(player) is { Melee: true }
                 && Fits(main, null) && Fits(off, null) ? null : "Swordstorm requires dual wielding melee weapons";
         }
-        if (effectId == "Eviscerate" && ActiveOffHand(player)?.Type?.Class != "Shield")
-            return "Eviscerate requires a shield";
         if (IceCrashUse.Cadence(effectId))
         {
             bool CadenceWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) =>

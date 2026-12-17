@@ -108,7 +108,8 @@ public static partial class Game
                 ReservationStat(player, arctic, Stat.ArcticArmourChillWhenHitDuration) / 1000.0, now,
                 key => PanelStats.Of(key, Raw), n => monster.Mods.Effects[n], stated: 30));
         }
-        if (blocked && ReservationAura(player, "TempestShield") is { } tempest)
+        if (blocked && ReservationAura(player, "TempestShield") is { } tempest
+            && WeaponRestricted(player, tempest.Effect) is null)
             player.Reservations.Procs.Enqueue(new(tempest.SkillId, monster.Walk.Position(now), attacker));
     }
 
@@ -191,7 +192,8 @@ public static partial class Game
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect
-            || SkillsFor(player).EffectId(skill.Effect) != aura.EffectId)
+            || SkillsFor(player).EffectId(skill.Effect) != aura.EffectId
+            || tempest && WeaponRestricted(player, aura.Effect) is not null)
         {
             if (thunder) player.Reservations.NextThunder = now + .25;
             return false;

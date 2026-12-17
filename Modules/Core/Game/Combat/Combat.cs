@@ -2752,6 +2752,7 @@ public static partial class Game
             return false;
         else
         {
+            if (WeaponRestricted(player, effect) is not null) return false;
             if (!GuardianBlessingAvailableLocked(player, supported)) return false;
             var (supportEffect, affectsSelf) = AuraSupport(player, skillId);
             var context = ReservationContext(player, skillId);

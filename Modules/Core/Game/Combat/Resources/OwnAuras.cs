@@ -188,7 +188,8 @@ public static partial class Game
         sources ??= CharacterStatSources(player).Stats;
         bool all = OwnAuraRestrictionValue(player, sources) != 0, spells = SpellsDisabled(player, sources);
         var gone = player.Auras.Values.Where(a => (all || SublimeDisables(player, a.Effect, sources!)) && SkillsFor(player).IsAura(a.Effect)
-            || spells && CastingSpell(player, a.Effect)).ToArray();
+            || spells && CastingSpell(player, a.Effect)
+            || SkillsFor(player).RequiresShield(a.Effect) && WeaponRestricted(player, a.Effect) is not null).ToArray();
         if (gone.Length == 0) return false;
         foreach (var aura in gone) { player.Auras.Remove(aura.SkillId); EndReservationRuntimeLocked(player, aura); }
         if (gone.Any(a => StanceCatalog.IsStance(a.EffectId))) ReconcileStanceSelectionLocked(player, persist: false);
