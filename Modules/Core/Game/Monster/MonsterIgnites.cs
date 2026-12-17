@@ -449,10 +449,8 @@ public static partial class Game
                 OnUniqueKeystoneIgniteLocked(player, ownStats, now);
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
-                if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
-                    && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)
-                    LeechFromOwnedDamageLocked(player, target,
-                        igniteDps * settings.Seconds * leech / (target.Ignites.ExpiryRate * 10_000d), now);
+                if (leech > 0)
+                    LeechFromExpectedIgniteLocked(player, target, igniteDps * settings.Seconds / target.Ignites.ExpiryRate, leech, now);
             }
             if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
@@ -522,6 +520,13 @@ public static partial class Game
     public static string IgnitedLog(uint id, SpawnedMonster target, bool critical, double now) =>
         $"monster 0x{id:x} ({target.Label}) ignited{(critical ? " by a critical hit" : "")} for {target.Ignites.Until - now:0.##} s, {target.Ignites.PerSecond(now):0.#}/s"
         + (target.Ignites.SpreadRadius > 0 ? $", spreads {target.Ignites.SpreadRadius} cells" : "");
+
+    static void LeechFromExpectedIgniteLocked(Player player, SpawnedMonster target, double expectedDamage, int rate, double now)
+    {
+        if (rate > 0 && player.PlayerLife > 0 && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && (!LeechOf(player).ConvertsLifeToEnergyShield || target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0))
+            LeechFromOwnedDamageLocked(player, target, expectedDamage * rate / 10_000d, now);
+    }
 
     public static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool playerIgnite = true) =>
