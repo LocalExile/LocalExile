@@ -790,7 +790,9 @@ public static partial class Game
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         LancingSteelHits = steelHits,
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        HostileVenomGyre = venomGyre ? HostileVenomGyreCapture.From(SkillStat) : null,
+                        HostileVenomGyre = venomGyre
+                            ? HostileVenomGyreCapture.From(player, nativeEffect, SkillStat, key => effects[key])
+                            : null,
                         OnEnd = chaoticBurst is not null ? chaoticBurst : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
@@ -1244,7 +1246,7 @@ public static partial class Game
             var damage = shot.Attack.Damage;
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
-            double multiplier = shot.LancingSteelHits is null ? contact.Multiplier : shot.ContactMultiplier(contact);
+            double multiplier = shot.ContactMultiplier(contact);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);

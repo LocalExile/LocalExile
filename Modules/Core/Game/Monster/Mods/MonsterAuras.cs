@@ -102,6 +102,7 @@ public static partial class Game
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
         public int AppliedConsecratedRegen;
+        public bool AppliedConsecrationCurseImmunity;
         public bool HasTemporalShield;
         public bool HasEncounterShield;
         public double NextRecoveryChargeAt;
@@ -447,6 +448,7 @@ public static partial class Game
             }
             var received = MonsterAuraFlags.None;
             int consecratedRegen = 0;
+            bool consecrationCurseImmunity = false;
             if (carriers is not null || grounds is { Count: > 0 })
             {
                 var at = m.Walk.Position(now);
@@ -456,6 +458,7 @@ public static partial class Game
                         if (!ground.Covers(at)) continue;
                         received |= MonsterAuraFlags.Consecrated;
                         consecratedRegen = Math.Max(consecratedRegen, ground.RegenPerMinute);
+                        if (ground.GrantsCurseImmunity) consecrationCurseImmunity = true;
                     }
                 for (int c = 0; carriers is not null && c < carriers.Count; c++)
                 {
@@ -485,11 +488,14 @@ public static partial class Game
             bool hasState = MonsterAuraStates.TryGetValue(m, out var state);
             MonsterAuraFlags prev = hasState ? state!.AppliedAlliedFlags : MonsterAuraFlags.None;
             bool changedRegen = consecratedRegen != (state?.AppliedConsecratedRegen ?? 0);
-            if (received == prev && !changedRegen) continue;
+            bool changedCurseImmunity = consecrationCurseImmunity != (state?.AppliedConsecrationCurseImmunity ?? false);
+            if (received == prev && !changedRegen && !changedCurseImmunity) continue;
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
             state.AppliedConsecratedRegen = consecratedRegen;
+            state.AppliedConsecrationCurseImmunity = consecrationCurseImmunity;
             ApplyAlliedAuraStatsLocked(area, id, m, received, consecratedRegen);
+            if (changedCurseImmunity) m.PresentationChanged?.Invoke();
             if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
             {
                 state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;

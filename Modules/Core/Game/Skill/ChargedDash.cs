@@ -265,7 +265,7 @@ public static partial class Game
         var path = new ChargedDashPath(origin, Get(Stat.SkillTravelDistancePlusPct));
         double speed = monster.Walk.Speed * DamageFactor(Get(Stat.ChargedDashMovementSpeedPlusPctFinal))
             * DamageFactor(Get(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal));
-        int scale = (int)Math.Clamp((100d + SkillArea.RadiusPercent(Get, spell: false)) * effects.AreaScaleFactor, 0, int.MaxValue);
+        int scale = 100 + SkillArea.RadiusPercent(Get, spell: false);
         int stages = 1;
         bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, monster, action);
         System.Diagnostics.Debug.Assert(stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinalPerStack) > 0
@@ -291,7 +291,8 @@ public static partial class Game
             var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(monster)));
             monster.Walk.Teleport(landing.X, landing.Y, now);
             monster.BusyUntil = now + interval + player.LockstepActionTail;
-            return [.. InstanceProtocol.ChannelFinished(id, sequence), .. InstanceProtocol.Teleport(id, landing.X, landing.Y)];
+            return [.. InstanceProtocol.ChannelFinished(id, sequence), .. InstanceProtocol.Teleport(id, landing.X, landing.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ)];
         })) return;
         await Wave(AreaTime(player), release: true);
 

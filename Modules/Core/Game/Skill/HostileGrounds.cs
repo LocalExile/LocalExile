@@ -109,6 +109,13 @@ public static partial class Game
         PlaceHostileGround(player, owner, kind, stats, at, radius, seconds, trailEnd,
             combatParticipants: null, lingerSeconds: 0, moveSpeed: 0, moveLimit: 0, expectedArea: null);
 
+    public static Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
+        (int X, int Y)? trailEnd, IReadOnlySet<string>? combatParticipants, double lingerSeconds,
+        double moveSpeed, int moveLimit, GameArea? expectedArea) =>
+        PlaceHostileGround(player, owner, kind, stats, at, radius, seconds, trailEnd, combatParticipants,
+            lingerSeconds, moveSpeed, moveLimit, expectedArea, attachedTo: null);
+
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
         (int X, int Y)? trailEnd = null, IReadOnlySet<string>? combatParticipants = null, double lingerSeconds = 0,
@@ -295,7 +302,7 @@ public static partial class Game
         {
             var at = source.Walk.Position(now);
             if (at != ground.At && grounds.TryUpdate(ground.Id, ground with { At = at }, ground) && ground.Drawn)
-                bytes.World(ground.Id, InstanceProtocol.Teleport(ground.Id, at.X, at.Y));
+                bytes.World(ground.Id, InstanceProtocol.Teleport(ground.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
             return;
         }
         if (ground.Motion is not { CellsPerSecond: > 0 } motion || now <= motion.LastStep) return;

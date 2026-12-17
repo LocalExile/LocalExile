@@ -64,7 +64,7 @@ public static partial class Game
         bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, monster);
         System.Diagnostics.Debug.Assert(own.GetValueOrDefault(Stat.WallExpandDelayMs) > 0
             && own.GetValueOrDefault(Stat.WallMaximumLength) > 0);
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         session.ScheduleContact(ProjectileRuntime.Time(AreaTime(player)), Current, () =>
             session.ReleaseFrostWall(id, MercenaryFrostWall, own, modifiers.Stats, from, aim, Current,
                 section => _ = HitSection(section), team: 1));
@@ -92,9 +92,11 @@ public static partial class Game
                     if (!Covers(at) || FrostWallDisplacement(peer, at, centre, section.Normal, LivingCollision.PlayerSize) is not { } to)
                         return null;
                     Interlocked.Increment(ref peer.ActionCount);
+                    if (peer.Connection.LockstepClient) peer.LockstepSkill.Interrupt();
                     SetChannelSkill(peer, 0, now);
                     peer.Walk.Teleport(to.X, to.Y, now);
-                    return [.. InstanceProtocol.ActionEnded(peer.Id), .. InstanceProtocol.Teleport(peer.Id, to.X, to.Y)];
+                    return [.. InstanceProtocol.ActionEnded(peer.Id), .. InstanceProtocol.Teleport(peer.Id, to.X, to.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ)];
                 }));
             }
         }
@@ -126,7 +128,10 @@ public static partial class Game
     }
 
     public sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
-        Func<uint, (int X, int Y), bool> Covers, Action<uint> Hit, ProjectileVector Normal = default);
+        Func<uint, (int X, int Y), bool> Covers, Action<uint> Hit)
+    {
+        public ProjectileVector Normal { get; init; }
+    }
 
     public sealed partial class ProjectileSession
     {
@@ -162,7 +167,12 @@ public static partial class Game
 
         public void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
-            Func<bool> current, Action<FrostWallContact> damage, byte team = 2)
+            Func<bool> current, Action<FrostWallContact> damage) =>
+            ReleaseFrostWall(actor, effect, own, caster, from, aim, current, damage, team: 2);
+
+        public void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
+            Func<bool> current, Action<FrostWallContact> damage, byte team)
         {
             if (CaptureFrostWall(effect, own, caster) is { } pattern)
                 ReleaseFrostWall(actor, pattern, from, aim, current, damage, team);
@@ -232,7 +242,7 @@ public static partial class Game
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
                     wake: true, log: "Frost Wall section");
-                damage(new(at, FrostWallSectionWidth + 6, Math.Max(0, more), Covers, Hit, normal));
+                damage(new FrostWallContact(at, FrostWallSectionWidth + 6, Math.Max(0, more), Covers, Hit) { Normal = normal });
 
                 bool Covers(uint target, (int X, int Y) position)
                 {

@@ -16,12 +16,15 @@ public static partial class MonsterSkills
         public double End => Math.Min(Until, AwaySince + LinkSkills.BreakSeconds ?? double.PositiveInfinity);
     }
 
-    static bool CanReceiveFlameLink(Player player, SpawnedMonster caster, SpawnedMonster ally, double now)
+    static bool CanReceiveFlameLink(Player player, uint casterId, SpawnedMonster caster, uint allyId,
+        SpawnedMonster ally, double now)
     {
         if (ReferenceEquals(ally, caster) || !caster.Hostile || !ally.Hostile
             || caster.TemporaryAllyUntil > now || ally.TemporaryAllyUntil > now
             || ally.Dead || ally.Life == 0 || ally.EntranceGrace || ally.WorldHidden
-            || !caster.CanFight(player) || !ally.CanFight(player))
+            || ally.Invulnerable || ally.Effects[Stat.BaseCannotBeDamaged] != 0 || ally.Attack is { Proxy: true }
+            || !caster.CanFight(player) || !ally.CanFight(player)
+            || !MercenaryAllyInParty(caster, casterId, ally, allyId))
             return false;
         return InFlameLinkReach(player, caster, ally, now);
     }
@@ -42,27 +45,35 @@ public static partial class MonsterSkills
         MonsterAttack attack, MonsterSkillUse use)
     {
         double now = AreaTime(player);
-        var links = HostileFlameLinks.GetOrCreateValue(player.Area);
-        if (use.Seconds <= 0 || !MonsterPresent(player, targetId, target) || !CanReceiveFlameLink(player, caster, target, now)
+        int baseMs = use.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration,
+            (int)Math.Round(use.Seconds * 1000));
+        double duration = SkillDurationModifiers.Seconds(baseMs, key => caster.Effects[key], use.Stats.GetValueOrDefault);
+        if (duration <= 0 || !MonsterPresent(player, targetId, target)
+            || !CanReceiveFlameLink(player, id, caster, targetId, target, now)
             || HasFlameLink(player, caster, now, outgoing: true) || HasFlameLink(player, target, now, outgoing: false))
             return;
+        var links = HostileFlameLinks.GetOrCreateValue(player.Area);
         foreach (var old in links.Where(link => link.End <= now).ToArray())
             EndHostileFlameLink(player.Area, links, old);
-        int fromLife = ActorScale.Saturate((long)caster.MaxLife
-            * use.Stats.GetValueOrDefault(Stat.FlameLinkAddedFireDamageFromLifePct) / 100);
-        int minimum = ActorScale.Saturate((long)fromLife + use.Stats.GetValueOrDefault(Stat.FlameLinkMinimumFireDamage));
-        int maximum = ActorScale.Saturate((long)fromLife + use.Stats.GetValueOrDefault(Stat.FlameLinkMaximumFireDamage));
+        long effect = Math.Max(0, 100L + caster.Effects[Stat.LinkSkillBuffEffectPlusPct]
+            + target.Effects[Stat.LinkBuffEffectOnSelfPlusPct]);
+        long fromLife = (long)caster.MaxLife
+            * use.Stats.GetValueOrDefault(Stat.FlameLinkAddedFireDamageFromLifePct, 5) / 100;
+        int minimum = ActorScale.Saturate((fromLife + use.Stats.GetValueOrDefault(Stat.FlameLinkMinimumFireDamage)) * effect / 100);
+        int maximum = ActorScale.Saturate((fromLife + use.Stats.GetValueOrDefault(Stat.FlameLinkMaximumFireDamage)) * effect / 100);
+        int ignite = ActorScale.Saturate(use.Stats.GetValueOrDefault(Stat.FlameLinkGrantsChanceToIgnitePct) * effect / 100);
         target.SetTemporaryStats(FlameLinkDamageSource, new Dictionary<uint, int>
         {
             [Stat.GlobalMinimumAddedFireDamage] = minimum,
             [Stat.GlobalMaximumAddedFireDamage] = maximum,
+            [Stat.BaseChanceToIgnitePct] = ignite,
         });
         ushort tag = player.NextBuff++;
-        uint duration = Buff.Seconds(use.Seconds);
-        player.Area.Buffs.Set(id, new(FlameLinkRows.Source, id, attack.SkillId, U68: duration, Tag: tag));
+        uint countdown = Buff.Seconds(duration);
+        player.Area.Buffs.Set(id, new(FlameLinkRows.Source, id, attack.SkillId, U68: countdown, Tag: tag));
         player.Area.Buffs.Set(targetId, new(FlameLinkRows.Target, id, attack.SkillId,
-            Values: [(uint)Math.Max(0, minimum), (uint)Math.Max(0, maximum), 0], U68: duration, Tag: tag));
-        links.Add(new(player, player.Instance, id, caster, targetId, target, now + use.Seconds, tag));
+            Values: [(uint)Math.Max(0, minimum), (uint)Math.Max(0, maximum), 0], U68: countdown, Tag: tag));
+        links.Add(new(player, player.Instance, id, caster, targetId, target, now + duration, tag));
     }
 
     static void EndHostileFlameLink(GameArea area, List<HostileFlameLink> links, HostileFlameLink link)
@@ -75,6 +86,7 @@ public static partial class MonsterSkills
 
     internal static void TickHostileFlameLinks(Player player)
     {
+        if (!IsMonsterRunner(player)) return;
         var area = player.Area;
         if (!HostileFlameLinks.TryGetValue(area, out var links) || links.Count == 0) return;
         using var mutation = ProjectileMutation(player, advance: false);
@@ -82,14 +94,29 @@ public static partial class MonsterSkills
         for (int i = links.Count - 1; i >= 0; i--)
         {
             var link = links[i];
-            if (now >= link.End || !MonsterPresent(player, link.SourceId, link.Source)
+            var viewer = AreaViewer(link.Viewer, link.Instance, area);
+            if (viewer is null || now >= link.End || !MonsterPresent(player, link.SourceId, link.Source)
                 || !MonsterPresent(player, link.TargetId, link.Target) || link.Source.Life == 0 || link.Target.Life == 0
                 || !link.Source.Hostile || !link.Target.Hostile || link.Source.TemporaryAllyUntil > now
                 || link.Target.TemporaryAllyUntil > now)
                 EndHostileFlameLink(area, links, link);
             else
-                link.AwaySince = InFlameLinkReach(player, link.Source, link.Target, now) ? null : link.AwaySince ?? now;
+                link.AwaySince = InFlameLinkReach(viewer, link.Source, link.Target, now) ? null : link.AwaySince ?? now;
         }
+    }
+
+    internal static void RemoveHostileFlameLinksOnUnload()
+    {
+        foreach (var (area, links) in HostileFlameLinks)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var link in links.ToArray()) EndHostileFlameLink(world, links, link);
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        HostileFlameLinks.Clear();
     }
 
     internal static (Player Player, uint Id, SpawnedMonster Source)? CloseHostileFlameLinksOnDeath(GameArea area, SpawnedMonster dead)
@@ -103,7 +130,7 @@ public static partial class MonsterSkills
             EndHostileFlameLink(area, links, link);
             if (ReferenceEquals(dead, link.Target) && link.Source is { Dead: false, Life: > 0 }
                 && ReferenceEquals(area.Monsters.GetValueOrDefault(link.SourceId), link.Source)
-                && LiveAreaPlayer(link.Viewer, link.Instance) is { } viewer && ReferenceEquals(viewer.Area, area)
+                && AreaViewer(link.Viewer, link.Instance, area) is { } viewer
                 && AreaTime(viewer) < link.End)
                 death = (viewer, link.SourceId, link.Source);
         }

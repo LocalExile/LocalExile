@@ -8,10 +8,28 @@ public static partial class Game
     const double SkitterbotEnemyRange = 60, SkitterbotTriggerRange = 8;
 
     sealed record MercenarySkitterbot(uint Id, SpawnedMonster Body, uint Owner, SpawnedMonster Caster,
-        bool Chilling, double Magnitude, double Radius, int DamageMore, double Cooldown)
+        bool Chilling, double Cooldown)
     {
+        public InstanceState? Instance { get; init; }
         public double ReadyAt;
         public double NextMove;
+        public double Magnitude;
+        public double Radius;
+        public int DamageMore;
+    }
+
+    static (double Magnitude, int Radius, int DamageMore) MercenarySkitterbotStats(Player player, SpawnedMonster caster,
+        bool chilling)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), MercenarySummonSkitterbots, caster.Level).Stats;
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + caster.Effects[key]);
+        int effect = Get(chilling ? Stat.ChillEffectPlusPct : Stat.ShockEffectPlusPct)
+            + Get(chilling ? Stat.ColdAilmentEffectPlusPct : Stat.LightningAilmentEffectPlusPct)
+            + Get(Stat.NonDamagingAilmentEffectPlusPct);
+        double magnitude = (chilling ? 10 : 15) * Math.Max(0, 1 + effect / 100d);
+        int radius = NonPlayerSkillRadius(player, 30, stats, spell: true, MercenarySummonSkitterbots, caster.Effects.Stats);
+        int more = Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal);
+        return (magnitude, radius, more);
     }
 
     static readonly RuleTable<GameArea, Dictionary<uint, MercenarySkitterbot>> MercenarySkitterbots = new();
@@ -33,16 +51,42 @@ public static partial class Game
     static void RegisterMercenarySkitterbot(Player player, uint owner, SpawnedMonster caster, uint id, SpawnedMonster bot)
     {
         var catalog = SkillsFor(player);
-        var stats = NativeMonsterSkillStats(catalog, MercenarySummonSkitterbots, caster.Level);
-        int Get(uint key) => NativeMonsterStat(stats, key);
         bool chilling = bot.Variety?.Row == MercenaryChillingSkitterbot;
-        double magnitude = chilling ? 10 * (1 + Get(Stat.ChillEffectPlusPct) / 100d)
-            : 15 * (1 + Get(Stat.ShockEffectPlusPct) / 100d);
-        int radius = SkillArea.Radius(30, Get, spell: true);
+        var (magnitude, radius, damageMore) = MercenarySkitterbotStats(player, caster, chilling);
+        double cooldown = catalog.CooldownMs(MercenarySkitterbotDetonate,
+            catalog.MaxLevelAt(MercenarySkitterbotDetonate, caster.Level)) / 1000d;
+        if (cooldown <= 0) cooldown = 3;
         bot.DamageImmune = true;
-        MercenarySkitterbots.GetOrCreateValue(player.Area)[id] = new(id, bot, owner, caster, chilling,
-            magnitude, radius, Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal),
-            catalog.CooldownMs(MercenarySkitterbotDetonate, 1) / 1000d);
+        MercenarySkitterbots.GetOrCreateValue(player.Area)[id] = new(id, bot, owner, caster, chilling, cooldown)
+        {
+            Magnitude = magnitude, Radius = radius, DamageMore = damageMore, Instance = player.Instance,
+        };
+    }
+
+    internal static void RemoveMercenarySkitterbotsOnUnload()
+    {
+        foreach (var (area, bots) in MercenarySkitterbots)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var (id, bot) in bots)
+                {
+                    if (world.Monsters.Remove(id, out var body))
+                    {
+                        body.Dead = true;
+                        body.Life = 0;
+                        body.ActionGeneration++;
+                        MonsterSummonParents.Remove(body);
+                    }
+                    bot.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+                    world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                }
+                bots.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenarySkitterbots.Clear();
     }
 
     static bool SkitterbotPresent(GameArea area, MercenarySkitterbot bot) =>
@@ -51,9 +95,9 @@ public static partial class Game
         && ReferenceEquals(area.Monsters.GetValueOrDefault(bot.Owner), bot.Caster);
 
     static bool MercenarySkitterbotEnemyNearby(Player player, SpawnedMonster caster, (int X, int Y) at, double now) =>
-        AreaPlayers(player).Any(peer => ReferenceEquals(peer.Area, player.Area) && !peer.Closed && !peer.LeavingArea
-            && !peer.Paused && peer.PendingTransfer is null && peer.Connection.PlayerSent && peer.PlayerLife > 0
-            && caster.CanFight(peer) && !InGracePeriod(peer) && Dist(peer.Walk.Position(now), at) <= SkitterbotEnemyRange);
+        !MonsterDamageSuppressed(caster, now)
+        && MercenaryCombatTargets(AreaPlayers(player), player.Area, caster, now, includeTotems: true)
+            .Any(target => Dist(target.Position, at) <= SkitterbotEnemyRange);
 
     static bool TriggerMercenarySkitterbot(Player runner, WorldRecordBuilder bytes, uint owner,
         SpawnedMonster caster, (int X, int Y) at, double now)
@@ -73,13 +117,15 @@ public static partial class Game
         return false;
     }
 
-    static double MercenarySkitterbotDamageFactor(GameArea area, uint owner, SpawnedMonster caster) =>
+    static double MercenarySkitterbotDamageFactor(Player player, GameArea area, uint owner, SpawnedMonster caster) =>
         MercenarySkitterbots.TryGetValue(area, out var bots)
             && bots.Values.FirstOrDefault(bot => bot.Owner == owner && ReferenceEquals(bot.Caster, caster)
-                && SkitterbotPresent(area, bot)) is { } active ? 1 + active.DamageMore / 100d : 1;
+                && SkitterbotPresent(area, bot)) is { } active
+                ? 1 + MercenarySkitterbotStats(player, caster, active.Chilling).DamageMore / 100d : 1;
 
     static async Task TickMercenarySkitterbots(Player runner)
     {
+        if (!IsMonsterRunner(runner)) return;
         var area = runner.Area;
         if (!CurrentGameWork || runner.Closed || runner.LeavingArea || runner.Paused
             || !MercenarySkitterbots.TryGetValue(area, out var bots) || bots.Count == 0) return;
@@ -95,6 +141,10 @@ public static partial class Game
                 bots.Remove(id);
                 continue;
             }
+            var live = MercenarySkitterbotStats(runner, bot.Caster, bot.Chilling);
+            bot.Magnitude = live.Magnitude;
+            bot.Radius = live.Radius;
+            bot.DamageMore = live.DamageMore;
             if (now < bot.NextMove || bot.Body.Asleep) continue;
             var centre = bot.Body.Walk.Position(now);
             var ownerAt = bot.Caster.Walk.Position(now);
@@ -140,10 +190,11 @@ public static partial class Game
                     {
                         foreach (var bot in active)
                         {
+                            var live = MercenarySkitterbotStats(peer, bot.Caster, bot.Chilling);
                             double until = exposed && !MonsterDamageSuppressed(bot.Caster, at)
-                                && Dist(bot.Body.Walk.Position(at), pos) <= bot.Radius ? at + .5 : at;
-                            if (bot.Chilling) ailments.HoldChill(bot.Id, bot.Magnitude, until, at, get);
-                            else ailments.HoldShock(bot.Id, bot.Magnitude, until, at, get);
+                                && Dist(bot.Body.Walk.Position(at), pos) <= live.Radius ? at + .5 : at;
+                            if (bot.Chilling) ailments.HoldChill(bot.Id, live.Magnitude, until, at, get);
+                            else ailments.HoldShock(bot.Id, live.Magnitude, until, at, get);
                         }
                     }, stats);
                     return Task.CompletedTask;

@@ -52,9 +52,17 @@ public static partial class Game
         if (!session.Active) return;
         session.Advance();
         var skills = SkillsFor(player);
-        double iceSeconds = a.Effect is int effect
-            ? NativeMonsterStat(NativeMonsterSkillStats(skills, effect, m.Level), Stat.FirestormDropGroundIceDurationMs) / 1000d
-            : 0;
+        double iceSeconds = 0;
+        if (a.Effect is int effect && NativeMonsterSkillStats(skills, effect, m.Level) is { } stormStats)
+        {
+            int rawIce = NativeMonsterStat(stormStats, Stat.FirestormDropGroundIceDurationMs);
+            if (rawIce > 0)
+            {
+                int GetIce(uint key) => ActorScale.Saturate((long)NativeMonsterStat(stormStats, key) + m.Effects[key]);
+                iceSeconds = SkillDurationModifiers.Seconds(rawIce, key => m.Effects[key], GetIce,
+                    DurationKinds(player, effect));
+            }
+        }
         int speed = skills.Projectile(StormFallProjectile) is (_, int rowSpeed) ? rowSpeed : 3260;
         int collision = skills.ProjectileContactCells(StormFallProjectile) ?? 2;
         double aoeScale = m.Effects.AreaScaleFactor > 0 ? m.Effects.AreaScaleFactor : 1;

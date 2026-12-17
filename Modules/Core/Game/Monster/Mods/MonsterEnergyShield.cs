@@ -354,6 +354,7 @@ public static partial class Game
         ClearNearbyLifeReservationOnDeathLocked(area, id, m);
         ClearMaledictionOnDeathLocked(area, id, m);
         MonsterSkills.ClearMercenaryAllyGuard(area, m);
+        CleanupMercenaryOfferingsOnDeath(area, id, m);
         ClearHostileVenomGyre(area, id, m);
         KillHostileFlameLinkCasterLocked(area, m);
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;

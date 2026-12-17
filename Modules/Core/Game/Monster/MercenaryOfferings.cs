@@ -13,12 +13,13 @@ public static partial class Game
     internal static bool IsMercenaryOffering(int? effect) => effect is MercenaryBoneOffering or MercenaryFleshOffering;
 
     internal static bool MercenaryOfferingCorpse(SpawnedMonster corpse) =>
-        corpse.Dead && corpse.Life == 0 && !corpse.CorpseConsumed && !corpse.Ailments.Shattered
-        && CorpseTypeAllowsUse(corpse, minionSkill: true);
+        corpse.Dead && corpse.Life == 0 && corpse.Hostile && corpse.OwnerId is null && !corpse.CorpseConsumed
+        && !corpse.Ailments.Shattered && CorpseTypeAllowsUse(corpse, minionSkill: true);
 
     static bool MercenaryOfferingMinion(SpawnedMonster minion, uint owner) =>
         minion.SummonerId == owner && minion.Hostile && !minion.Dead && minion.Life > 0
-        && minion.Effects[Stat.IsTotem] == 0;
+        && minion.Effects[Stat.IsTotem] == 0 && minion.Attack is not { Proxy: true }
+        && minion.Variety?.Row is not (MercenaryChillingSkitterbot or MercenaryShockingSkitterbot);
 
     internal static bool MercenaryOfferingHasSummons(GameArea area, uint owner, bool cached)
     {
@@ -31,20 +32,34 @@ public static partial class Game
     {
         int Get(uint key) => use.Stats.GetValueOrDefault(key);
         int durationMs = Get(Stat.BaseSkillEffectDuration) + (count - 1) * Get(Stat.OfferingSkillEffectDurationPerCorpse);
-        double seconds = SkillDurationModifiers.Seconds(durationMs, key => caster.Effects[key], Get);
+        var effects = caster.Effects;
+        bool bone = effect == MercenaryBoneOffering;
+        double seconds = SkillDurationModifiers.Seconds(durationMs,
+            key => effects[key] + (key == Stat.SkillEffectDurationPlusPct
+                ? effects[Stat.OfferingDurationPlusPct]
+                    + effects[bone ? Stat.BoneOfferingDurationPlusPct : Stat.FleshOfferingDurationPlusPct]
+                : 0), Get);
         if (seconds <= 0) return;
-        var stats = effect == MercenaryBoneOffering
+        int increase = effects[Stat.OfferingSpellsEffectPlusPct]
+            + effects[bone ? Stat.BoneOfferingEffectPlusPct : Stat.FleshOfferingEffectPlusPct]
+            + Get(Stat.OfferingSpellsEffectPlusPct);
+        double scale = Math.Max(0, 1 + increase / 100d);
+        int Scaled(uint key, int bonus = 0) =>
+            ActorScale.Saturate((long)Math.Floor((Get(key) + bonus) * scale));
+        var stats = bone
             ? new Dictionary<uint, int>
             {
-                [Stat.MonsterBaseBlockPct] = Get(Stat.MonsterBaseBlockPct),
-                [Stat.BaseSpellBlockPct] = Get(Stat.BaseSpellBlockPct),
-                [Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently] = Get(Stat.MinionLifeRegenerationRatePerMinutePctIfBlockedRecently),
+                [Stat.MonsterBaseBlockPct] = Scaled(Stat.MonsterBaseBlockPct, effects[Stat.BoneOfferingBlockChancePlusPct]),
+                [Stat.BaseSpellBlockPct] = Scaled(Stat.BaseSpellBlockPct),
+                [Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently] =
+                    Scaled(Stat.MinionLifeRegenerationRatePerMinutePctIfBlockedRecently),
             }
             : new Dictionary<uint, int>
             {
-                [Stat.AttackSpeedPlusPct] = Get(Stat.AttackSpeedPlusPctGrantedFromSkill),
-                [Stat.BaseCastSpeedPlusPct] = Get(Stat.CastSpeedPlusPctGrantedFromSkill),
-                [Stat.BaseMovementVelocityPlusPct] = Get(Stat.BaseMovementVelocityPlusPct),
+                [Stat.AttackSpeedPlusPct] = Scaled(Stat.AttackSpeedPlusPctGrantedFromSkill,
+                    effects[Stat.FleshOfferingAttackSpeedPlusPct]),
+                [Stat.BaseCastSpeedPlusPct] = Scaled(Stat.CastSpeedPlusPctGrantedFromSkill),
+                [Stat.BaseMovementVelocityPlusPct] = Scaled(Stat.BaseMovementVelocityPlusPct),
             };
         var offerings = MercenaryOfferings.GetOrCreateValue(area);
         if (offerings.Remove(owner, out var old))
@@ -58,6 +73,40 @@ public static partial class Game
     {
         minion.RemoveTemporaryStats(MercenaryOfferingStatKey);
         area.Buffs.Clear(id, row, owner);
+    }
+
+    internal static void CleanupMercenaryOfferingsOnDeath(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!MercenaryOfferings.TryGetValue(area, out var offerings) || offerings.Count == 0) return;
+        foreach (var (owner, offering) in offerings.ToArray())
+        {
+            if (owner == id || ReferenceEquals(offering.Caster, monster))
+            {
+                foreach (var (recipientId, minion) in offering.Recipients)
+                    ClearMercenaryOffering(area, recipientId, minion, owner, offering.BuffRow);
+                offerings.Remove(owner);
+            }
+            else if (offering.Recipients.Remove(id, out var recipient))
+                ClearMercenaryOffering(area, id, recipient, owner, offering.BuffRow);
+        }
+        if (offerings.Count == 0) MercenaryOfferings.Remove(area);
+    }
+
+    internal static void RemoveMercenaryOfferingsOnUnload()
+    {
+        foreach (var (area, offerings) in MercenaryOfferings)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var (owner, offering) in offerings)
+                    foreach (var (id, minion) in offering.Recipients)
+                        ClearMercenaryOffering(world, id, minion, owner, offering.BuffRow);
+                offerings.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenaryOfferings.Clear();
     }
 
     static void TickMercenaryOfferings(GameArea area, double now)

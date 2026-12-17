@@ -1263,7 +1263,8 @@ public static class BossKits
         || a.Storm is not null || a.Trap is not null || a.Debuffs.Count > 0 || a.Ground is not null
         || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 }
  || a.Effect is MercenaryFlameWallEffect or MercenaryBaneEffect or MercenaryBlightEffect
-            or MercenaryScorchingRayTotemEffect or MercenaryWitherTotemEffect or MercenarySmokeMine or MercenaryDesecrate;
+            or MercenaryScorchingRayTotemEffect or MercenaryWitherTotemEffect or MercenarySmokeMine or MercenaryDesecrate
+            or MercenaryFrostWall or MercenaryPhysicalBeaconEffect;
 
     /// <summary>A unique's skill as it plays, by what the skill is (its ActiveSkillTypes) and what its client action
     /// class does (<see cref="ActionClasses"/>), in this order:
@@ -1319,8 +1320,6 @@ public static class BossKits
             return attack with
             {
                 Ranged = true, StationaryAttack = true, Range = reach, Projectile = null,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
         }
         if (effect == MercenaryWitherTotemEffect && body)
@@ -1338,8 +1337,6 @@ public static class BossKits
             {
                 Summon = null, Projectile = sprayShot, ReleaseEffect = effect, StationaryAttack = true, Ranged = true,
                 Release = MonsterReleaseFor(player, variety, effect, level, sprayShot),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
             };
         }
         if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
@@ -1468,6 +1465,12 @@ public static class BossKits
             };
         if (effect == MercenaryTectonicSlam)
             return attack with { AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get) };
+        if (effect == MercenaryConsecratedPathEffect)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("ConsecratedPathMercenary", Get), Get, spell: false),
+                AreaHitsAllPlayers = true,
+            };
         if (effect == MercenaryHolyStrike)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryDivineRetribution)
@@ -1642,12 +1645,7 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, dragonFireball),
             };
         if (effect == ExileLightningStrikeEffect)
-            return attack with
-            {
-                Ranged = false, Projectile = null, Range = variety.AttackRange,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
-            };
+            return attack with { Ranged = false, Projectile = null, Range = variety.AttackRange };
         if (effect == ExileFrostWallEffect)
             return attack with { Damage = DamagePacket.Empty, Projectile = null, Use = null, Ranged = true,
                 Range = ActionClasses.SpellActionDistance(effect, Get) };
@@ -2511,6 +2509,7 @@ public static class BossKits
         // The skill's own summon is this body: the body uses the skill itself.
         var attack = AttackFor(player, body, level, effect, id) with { Effect = effect, Proxy = true };
         if (Shaped(player, body, level, effect, attack, body: true) is not { } shaped) return null;
+        shaped = ApplyNativeConversion(shaped, level);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         if (Stat.BaseTotemRange is var key && stats.GetValueOrDefault(key) is > 0 and var range)
             shaped = shaped with { Range = range };

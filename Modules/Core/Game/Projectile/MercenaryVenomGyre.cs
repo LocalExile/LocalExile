@@ -10,13 +10,16 @@ public static partial class Game
     internal sealed record HostileVenomGyreCapture(int Capacity, int ReleaseLimit, int RetainPct, long Lifetime,
         double ReturnMore, double ReleaseMore)
     {
-        internal static HostileVenomGyreCapture From(Func<uint, int> get) =>
-            new(Math.Clamp(get(Stat.MaximumNumberOfSnappingAdderProjectiles), 0, 256),
+        internal static HostileVenomGyreCapture From(Player player, int effect, Func<uint, int> get, Func<uint, int> caster)
+        {
+            double Duration(uint stat) => SkillDurationModifiers.Seconds(get(stat), caster, get, DurationKinds(player, effect));
+            return new(Math.Clamp(get(Stat.MaximumNumberOfSnappingAdderProjectiles), 0, 256),
                 Math.Clamp(get(Stat.SnappingAdderMaximumProjectilesReleased), 0, 256),
                 Math.Clamp(get(Stat.SnappingAdderPctChanceToRetainProjectileOnRelease), 0, 100),
-                ProjectileRuntime.Time(get(Stat.BaseSkillEffectDuration) / 1000d),
+                ProjectileRuntime.Time(Duration(Stat.BaseSkillEffectDuration)),
                 ProjectileReturn.DamageMore(get),
                 Math.Max(0, 1 + get(Stat.SnappingAdderReleasedProjectileDamagePlusPctFinal) / 100d));
+        }
     }
 
     internal sealed record HostileVenomBlade(ProjectileUse Use, HostileProjectileOffense Shot, HostileVenomGyreCapture Capture, long Expires);
@@ -28,30 +31,58 @@ public static partial class Game
         area.Buffs.Clear(id, HostileVenomGyreBuff, id);
     }
 
+    internal static void RemoveHostileVenomGyresOnUnload()
+    {
+        foreach (var (caster, blades) in HostileVenomBlades)
+        {
+            if (caster.ActiveArea is not { } area || caster.ObjectId == 0) continue;
+            uint id = caster.ObjectId;
+            void Remove(GameArea world) => world.Buffs.Clear(id, HostileVenomGyreBuff, id);
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        HostileVenomBlades.Clear();
+    }
+
     internal static void ScheduleHostileVenomGyreRelease(Player player, uint id, SpawnedMonster caster, int action,
         (int X, int Y) from, (int X, int Y) to, double start, double seconds)
     {
-        if (!HostileVenomBlades.TryGetValue(caster, out var blades) || blades.Count == 0) return;
+        if (from == to || !HostileVenomBlades.TryGetValue(caster, out var blades) || blades.Count == 0) return;
         var area = player.Area;
-        var session = ProjectilesFor(player);
-        bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, caster, action);
-        session.ScheduleContact(ProjectileRuntime.Time(start), Current, () =>
+        double takeoff = start + seconds * (33d / 1100d);
+        double travel = seconds * (400d / 1100d);
+        MonsterAreaAfter(player, area, Math.Max(0, takeoff - AreaTime(player)), () =>
         {
-            session.ShowHostileVenomGyre(id, caster, area, blades);
-            if (blades.Count == 0) return;
-
-            var origin = ProjectileSession.Vector(from);
-            var path = ProjectileSession.Vector(to) - origin;
-            var selected = blades.Take(blades[0].Capture.ReleaseLimit).ToArray();
-            for (int i = 0; i < selected.Length; i++)
+            if (!MonsterActionRunning(area, id, caster, action)
+                || !HostileVenomBlades.TryGetValue(caster, out blades) || blades.Count == 0) return Task.CompletedTask;
+            Player? viewer = player.Instance is { } instance ? AreaViewer(player, instance, area)
+                : ReferenceEquals(player.Area, area) ? player : null;
+            if (viewer is null) return Task.CompletedTask;
+            var session = EncounterProjectiles(viewer);
+            if (!session.Active) return Task.CompletedTask;
+            using (ProjectileMutation(viewer))
             {
-                var blade = selected[i];
-                double progress = i / (double)selected.Length;
-                var position = origin + path * progress;
-                var direction = path.Unit.Rotate(progress * Math.Tau);
-                session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(seconds * progress),
-                    Current, () => session.ReleaseHostileVenomGyre(id, caster, area, blades, blade, position, direction));
+                if (!MonsterActionRunning(area, id, caster, action)) return Task.CompletedTask;
+                session.ShowHostileVenomGyre(id, caster, area, blades);
+                if (blades.Count == 0) return Task.CompletedTask;
+
+                var origin = ProjectileSession.Vector(from);
+                var path = ProjectileSession.Vector(to) - origin;
+                var selected = blades.Take(blades[0].Capture.ReleaseLimit).ToArray();
+                for (int i = 0; i < selected.Length; i++)
+                {
+                    var blade = selected[i];
+                    double progress = i / (double)selected.Length;
+                    var position = origin + path * progress;
+                    var direction = path.Unit.Rotate(progress * Math.Tau);
+                    session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(travel * progress),
+                        () => MonsterActionRunning(area, id, caster, action)
+                            && HostileVenomBlades.TryGetValue(caster, out var current)
+                            && ReferenceEquals(current, blades) && blades.Contains(blade),
+                        () => session.ReleaseHostileVenomGyre(id, caster, area, blades, blade, position, direction));
+                }
             }
+            return Task.CompletedTask;
         });
     }
 

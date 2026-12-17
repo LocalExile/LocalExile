@@ -402,7 +402,7 @@ public static partial class MonsterSkills
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
         && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
-        && (a.Effect is not int allyBuff || !TargetsMonsterAlly(allyBuff) || BuffRecipient(player, m, allyBuff, now) is not null)
+        && (a.Effect is not int allyBuff || !TargetsMonsterAlly(allyBuff) || BuffRecipient(player, id, m, allyBuff, now) is not null)
         && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
             || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
@@ -432,9 +432,10 @@ public static partial class MonsterSkills
     internal static bool TargetsMonsterAlly(int effect) =>
         effect is 6193 or 6824 or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
-    static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, SpawnedMonster caster, int effect, double now)
+    static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, uint casterId, SpawnedMonster caster, int effect, double now)
     {
         bool flameLink = effect == MercenaryFlameLink;
+        bool mercenaryAlly = flameLink || IsMercenaryAllyProtection(effect);
         if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
         int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
         var from = caster.Walk.Position(now);
@@ -443,9 +444,11 @@ public static partial class MonsterSkills
         foreach (var (id, ally) in player.Area.MonstersNear(from, radius + 4))
         {
             if (ReferenceEquals(ally, caster) || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.EntranceGrace) continue;
-            if (flameLink && (!CanReceiveFlameLink(player, caster, ally, now)
+            if (mercenaryAlly && !MercenaryAllyInParty(caster, casterId, ally, id)) continue;
+            if (flameLink && (!CanReceiveFlameLink(player, casterId, caster, id, ally, now)
                 || HasFlameLink(player, ally, now, outgoing: false))) continue;
-            if (IsMercenaryAllyProtection(effect) && !CanReceiveMercenaryProtection(player, caster, ally, effect, now)) continue;
+            if (IsMercenaryAllyProtection(effect)
+                && !CanReceiveMercenaryProtection(player, casterId, caster, id, ally, effect, now)) continue;
             if (effect == 6193 && (ally.Life >= ally.MaxLife
                 || ally.Variety?.Id.StartsWith("Metadata/Monsters/Skeletons/", StringComparison.Ordinal) != true)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
@@ -575,6 +578,7 @@ public static partial class MonsterSkills
             {
                 first.CorpseConsumed = true;
                 player.Area.Monsters.Remove(corpseId);
+                player.Instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
                 taken.Add((corpseId, first.Label, centre, first.MaxLife));
             }
             else foreach (var (id, corpse) in player.Area.Monsters.ToArray()
@@ -583,7 +587,7 @@ public static partial class MonsterSkills
             {
                 corpse.CorpseConsumed = true;
                 player.Area.Monsters.Remove(id);
-                    player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
                 taken.Add((id, corpse.Label, corpse.Walk.Position(now), corpse.MaxLife));
             }
         }
@@ -820,7 +824,7 @@ public static partial class MonsterSkills
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
-            if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, m, allyEffect, now)) is null)
+            if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, id, m, allyEffect, now)) is null)
                 return null;
             bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
             (int X, int Y) preTarget = default;
@@ -1029,8 +1033,8 @@ public static partial class MonsterSkills
                     {
                         double now = AreaTime(player);
                         if (MonsterPresent(player, protectedAlly.Id, protectedAlly.Monster)
-                            && CanReceiveMercenaryProtection(player, m, protectedAlly.Monster, a.Effect!.Value, now))
-                            ApplyMercenaryAllyProtection(player, id, protectedAlly.Id, protectedAlly.Monster, use, a.Effect.Value, now);
+                            && CanReceiveMercenaryProtection(player, id, m, protectedAlly.Id, protectedAlly.Monster, a.Effect!.Value, now))
+                            ApplyMercenaryAllyProtection(player, id, m, protectedAlly.Id, protectedAlly.Monster, use, a.Effect.Value, now);
                         return null;
                     }, null);
                 else if (recipient is { } selected)
@@ -1063,7 +1067,19 @@ public static partial class MonsterSkills
                 else if (IsCastProximityShield(a.Effect))
                     await SendMonsterAction(player, id, m, action, () =>
                     {
-                        StartMonsterCastProximityShieldLocked(player.Area, id, m, AreaTime(player), use.Seconds, radius: (int)use.Radius);
+                        double now = AreaTime(player);
+                        if (a.Effect == MercenaryProximityShield)
+                        {
+                            var native = GolemData.Skill(SkillsFor(player), MercenaryProximityShield, m.Level).Stats;
+                            double duration = SkillDurationModifiers.Seconds(
+                                native.GetValueOrDefault(Stat.BaseSkillEffectDuration), key => m.Effects[key],
+                                native.GetValueOrDefault);
+                            int radius = NonPlayerSkillRadius(player, MonsterCastShieldRadius, native, spell: true,
+                                MercenaryProximityShield, m.Effects.Stats);
+                            StartMonsterCastProximityShieldLocked(player.Area, id, m, now, duration, radius: radius);
+                        }
+                        else
+                            StartMonsterCastProximityShieldLocked(player.Area, id, m, now, use.Seconds, radius: (int)use.Radius);
                         return null;
                     }, null);
                 else if (use.RallyCharge is ChargeType rallyType)
@@ -1292,18 +1308,20 @@ public static partial class MonsterSkills
     {
         double now = AreaTime(player);
         var origin = monster.Walk.Position(now);
-        double radius = SkillArea.Radius(38, use.Stats.GetValueOrDefault, spell: false);
+        double radius = SkillArea.Radius(38, use.Stats.GetValueOrDefault, spell: false) * monster.Effects.AreaScaleFactor;
         var targets = CampaignBossHelpers.ActivePlayers(player).Where(p => p.PlayerLife > 0 && !InGracePeriod(p)
             && monster.CanFight(p) && Dist(origin, p.Walk.Position(AreaTime(p))) <= radius).ToArray();
         int speed = use.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
             + use.Stats.GetValueOrDefault(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies) * targets.Length / 100;
         ushort row = BuffRows.GetValueOrDefault("abyssal_cry");
         int lifePercent = mercenary ? use.Stats.GetValueOrDefault(Stat.AbyssalCryPctMaxLifeAsChaosOnDeath) : 0;
-        if (row == 0 || speed >= 0 && lifePercent <= 0) return;
+        double seconds = SkillDurationModifiers.Seconds((int)Math.Round(use.Seconds * 1000),
+            key => monster.Effects[key], use.Stats.GetValueOrDefault);
+        if (row == 0 || seconds <= 0 || speed >= 0 && lifePercent <= 0) return;
         var modifiers = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Math.Min(0, speed) };
         if (lifePercent > 0) modifiers[Stat.AbyssalCryPctMaxLifeAsChaosOnDeath] = lifePercent;
         foreach (var target in targets)
-            await AddPlayerDebuff(target, row, caster, modifiers, use.Seconds);
+            await AddPlayerDebuff(target, row, caster, modifiers, seconds);
     }
 
     /// <summary>A corpse skill: the action aimed at the corpse (its object as the target), then at its contact the corpse
@@ -1340,6 +1358,14 @@ public static partial class MonsterSkills
         }
         bool offering = IsMercenaryOffering(a.Effect);
         if (offering && !MercenaryOfferingHasSummons(player.Area, id, cached: false)) return true;
+        if (offering && a.Effect is int offeringEffect)
+        {
+            var native = GolemData.Skill(SkillsFor(player), offeringEffect, m.Level).Stats;
+            use = use with
+            {
+                Radius = NonPlayerSkillRadius(player, OfferingBaseRadius, native, spell: true, offeringEffect, m.Effects.Stats),
+            };
+        }
         var area = player.Area;
         var corpses = await Consume(player, corpseId, use, a.Effect == BirdmanConsumeCorpse
             ? corpse => MonsterActionCurrent(player, id, m, action) && UsableHostileCorpse(corpse)

@@ -166,8 +166,11 @@ public static partial class Game
     /// traps_explode_on_timeout where they lie.</summary>
     static async Task MonsterTrapsTick(Player player)
     {
-        await TickMercenarySkitterbots(player);
-        await TickMercenarySmokeMines(player);
+        if (IsMonsterRunner(player))
+        {
+            await TickMercenarySkitterbots(player);
+            await TickMercenarySmokeMines(player);
+        }
         if (player.MonsterPlaced.Traps.Count > 0) await TickTraps(player, player.MonsterPlaced);
         if (SharedMonsterTraps.TryGetValue(player.Area, out var shared) && shared.Traps.Count > 0 && IsMonsterRunner(player))
             await TickTraps(player, shared);
@@ -258,17 +261,11 @@ public static partial class Game
                 {
                     if (!MercenarySkitterbots.TryGetValue(player.Area, out var bots) || bots.Count == 0) continue;
                     target = entrants.Where(peer => trap.Monster.CanFight(peer)
-                            && Dist(peer.Walk.Position(now), trap.At) <= SkitterbotEnemyRange)
+                            && Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius)
                         .MinBy(peer => Dist(peer.Walk.Position(now), trap.At));
                     if (target is null || !TriggerMercenarySkitterbot(player, bytes, trap.Owner, trap.Monster, trap.At, now)) continue;
-                    if (singleTarget)
-                    {
-                        placed.Traps.Remove(trap.Id);
-                        bytes.Remove(trap.Id);
-                        continue;
-                    }
                 }
-                double more = MercenarySkitterbotDamageFactor(player.Area, trap.Owner, trap.Monster);
+                double more = MercenarySkitterbotDamageFactor(player, player.Area, trap.Owner, trap.Monster);
                 if (more != 1) trap = trap with { Payload = trap.Payload with { Damage = trap.Payload.Damage.Scale(more) } };
                 var aim = minion?.Monster.Walk.Position(now) ?? companion?.Monster.Walk.Position(now) ?? target.Walk.Position(now);
                 LightningSpireStrikes? spire = trap.Payload.Effect == MercenaryLightningSpireTrapEffect

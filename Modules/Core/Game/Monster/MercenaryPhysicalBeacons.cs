@@ -1,7 +1,6 @@
 public static partial class Game
 {
     internal const int MercenaryPhysicalBeaconEffect = 4293;
-    const double MercenaryBeaconGroundRadius = 10;
 
     static async Task PlaceMercenaryPhysicalBeacons(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         int action, (int X, int Y) aim)
@@ -29,11 +28,13 @@ public static partial class Game
             spots.Add(at);
         }
 
-        var strike = new MonsterDelayedStrike(fuse, IzaroChronos.CircleArt(0), IzaroChronos.BurstArt(0),
+        var strike = new MonsterDelayedStrike(fuse,
+            "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao",
+            "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_impact.ao",
             IzaroChronos.ExplodeSeconds, StrikesTogether: false);
         var ground = new MonsterGroundSpec("Consecration", 0,
             new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = regen },
-            MercenaryBeaconGroundRadius, ConsecratedGroundDuration);
+            ConsecratedGroundRadius, ConsecratedGroundDuration);
         foreach (var at in spots)
             await PlaceMonsterMarker(player, id, monster, attack with { AreaRadius = radius, Ground = ground }, strike, at, action);
     }

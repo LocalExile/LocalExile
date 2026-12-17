@@ -4428,7 +4428,7 @@ public static partial class Game
         SplitWeaponResistance? weaponResistance = null)
     {
         List<string>? described = null;
-        mods = ImpurityHitMods(m, now, mods);
+        mods = MonsterHitResistanceRules(m, now, mods);
         var strike = new HitResistances.Strike(Critical: weaponResistance?.MainCritical ?? critical, Attack: attack);
         var offStrike = new HitResistances.Strike(Critical: weaponResistance?.OffCritical ?? critical, Attack: attack);
         rolled = PlayerDamageTaken.ShiftMonsterHit(m.Effects, rolled);
@@ -4484,15 +4484,7 @@ public static partial class Game
             }
             return range.Scale(ResistanceFactor(type, pen, strike, elemental));
         });
-        int elementalArmourPct = m.Effects[Stat.ArmourPctAppliesToFireColdLightningDamage];
-        if (elementalArmourPct > 0)
-        {
-            double armour = m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0)
-                * (Math.Min(100, elementalArmourPct) / 100d);
-            if (armour > 0)
-                mitigated = mitigated.Select((type, range) => DamageTypes.IsElemental(type) && range.Min > 0
-                    ? range.Scale(1 - Math.Min(.9, armour / (armour + 5 * range.Min))) : range);
-        }
+        mitigated = ApplyMonsterElementalArmour(m, mitigated, now);
         int ignorePhysicalChance = ActorScale.Saturate((long)mods.IgnorePhysicalReductionChance
             + (attack ? mods.TincturedWeaponIgnorePhysicalReductionChance : 0));
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
@@ -4503,6 +4495,37 @@ public static partial class Game
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
             new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction));
+    }
+
+    static int MonsterElementalArmourShare(SpawnedMonster m, DamageType type, double now)
+    {
+        if (!DamageTypes.IsElemental(type)) return 0;
+        var effects = m.Effects;
+        if (effects[Stat.KeystonePrismaticBulwark] != 0
+            || type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0) return 100;
+        long share = effects[Stat.ArmourPctAppliesToFireColdLightningDamage];
+        if (now - m.LastBlockedAt is >= 0 and <= 4)
+            share += effects[Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently];
+        if (type == DamageType.Lightning) share += effects[Stat.BaseArmourPctAppliesToLightningDamage];
+        return (int)Math.Clamp(share, 0, 100);
+    }
+
+    static DamagePacket ApplyMonsterElementalArmour(SpawnedMonster m, DamagePacket mitigated, double now)
+    {
+        if (!mitigated.Components.Any(component => DamageTypes.IsElemental(component.Type)
+            && component.Range.Min > 0 && MonsterElementalArmourShare(m, component.Type, now) > 0)) return mitigated;
+        int armour = MonsterArmourAt(m, Monsters.BaseArmour(m.Variety, m.Level) ?? 0, now);
+        if (armour <= 0) return mitigated;
+        return mitigated.Select((type, range) =>
+        {
+            if (!DamageTypes.IsElemental(type) || range.Min <= 0) return range;
+            int share = MonsterElementalArmourShare(m, type, now);
+            if (share <= 0) return range;
+            int scaled = (int)Math.Min(int.MaxValue, Math.Round((double)armour * share / 100d));
+            int damageForArmour = (int)Math.Clamp(Math.Round(range.Min), 1, int.MaxValue);
+            int reduction = DamageModel.ArmourReduction(scaled, damageForArmour);
+            return reduction > 0 ? range.Scale(1 - reduction / 100d) : range;
+        });
     }
 
     public static HitResistances.Mods HitResistMods(IReadOnlyDictionary<uint, int> player,

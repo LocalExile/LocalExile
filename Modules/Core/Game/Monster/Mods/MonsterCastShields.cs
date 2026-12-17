@@ -137,5 +137,18 @@ public static partial class Game
             }
             state.Spider = null;
         }
+        foreach (var (area, grounds) in MonsterConsecratedGrounds)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var ground in grounds)
+                    if (ground.Visual != 0)
+                        world.Delta.RemoveSharedObject(ground.Visual, InstanceProtocol.RemoveObject(ground.Visual));
+                grounds.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MonsterConsecratedGrounds.Clear();
     }
 }

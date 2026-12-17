@@ -37,6 +37,12 @@ public static partial class Game
         RemoveMercenaryTrarthusOnUnload();
         RemoveMercenarySteelOnUnload();
         RemoveMercenaryRelicsOnUnload();
+        MonsterSkills.RemoveHostileFlameLinksOnUnload();
+        RemoveMercenaryOfferingsOnUnload();
+        MonsterSkills.RemoveMercenaryAllyGuardsOnUnload();
+        RemoveMercenarySkitterbotsOnUnload();
+        RemoveMercenarySmokeMinesOnUnload();
+        RemoveHostileVenomGyresOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)

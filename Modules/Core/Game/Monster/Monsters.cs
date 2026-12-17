@@ -2198,7 +2198,7 @@ public static partial class Game
     {
         MonsterAiPlan plan;
         await ExpireSummonedMonsters(player);
-        TickMercenaryOfferings(player.Area, AreaTime(player));
+        if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
         MonsterSkills.TickHostileFlameLinks(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
@@ -3395,7 +3395,7 @@ public static partial class Game
         if (totemChannel)
         {
             if (a.Effect == MercenaryWitherTotemEffect)
-                await RunMercenaryWitherTotem(player, id, m, a, action, seq, startedAt, seconds);
+                await RunMercenaryWitherTotem(player, id, m, a, action, seq, startedAt, seconds, beamAim);
             else await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
             return false;
         }
@@ -4165,7 +4165,22 @@ public static partial class Game
         {
             bool Current() => MonsterActionCurrent(player, id, m, action);
             if (!Current()) return false;
-            await LeaveSkillGround(player, id, a, areaAim);
+            if (a.Ground is { } desecrate && GroundKindOf(desecrate.Type, desecrate.ArtVariation) is { } kind)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MercenaryDesecrate, m.Level).Stats;
+                int rawMs = own.GetValueOrDefault(Stat.BaseSkillEffectDuration,
+                    (int)Math.Round(desecrate.Seconds * 1000));
+                double groundSeconds = SkillDurationModifiers.Seconds(rawMs, key => m.Effects[key], own.GetValueOrDefault);
+                int rawDamage = own.GetValueOrDefault(Stat.BaseChaosDamageToDealPerMinute);
+                var stats = new Dictionary<uint, int>(desecrate.Stats)
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(rawDamage, DamageType.Chaos)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, kind, stats, areaAim,
+                    desecrate.Radius * m.Effects.AreaScaleFactor, groundSeconds,
+                    combatParticipants: m.CombatParticipants, expectedArea: player.Area);
+            }
             await DesecrateMonsterCorpses(player, m, MercenaryDesecrate, areaAim, Current);
             return false;
         }
@@ -4874,8 +4889,8 @@ public static partial class Game
         if (skitterbots)
         {
             var catalog = SkillsFor(player);
-            int movement = NativeMonsterStat(NativeMonsterSkillStats(catalog, MercenarySummonSkitterbots, m.Level),
-                Stat.MinionMovementSpeedPlusPct);
+            int movement = ActorScale.Saturate((long)GolemData.Skill(catalog, MercenarySummonSkitterbots, m.Level)
+                .Stats.GetValueOrDefault(Stat.MinionMovementSpeedPlusPct) + m.Effects[Stat.MinionMovementSpeedPlusPct]);
             modifiers ??= MonsterModSet.None;
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.BaseMovementVelocityPlusPct, movement) };
             if (catalog.FindByRow(0x4000, MercenarySkitterbotDetonate, 1, []) is not { } detonate) return;

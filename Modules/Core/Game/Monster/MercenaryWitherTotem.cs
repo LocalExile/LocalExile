@@ -6,7 +6,7 @@ public static partial class Game
     internal const int MercenaryWitherTotemEffect = 5504;
 
     static async Task RunMercenaryWitherTotem(Player player, uint id, SpawnedMonster totem, MonsterAttack attack,
-        int action, ushort sequence, double startedAt, double interval)
+        int action, ushort sequence, double startedAt, double interval, (int X, int Y) aim)
     {
         var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryWitherTotemEffect, totem.Level).Stats;
@@ -17,46 +17,47 @@ public static partial class Game
             key => effects[key], Own), Get);
         double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => effects[key], Own);
         int radius = SkillArea.Radius(SkillArea.BaseRadius(WitherEffect, Own), Get, spell: true);
-        var withered = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = Own(Stat.ChaosDamageTakenPlusPct) };
+        int witheredPct = ActorScale.Saturate((long)Math.Round(Own(Stat.ChaosDamageTakenPlusPct)
+            * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d)));
+        var withered = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = witheredPct };
         var slow = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct),
             [Stat.IsHindered] = 1 };
-        System.Diagnostics.Debug.Assert(attack.Range > 0 && duration > 0 && withered[Stat.ChaosDamageTakenPlusPct] > 0);
+        System.Diagnostics.Debug.Assert(attack.Range > 0 && duration > 0 && witheredPct > 0);
         interval = Math.Max(.02, interval);
+        bool Current() => MonsterActionRunning(area, id, totem, action);
         for (double pulse = startedAt + interval; pulse < totem.ExpiresAt; pulse += interval)
         {
-            if (!await WaitMonsterActionTime(player, id, totem, action, pulse)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, totem, action, pulse))) break;
             double now = AreaTime(player);
-            if (!Current(now)) break;
+            if (now >= totem.ExpiresAt || !Current()) break;
             var origin = totem.Walk.Position(now);
-            var centre = player.Walk.Position(now);
-            if (!Eligible(player) || Dist(origin, centre) > attack.Range
-                || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, centre, sight, 1)) break;
+            if (Dist(origin, aim) > attack.Range
+                || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, aim, sight, 1)) break;
 
-            foreach (var target in AreaPlayers(player).ToArray())
-                if (Eligible(target) && target.PlayerUpdatesState is PlayerUpdatesState updates)
-                    await AsPlayer(target, updates, () => Apply(target, centre));
+            foreach (var peer in AreaPlayers(player).ToArray())
+                if (ReferenceEquals(peer.Area, area) && totem.CanFight(peer) && !peer.Paused
+                    && peer.Connection.PlayerSent && peer.PlayerUpdatesState is PlayerUpdatesState updates)
+                    await AsPlayer(peer, updates, () => Apply(peer));
         }
 
-        await SendMonsterAction(player, id, totem, action, () =>
-        {
-            totem.BusyUntil = AreaTime(player) + player.LockstepActionTail;
-            return InstanceProtocol.ChannelFinished(id, sequence);
-        });
+        if (Current())
+            await SendMonsterAction(player, id, totem, action, () =>
+            {
+                totem.BusyUntil = AreaTime(player) + player.LockstepActionTail;
+                return InstanceProtocol.ChannelFinished(id, sequence);
+            });
 
         bool Eligible(Player target) => ReferenceEquals(target.Area, area) && !target.Closed && !target.LeavingArea
-            && !target.Paused && target.Connection.PlayerSent && totem.CanFight(target) && target.PlayerLife > 0
-            && !InGracePeriod(target);
+            && target.PendingTransfer is null && !target.Paused && target.Connection.PlayerSent
+            && totem.CanFight(target) && target.PlayerLife > 0 && !InGracePeriod(target);
 
-        bool Current(double now) => ReferenceEquals(player.Area, area) && now < totem.ExpiresAt
-            && MonsterActionCurrent(player, id, totem, action);
-
-        async Task Apply(Player target, (int X, int Y) centre)
+        async Task Apply(Player target)
         {
-            double now = AreaTime(player);
-            if (!Current(now) || !Eligible(target) || Dist(centre, target.Walk.Position(now)) > radius) return;
+            double now = AreaTime(target);
+            if (!Current() || !Eligible(target) || Dist(aim, target.Walk.Position(now)) > radius) return;
             await ApplyPlayerDebuff(target, WitheredBuffRow, id, withered, duration, holder: null,
                 endsOnDeath: true, stackLimit: WitheredMaxStacks);
-            if (Current(AreaTime(player)) && Eligible(target))
+            if (Current() && Eligible(target))
                 await AddPlayerDebuff(target, HinderedBuffRow, id, slow, hinder, endsOnDeath: true);
         }
     }

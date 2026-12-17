@@ -20,9 +20,9 @@ public static partial class Game
     {
         var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MercenarySmokeMine, caster.Level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int WithCaster(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + caster.Effects[key]);
         if (MonsterTrapSkill(player, id, attack, MercenarySmokeMine, caster.Level, stats) is not { } skill) return;
-        double flight = PlacedFlightSeconds(true, Get);
+        double flight = PlacedFlightSeconds(true, WithCaster);
         var origin = (X: 0, Y: 0);
         HostileSmokeMine? mine = null;
         await SendWorldBatch(player, [], admission =>
@@ -33,10 +33,11 @@ public static partial class Game
             if (ClampPlacedThrowAim(player.Layout, origin, aim) is not { } at || player.Barrier.Contains(at)) return null;
             uint born = player.TakeObjectId();
             double land = now + Math.Min(flight, MineLandSeconds);
-            mine = new(born, id, caster, at, land, land + PlacedArmSeconds, land + PlacedDurationSeconds(true, Get), stats);
+            mine = new(born, id, caster, at, land, land + PlacedArmSeconds,
+                land + PlacedDurationSeconds(true, WithCaster), stats);
             MercenarySmokeMines.GetOrCreateValue(area)[born] = mine;
             var bytes = new WorldRecordBuilder(player, admission);
-            bytes.Create(born, InstanceEntities.CreateObject(born, InstanceEntities.ObjectTypeHash(PlacedObjectPath(true, Get)),
+            bytes.Create(born, InstanceEntities.CreateObject(born, InstanceEntities.ObjectTypeHash(PlacedObjectPath(true, WithCaster)),
                 new TrapMineObject(origin.X, origin.Y, true, [skill], PlacedObjectStats(true, flight), Team: 1).Blob()));
             bytes.Presentation(born, InstanceProtocol.EnterWakeZone(born));
             if (!player.Connection.LockstepClient)
@@ -53,6 +54,7 @@ public static partial class Game
 
     static async Task TickMercenarySmokeMines(Player player)
     {
+        if (!IsMonsterRunner(player)) return;
         var area = player.Area;
         if (!MercenarySmokeMines.TryGetValue(area, out var mines) || mines.Count == 0) return;
         List<(HostileSmokeMine Mine, (int X, int Y) From)> detonated = [];
@@ -81,19 +83,20 @@ public static partial class Game
                     continue;
                 }
                 if (MonsterDamageSuppressed(caster, now)) continue;
-                if (now < mine.TriggerAt && (!MercenarySkitterbotEnemyNearby(player, caster, mine.At, now)
-                    || !TriggerMercenarySkitterbot(player, bytes, mine.Owner, caster, mine.At, now))) continue;
+                if (now < mine.TriggerAt || !MercenarySkitterbotEnemyNearby(player, caster, mine.At, now)
+                    || !TriggerMercenarySkitterbot(player, bytes, mine.Owner, caster, mine.At, now)) continue;
                 var from = caster.Walk.Position(now);
                 var at = mine.At;
                 PlacedActionRecords(bytes, id, at, from, 0x4000, 0xffff, player.MonsterOrderFlags);
                 if (from != at && caster.Effects[Stat.YourMovementSkillsAreDisabled] == 0
-                    && player.Layout.WalkableFor(at.X, at.Y, Math.Max(0, LivingCollision.Size(caster)))
+                    && player.Layout.WalkableFor(at.X, at.Y, Math.Max(1, LivingCollision.Size(caster)))
                     && !player.Barrier.Contains(at)
                     && ClientPathfinder.Line(from, at).All(cell => !player.SightBarrier.Contains(cell)
                         && (player.Layout.Sight?.Invoke(cell.X, cell.Y) ?? (player.Layout.WalkableFor(cell.X, cell.Y, 0) ? 1 : 0)) >= 1))
                 {
                     caster.Walk.Teleport(at.X, at.Y, now);
-                    bytes.World(mine.Owner, InstanceProtocol.Teleport(mine.Owner, at.X, at.Y));
+                    bytes.World(mine.Owner, InstanceProtocol.Teleport(mine.Owner, at.X, at.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ));
                 }
                 MonsterSkills.GrantMercenarySmokeMineSpeed(player, mine.Caster, mine.Owner, mine.Stats);
                 mines.Remove(id);
@@ -106,15 +109,28 @@ public static partial class Game
         foreach (var (mine, from) in detonated)
         {
             if (GroundKindOf("Smoke", mine.Stats.GetValueOrDefault(Stat.GroundSmokeArtVariation)) is not { } kind) continue;
-            double radius = SkillArea.Radius(SmokeMineCloudRadius, mine.Stats.GetValueOrDefault, spell: true)
-                * mine.Caster.Effects.AreaScaleFactor;
-            double seconds = mine.Stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d;
+            var caster = mine.Caster;
+            int Get(uint key) => ActorScale.Saturate((long)mine.Stats.GetValueOrDefault(key) + caster.Effects[key]);
+            double radius = SkillArea.Radius(SmokeMineCloudRadius, Get, spell: true);
+            double seconds = SkillDurationModifiers.Seconds(
+                mine.Stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
+                key => caster.Effects[key], mine.Stats.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary);
             await PlaceHostileGround(player, mine.Owner, kind, Act9To10Encounters.EmptyStats, from, radius, seconds,
-                combatParticipants: mine.Caster.CombatParticipants, expectedArea: area);
+                combatParticipants: caster.CombatParticipants, expectedArea: area);
             if (mine.At != from)
                 await PlaceHostileGround(player, mine.Owner, kind, Act9To10Encounters.EmptyStats, mine.At, radius, seconds,
-                    combatParticipants: mine.Caster.CombatParticipants, expectedArea: area);
+                    combatParticipants: caster.CombatParticipants, expectedArea: area);
         }
+    }
+
+    internal static void RemoveMercenarySmokeMinesOnUnload()
+    {
+        foreach (var (area, mines) in MercenarySmokeMines)
+        {
+            ArenaHazards.RetireObjects(area, [.. mines.Keys]);
+            mines.Clear();
+        }
+        MercenarySmokeMines.Clear();
     }
 }
 
@@ -122,9 +138,18 @@ public static partial class MonsterSkills
 {
     internal static void GrantMercenarySmokeMineSpeed(Player player, SpawnedMonster caster, uint owner, IReadOnlyDictionary<uint, int> native)
     {
-        double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         int speed = native.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
-        if (seconds <= 0 || speed <= 0) return;
+        if (speed <= 0) return;
+        var effects = caster.Effects;
+        long mineDuration = native.GetValueOrDefault(Stat.AdditiveMineDurationModifiersApplyToBuffEffectDuration) != 0
+            ? (long)effects[Stat.MineDurationPlusPct] + native.GetValueOrDefault(Stat.MineDurationPlusPct) : 0;
+        double seconds = SkillDurationModifiers.Seconds(native.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => effects[key],
+            key => key == Stat.SkillEffectDurationPlusPct
+                ? ActorScale.Saturate(mineDuration + native.GetValueOrDefault(key))
+                : native.GetValueOrDefault(key),
+            SkillDurationModifiers.Kinds.Buff);
+        if (seconds <= 0) return;
         if (MonsterBuffs.TryGetValue(caster, out var buffs))
             for (int i = buffs.Active.Count - 1; i >= 0; i--)
             {

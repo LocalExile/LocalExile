@@ -389,7 +389,7 @@ public static partial class Game
     static async Task MonsterAiUpkeep(Player player)
     {
         await ExpireSummonedMonsters(player);
-        TickMercenaryOfferings(player.Area, AreaTime(player));
+        if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
         MonsterSkills.TickHostileFlameLinks(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
