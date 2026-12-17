@@ -27,7 +27,7 @@ public static partial class Game
         int share = (int)((long)damage * percent / 100);
         if (share <= 0) return 0;
         var spectres = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre"
-            && g.Monster.SummonerId is null && GolemCurrent(player, g) && !g.Monster.Dead
+            && g.Monster.SummonerId is null && GolemCurrent(player, g) && LivingSummonAt(player, g, now) && !g.Monster.Dead
             && g.Monster.Life > 0 && !GolemIgnoresDots(g)
             && g.Monster.Effects[Stat.BaseCannotBeDamaged] == 0).OrderBy(g => g.Id).ToArray();
         int diverted = 0;
