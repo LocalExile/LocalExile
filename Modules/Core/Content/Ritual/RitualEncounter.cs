@@ -693,10 +693,7 @@ public sealed class RitualEncounter
             if (!Current(runner)) return;
             state.Now += Math.Max(0, seconds);
             if (state.DirectionBeam != 0 && state.Now >= state.DirectionBeamUntil)
-            {
-                await SendWorldRemoval(runner, state.DirectionBeam);
-                state.DirectionBeam = 0;
-            }
+                await ClearDirectionBeam(runner, state);
             if (state.Done) return;
             await Sync(runner, state);
             double now = AreaTime(runner);
@@ -820,6 +817,13 @@ public sealed class RitualEncounter
     static Task Create(Player player, uint id, string type, byte[] blob, string log) =>
         SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob), log,
             wake: (blob[0] & 0x02) == 0, awaitBirth: false);
+
+    static async Task ClearDirectionBeam(Player player, State state)
+    {
+        if (state.DirectionBeam == 0) return;
+        await SendWorldRemoval(player, state.DirectionBeam, "0x2bd Ritual direction beam");
+        state.DirectionBeam = 0;
+    }
 
     static Task CreatePool(Player player, Altar altar, uint pool, (int X, int Y) at) =>
         Create(player, pool, PoolType, RitualWire.Pool(at, 0, altar.Interactable), $"0x2bb Ritual BloodPool 0x{pool:x} for 0x{altar.Interactable:x}");
@@ -1558,11 +1562,7 @@ public sealed class RitualEncounter
         foreach (var peer in InstanceClients(player))
             await SendCharacterStats(peer, PlayerStatChange.Build);
 
-        if (state.DirectionBeam != 0)
-        {
-            await SendWorldRemoval(player, state.DirectionBeam);
-            state.DirectionBeam = 0;
-        }
+        await ClearDirectionBeam(player, state);
         if (state.Altars.Where(a => a.State < Done).MinBy(a => Distance(a.Cell, altar.Cell)) is { } next
             && ClientTables.TableOrEmpty("MiscBeams").FirstOrDefault(r => r.TextOrNull("Id") == "RitualDirectionBeam")
                 is { Index: >= 0 and < ushort.MaxValue } beamRow)
