@@ -184,7 +184,7 @@ public static partial class Game
     static Action? PrepareLightningWarpRoute(TriggerPayloadContext ctx)
     {
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
-        return () => ScheduleLightningWarp(ctx.Player, ctx.Skill, ctx.Aim, ctx.Current, critical, triggered: true);
+        return () => ScheduleLightningWarp(ctx.Player, ctx.Skill, ctx.Aim, ctx.Current, critical, triggered: true, volley: ctx.Options.WarpVolley);
     }
 
     static Action? PrepareBodyswapRoute(TriggerPayloadContext ctx)
@@ -571,6 +571,8 @@ public static partial class Game
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));
         }
+        else if (IsBrandsurgeEffect(effect))
+            await ReleaseBrandsurge(player, id, gem, aim, current);
         else if (TriggerBrandSpell(player, gem.Effect))
             await ResolveCastBrand(player, id, skill, aim, recoveryGeneration: null, current);
     }

@@ -1646,7 +1646,7 @@ public static partial class Game
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
             if (!immune && shot.SomaticApplications is not null)
                 ApplySomaticShell(contact, target, shot, player, targetSurvived: hit.Value.Life > 0);
-            Player.RecentEvents.RecordCriticalOutcome(at, critical);
+            if (ownHit) Player.RecentEvents.RecordCriticalOutcome(at, critical);
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).
@@ -1801,13 +1801,14 @@ public static partial class Game
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
-                    || !shot.Spell && CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)))
+                    || !shot.Spell && (CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)
+                        || shotExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(player, shot.SkillStats) > 0)))
                 BleedOnHitLocked(this, contact.Target.Id, target,
                     ApplyPiercingArrowBleedChance(bleed, player, shot.WeaponAttack && shot.WeaponClass == "Bow" && PiercesThisTarget()),
                     critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                    attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken,
+                    attackHit: shot.DirectAttackContact, exerted: shotExertWarcries > 0, ownHit: ownHit, impaleToken: impaleToken,
                     ignitedBleedChance: ignitedBleedChance);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,

@@ -202,6 +202,9 @@ public static partial class Game
         double duration = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration),
             CharacterPlayerStats(player), skill.Stats, vaal: true);
         if (duration <= 0) return false;
+        // These Vaal aura buff rows are category 1. The map modifier is shared by every player in aura range.
+        int mapRate = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
+        duration /= RecipientEffectTime.Rate(1, stat => stat == Stat.BuffTimePassedPlusPctOnlyBuffCategory ? mapRate : 0);
         StartTemporaryAuraLocked(player, id, effect, row, duration, blessing: false);
         await SendOwnAuraChanges(player);
         await SendCharacterStats(player, PlayerStatChange.Auras);

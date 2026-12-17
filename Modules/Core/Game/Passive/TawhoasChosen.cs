@@ -36,7 +36,7 @@ public static partial class Game
         public bool Done;
     }
 
-    readonly record struct TawhoaGrant(int Effect, int Level);
+    readonly record struct TawhoaGrant(int Effect, int Level, bool FromItem = false);
 
     sealed class TawhoaState
     {
@@ -81,7 +81,7 @@ public static partial class Game
 
         foreach (var worn in AllWornGrantedSkillsOf(player))
             if (worn.EffectId == SummonMirageChieftainEffect && !worn.Support && !IsInactive(player, worn.Host))
-                return new(worn.Effect, worn.Level);
+                return new(worn.Effect, worn.Level, FromItem: true);
         return null;
     }
 
@@ -108,7 +108,7 @@ public static partial class Game
     /// <summary>
     /// Combat hook (called in <c>Combat.cs</c> when the player executes a non-Vaal melee Slam or Strike attack):
     /// checks the passive or worn <c>SummonMirageChieftain</c> grant, nearby-enemy condition, trigger chance,
-    /// and 1.0 s cooldown (with player CDR), spending the cooldown and queuing a Mirage Chieftain repeat at
+    /// and 1.0 s cooldown (with player CDR), queuing Mirage Chieftains at active Triggerbots or at
     /// (<paramref name="from"/> -> <paramref name="to"/>). Returns true when triggered.
     /// </summary>
     public static bool TryTriggerTawhoasChosenLocked(Player player, ushort skillId, (int X, int Y) from,
@@ -147,17 +147,23 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
         {
             var cd = CooldownStateLocked(player, grant.Effect, plan, now);
-            if (!cd.TryUse(now, plan)) return false;
+            if (!cd.Ready) return false;
+            if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)) && !cd.TryUse(now, plan)) return false;
             player.SkillReadyAt[grant.Effect] = now + cd.RemainingSeconds;
         }
-        else
+        else if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)))
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
             player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
         }
 
-        state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        var origins = grant.FromItem && HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
+        if (origins.Count == 0)
+            state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        else
+            foreach (var origin in origins)
+                state.Pending.Enqueue((skillId, origin, to, targetId, grant));
         return true;
     }
 

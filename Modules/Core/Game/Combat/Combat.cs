@@ -864,7 +864,7 @@ public static partial class Game
                     hit = WithMeleeProximityLocked(player, playerStats, ownPenetration, m, hit, contactAt);
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
-                    defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
+                    defaultTotalWarcries, playerStats, ownPenetration, criticalRoll.AmbushExerted).ForWeapon(weapon.LocalSources).Against(m, contactAt);
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
                 // Mace Mastery: "chance to deal Double Damage with Attacks if Attack Time is longer than 1 second".
                 int longAttackDouble = playerStats.GetValueOrDefault(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second);
@@ -4204,7 +4204,8 @@ public static partial class Game
     static async Task RunHolyHammers(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, HolySweepHammers.Settings hammers,
         IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) centre, (int X, int Y) facing, int sweepRadius,
-        List<(uint Id, (int X, int Y) At)> struck, double damageMore, ushort sequence, int repeat, SkillCriticalRoll? criticalRoll)
+        List<(uint Id, (int X, int Y) At)> struck, double damageMore, ushort sequence, int repeat, SkillCriticalRoll? criticalRoll,
+        bool cryExerted)
     {
         try
         {
@@ -4272,7 +4273,7 @@ public static partial class Game
                             UseOverlay = new()
                             {
                                 Melee = false, DamageMore = damageMore * hammers.More,
-                                CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers,
+                                CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                             },
                         });
                 }
@@ -4289,7 +4290,7 @@ public static partial class Game
                         UseOverlay = new()
                         {
                             Melee = false, DamageMore = damageMore * hammers.More,
-                            CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers,
+                            CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                         },
                     });
             }

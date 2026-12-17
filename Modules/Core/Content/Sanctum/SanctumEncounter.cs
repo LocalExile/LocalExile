@@ -75,6 +75,8 @@ public sealed class SanctumEncounter
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she
         /// has used, and whether she is on her way to one.</summary>
         public uint LyciaId { get; set; }
+        public uint LyciaAltarId { get; set; }
+        public (int X, int Y) LyciaAltarAt { get; set; }
         /// <summary>Where she waits for the second half (the platform by the Beyond doorway), her step in the sequence
         /// (0 fighting in the first area, 1 gone and waiting, 2 the second half), and whether a step is running.</summary>
         public (int X, int Y) LyciaPlatform { get; set; }
@@ -885,6 +887,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         player.Area.Buffs.Clear(id, InvulnerabilityBuffRow, id);
     }
 
+    const string LyciaAltarType = "Metadata/MiscellaneousObjects/Descendancy/LyciaDescensionObject";
     const string LyciaBossId = "Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss";
     /// <summary>encounter_boss_1_1.arm: LyciaArenaCentre (439, 183) less LyciaBoss (217, 449).</summary>
     static readonly (int X, int Y) LyciaToArenaCentre = (222, -266);
@@ -1058,6 +1061,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     async Task OpenSanctumRewards(Player player, RoomSession session)
     {
         session.SanctumRewardsOut = true;
+        await SpawnLyciaAltar(player, session, player.Walk.Position(AreaTime(player)));
         var spots = session.Spots;
         if (spots.RewardArrivalSpot is null) return;
         if (spots.BeyondTransition is { } link)
@@ -1127,10 +1131,16 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var variety = Monsters.Find(SanctumTables.LyciaTrueFormBossId);
         if (variety is not null)
         {
-            // Of what the run does to monsters only the Relics' Damage taken is put on her.
-            int taken = LoadRun(player) is { } run ? SanctumCombat.DamageTakenPct(run, variety.Id) : 0;
+            // Of what the run does to monsters only the Relics' modifiers are put on her.
+            var relics = new Dictionary<uint, int>();
+            if (LoadRun(player) is { } run)
+            {
+                if (SanctumCombat.DamageTakenPct(run, variety.Id) is int taken and not 0) relics[Stat.BaseDamageTakenPlusPct] = taken;
+                foreach (uint stat in new[] { Stat.MapLycia2DamagePlusPctFinal, Stat.MapLycia2DamageTakenPlusPctFinal })
+                    if (SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, stat) is int value and not 0) relics[stat] = value;
+            }
             uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety),
-                extraMods: taken == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = taken })));
+                extraMods: relics.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(relics)));
             if (id != 0)
             {
                 session.ObjectiveMonsters.Add(id);
@@ -1925,6 +1935,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         int floorOffersBefore = run.DeferredEndOfFloor.Count;
         int sanctumOffersBefore = run.DeferredEndOfSanctum.Count;
         run.OnHeraldDefeated();
+        int converted = run.Aureus;
+        uint experience = SanctumCombat.ConvertAureusToExperience(run, player.Pools.Level);
         run.Completed = true;
         run.Active = false;
         SaveRun(player, run);
@@ -1937,7 +1949,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 if (run.DeferredEndOfSanctum[i].DeferredRewardRow >= 0)
                     await SanctumWire.SendAddDeferredReward(player, dupRuleRow, run.DeferredEndOfSanctum[i].DeferredRewardRow);
         }
+        if (run.Aureus != converted && SanctumTables.SanctumRulesRow is { } row) await SanctumWire.SendAureus(player, row, run.Aureus);
+        if (experience > 0) await GainExperience(player, experience, $"{converted} Aureus converted ({run.ActiveUniqueRelic})");
         await SanctumWire.SendRunCompleted(player);
+        await SpawnLyciaAltar(player, session, at);
 
         int relicCount = RollRelicDropCount(250, run.Relics.IncreasedRelicQuantityPct, rng);
         for (int i = 0; i < relicCount; i++)
@@ -1981,6 +1996,17 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             backToLycia && SanctumTables.Floors.Count >= SanctumRun.FloorCount ? SanctumTables.Floors[SanctumRun.FloorCount - 1].AreaHash : SanctumTables.FoyerAreaHash,
             SanctumTables.PortalLabelHash, backToLycia ? "Portal to Lycia's platform" : "Sanctum Return Portal");
 
+    }
+
+    static async Task SpawnLyciaAltar(Player player, RoomSession session, (int X, int Y) near)
+    {
+        if (Descendancies.Find("Lycia") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index);
+        var marker = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == LyciaAltarType);
+        var spot = marker is null ? (near.X + 12, near.Y) : (marker.X, marker.Y);
+        session.LyciaAltarAt = player.Layout.Near(spot);
+        session.LyciaAltarId = await SpawnSanctumObject(player, LyciaAltarType, session.LyciaAltarAt.X,
+            session.LyciaAltarAt.Y, marker?.Rotation ?? 0, "Heretical Altar");
     }
 
     async Task UnlockRoomRewardsAndExits(Player player, SanctumRun run, RoomSession session, (int X, int Y) at)
@@ -2189,6 +2215,17 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return false;
         if (SessionOf(player) is not { } session) return false;
         var run = LoadRun(player);
+
+        if (session.LyciaAltarId != 0 && use.TargetId == session.LyciaAltarId)
+        {
+            if (await WalkUpToSanctumObject(player, use, requestedAt, session.LyciaAltarAt)
+                && Descendancies.Find("Lycia") is { } bloodline)
+            {
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
+            }
+            return true;
+        }
 
         // Return Portal -> back to Foyer.
         if (use.TargetId == session.ReturnPortalId && session.ReturnPortalId != 0)
@@ -3159,6 +3196,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         if (!QuestObject.CanSerialize(info.Components, sm is not null)) return 0;
 
+        if (typePath == LyciaAltarType) sm = sm?.Set("enabled", 1).Set("visible", 1);
         var obj = new QuestObject(x, y, info.Components, rotation, Model: model, Opened: opened) { StateMachine = sm };
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(typePath), obj.Blob());
         await SendWorldCreate(player, id, () => blob, $"0x02bb {label} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);

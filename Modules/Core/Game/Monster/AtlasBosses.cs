@@ -891,8 +891,11 @@ static class AtlasBosses
             sources[Stat.BaseColdDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseColdDamageResistancePct) - Math.Min(state.AstralAvalancheStacks, 15) * 3;
         if (state.MavenNoRegenUntil > now)
         {
-            sources[Stat.LifeRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) - 100;
-            sources[Stat.EnergyShieldRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.EnergyShieldRegenerationRatePlusPct) - 100;
+            sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
+            sources[Stat.NoEnergyShieldRecovery] = sources.GetValueOrDefault(Stat.NoEnergyShieldRecovery) + 1;
+            sources[Stat.CannotRecoverEnergyShield] = sources.GetValueOrDefault(Stat.CannotRecoverEnergyShield) + 1;
+            sources[Stat.AdditionalMaximumAllElementalResistancesPct] =
+                sources.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct) - 10;
         }
         if (state.OnSearingRune)
         {

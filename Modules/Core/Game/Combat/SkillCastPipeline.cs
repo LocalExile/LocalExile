@@ -783,7 +783,12 @@ public static partial class Game
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect
-                || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
+                || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                _ = GameEvents.RunSkillCast(player, SkillsFor(player).EffectId(gem.Effect), skillId, state.From,
+                    () => !player.Closed && PlayerActionCurrent(player, state.Action) && state.Current());
+                return CompleteSupportedUse(true);
+            }
             if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect)
             {
                 using (ProjectileMutation(player))

@@ -16,7 +16,8 @@ exits; nothing starts. Lines that do not start with `{` are not part of it. Abou
 |---|---|
 | `class` | `id` (ItemClasses Id, what a base's `class` names), `name` |
 | `pool` | `id`, `mods` (Mods.dat Ids) |
-| `mod` | `id`, `name` (the affix name: "Virile"), `generation` (Mods.dat GenerationType: 1 prefix, 2 suffix, 3 implicit, 5 corruption, 28/29 Eldritch …), `domain`, `level` (the item level it needs), `families`, `tags`, `stats` (`id`, `min`, `max`: the roll range) |
+| `mod` | `id`, `name` (the affix name: "Virile"), `generation` (Mods.dat GenerationType: 1 prefix, 2 suffix, 3 implicit, 5 corruption, 28/29 Eldritch …), `domain`, `level` (the item level it needs), `families`, `tags`, `sources` (the crafting systems that reference it: normal, bench, essence, beastcraft, incursion, veiled, delve, synthesis, elevated, recombinator, enchantment, map, special, legacy …), `legacy` (zero-weight prefix/suffix unreferenced by a 3.29 system), `stats` (`id`, `min`, `max`: the roll range) |
+| `source` | `id`, `name`: an extra crafting-source category whose mods are in the `mod` lines' `sources` lists. The existing base pools keep their own categories. |
 | `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `implicits` (mod Ids), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch` |
 | `desc` | `stats`, `variants`: `when` (one condition per stat), `text`, `handlers` (`[name, stat]`, stat 1-based) |
 | `word` | `list` (1 prefix, 2 suffix), `key` (Words.dat HASH32, what `/item_give` takes), `text` |
@@ -25,6 +26,12 @@ Bases are the modifiable ones with mods: equipment, flasks, jewels, maps; no gem
 `pool` is `ItemRolls.Pool` at item level 100, the rule drops and currency use (domain, prefix or suffix, a spawn weight
 above 0 for the base's tags, not essence-only); a tool compares each mod's `level` with the item level it shows. Bases
 with the same domain, class and tags share their pools.
+
+The catalog additionally emits every modifier reachable from a 3.29 crafting system (Essence, Beastcrafting, Incursion
+Temple, Veiled, Delve, Synthesis, elevated influence, Recombinator, enchantments, map fragments, and the other client
+tables that name mod rows), tagged with the source(s) that reference it. Zero-weight prefix/suffix rows no system
+references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still
+applied through the same `mods` list of `/item_give`.
 
 ### Cluster jewels
 

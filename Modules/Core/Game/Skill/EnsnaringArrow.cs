@@ -16,14 +16,17 @@ public static partial class Game
 
     public sealed record EnsnareSpec(int Limit, int Radius, int NormalSlow, int RareSlow, int UniqueSlow, int AttackTaken);
 
-    static EnsnareSpec CaptureEnsnare(ProjectileReleaseContext context, Func<uint, int> area)
+    static EnsnareSpec CaptureEnsnare(ProjectileReleaseContext context, Func<uint, int> area) =>
+        CaptureEnsnare(context.Get, area);
+
+    public static EnsnareSpec CaptureEnsnare(Func<uint, int> get, Func<uint, int> area)
     {
-        double effect = Math.Max(0, 1 + ((long)context.Get(Stat.EnsnaringArrowDebuffEffectPlusPct)
-            + context.Get(Stat.SkillBuffEffectPlusPct)) / 100d);
-        int Scale(uint key) => (int)(context.Get(key) * effect);
+        double effect = Math.Max(0, 1 + ((long)get(Stat.EnsnaringArrowDebuffEffectPlusPct)
+            + get(Stat.SkillBuffEffectPlusPct)) / 100d);
+        int Scale(uint key) => (int)(get(key) * effect);
         int Area(uint key) => key == SkillArea.BaseIncreased
-            ? area(key) + context.Get(Stat.EnsnaringArrowAreaOfEffectPlusPct) : area(key);
-        return new(Math.Clamp(context.Get(Stat.TetheringArrowDisplayRopeLimit), 1, 3),
+            ? area(key) + get(Stat.EnsnaringArrowAreaOfEffectPlusPct) : area(key);
+        return new(Math.Clamp(get(Stat.TetheringArrowDisplayRopeLimit), 1, 3),
             SkillArea.Radius(SnareBaseRadius, Area, spell: false),
             Scale(Stat.TetheredMovementSpeedPlusPctFinalPerRope), Scale(Stat.TetheredMovementSpeedPlusPctFinalPerRopeVsRare),
             Scale(Stat.TetheredMovementSpeedPlusPctFinalPerRopeVsUnique),
@@ -209,8 +212,13 @@ public static partial class Game
         void EnsnaringArrowAtEnd(ProjectileEvent value)
         {
             var projectile = value.Projectile;
-            if (projectile.Use.Payload is not ProjectileOffense { Ensnare: { } spec }
-                || value.HitTarget is not { } key || !Player.Area.Monsters.TryGetValue(key.Id, out var monster)
+            var spec = projectile.Use.Payload switch
+            {
+                ProjectileOffense playerShot => playerShot.Ensnare,
+                ObjectProjectileOffense objectShot => objectShot.Ensnare,
+                _ => null,
+            };
+            if (spec is null || value.HitTarget is not { } key || !Player.Area.Monsters.TryGetValue(key.Id, out var monster)
                 || Key(key.Id, monster) != key || monster.Dead || monster.Life == 0 || monster.Invulnerable) return;
 
             double now = value.At / (double)ProjectileRuntime.QuantaPerSecond;

@@ -35,6 +35,9 @@ public static partial class Game
         if (placed.Trap || placed.Mine)
             increased += (double)get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
         double more = shot.DotProfileMore;
+        if (shot.FromTotem)
+            more *= TotemDamageMorePerAllowance(player, context.Gem.Effect, shot.SkillStats, owner,
+                get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
         if (shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem)
             more *= EnergyLeechDotMore(player, own);
         foreach (uint stat in EssenceDrainSupportMore) more *= Math.Max(0, 1 + own(stat) / 100d);

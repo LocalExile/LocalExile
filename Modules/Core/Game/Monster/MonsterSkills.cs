@@ -86,6 +86,7 @@ public static partial class MonsterSkills
         {
             "MassFrenzy" => ChargeType.Frenzy,
             "MassPower" => ChargeType.Power,
+            "MassEndurance" => ChargeType.Endurance,
             _ => null,
         };
 
@@ -157,7 +158,7 @@ public static partial class MonsterSkills
                 ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfFrenzyChargesToGain))
                 : rally == ChargeType.Power
                     ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfPowerChargesToGain))
-                    : 1;
+                    : Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfEnduranceChargesToGain));
             return new(MonsterSkillShape.Self, 0, Math.Max(seconds ?? 8.0, 4.0), stats, Radius: 45,
                 RallyCharge: rally, RallyCount: count);
         }

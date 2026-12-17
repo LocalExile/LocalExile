@@ -32,8 +32,15 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
-        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
+    public static bool MonsterOnLowLife(SpawnedMonster monster)
+    {
+        if (monster.Dead || monster.Life == 0 || monster.MaxLife == 0) return false;
+        var effects = monster.Effects;
+        if (LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(effects.Stats))) return true;
+        return effects[Stat.YouCountAsLowLifeWhileNotOnFullLife] != 0 && !MonsterOnFullLife(monster)
+            || effects[Stat.YouCountAsLowLifeWhileAffectedByVulnerability] != 0
+                && (effects[Stat.CursedByVulnerability] != 0 || effects[Stat.YouAreCursedWithVulnerability] != 0);
+    }
 
     internal static bool MonsterOnFullLife(SpawnedMonster monster) =>
         !monster.Dead && MonsterLifeIsFull(monster, monster.Life);
@@ -749,11 +756,11 @@ public static partial class Game
         long swordReduce = MasteryMechanics.SwordReduceEnemyBlockPct(
             skill, attacker, weaponClass ?? weapon?.ItemClass, weaponLocal ?? weapon?.LocalSources, spell);
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
-            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0)
-            + swordReduce);
-        long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+        double chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
-        if (chance <= 0 || random.Next(100) >= chance) return false;
+        chance *= Math.Max(0, 100 - swordReduce) / 100d;
+        if (chance <= 0 || (swordReduce == 0 ? random.Next(100) : random.NextDouble() * 100) >= chance) return false;
         if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
             && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
@@ -840,7 +847,7 @@ public static partial class Game
             long bonus = LifeBonus(target);
             if (target.MaxLife > 0 && target.Life >= target.MaxLife) bonus += FullLife;
             if (target.Rarity == MonsterRarity.Unique) bonus += Unique;
-            if (target.TauntedUntil > at || target.DecoyTaunt is { } decoy && decoy.Until > at) bonus += Taunted;
+            if (Taunted != 0 && Game.IsTauntedForHit(target, at)) bonus += Taunted;
             if (target.FlinchUntil > at) bonus += Stunned;
             if (Burning != 0 && BurningAt(target, at, source)) bonus += Burning;
             if (Bleeding != 0 && target.Bleeds.IgnitedAt(at)) bonus += Bleeding;
@@ -1165,14 +1172,14 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
-    static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)
+    static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
     {
         var effects = monster.Effects;
         var rules = MonsterLeechFor(monster);
-        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return;
+        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return 0;
         var leech = MonsterLifeLeeches.GetOrCreateValue(monster);
         ConfigureMonsterLifeLeech(leech, rules, now);
-        leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
+        return leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance, instantPct);
     }
 
     static void ConfigureMonsterLifeLeech(LeechRecoveryState leech, MonsterLeechRules rules, double now)

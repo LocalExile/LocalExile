@@ -327,6 +327,7 @@ public static partial class Game
             bool invert = source is null ? rolls.InvertsResistance(rng)
                 : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
                     Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, enemy, contact);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestElemental, invertElemental: invert);
             int witheredElemental = WitheredElementalHitTaken(enemy, player.Id, now, witherElementalPerStack);
@@ -706,6 +707,7 @@ public static partial class Game
                         : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
                 }
                 if (damageFactor != 1) contact = contact.Scale(damageFactor);
+            if (!totemOnly) contact = GameEvents.WithOutgoingDamage(player, playerStats, m, contact);
                 contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
                 var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                     cannotPenetrate, lowestResist);

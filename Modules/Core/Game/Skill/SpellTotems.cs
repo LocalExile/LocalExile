@@ -61,6 +61,8 @@ public static partial class Game
     public static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner)
     {
         var caster = new Dictionary<uint, int>(owner);
+        if (caster.GetValueOrDefault(Stat.KeystoneAncestralBond) != 0)
+            caster[Stat.NumberOfAdditionalTotemsAllowed] = caster.GetValueOrDefault(Stat.NumberOfAdditionalTotemsAllowed) + 1;
         // Only owner-only prohibitions are bypassed. Gruthkul's spell prohibition still belongs to the spell.
         foreach (uint name in new[]
         {
@@ -560,9 +562,16 @@ public static partial class Game
             }
             else if (effect is "ShockNova" or "ShockNovaRoyale")
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
+            bool brandsurge = IsBrandsurge(player, gem.Effect);
+            var surgeAim = brandsurge ? BrandsurgeTotemAim(player, totem.At, range, now) : null;
+            if (brandsurge && surgeAim is null)
+            {
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             FormationTargets.TryGetValue(totem, out var formation);
             bool preferSight = !nova && summon is null && golem is null;
-            var target = formation is null && !zone
+            var target = formation is null && !zone && !brandsurge
                 ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight)
                 : default;
             if (movement is not null && target.Monster is not null)
@@ -607,7 +616,7 @@ public static partial class Game
             bool cloneArrow = effect.StartsWith("BlinkArrow", StringComparison.Ordinal)
                 || effect.StartsWith("MirrorArrow", StringComparison.Ordinal);
             // Affliction targets the totem's own nearby minions, not the hostile it picked as a cast target.
-            var aim = formation?.At ?? (nova || target.Monster is null || affliction ? totem.At : target.Pos);
+            var aim = surgeAim ?? formation?.At ?? (nova || target.Monster is null || affliction ? totem.At : target.Pos);
             if (daggerDetonation && target.Monster is not null)
                 aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
             if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
@@ -625,7 +634,7 @@ public static partial class Game
                 || (detonateDead || cremation) && corpseState;
             if (!stateReady
                 || cloneArrow && target.Monster is null
-                || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
+                || (surgeAim is null && formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
@@ -753,6 +762,14 @@ public static partial class Game
                         (skill, corpse, at, radius, when) =>
                             session.ApplyCorpseExplosion(skill, corpse.MaxLife, at, radius, when, totem: true, more: totemMore));
                 });
+                continue;
+            }
+            if (brandsurge)
+            {
+                var spell = SupportedSkill(player, totem.SkillId);
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () => session.Enqueue(
+                    () => ReleaseBrandsurge(player, totem.SkillId, spell, aim, Current, totem: totem)));
                 continue;
             }
             if (warchief)
@@ -1339,8 +1356,10 @@ public static partial class Game
                     {
                         var own = SupportedSkill(player, totem.SkillId).Stats;
                         double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, TotemCasterStats(CharacterPlayerStats(player)),
-                            totem.At, at, more);
+                        var caster = TotemCasterStats(CharacterPlayerStats(player));
+                        more *= Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                            * (double)TotemAllowance(player, gem.Effect, own, caster) / 100d);
+                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, caster, totem.At, at, more);
                     }
                     else if (IsFrostWall(effect))
                         session.ReleaseFrostWall(totem.Id, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
@@ -1354,6 +1373,8 @@ public static partial class Game
                         var spell = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                        more *= Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                            * (double)TotemAllowance(player, gem.Effect, spell.Stats, caster) / 100d);
                         var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence);

@@ -641,7 +641,8 @@ public static partial class Game
         var mods = ItemsFor(player).Mods;
         foreach (var (row, worn) in equipment)
         {
-            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2) || inactive?.Contains(worn.Id) == true)
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3)
+                || inactive?.Contains(worn.Id) == true)
                 continue;
             for (int n = 0; n < PearlRolls.Length; n++)
             {
@@ -1349,7 +1350,7 @@ public static partial class Game
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
             stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
                 + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
-                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemLimit(player, skillId)
+                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
                 - BallistaSpeedPenalty(player, stats, AreaTime(player));
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
@@ -1464,6 +1465,18 @@ public static partial class Game
         foreach (var (node, chosen) in player.Character.TattooKeystones)
             if (Program.Passives.Find(node) is not { IsKeystone: true } && Program.Passives.Find(chosen) is { IsKeystone: true })
                 count++;
+        if (player.Character.ClusterPassives.Count == 0) return count;
+        var tree = PassivesFor(player);
+        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
+                || !(tree.JewelNodeForSlot(jewel.X) is { } socket && player.Character.Passives.Contains(socket)
+                    || ClusterSlotOpen(player, jewel.X))
+                || ClusterJewelStats.Keystone(jewel.Item, tree) is null) continue;
+            foreach (ushort id in player.Character.ClusterPassives)
+                if (layout.ByOffset.GetValueOrDefault(id - layout.Base) == ClusterJewelLayout.Kind.Keystone)
+                    count++;
+        }
         return count;
     }
 
@@ -1567,6 +1580,7 @@ public static partial class Game
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
+                && !CriticalOnLowLife(player, stats)
                 && PetrifiedBlood.LifeCost(player, manaCost) > 0);
     }
 
@@ -1928,7 +1942,7 @@ public static partial class Game
         if (totem && Get(Stat.SupportAncestorSlamTotemDamagePlusPctFinal) is int earthbreakerMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + earthbreakerMore / 100d));
         if (totem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int totemMore and not 0)
-            raw = raw.Scale(Math.Max(0, 1 + totemMore * (double)TotemAllowance(player, gem.Effect, own: gem.Stats, stats) / 100));
+            raw = raw.Scale(TotemDamageMorePerAllowance(player, gem.Effect, gem.Stats, stats, totemMore));
         // Phase Run's damage buff: more physical damage for the player's own melee attacks (a totem's are not its own).
         if (attack && !totem && types.Contains(19) && Get(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal) is int phase and not 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Physical,
@@ -2028,11 +2042,12 @@ public static partial class Game
             : inputs;
 
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
-        DamageRange addedPhysical, long additionalIncreased = 0)
+        DamageRange addedPhysical, long additionalIncreased = 0, TargetContact contact = default)
     {
         var raw = addedPhysical.IsZero ? inputs.Raw : inputs.Raw.Add(DamageType.Physical,
             addedPhysical.Scale(inputs.AddedDamageEffectiveness));
-        var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, inputs.Get), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
+        int HitStat(uint key) => TargetHitStat(key, inputs.Get(key), contact);
+        var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, HitStat), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
             melee: inputs.Melee, area: inputs.Area, projectile: inputs.Projectile,
             supportModifiers: inputs.Modifiers, skillTypes: inputs.Types,
             wieldingBow: inputs.WieldingBow, wieldingWand: inputs.WieldingWand, retaliation: inputs.Attack && inputs.Types.Contains(120),
@@ -2050,6 +2065,7 @@ public static partial class Game
         double intensityMore = SupportedHitIntensityMore(inputs);
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);
+        hit = contact.ApplyTypedMore(hit);
         return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.Caster).Hit(hit) : hit;
     }
 
@@ -2094,6 +2110,7 @@ public static partial class Game
             Dead = inputs.Dead,
             AilmentSourceType = inputs.AilmentSourceType,
             Prismatic = inputs.Types.Contains(101),
+            TriggeredSpell = !inputs.Attack && !inputs.Secondary && inputs.Types.Contains(36),
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
@@ -2181,7 +2198,8 @@ public static partial class Game
             if (skills.RequiresShield(gem.Effect) && skills.AttackCritChance(gem.Effect, gem.Level) is int shieldCritical)
             {
                 basis = shieldCritical;
-                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
+                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield)
+                    + Player(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
                 if (per10 != 0 && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
@@ -2234,11 +2252,7 @@ public static partial class Game
             extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
             extraIncrease += (long)perSpectre * LivingSummons(player, "Spectre", AreaTime(player));
-        int? spellBase = skills.SpellCritChance(gem.Effect, gem.Level);
-        if (spellBase is >= 0 && (Own(Stat.BaseSpellCriticalChanceEqualToTheCriticalStrikeChanceOfMainWeapon) != 0
-                || Player(Stat.BaseSpellCriticalChanceEqualToTheCriticalStrikeChanceOfMainWeapon) != 0)
-            && WeaponProfileFor(player, activeSet: true) is { Unarmed: false } mainHand)
-            spellBase = mainHand.Critical;
+        int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
             Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
     }

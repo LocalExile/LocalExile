@@ -72,6 +72,7 @@ public static class PlayerHitDamage
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
+            + (!secondary && supportTypes.Contains(47) ? get(Stat.ChannelledSkillDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
             + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
             + additionalIncreased;
@@ -235,7 +236,8 @@ public static class PlayerHitDamage
                         [range.Min, range.Max, additional.MaximumMore.Percent]);
                 range = range with { Max = max };
             }
-            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0);
+            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0,
+                (path.History & DamageTypeHistory.Elemental) != 0);
         }
         bool hasFinalOverrides = Quantities.HasOverrides;
         double FinalMoreFactor(int pct)

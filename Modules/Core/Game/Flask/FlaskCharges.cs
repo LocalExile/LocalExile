@@ -352,7 +352,9 @@ public static partial class Game
                 Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, now))
             return false;
         bool running = activeEffect is not null && activeEffect.Started <= now && activeEffect.Ends > now;
-        if (FlaskEnchantments.BlocksGain(local, running)) return false;
+        bool movedWhileActive = player.FlaskAutomation.MovedChargeBlocks.TryGetValue(flask.Id, out var moved)
+            && ReferenceEquals(moved.Instance, player.Instance) && moved.Until > now;
+        if (FlaskEnchantments.BlocksGain(local, running || movedWhileActive)) return false;
         var rules = LeagueFor(player).Rules;
         var catalog = ItemsFor(player);
         if (rules.UtilityFlaskChargesWhileActive || catalog.ByHash(flask.Item.TypeHash) is not { } type
