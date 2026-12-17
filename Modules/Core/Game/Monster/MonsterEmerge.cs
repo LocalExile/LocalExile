@@ -48,8 +48,8 @@ public sealed class MonsterEmerge
 
     /// <summary>How near (grid cells) the player comes before a monster rises; its aggro range when that is shorter. The
     /// official server decides it in the monster's .ais file, which the client does not have. The only captured
-    /// distance (eight 3.29.3b opening-capture events, the Twilight Strand's Drowned) is 60 cells; at 24 a sleeping
-    /// Frozen Titan stayed untargetable until the player walked onto it.</summary>
+    /// distance (eight 3.29.3b opening-capture events, the Twilight Strand's Drowned) is 60 cells; every other emerge
+    /// family uses it by extrapolation (at 24 a sleeping Frozen Titan stayed untargetable until walked onto).</summary>
     public const int Range = 60;
 
     /// <summary>How long a monster without a known Emerge clip takes to rise.</summary>
@@ -201,9 +201,10 @@ public sealed class MonsterEmerge
     }
 
     /// <summary>The monsters that rise now: within reach of the player (<see cref="Range"/>, or the aggro range if
-    /// shorter), a pack-scheduled emerge whose stagger time has elapsed, or a lurking one that has been hit. When a
-    /// pack member triggers, the nearest member rises immediately and remaining packmates emerge in a staggered wave.
-    /// A buried one leaves <see cref="Buried"/> for the connection's monsters; each is aggroed and busy for its clip.
+    /// shorter, with no closed door between them), a pack-scheduled emerge whose stagger time has elapsed, or a
+    /// lurking one that has been hit. When a pack member triggers, the nearest member rises immediately and remaining
+    /// packmates emerge in a staggered wave. A buried one leaves <see cref="Buried"/> for the connection's monsters;
+    /// each is aggroed and busy for its clip.
     /// Returns them with where they stand; the caller sends the rise. When none is left waiting the watch ends
     /// (<paramref name="watching"/> false). In the area's frame.</summary>
     public List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, double Seconds)> RiseLocked(Player player,
@@ -222,7 +223,8 @@ public sealed class MonsterEmerge
             d2 = dx * dx + dy * dy;
             int range = Range;
             double eff = m.AggroRange > 0 ? Math.Min(range, m.AggroRange) : range;
-            return d2 <= eff * eff;
+            // A closed door hides the player until it opens, as for an unaggroed monster's notice (MonsterAiPass).
+            return d2 <= eff * eff && !DoorSides.Separated(waker, playerAt, at);
         }
         double SecondsOf(SpawnedMonster m) => (m.Variety is { } v ? Seconds(v) : DefaultSeconds)
             / Math.Max(.01, 1 + m.Effects[Stat.EmergeSpeedPlusPct] / 100d);
