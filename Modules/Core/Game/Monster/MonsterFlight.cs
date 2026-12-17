@@ -9,6 +9,13 @@ public static partial class Game
     static async Task<bool> SendMonsterUpdate(Player preferred, GameArea area, InstanceState? instance, uint objectId,
         Func<Player, Task<bool>> send, bool requireAll = false)
     {
+        // A private quest callback can still change an instance-wide monster's replay.
+        if (Program.ViewOf.Value is { } saved && instance?.World.MonsterOrigins.ContainsKey(objectId) == true)
+        {
+            Program.ViewOf.Value = null;
+            try { return await SendMonsterUpdate(preferred, area, instance, objectId, send, requireAll); }
+            finally { Program.ViewOf.Value = saved; }
+        }
         if ((Program.ViewOf.Value ?? area.Delta.ViewerOf(objectId, preferred)) is { } owner)
             return IsLiveAreaViewer(owner, area, instance) && await send(owner);
 

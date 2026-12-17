@@ -53,14 +53,20 @@ public static partial class Game
             foreach (var (area, id) in retire) RetirePartProp(area, id);
     }
 
+    static bool TryDetachPartProp(GameArea area, uint id, out SeveredProp prop)
+    {
+        prop = default;
+        if (!SeveredPartProps.TryGetValue(area, out var table)) return false;
+        lock (table.Gate)
+            if (!table.Props.Remove(id, out prop)) return false;
+        prop.Timer?.Cancel();
+        return true;
+    }
+
     static void RetirePartProp(GameArea area, uint id)
     {
-        if (!SeveredPartProps.TryGetValue(area, out var table)) return;
-        SeveredProp prop;
-        lock (table.Gate)
-            if (!table.Props.Remove(id, out prop)) return;
-        prop.Timer?.Cancel();
-        RetirePartObject(area, id, prop.Direct, prop.Owner);
+        if (TryDetachPartProp(area, id, out var prop))
+            RetirePartObject(area, id, prop.Direct, prop.Owner);
     }
 
     /// <summary>
@@ -198,7 +204,7 @@ public static partial class Game
             }
         }
         cancelled.Timer?.Cancel();
-        if (retire != 0) await RemoveTrackedProp(player, area, instance, retire, cancelled);
+        if (retire != 0) await RemovePartVisual(player, area, instance, retire, cancelled);
         return retire == id ? 0 : id;
     }
 
@@ -213,14 +219,8 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(player);
         var area = player.Area;
         var instance = player.Instance;
-        if (propObjectId == 0 || !SeveredPartProps.TryGetValue(area, out var table)) return false;
-        SeveredProp prop;
-        lock (table.Gate)
-        {
-            if (!table.Props.Remove(propObjectId, out prop)) return false;
-        }
-        prop.Timer?.Cancel();
-        await RemoveTrackedProp(player, area, instance, propObjectId, prop);
+        if (propObjectId == 0 || !TryDetachPartProp(area, propObjectId, out var prop)) return false;
+        await RemovePartVisual(player, area, instance, propObjectId, prop);
         return true;
     }
 
@@ -290,26 +290,20 @@ public static partial class Game
     }
 
     // Eviction and removal can run under a different private view than the original create.
-    static async Task RemoveTrackedProp(Player player, GameArea area, InstanceState? instance, uint id, SeveredProp prop)
+    static async Task RemovePartVisual(Player player, GameArea area, InstanceState? instance, uint id, SeveredProp prop)
     {
         Player? owner = null;
         if (prop.Owner is not null && !prop.Owner.TryGetTarget(out owner)) return;
         var saved = Program.ViewOf.Value;
         Program.ViewOf.Value = owner;
-        try { await RemoveAreaObjectAsync(player, area, instance, id, null, owner: prop.Owner); }
-        finally { Program.ViewOf.Value = saved; }
-    }
-
-    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log, Func<bool>? current = null, WeakReference<Player>? owner = null)
-    {
         try
         {
-            if (await SendMonsterUpdate(preferred, area, instance, objectId, viewer =>
-                TrySendWorldRemoval(viewer, objectId, log,
-                    still: () => IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false))) return;
+            if (await SendMonsterUpdate(player, area, instance, id, viewer =>
+                TrySendWorldRemoval(viewer, id, still: () => IsLiveAreaViewer(viewer, area, instance)))) return;
         }
         catch (Exception ex) { TracePartFailure(ex); }
-        if (current?.Invoke() != false) RetirePartObject(area, objectId, owner: owner);
+        finally { Program.ViewOf.Value = saved; }
+        RetirePartObject(area, id, owner: prop.Owner);
     }
 
     static void RetirePartObject(GameArea area, uint id, List<WeakReference<Player>>? direct = null, WeakReference<Player>? owner = null)
@@ -362,8 +356,9 @@ public static partial class Game
     {
         if (hit.Part.TakeAttachedVisual(area) is uint attachedId)
         {
-            await RemoveAreaObjectAsync(preferred, area, instance, attachedId,
-                $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})", current);
+            // Bound visuals are shared replay effects, including ones created outside the prop table.
+            TryDetachPartProp(area, attachedId, out var prop);
+            await RemovePartVisual(preferred, area, instance, attachedId, prop);
         }
         if (current() && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag)
         {
