@@ -17,6 +17,10 @@ public static partial class MapEssences
         public int Applied;
     }
     static readonly RuleTable<InstanceState, BossInheritance> Inherited = new();
+    const string CrystalCarrier = "Essence.CrystalResonance.Carrier";
+
+    static bool CarriesInheritedEssences(SpawnedMonster monster) =>
+        monster.Mods.AppliedSources.Contains(CrystalCarrier, StringComparer.Ordinal);
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, HashSet<string>> AreaBossIds = new();
 
@@ -62,12 +66,22 @@ public static partial class MapEssences
     /// that carries the essence modifier drops the corresponding essence). Runs before the monolith reward gate.</summary>
     static void BossEssenceDrops(DropRoll roll)
     {
-        if (roll.Monster.Rarity != MonsterRarity.Unique || !IsMapBoss(roll.Player, Monsters.Find(roll.Monster.VarietyId))) return;
-        if (!Inherited.TryGetValue(roll.Player.Instance, out var inh) || inh.Essences.Count == 0) return;
-        foreach (int row in inh.Essences)
-            if (MapEssenceCatalog.Find(row) is { } essence) roll.Items.Add(essence.Item);
-        Console.WriteLine($"[map-content] essence Crystal Resonance: map boss 0x{roll.Monster.ObjectId:x} drops {inh.Essences.Count} inherited essence(s)");
-        inh.Essences.Clear(); inh.Applied = 0;
+        if (roll.Monster.Rarity != MonsterRarity.Unique
+            || !Inherited.TryGetValue(roll.Player.Instance, out var inh) || inh.Applied == 0
+            || !roll.Player.Area.Monsters.TryGetValue(roll.Monster.ObjectId, out var boss)
+            || !CarriesInheritedEssences(boss)) return;
+        for (int i = 0; i < inh.Applied; i++)
+            if (MapEssenceCatalog.Find(inh.Essences[i]) is { } essence) roll.Items.Add(essence.Item);
+        Console.WriteLine($"[map-content] essence Crystal Resonance: map boss 0x{roll.Monster.ObjectId:x} drops {inh.Applied} inherited essence(s)");
+        int count = inh.Applied;
+        roll.OnAward(() =>
+        {
+            if (!CarriesInheritedEssences(boss) || inh.Applied < count) return;
+            inh.Essences.RemoveRange(0, count);
+            inh.Applied -= count;
+            if (inh.Applied == 0)
+                boss.Mods = boss.Mods with { AppliedSources = [.. boss.Mods.AppliedSources.Where(s => s != CrystalCarrier)] };
+        });
     }
 
     /// <summary>Applies the pending inherited essences to the live map boss, then publishes the change: its mods (name
@@ -80,16 +94,31 @@ public static partial class MapEssences
         byte[]? magic = null;
         SpawnedMonster? boss = null;
         foreach (var (id, m) in conn.Area.Monsters)
-            if (!m.Dead && m.Rarity == MonsterRarity.Unique && IsMapBoss(conn, m.Variety)) { boss = m; bossId = id; break; }
+        {
+            if (m.Dead || m.Rarity != MonsterRarity.Unique
+                || (inh.Applied > 0 ? !CarriesInheritedEssences(m) : !IsMapBoss(conn, m.Variety))) continue;
+            boss = m;
+            bossId = id;
+            break;
+        }
         if (boss is null) return; // held back until the player comes near; a later tick applies them
         bool changed = false;
         while (inh.Applied < inh.Essences.Count)
         {
-            int row = inh.Essences[inh.Applied++];
-            if (MapEssenceCatalog.Find(row) is not { } essence) continue;
+            int row = inh.Essences[inh.Applied];
+            if (MapEssenceCatalog.Find(row) is not { } essence)
+            {
+                inh.Essences.RemoveAt(inh.Applied);
+                continue;
+            }
             // The stat mods plus the essence-named display mod, so the inherited essence shows on the boss's hover.
             var (mods, stats) = TormentCatalog.Roll(essence.MonsterMods.Append(EssenceDisplayMod(essence.Row)).Where(r => r >= 0), Random.Shared);
-            if (mods.Count == 0) continue;
+            if (mods.Count == 0)
+            {
+                inh.Essences.RemoveAt(inh.Applied);
+                continue;
+            }
+            inh.Applied++;
             var before = boss.Effects;
             uint oldLife = boss.MaxLife;
             boss.Mods = boss.Mods with { Mods = [.. boss.Mods.Mods, .. mods], Effects = boss.Mods.Effects.Combine(stats) };
@@ -106,6 +135,8 @@ public static partial class MapEssences
             changed = true;
         }
         if (!changed) return;
+        if (!CarriesInheritedEssences(boss))
+            boss.Mods = boss.Mods with { AppliedSources = [.. boss.Mods.AppliedSources, CrystalCarrier] };
         life = boss.Life;
         client = [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, boss.MaxLife)), (Stat.MovementVelocityPlusPct, boss.Effects.MovementPct)];
         if (boss.Attack is { } a) client.AddRange(a.Stats());
