@@ -2084,7 +2084,7 @@ public static class BossKits
         string? namedProjectile = effectId switch
         {
             "CreepingFrostTrapMercenaryEncounter" => "Metadata/Projectiles/ArcticBreath",
-            "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
+            "HydraForkArrow" or "HydraForkArrowMercenary" => "Metadata/Projectiles/HydraSnipeArrow",
             "LegionKaruiSergeantIceSpear" => KaruiFireArrow,
             "BloodwingThrownShieldProjectile" or "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",

@@ -418,7 +418,7 @@ public static partial class Game
             }, sequence);
         }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
-        if (a.Effect == 6184) profile = HydraForkArrow(profile, distance);
+        if (a.Effect is 6183 or 6184) profile = HydraForkArrow(profile, distance);
         string? shieldShard = projectile.Metadata switch
         {
             "Metadata/Projectiles/ChattersShieldThrow" => "Metadata/Projectiles/ChattersShieldThrowSecondary",
