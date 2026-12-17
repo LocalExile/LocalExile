@@ -1034,8 +1034,9 @@ public static class CharacterSaves
     {
         var content = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null;
         ushort flags = 0;
-        if (content is not null && content.Remove(HeaderFlagsKey, out var stored))
-            ushort.TryParse(stored, out flags);
+        if (content is not null && content.Remove(HeaderFlagsKey, out var stored)
+            && ushort.TryParse(stored, out ushort parsed))
+            flags = (ushort)(parsed & 6); // only the persisted Dredge bits are supported by this content key
         if (catalog.ByHash(s.Type) is not { } t)
             throw new UnknownSavedItemException($"item type 0x{s.Type:x8}" + (catalog.Error is { } e ? $" ({e})" : ""));
         bool emptyResonator = ItemCatalog.ResonatorSockets(t) > 0 && (s.Sockets ?? []).All(k => k.Gem is null);

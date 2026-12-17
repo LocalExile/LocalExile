@@ -1128,7 +1128,7 @@ public sealed partial class AbyssEncounter
                 if (arm.Pieces[index].State < AbyssTables.CrackClosing1)
                 {
                     await SetPiece(player, state, arm, index, AbyssTables.CrackClosing1);
-                    if (k != n - 1) await SpawnArmMonsters(player, state, arm, index, k);
+                    await SpawnArmMonsters(player, state, arm, index, k);
                 }
                 if (state.Now >= from + AbyssTables.CloseStepSeconds) await SetPiece(player, state, arm, index, AbyssTables.CrackClosing2);
                 if (state.Now >= from + 2 * AbyssTables.CloseStepSeconds) await SetPiece(player, state, arm, index, AbyssTables.CrackClosing3);
@@ -1536,8 +1536,8 @@ public sealed partial class AbyssEncounter
             if (consortPriorPits > 0)
             {
                 stats[Stat.AbyssPitsPriorToSpawningAbyssMiniboss] = consortPriorPits;
-                // shortcut: use the local Atlas scaling per open pit until native Consort magnitudes are measured.
-                stats[Stat.MaximumLifePlusPct] += consortPriorPits * 30;
+                // The PR body's live measurement: two prior pits give +100% life; the remaining curves stay estimates.
+                stats[Stat.MaximumLifePlusPct] += consortPriorPits * 50;
                 stats[Stat.DamagePlusPct] += consortPriorPits * 20;
                 stats[Stat.BaseItemFoundQuantityPlusPct] += consortPriorPits * 25;
                 stats[Stat.BaseItemFoundRarityPlusPct] += consortPriorPits * 25;

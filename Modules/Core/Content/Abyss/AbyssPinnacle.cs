@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -11,6 +11,7 @@ static class AbyssPinnacle
     const string Boss = "Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss";
     const string SkullPath = "Metadata/Terrain/Leagues/AbyssTwo/PinnacleBossSkullObject";
     const string Started = "Abyss.ZorathResurrected";
+    const string EyesKey = "Abyss.ZorathEyes";
     const string Receptacle = "AbyssPinnacleActivationSkull";
     const ushort ReceptacleTask = 0x1567;
     public const ushort ObjectTaskAction = 0x02c4;
@@ -35,7 +36,9 @@ static class AbyssPinnacle
         public StateMachineData? States;
     }
 
-    static readonly ConditionalWeakTable<GameArea, Skull> Skulls = new();
+    sealed record SavedEye(uint Slot, string State, byte Row, uint Id, uint TypeHash);
+
+    static readonly RuleTable<GameArea, Skull> Skulls = new();
 
     public static async Task Entered(Player player)
     {
@@ -60,7 +63,13 @@ static class AbyssPinnacle
             skull.States = states;
             bool started = instance.ContentState.ContainsKey(Started) || instance.ContentState.ContainsKey(AbyssBloodline.DefeatKey)
                 || area.Monsters.Values.Any(m => m.Variety?.Id == Boss);
-            if (started) instance.ContentState.TryAdd(Started, "1");
+            if (started)
+            {
+                instance.ContentState.TryAdd(Started, "1");
+                skull.Eyes.Clear();
+                instance.ContentState.TryRemove(EyesKey, out _);
+            }
+            else LoadEyes(instance, skull);
             // GraphicalItemReceptacle task factory reads its native record ID as a WStr32 (0x141feb3c0).
             byte[] taskData = new BlobWriter().WStr32(Receptacle).ToArray();
             var obj = new QuestObject(skull.X, skull.Y, components, point.Rotation, point.Z)
@@ -75,14 +84,54 @@ static class AbyssPinnacle
                 if (!started)
                     await SendWorldRecord(player, existing, InstanceEntities.AddTask(existing, ReceptacleTask, taskData),
                         "Zorath's skull receptacle");
+                else
+                    await SendWorldRecord(player, existing, InstanceEntities.RemoveTask(existing, ReceptacleTask),
+                        "Zorath's skull receptacle closed");
                 await Sync(player, skull, started);
                 return;
             }
-            uint id = skull.Id = player.TakeObjectId();
-            await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, SkullType, obj.Blob()),
-                "Zorath's skull", wake: true, awaitBirth: false);
+            if (started) skull.Eyes.Clear();
+            uint id = player.TakeObjectId();
+            if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, SkullType, obj.Blob()),
+                    "Zorath's skull", wake: true, awaitBirth: false)) return;
+            skull.Id = id;
         }
         finally { skull.Gate.Release(); }
+    }
+
+    static void LoadEyes(InstanceState instance, Skull skull)
+    {
+        skull.Eyes.Clear();
+        if (!instance.ContentState.TryGetValue(EyesKey, out var text)) return;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<SavedEye[]>(text);
+            if (saved is null) return;
+            foreach (var eye in saved)
+                if (eye.Slot < EyeSlots.Count && EyeSlots.Values.Contains(eye.State))
+                    skull.Eyes[eye.Slot] = (eye.State, eye.Row, eye.Id, eye.TypeHash);
+        }
+        catch (JsonException) { }
+    }
+
+    static void SaveEyes(InstanceState instance, Skull skull)
+    {
+        if (skull.Eyes.Count == 0)
+        {
+            instance.ContentState.TryRemove(EyesKey, out _);
+            return;
+        }
+        instance.ContentState[EyesKey] = JsonSerializer.Serialize(
+            skull.Eyes.Select(pair => new SavedEye(pair.Key, pair.Value.State, pair.Value.Row, pair.Value.Id, pair.Value.TypeHash)).ToArray());
+    }
+
+    static async Task<Skull?> EnsureSkull(Player player, GameArea area)
+    {
+        if (Skulls.TryGetValue(area, out var skull) && skull.Id != 0 && area.Objects.Has(skull.Id) && skull.States is not null)
+            return skull;
+        await Entered(player);
+        return Skulls.TryGetValue(area, out skull) && skull.Id != 0 && area.Objects.Has(skull.Id) && skull.States is not null
+            ? skull : null;
     }
 
     internal static bool Current(Player player, GameArea area) =>
@@ -108,13 +157,22 @@ static class AbyssPinnacle
     static bool AtSkull(Player player, Skull skull) =>
         PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (skull.X, skull.Y), skull.Reach);
 
+    static bool EyesLive(PlayerInventories items, Skull skull)
+    {
+        foreach (var eye in skull.Eyes.Values)
+            if (items.Items(eye.Row).FirstOrDefault(i => i.Id == eye.Id) is not { } item
+                || item.Item.Stolen || items.IsOffered(eye.Id) || item.Item.TypeHash != eye.TypeHash)
+                return false;
+        return true;
+    }
+
     public static async Task<bool> OnTask(Player player, byte[] bytes)
     {
         if (player.Layout.Id != Arena || bytes.Length < 11
             || BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(6)) != ReceptacleTask) return false;
         var area = player.Area;
-        if (!Skulls.TryGetValue(area, out var skull) || skull.Id == 0
-            || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != skull.Id) return false;
+        var skull = await EnsureSkull(player, area);
+        if (skull is null || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != skull.Id) return false;
 
         if (BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(8)) != bytes.Length - 10
             || !IsOwner(player) || !Current(player, area) || player.PlayerLife <= 0 || !AtSkull(player, skull)
@@ -137,23 +195,33 @@ static class AbyssPinnacle
         {
             if (!Current(player, area) || player.PlayerLife <= 0 || instance.ContentState.ContainsKey(Started)
                 || !area.Objects.Has(skull.Id) || !AtSkull(player, skull)) return true;
-            if (skull.PlacingPlayer != player)
+            var items = ItemsOf(player);
+            if (skull.PlacingPlayer is null) skull.PlacingPlayer = player;
+            else if (skull.PlacingPlayer != player)
             {
                 skull.Eyes.Clear();
                 skull.PlacingPlayer = player;
             }
-            if (itemId == 0) skull.Eyes.Remove(slot);
-            else
+            if (itemId == 0)
             {
-                if (inventory is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return true;
-                byte row = (byte)inventory;
-                var items = ItemsOf(player);
-                if (items.Items(row).FirstOrDefault(i => i.Id == itemId) is not { } item || item.Item.Stolen || items.IsOffered(itemId)
-                    || ItemsFor(player).ByHash(item.Item.TypeHash) is not { } type
-                    || !EyeSlots.TryGetValue(type.Id, out string? state)
-                    || skull.Eyes.Any(pair => pair.Key != slot && pair.Value.State == state)) return true;
-                skull.Eyes[slot] = (state, row, itemId, item.Item.TypeHash);
+                if (!skull.Eyes.Remove(slot)) return true;
+                SaveEyes(instance, skull);
+                await Sync(player, skull);
+                return true;
             }
+            if (!EyesLive(items, skull))
+            {
+                Console.WriteLine($"[abyss] {player.Connection.Remote} <= Zorath skull eye refused: socketed item no longer in inventory");
+                return true;
+            }
+            if (inventory is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return true;
+            byte row = (byte)inventory;
+            if (items.Items(row).FirstOrDefault(i => i.Id == itemId) is not { } item || item.Item.Stolen || items.IsOffered(itemId)
+                || ItemsFor(player).ByHash(item.Item.TypeHash) is not { } type
+                || !EyeSlots.TryGetValue(type.Id, out string? state)
+                || skull.Eyes.Any(pair => pair.Key != slot && pair.Value.State == state)) return true;
+            skull.Eyes[slot] = (state, row, itemId, item.Item.TypeHash);
+            SaveEyes(instance, skull);
             await Sync(player, skull);
         }
         finally { skull.Gate.Release(); }
@@ -163,7 +231,9 @@ static class AbyssPinnacle
     public static async Task<bool> OnUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         var area = player.Area;
-        if (player.Layout.Id != Arena || !Skulls.TryGetValue(area, out var skull) || skull.Id == 0 || skull.Id != use.TargetId) return false;
+        if (player.Layout.Id != Arena) return false;
+        var skull = await EnsureSkull(player, area);
+        if (skull is null || skull.Id != use.TargetId) return false;
         if (!IsOwner(player) || player.PlayerLife <= 0 || !Current(player, area) ||
             !TryBeginObjectWalk(player, requestedAt, skull.X, skull.Y, skull.Reach, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
@@ -183,18 +253,23 @@ static class AbyssPinnacle
         await skull.Gate.WaitAsync();
         try
         {
-            if (!Current(player, area) || player.PlayerLife <= 0 || !area.Objects.Has(skull.Id) || !AtSkull(player, skull) || skull.PlacingPlayer != player
+            if (!Current(player, area) || player.PlayerLife <= 0 || !area.Objects.Has(skull.Id) || !AtSkull(player, skull)
+                || skull.PlacingPlayer is not null && skull.PlacingPlayer != player
                 || skull.Eyes.Count != EyeSlots.Count || instance.ContentState.ContainsKey(Started)
                 || Monsters.Find(Boss) is not { Supported: true } boss) return;
             var items = ItemsOf(player);
+            if (!EyesLive(items, skull))
+            {
+                Console.WriteLine($"[abyss] {player.Connection.Remote} <= Zorath resurrection refused: eye no longer in inventory");
+                return;
+            }
             var eyes = skull.Eyes.Values.Select(eye => (eye.Row, eye.Id, eye.TypeHash)).ToArray();
+            var originals = skull.Eyes.Values.Select(eye => (eye.Row, Item: items.Items(eye.Row).First(i => i.Id == eye.Id))).ToArray();
             IReadOnlyList<(byte Row, uint Id, InventoryItem? Left)>? paid = null;
             bool Admit()
             {
                 paid = items.ConsumeOneEach(eyes);
-                if (paid is null) return false;
-                instance.ContentState[Started] = "1";
-                return true;
+                return paid is not null;
             }
 
             byte level = (byte)Math.Clamp(MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(Arena), 1, 100);
@@ -209,15 +284,14 @@ static class AbyssPinnacle
                 });
             if (id == 0 || paid is null)
             {
-                if (Current(player, area))
-                {
-                    skull.Eyes.Clear();
-                    await Sync(player, skull);
-                }
+                if (paid is not null) RestoreEyes(items, paid, originals);
+                else Console.WriteLine($"[abyss] {player.Connection.Remote} <= Zorath resurrection refused: eye items changed");
                 return;
             }
+            instance.ContentState[Started] = "1";
             skull.Eyes.Clear();
             skull.PlacingPlayer = null;
+            SaveEyes(instance, skull);
             foreach (var row in paid.GroupBy(change => change.Row))
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row.Key), items.NextRevision(row.Key),
                     row.Select(change => change.Id).ToArray(), row.Select(change => change.Left).OfType<InventoryItem>().ToArray()),
@@ -228,4 +302,21 @@ static class AbyssPinnacle
         }
         finally { skull.Gate.Release(); }
     }
+
+    // The client was never sent the consumption update on a failed spawn, so restoring the same item ids/amounts
+    // server-side keeps both sides identical without any extra inventory packet.
+    static void RestoreEyes(PlayerInventories items,
+        IReadOnlyList<(byte Row, uint Id, InventoryItem? Left)> paid,
+        IReadOnlyList<(byte Row, InventoryItem Item)> originals)
+    {
+        foreach (var original in originals)
+        {
+            var paidEntry = paid.FirstOrDefault(change => change.Row == original.Row && change.Id == original.Item.Id);
+            if (paidEntry.Left is not null)
+                items.Change(original.Row, original.Item.Id, _ => original.Item.Item);
+            else
+                items.Put(original.Row, original.Item);
+        }
+    }
+
 }

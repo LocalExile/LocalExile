@@ -21,6 +21,11 @@ public static class MapInfluence
         return flags.Contains(LqfNeglectDefeated) && flags.Contains(LqfFearDefeated) && flags.Contains(LqfDreadDefeated);
     }
 
+    /// <summary>The map-base roll for a dropped map: applies Originator influence only after the three Incarnations
+    /// have been defeated in an Atlas map, so every map-drop path shares the same gate.</summary>
+    public static ItemDrops.MapBaseRoll? MapRollFor(Player player) =>
+        CanDropMemoryMaps(player) ? Game.RollMapInfluence : null;
+
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
     const int BasePacks = 10;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
@@ -20,12 +19,18 @@ static class AbyssReclamation
     static readonly uint[] Words = [590219494, 1183396727, 1900449238, 627151828];
     static readonly string[] Components = ["Positioned", "StateMachine", "BaseEvents", "Animated", "InteractionAction"];
     static readonly byte[] TaskData = new BlobWriter().WStr32("AbyssPinnacleExchangeSkull").U16(0).U8(0).U8(0).ToArray();
-    static readonly ConditionalWeakTable<GameArea, Pit> Pits = new();
+    // The client .ot files define these shared state names; naming them lets StateMachineData.Set mark the
+    // overridden flag (0x02) the client keeps instead of treating the state as client-controlled.
+    static readonly StateMachineData ExchangeStates = new([0, 0, 0, 0, 0, 0], 0,
+        ["murderous_eye", "hypnotic_eye", "searching_eye", "ghastly_eye", "eyes_socketed", "hide"]);
+    static readonly StateMachineData HeadStates = new([0], 0, ["animate"]);
+    static readonly RuleTable<GameArea, Pit> Pits = new();
 
     sealed class Pit
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public uint SkullId, HeadId, DownId, UpId;
+        public bool Ready;
         public (int X, int Y) SkullAt, DownAt, UpAt, UpperPad, LowerPad;
     }
 
@@ -38,7 +43,8 @@ static class AbyssReclamation
         await pit.Gate.WaitAsync();
         try
         {
-            if (!AbyssPinnacle.Current(player, area) || pit.SkullId != 0 && area.Objects.Has(pit.SkullId)) return;
+            if (!AbyssPinnacle.Current(player, area) || pit.Ready && pit.SkullId != 0 && area.Objects.Has(pit.SkullId)) return;
+            pit.Ready = false;
             var skull = level.RoomObjects.FirstOrDefault(p => p.Type == Skull);
             var head = level.RoomObjects.FirstOrDefault(p => p.Type == Head);
             var down = level.RoomObjects.FirstOrDefault(p => p.Type == Jump);
@@ -53,7 +59,7 @@ static class AbyssReclamation
 
             var exchange = new QuestObject(skull.X, skull.Y, Components, skull.Rotation, skull.Z)
             {
-                StateMachine = new([0, 0, 0, 0, 0, 0], 0),
+                StateMachine = ExchangeStates,
                 Tasks = [(TaskId, TaskData)],
             };
             // The arena layout publishes both teleports before the fight. They are not dynamic world objects.
@@ -61,10 +67,12 @@ static class AbyssReclamation
                 t.Transition.GridX == down.X && t.Transition.GridY == down.Y).Id;
             pit.UpId = player.Layout.AreaTransitions.FirstOrDefault(t =>
                 t.Transition.GridX == up.X && t.Transition.GridY == up.Y).Id;
+            if (pit.DownId == 0 || pit.UpId == 0) return;
             if (head is not null)
             {
                 pit.HeadId = await Create(ExistingOrNew(Head), Head, new QuestObject(head.X, head.Y, Components, head.Rotation, head.Z)
-                    { StateMachine = new([0], 0) }.Blob());
+                    { StateMachine = HeadStates }.Blob());
+                if (pit.HeadId == 0) return;
             }
             uint skullId = ExistingOrNew(Skull);
             if (area.Objects.Has(skullId))
@@ -72,7 +80,12 @@ static class AbyssReclamation
                 pit.SkullId = skullId;
                 await SendWorldRecord(player, skullId, InstanceEntities.AddTask(skullId, TaskId, TaskData), "Zorath's Reclamation");
             }
-            else pit.SkullId = await Create(skullId, Skull, exchange.Blob());
+            else
+            {
+                pit.SkullId = await Create(skullId, Skull, exchange.Blob());
+                if (pit.SkullId == 0) return;
+            }
+            pit.Ready = true;
 
             (int X, int Y)? Pad(string file)
             {
@@ -105,6 +118,15 @@ static class AbyssReclamation
         && area.Objects.Has(pit.SkullId)
         && PlayerWalk.InReach(player.Walk.Position(AreaTime(player)), pit.SkullAt, 1, player.Layout.Walkable);
 
+    static async Task<Pit?> EnsurePit(Player player, GameArea area)
+    {
+        if (Pits.TryGetValue(area, out var pit) && pit.Ready && pit.SkullId != 0 && area.Objects.Has(pit.SkullId))
+            return pit;
+        await Entered(player);
+        return Pits.TryGetValue(area, out pit) && pit.Ready && pit.SkullId != 0 && area.Objects.Has(pit.SkullId)
+            ? pit : null;
+    }
+
     static int Slot(Item item) => item.Rarity == ItemRarity.Unique && item.NameWords.Count == 1
         ? Array.IndexOf(Words, item.NameWords[0]) : -1;
 
@@ -119,11 +141,14 @@ static class AbyssReclamation
 
     public static async Task<bool> OnUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
+        if (player.Layout.Id != Arena || use.TargetId == 0) return false;
         var area = player.Area;
-        if (!Pits.TryGetValue(area, out var pit) || use.TargetId == 0) return false;
-        bool down = use.TargetId == pit.DownId, up = use.TargetId == pit.UpId;
-        if (!down && !up && use.TargetId != pit.SkullId) return false;
-        if (!AbyssPinnacle.Current(player, area) || player.PlayerLife <= 0 || !area.Objects.Has(pit.SkullId)) return true;
+        var pit = await EnsurePit(player, area);
+        if (pit is null) return false;
+        bool down = use.TargetId == pit.DownId, up = use.TargetId == pit.UpId, skull = use.TargetId == pit.SkullId;
+        if (!down && !up && !skull) return false;
+        if (!AbyssPinnacle.Current(player, area) || player.PlayerLife <= 0) return true;
+        if (skull && !area.Objects.Has(pit.SkullId)) return false;
         var at = down ? pit.DownAt : up ? pit.UpAt : pit.SkullAt;
         int reach = down || up ? 3 : 1;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, reach, out var walk)) return true;
@@ -144,8 +169,8 @@ static class AbyssReclamation
     {
         if (bytes.Length < 11 || BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(6)) != TaskId) return false;
         var area = player.Area;
-        if (!Pits.TryGetValue(area, out var pit) || pit.SkullId == 0
-            || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != pit.SkullId) return false;
+        var pit = await EnsurePit(player, area);
+        if (pit is null || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != pit.SkullId) return false;
         if (BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(8)) != bytes.Length - 10 || !Available(player, area, pit)) return true;
 
         await pit.Gate.WaitAsync();
@@ -170,12 +195,13 @@ static class AbyssReclamation
                     var inputs = items.Items(Input).OrderBy(i => i.X).ToArray();
                     if (inputs.Length != Words.Length || inputs.Where((item, x) => item.X != x || item.Y != 0 || Slot(item.Item) != x).Any()
                         || items.Items(Output).Count != 0
-                        || UniquesFor(player).Create("Reclaimed Malevolence", Random.Shared) is not { Mods.Count: > 0 } result
+                        || UniquesFor(player).Create("Reclaimed Malevolence", AreaRng(player)) is not { Mods.Count: > 0 } result
                         || !items.TryExchangeSet(Input, inputs, Output, result with { Identified = true }, out var reward) || reward is null) break;
                     await Change(player, items, Input, inputs.Select(i => i.Id).ToArray(), []);
                     await Change(player, items, Output, [], [reward]);
                     if (pit.HeadId != 0)
-                        await SendWorldRecord(player, pit.HeadId, InstanceEntities.StateMachineUpdate(pit.HeadId, 1, new([1], 0)),
+                        await SendWorldRecord(player, pit.HeadId,
+                            InstanceEntities.StateMachineUpdate(pit.HeadId, 1, HeadStates.Set("animate", 1)),
                             "Zorath's Reclamation effect");
                     break;
             }

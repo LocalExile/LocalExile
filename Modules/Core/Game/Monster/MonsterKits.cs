@@ -207,7 +207,7 @@ public static class MonsterKits
     /// <summary>Instantiates a cached kit with a live monster's <see cref="MonsterModEffects"/> (speed, damage,
     /// additional projectiles, AoE scaling) in O(kit.Count) without touching client tables.</summary>
     internal static IReadOnlyList<MonsterKitSkill> ApplyMods(IReadOnlyList<MonsterKitSkill> baseKit, MonsterModEffects mods,
-        byte level, double mapBossDamage)
+        byte level, double mapBossDamage, bool nativeConverted = false)
     {
         var result = new MonsterKitSkill[baseKit.Count];
         int extraProj = mods.AdditionalProjectiles;
@@ -220,23 +220,29 @@ public static class MonsterKits
             {
                 result[i] = entry with
                 {
-                    Attack = MonsterCombos.ScaleComboAttack(atk, mods, c => ApplyModToAttack(c, mods, level, mapBossDamage, extraProj, aoeScale))
+                    Attack = MonsterCombos.ScaleComboAttack(atk, mods,
+                        c => ApplyModToAttack(c, mods, level, mapBossDamage, extraProj, aoeScale, nativeConverted))
                 };
                 continue;
             }
-            result[i] = entry with { Attack = ApplyModToAttack(atk, mods, level, mapBossDamage, extraProj, aoeScale) };
+            result[i] = entry with
+            {
+                Attack = ApplyModToAttack(atk, mods, level, mapBossDamage, extraProj, aoeScale, nativeConverted)
+            };
         }
         return result;
     }
 
     static MonsterAttack ApplyModToAttack(MonsterAttack atk, MonsterModEffects mods, byte level, double mapBossDamage,
-        int extraProj, double aoeScale)
+        int extraProj, double aoeScale, bool nativeConverted)
     {
         var damage = atk.Damage;
         if (!damage.IsZero)
         {
             if (mapBossDamage != 1.0) damage = damage.Scale(mapBossDamage);
-            damage = mods.Hit(damage, level, atk.SkillPhysicalToFire, atk.SkillPhysicalToCold, atk.SkillPhysicalToLightning);
+            damage = nativeConverted
+                ? mods.Hit(damage, level, skillPhysicalToFire: 0, skillPhysicalToCold: 0, skillPhysicalToLightning: 0)
+                : mods.Hit(damage, level, atk.SkillPhysicalToFire, atk.SkillPhysicalToCold, atk.SkillPhysicalToLightning);
         }
         double seconds = atk.Summon is { KeepsAttack: false } ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
         var proj = atk.Projectile;
@@ -254,6 +260,9 @@ public static class MonsterKits
         return atk with
         {
             Damage = damage,
+            SkillPhysicalToFire = nativeConverted ? 0 : atk.SkillPhysicalToFire,
+            SkillPhysicalToCold = nativeConverted ? 0 : atk.SkillPhysicalToCold,
+            SkillPhysicalToLightning = nativeConverted ? 0 : atk.SkillPhysicalToLightning,
             AreaRadius = atk.Effect == ExpeditionEgg ? atk.AreaRadius * aoeScale : atk.AreaRadius,
             Seconds = Math.Max(0.25, seconds),
             Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,

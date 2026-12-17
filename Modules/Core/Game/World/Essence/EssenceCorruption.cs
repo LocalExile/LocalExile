@@ -235,7 +235,7 @@ public static partial class MapEssences
         await CastSpecialSpells(player);
         // Crystal Resonance: apply pending inherited essences to the map boss once it exists (it may be held back far
         // from the player until approached); a cheap check, the Monsters scan runs only while something is pending.
-        if (Inherited.TryGetValue(player.Instance, out var inh) && inh.Applied < inh.Essences.Count)
+        if (GetInherited(player.Instance) is { } inh && inh.Applied < inh.Essences.Count)
             await ApplyBossEssences(player, inh);
         if (!Areas.TryGetValue(player.Instance, out var area)
             || area.Monoliths is null || area.Dirty.Count == 0 && !area.Monoliths.Any(m => m.ForcedRelease && m.Monster == 0)) return;

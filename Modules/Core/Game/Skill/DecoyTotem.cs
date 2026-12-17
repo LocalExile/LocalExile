@@ -520,7 +520,8 @@ public static partial class Game
             if (random.Next(100) >= DamageModel.AccuracyHitChance(defences.Evasion, accuracy)) return false;
         }
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
-        var rolled = MonsterModHit(attacker, MonsterTemporaryHit(attacker, attack, random, EldritchAltarAuraStats(player, attacker, PlayerStatValues(player), now)).Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+        var rolled = MonsterModHit(attacker, MonsterTemporaryHit(attacker, attack, random, nearbyStats: null,
+            altarAura: EldritchAltarAuraStats(player, attacker, PlayerStatValues(player), now)).Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
             out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
         double incoming = multiplier * CompanionTauntedHitAgainstOtherFactor(player, attacker, now) * SappedDamageFactor(attacker, now) * attacker.Ailments.ChillDamageDealtFactor(now);

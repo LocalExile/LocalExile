@@ -26,7 +26,7 @@ internal static class OriginatorStrandDrops
         * OriginatorPetals.MoreChance(player);
 
     internal static bool Eligible(ItemDrops.Drop drop) =>
-        drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted
+        drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted && !drop.Type.Unmodifiable
         && (drop.Type.Components.Contains("Weapon") || drop.Type.Components.Contains("Armour")
             || drop.Type.Class is "Amulet" or "Ring" or "Belt" or "Quiver");
 

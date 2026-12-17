@@ -1000,8 +1000,8 @@ static class AtlasBosses
         drop.Changes.Add((d, rng) =>
         {
             var type = d.Type;
-            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
-                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
+            bool equipment = !type.Unmodifiable && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver");
             return !d.StrandsRolled && equipment && d.Item.Rarity != ItemRarity.Unique && !d.Item.Corrupted && d.Item.MemoryStrands == 0
                 ? [d with { Item = d.Item with { MemoryStrands = drop.RollStrands(rng) }, StrandsRolled = true }]
                 : [d];
