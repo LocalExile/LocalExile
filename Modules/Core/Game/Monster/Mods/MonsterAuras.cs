@@ -124,21 +124,27 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats)
     {
         if (!source.Hostile || !MonsterPresent(player, id, source) || MonsterSpiderAspectActive(source)) return;
-        int interval = stats.GetValueOrDefault(Stat.SpiderAspectWebIntervalMs);
-        int maximum = stats.GetValueOrDefault(Stat.SpiderAspectMaxWebCount);
-        int taken = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct);
-        double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            key => source.Effects[key], key => stats.GetValueOrDefault(key));
-        System.Diagnostics.Debug.Assert(interval > 0 && maximum > 0 && taken > 0 && duration > 0);
+        int Caster(uint key) => source.Effects[key];
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)Own(key) + Caster(key));
+        int interval = Get(Stat.SpiderAspectWebIntervalMsOverride);
+        if (interval <= 0) interval = Get(Stat.SpiderAspectWebIntervalMs);
+        int maximum = Get(Stat.SpiderAspectMaxWebCount) + Get(Stat.AspectOfTheSpiderWebCountPlus);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => Caster(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.SpiderAspectDebuffDurationPlusPct) : 0), Own);
+        int taken = (int)Math.Round(Get(Stat.BaseDamageTakenPlusPct)
+            * Math.Max(0, 1 + Get(Stat.AspectOfTheSpiderDebuffEffectPlusPct) / 100d));
         if (interval <= 0 || maximum <= 0 || taken <= 0 || duration <= 0) return;
 
-        double radius = SkillArea.Radius(SpiderSimulationRadius, stats.GetValueOrDefault, spell: true)
-            * source.Effects.AreaScaleFactor;
+        double radius = SkillArea.Radius(SpiderSimulationRadius,
+            key => key == Stat.BaseSkillAreaOfEffectPlusPct ? Get(key) + Get(Stat.SpiderAspectSkillAreaOfEffectPlusPct) : Get(key),
+            spell: true);
+        if (radius <= 0) return;
         var state = MonsterAuraStates.GetOrCreateValue(source);
-        state.Spider = new(radius, interval / 1000d, duration, maximum,
+        state.Spider = new(radius, Math.Max(.05, interval / 1000d), duration, maximum,
             new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = taken })
         {
-            NextPulse = AreaTime(player) + interval / 1000d,
+            NextPulse = AreaTime(player) + Math.Max(.05, interval / 1000d),
         };
         player.Area.Buffs.Set(id, new(MonsterSpiderAspectBuff, id, skill));
     }
@@ -153,7 +159,8 @@ public static partial class Game
         {
             if (!source.CanFight(target) || target.Closed || target.LeavingArea || target.PlayerLife == 0
                 || InGracePeriod(target) || Dist(at, target.Walk.Position(now)) > spider.Radius) continue;
-            _ = AreaFrames.Start(() => ReferenceEquals(target.Area, area) && MonsterPresent(target, id, source)
+            _ = AreaFrames.Start(() => ReferenceEquals(target.Area, area)
+                && MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(target))
                 ? ApplyPlayerDebuff(target, MonsterSpiderWebBuff, id, spider.WebStats,
                     spider.Duration, holder: null, endsOnDeath: true, stackLimit: spider.MaxWebs)
                 : Task.FromResult(false));
@@ -540,7 +547,7 @@ public static partial class Game
                         (hinderCaster, hinderPct) = (carrier.Id, altarHinder);
                     if ((carrier.Flags & MonsterAuraFlags.Spider) != 0 && carrier.Monster.CanFight(player)
                         && MonsterAuraStates.TryGetValue(carrier.Monster, out var auraState) && auraState.Spider is { } spider
-                        && d2 <= spider.Radius * spider.Radius)
+                        && d2 <= spider.Radius * spider.Radius && HasPlayerDebuff(player, MonsterSpiderWebBuff))
                     {
                         int spiderHinder = (int)Math.Round(HinderAuraMovementPct * Math.Max(0,
                             1 + PlayerStat(player, Stat.HinderEffectOnSelfPlusPct) / 100d));

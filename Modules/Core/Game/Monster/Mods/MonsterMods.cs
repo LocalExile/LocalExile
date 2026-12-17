@@ -803,7 +803,7 @@ public static partial class Game
     /// on-hit effects even when the defender takes a share of the damage. The skill's "reduced Enemy Block Chance" (Block Chance Reduction) applies
     /// to both attack and spell block, <see cref="Stat.GlobalReduceEnemyBlockPct"/> reduces attack block without
     /// double-counting shared dictionaries, and a blocked supported hit applies Overpowered.</summary>
-    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now = 0,
+    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
         MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
@@ -841,7 +841,20 @@ public static partial class Game
             m.OverpoweredUntil = Math.Max(m.OverpoweredUntil, now + duration / 1000.0);
         }
         if (m.Hostile && !m.Dead && m.Kit.Any(entry => entry.Effect == MercenaryDivineRetribution))
-            MercenaryRetributionWindows.GetOrCreateValue(m).Until = now + 2; // GESS[12416], in seconds.
+        {
+            var skillStats = NativeMonsterSkillStats(Skills, MercenaryDivineRetribution, m.Level);
+            var windowStats = m.Effects.Stats;
+            long milliseconds = NativeMonsterStat(skillStats, Stat.RetaliationBaseUseWindowDurationMs);
+            if (milliseconds > 0)
+            {
+                milliseconds += (long)NativeMonsterStat(skillStats, Stat.RetaliationSkillAdditionalUseWindowDurationMs)
+                    + windowStats.GetValueOrDefault(Stat.RetaliationSkillAdditionalUseWindowDurationMs);
+                long increased = (long)NativeMonsterStat(skillStats, Stat.RetaliationUseWindowDurationPlusPct)
+                    + windowStats.GetValueOrDefault(Stat.RetaliationUseWindowDurationPlusPct);
+                double seconds = Math.Max(0, milliseconds) * Math.Max(0, 100d + increased) / 100000d;
+                if (seconds > 0) MercenaryRetributionWindows.GetOrCreateValue(m).Until = now + seconds;
+            }
+        }
         return true;
     }
 
@@ -866,7 +879,8 @@ public static partial class Game
         damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
-        int afterShell = AbsorbSomaticShell(monster, damage, ref chaosDamage, now, bypassesShell);
+        int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
+        int afterShell = AbsorbSomaticShell(monster, afterFrost, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);

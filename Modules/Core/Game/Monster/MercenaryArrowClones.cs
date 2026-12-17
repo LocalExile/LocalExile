@@ -23,7 +23,7 @@ public static partial class Game
         var profile = new ProjectileProfile(arrow.Metadata)
         {
             Lobbed = true, DirectDamage = false, HideVisual = true, Count = 1,
-            Speed = distance / duration, Range = distance,
+            Speed = distance / duration, Range = distance, CannotReturn = true,
         };
         var owner = session.ActorKey(id, source);
         return new(profile, owner, owner, 2, from, aim)
@@ -31,7 +31,9 @@ public static partial class Game
             Payload = new HostileProjectileOffense(id, source, attack, action, $"{source.Label} clone arrow")
             {
                 Sequence = sequence,
-                OnEnd = at => LandMercenaryCloneArrow(player, area, id, source, attack.SkillId, effect, origin, at),
+                OnEndReason = (at, reason) => reason == ProjectileEndReason.Landing
+                    ? LandMercenaryCloneArrow(player, area, id, source, attack.SkillId, effect, origin, at)
+                    : Task.CompletedTask,
             },
         };
     }
@@ -42,6 +44,12 @@ public static partial class Game
         bool Current() => ReferenceEquals(player.Area, area) && MonsterSummonerCurrentLocked(player, id, source);
         if (!Current() || Monsters.Find(MercenaryArrowCloneVariety) is not { Supported: true } variety
             || source.Variety is not { } ownerVariety) return;
+        if (ArmamentWeaponFor(source) is not { } worn) return;
+        var items = ItemsFor(player);
+        if (WeaponIn(SkillsFor(player), items, player.Character.ClassRow,
+            (worn.Item, items.ByHash(worn.Item.TypeHash)), mainHand: true, level: source.Level) is not { Bow: true } bow) return;
+        var bowDamage = bow.HitDamage(null, melee: false, projectile: true);
+        if (bowDamage.IsZero) return;
         var stats = GolemData.Skill(SkillsFor(player), effect, source.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int count = Get(Stat.NumberOfMonstersToSummon);
@@ -71,9 +79,10 @@ public static partial class Game
         var arrow = OrdinaryMonsterProjectileInfo(player, source, native);
         var hit = native with
         {
-            Effect = MercenaryCloneBowEffect, Ranged = true, Range = Math.Max(45, native.Range), Projectile = arrow,
-            Damage = source.Effects.Hit(native.Damage, source.Level),
-            Seconds = source.Effects.AttackSeconds(native.Seconds, spell: false),
+            Effect = MercenaryCloneBowEffect, Ranged = true, Range = Math.Max(45, Math.Max(native.Range, bow.Range)),
+            Projectile = arrow,
+            Damage = source.Effects.Hit(bowDamage, source.Level),
+            Seconds = source.Effects.AttackSeconds(Math.Max(.25, bow.AttackMs / 1000d), spell: false),
         };
         var skills = BossKits.SkillsOf(player, variety, source.Level, [new(MercenaryCloneBowEffect, hit, 0)])
             .Select(skill => skill with { Parent = (id, parentSkill) }).ToArray();
@@ -83,9 +92,20 @@ public static partial class Game
         {
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0, DiesWhenParentDeleted = true,
         };
+        const int cloneLimit = 3;
+        var doubleExpires = AreaTime(player);
+        var existing = area.Monsters
+            .Where(pair => pair.Value.SummonerId == id && pair.Value.Variety?.Row == variety.Row
+                && !pair.Value.Dead && pair.Value.Life > 0 && pair.Value.ExpiresAt > doubleExpires)
+            .OrderBy(pair => pair.Key).Select(pair => pair.Key).ToList();
+        int excess = existing.Count + 1 - cloneLimit;
+        if (excess > 0)
+            await RetireSummonedMonsters(player, existing.GetRange(0, Math.Min(excess, existing.Count)),
+                "makes room for a newer clone");
         SpawnedMonster? clone = null;
         uint actor = await SpawnMonster(player, variety, source.Level, MonsterRarity.Normal, cloneAt.X, cloneAt.Y,
             log: false, scripted: true, nonBlocking: true, ownedLooks: looks, ownedSkills: skills,
+            extraStats: [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)],
             ownedCurrent: () => Current() && AreaTime(player) < expires,
             owned: (_, body) =>
             {

@@ -14,7 +14,7 @@ public static partial class Game
         bool Current() => ReferenceEquals(player.Area, area) && source.Hostile && MonsterPresent(player, id, source)
             && !MonsterDamageSuppressed(source, AreaTime(player));
         var stats = GolemData.Skill(SkillsFor(player), MercenaryTectonicSlam, source.Level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         var paths = new List<TectonicFissures.Path>();
         double start = 0;
         await SendWorldRecord(player, id, () =>
@@ -26,10 +26,11 @@ public static partial class Game
             var cadence = MercenarySlamCadences.GetValue(source, _ => new());
             if (cadence.Advance()) SpendMonsterChargeLocked(area, id, source, ChargeType.Endurance, start);
             int chance = Get(Stat.TectonicSlamSideCrackAdditionalChancePct)
+                + Get(Stat.TectonicSlamSideCrackAdditionalChance1PctPer2StatValue) / 2
                 + held * Get(Stat.TectonicSlamSideCrackAdditionalChancePctPerEnduranceCharge);
             int areaPct = held * Get(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
-            double scale = source.Effects.AreaScaleFactor * SkillArea.RadiusMultiplier(areaPct);
-            float Size(int increased) => (float)(Math.Floor(100 * Math.Sqrt(Math.Max(0, 1 + increased / 100d))) / 100 * scale);
+            double scale = SkillArea.RadiusMultiplier(areaPct) * (100 + SkillArea.RadiusPercent(Get, spell: false)) / 100d;
+            float Size(int increased) => (float)(scale * SkillArea.RadiusMultiplier(increased));
             paths = TectonicFissures.Plan(from, aim, sequence, id, 0, chance, false, Size);
             return null;
         });

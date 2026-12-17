@@ -27,15 +27,15 @@ public static partial class Game
         if (attack.Effect == MercenaryIceShot)
         {
             if (previous is not null && now < previous.Expires)
-                session.Enqueue(() => FireMercenarySharpshooters(player, area, source, previous, aim, OwnerCurrent));
+                session.Enqueue(() => { FireMercenarySharpshooters(player, area, source, previous, aim, OwnerCurrent); return Task.CompletedTask; });
             return;
         }
         if (Monsters.Find(MercenarySharpshooterVariety) is not { Supported: true } variety) return;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryVaalIceShot, source.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int count = Get(Stat.MaximumNumberOfVaalIceShotMirages);
-        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get);
-        System.Diagnostics.Debug.Assert(count > 0 && duration > 0);
+        int count = Math.Clamp(Get(Stat.MaximumNumberOfVaalIceShotMirages), 0, 24);
+        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get,
+            SkillDurationModifiers.Kinds.Vaal);
         if (count <= 0 || duration <= 0) return;
 
         var singleArrow = arrow with { Count = 1, SpreadRadians = 0 };
@@ -82,26 +82,44 @@ public static partial class Game
         });
     }
 
-    static async Task FireMercenarySharpshooters(Player player, GameArea area, SpawnedMonster source,
+    static void FireMercenarySharpshooters(Player player, GameArea area, SpawnedMonster source,
         MercenarySharpshooterSquad squad, (int X, int Y) aim, Func<bool> ownerCurrent)
     {
         bool Current() => ownerCurrent() && AreaTime(player) < squad.Expires
             && MercenarySharpshooters.TryGetValue(source, out var active) && ReferenceEquals(active, squad);
         if (!Current()) return;
-        var peers = AreaPlayers(player).ToArray();
-        foreach (var (id, body) in squad.Members.ToArray())
+        int staggerMs = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), MercenaryVaalIceShot, source.Level),
+            Stat.VaalIceShotMinionDelayAttackMs);
+        double stagger = Math.Max(0, staggerMs) / 1000d;
+        var members = squad.Members.ToArray();
+        for (int i = 0; i < members.Length; i++)
         {
-            bool Present() => Current() && MonsterPresent(player, id, body);
-            if (!Present()) continue;
-            var from = body.Walk.Position(AreaTime(player));
-            var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(from)).Unit;
-            ushort sequence = player.NextActionSequence();
-            if (!await SendWorldRecord(player, id, () => Present()
-                ? InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, MercenarySharpshooterSkill,
-                    sequence, player.MonsterOrderFlags) : null)) continue;
-            if (Present())
-                ReleaseMercenaryProjectiles(player, peers, id, body, squad.Attack, squad.Arrow, null, from, direction, sequence,
-                    use => use with { CanEmit = Present });
+            var member = members[i];
+            void Schedule()
+            {
+                if (stagger <= 0) _ = FireMercenarySharpshooter(player, area, source, squad, member, aim, Current);
+                else MonsterAreaAfter(player, area, stagger * i, () =>
+                    FireMercenarySharpshooter(player, area, source, squad, member, aim, Current));
+            }
+            Schedule();
         }
+    }
+
+    static async Task FireMercenarySharpshooter(Player player, GameArea area, SpawnedMonster source,
+        MercenarySharpshooterSquad squad, (uint Id, SpawnedMonster Body) member, (int X, int Y) aim, Func<bool> current)
+    {
+        var (id, body) = member;
+        bool Present() => current() && MonsterPresent(player, id, body);
+        if (!Present()) return;
+        var peers = AreaPlayers(player).ToArray();
+        var from = body.Walk.Position(AreaTime(player));
+        var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(from)).Unit;
+        ushort sequence = player.NextActionSequence();
+        if (!await SendWorldRecord(player, id, () => Present()
+            ? InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, MercenarySharpshooterSkill,
+                sequence, player.MonsterOrderFlags) : null)) return;
+        if (Present())
+            ReleaseMercenaryProjectiles(player, peers, id, body, squad.Attack, squad.Arrow, null, from, direction, sequence,
+                use => use with { CanEmit = Present });
     }
 }

@@ -8,11 +8,16 @@ public static partial class Game
     const int MercenaryHolyArmamentVariety = 3123, MercenaryHolyArmamentAttack = 11080;
     const ushort MercenaryHolyArmamentSkill = 0x4000;
 
-    sealed record ArmamentWeapon(Item Item, VisibleItem Look);
+    internal sealed record ArmamentWeapon(Item Item, VisibleItem Look);
     static readonly RuleTable<SpawnedMonster, ArmamentWeapon> ArmamentWeapons = new();
 
     public static void SetArmamentWeapon(SpawnedMonster owner, Item item, VisibleItem look) =>
         ArmamentWeapons.AddOrUpdate(owner, new(item, look));
+
+    public static bool ArmamentWeaponBound(SpawnedMonster owner) => ArmamentWeapons.TryGetValue(owner, out _);
+
+    internal static ArmamentWeapon? ArmamentWeaponFor(SpawnedMonster owner) =>
+        ArmamentWeapons.TryGetValue(owner, out var worn) ? worn : null;
 
     sealed class MercenaryHolyArmamentFocus
     {
@@ -35,8 +40,12 @@ public static partial class Game
             mainHand: true, level: source.Level) is not { Melee: true, LocalDamage: { } weaponDamage } weapon) return;
 
         var stats = GolemData.Skill(SkillsFor(player), MercenaryHolyStrike, source.Level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get);
+        int Native(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)Native(key) + source.Effects[key]);
+        if (Get(Stat.HolyStrikeAnimatesOwnersMainHandWeapon) == 0) return;
+        int limit = Math.Max(0, Get(Stat.BaseHolyStrikeMaximumNumberOfAnimatedWeapons));
+        if (limit <= 0) return;
+        double duration = SkillDurationModifiers.Seconds(Native(Stat.BaseSkillEffectDuration), key => source.Effects[key], Native);
         if (duration <= 0) return;
         var focus = MercenaryHolyArmamentTargets.GetValue(source, _ => new());
         focus.Target = target;
@@ -47,18 +56,29 @@ public static partial class Game
         {
             if (!Current()) return;
             var native = GolemData.Skill(SkillsFor(player), MercenaryHolyArmamentAttack, source.Level);
-            var damage = weaponDamage.Scale(native.Multiplier).Convert(new DamageConversion()
+            double minionMore = Math.Max(0, 1 + Get(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d);
+            var damage = weaponDamage.Scale(native.Multiplier).Scale(minionMore).Convert(new DamageConversion()
                 .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning)));
+            damage = source.Mods.Effects.Hit(damage, source.Level);
             var attack = new MonsterAttack(MercenaryHolyArmamentSkill, Math.Max(.25, weapon.AttackMs / 1000d),
-                Math.Max(variety.AttackRange, weapon.Range), damage) { Effect = MercenaryHolyArmamentAttack };
+                Math.Max(variety.AttackRange, weapon.Range) + Math.Max(0, Get(Stat.MinionMeleeRangePlus)), damage)
+            { Effect = MercenaryHolyArmamentAttack };
             var skills = BossKits.SkillsOf(player, variety, source.Level, [new(MercenaryHolyArmamentAttack, attack, 0)])
                 .Select(skill => skill with { Parent = (id, parentSkill) }).ToArray();
             if (skills.Length == 0) return;
             var at = player.Layout.Near(hitAt);
             var summon = new SkillCatalog.MonsterSummonInfo(variety.Row, 1, 0, true, 0, 0)
             {
-                DiesWithParent = true, DiesWhenParentDeleted = true,
+                DiesWithParent = true, DiesWhenParentDeleted = true, Limit = limit,
             };
+            var living = player.Area.Monsters
+                .Where(pair => !pair.Value.Dead && pair.Value.Life > 0 && pair.Value.SummonerId == id
+                    && pair.Value.Variety?.Row == variety.Row)
+                .Select(pair => pair.Key).Order().ToList();
+            int surplus = living.Count + 1 - limit;
+            if (surplus > 0)
+                await RetireSummonedMonsters(player, living.GetRange(0, Math.Min(surplus, living.Count)),
+                    "makes room for a newer animated weapon");
             SpawnedMonster? body = null;
             uint actor = await SpawnMonster(player, variety, source.Level, MonsterRarity.Normal, at.X, at.Y,
                 log: false, scripted: true, nonBlocking: true, extraStats: [(Stat.BaseCannotBeDamaged, 1)],

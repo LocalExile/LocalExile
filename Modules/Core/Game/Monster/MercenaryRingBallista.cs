@@ -34,9 +34,10 @@ public static partial class Game
             using (ProjectileMutation(player))
             {
                 if (!Current()) return;
-                var session = ProjectilesFor(player);
-                session.ReleaseNow(MonsterProjectileUse(session, id, body, attack, bolt, body.ActionGeneration,
-                    orderedAim: aim, sequence: sequence));
+                var session = EncounterProjectiles(player);
+                var use = MonsterProjectileUse(session, id, body, attack, bolt, body.ActionGeneration,
+                    orderedAim: aim, sequence: sequence);
+                session.ReleaseNow(use);
             }
             await SendWorldRecord(player, id, () =>
             {

@@ -1440,12 +1440,14 @@ public static partial class MonsterSkills
     static async Task MonsterCyclone(Player player, uint id, SpawnedMonster m, int action, MonsterAttack a)
     {
         var own = a.Effect is int eff ? GolemData.Skill(SkillsFor(player), eff, m.Level).Stats : null;
-        int speedMore = own?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
+        int CycloneStat(uint key) => ActorScale.Add(key, own?.GetValueOrDefault(key) ?? 0, m.Effects[key]);
+        int speedMore = CycloneStat(Stat.CycloneMovementSpeedPlusPctFinal);
         bool channelled = a.Effect == MercenaryCyclone;
-        double radius = SkillArea.Radius(channelled ? SkillArea.BaseRadius("Cyclone", _ => 0) : 16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
+        double radius = SkillArea.Radius(channelled ? SkillArea.BaseRadius("Cyclone", CycloneStat) : 16, CycloneStat, spell: false);
         bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
         // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
-        int firstMore = own?.GetValueOrDefault(Stat.ComboAttackFirstHitDamagePlusPctFinal) ?? 0;
+        int firstMore = CycloneStat(Stat.ComboAttackFirstHitDamagePlusPctFinal);
+        double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1468,7 +1470,7 @@ public static partial class MonsterSkills
             m.Walk.SetSpeed(cycloneSpeed, startedAt);
             m.Walk.Charge(target.X, target.Y, whirl ? (int)Dist(from, target) + 1 : CycloneMaxDistance, startedAt);
             m.Walk.ChargesThrough = true;
-            arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
+            arrives = Math.Max(m.Walk.ArrivesAt, startedAt + Math.Max(.45, hitInterval * 2));
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
             NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
@@ -1476,11 +1478,10 @@ public static partial class MonsterSkills
         if (!sent) return;
         try
         {
-            double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
             var hitAttack = a with
             {
                 Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius,
-                FrenzyChargeOnHitPct = channelled ? own?.GetValueOrDefault(Stat.AddFrenzyChargeOnSkillHitPct) ?? 0 : 0,
+                FrenzyChargeOnHitPct = channelled ? CycloneStat(Stat.AddFrenzyChargeOnSkillHitPct) : 0,
                 FirstBlow = firstMore != 0 ? new(firstMore) : null,
             };
             var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;

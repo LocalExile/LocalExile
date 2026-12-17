@@ -1982,10 +1982,14 @@ public static partial class Game
                     || (p.Profile.Lobbed || mortar.Attack.Effect == ExpeditionOrbBurst)
                         && StagedMortar(mortar.Monster, mortar.Attack)))
                 ShareStagedProjectile(this, p.Use, mortar, value);
-            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }
-                && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
+            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense endShot
+                && value.Reason is ProjectileEndReason endReason
+                && endReason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
-                Enqueue(() => onEnd((x, y)));
+            {
+                if (endShot.OnEndReason is { } onEndReason) Enqueue(() => onEndReason((x, y), endReason));
+                else if (endShot.OnEnd is { } onEnd) Enqueue(() => onEnd((x, y)));
+            }
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense spine
                 && UsesBreachBatSpines(spine.Monster.Variety, spine.Attack.Effect)
                 && value.Reason is { } reason

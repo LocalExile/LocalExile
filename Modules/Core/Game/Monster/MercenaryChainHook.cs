@@ -85,7 +85,28 @@ public static partial class Game
         var link = caster.Links.Find(link => link.Target == target);
         if (link is not { Rage: > 0 } || Dist(source.Walk.Position(now), at) > link.Length) return;
         var inputs = RageStats.Inputs(key => source.Effects[key]) with { GainOnAttackHit = link.Rage, MaximumOnHitGainChance = 0 };
-        caster.Rage.Hit(now, inputs, attack: true, melee: false, critical: false, maximumChanceRoll: 0);
+        caster.Rage.Hit(now, inputs, attack: true, melee: true, critical: false, maximumChanceRoll: 0);
+    }
+
+    static (bool Found, bool Defeated, (int X, int Y) At) ChainTargetState(Player[] peers, uint targetId, double now)
+    {
+        foreach (var peer in peers)
+        {
+            if (peer.Id == targetId) return (true, peer.PlayerLife == 0, peer.Walk.Position(now));
+            foreach (var golem in peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values).Concat(peer.Summons.Fighters.Values))
+                if (golem.Id == targetId)
+                    return (true, golem.Monster.Dead || golem.Monster.Life == 0, golem.Monster.Walk.Position(now));
+            if (DarkEffigies.TryGetValue(peer, out var effigy) && effigy.Id == targetId)
+                return (true, !DarkEffigyCurrent(effigy, now) || effigy.Body.Dead, effigy.Body.Walk.Position(now));
+            if (peer.Companion is { } comp && comp.EntityId == targetId)
+                return (true, comp.Monster.Dead || comp.Monster.Life == 0, comp.Monster.Walk.Position(now));
+            foreach (var entry in ObservedAllies(peer).ToArray())
+                if (entry.TryGetTarget(out var ally) && ally.Id == targetId)
+                    return (true, !ally.Current(peer), ally.Body.Walk.Position(now));
+            foreach (var totem in peer.Totems.All)
+                if (totem.Id == targetId) return (true, !totem.Alive(now), totem.At);
+        }
+        return (false, false, default);
     }
 
     static async Task TickMercenaryChains(Player player)
@@ -93,7 +114,8 @@ public static partial class Game
         var area = player.Area;
         if (!MercenaryChains.TryGetValue(area, out var casters) || casters.Count == 0) return;
         List<(uint Id, SpawnedMonster Source, MercenaryChain Link, (int X, int Y) Centre, HashSet<uint> Targets)> snaps = [];
-        var peers = AreaPlayers(player).ToArray();
+        var peers = (player.Instance is { } instance ? AreaPlayersIn(instance, area) : AreaPlayers(player).ToArray())
+            .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)).ToArray();
         await SendWorldBatch(player, [], _ =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area))
@@ -118,10 +140,13 @@ public static partial class Game
                 for (int i = caster.Links.Count - 1; i >= 0; i--)
                 {
                     var link = caster.Links[i];
-                    if (!ends.TryGetValue(link.Target, out var at))
+                    var state = ChainTargetState(peers, link.Target, now);
+                    if (!state.Found)
                         BreakMercenaryChain(area, id, caster, i, null);
-                    else if (Dist(origin, at) > link.Length)
-                        BreakMercenaryChain(area, id, caster, i, at);
+                    else if (state.Defeated)
+                        BreakMercenaryChain(area, id, caster, i, state.At);
+                    else if (Dist(origin, state.At) > link.Length)
+                        BreakMercenaryChain(area, id, caster, i, state.At);
                 }
                 if (caster.Snaps.Count == 0) continue;
                 var targets = ends.Keys.ToHashSet();
@@ -134,7 +159,8 @@ public static partial class Game
         foreach (var (id, source, link, centre, targets) in snaps)
             await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source, link.Attack,
                 centre, link.Attack.AreaRadius, link.Sequence, coverage: at => ChainHookSight(peer, centre, at),
-                targets: targets, current: () => MonsterPresent(peer, id, source))));
+                targets: targets, current: () => MonsterAreaAlive(area, id, source)
+                    && !MonsterDamageSuppressed(source, AreaTime(peer)))));
     }
 
     static void RemoveMercenaryChainsOnUnload()

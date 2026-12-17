@@ -167,6 +167,7 @@ public sealed partial class MercenaryModule
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
             if (id == 0) continue;
+            if (player.Area.Monsters.TryGetValue(id, out var spawned)) BindArmamentWeapon(spawned, equipment);
             if (escort && player.Area.Monsters.TryGetValue(id, out var idle))
             {
                 if (States(variety, MercenaryWire.PartyIdleStates) is { } waiting) idle.States = waiting;
@@ -225,7 +226,9 @@ public sealed partial class MercenaryModule
         MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
     {
         equipment ??= [];
-        if (rolledSkills.Count == 0 || body.Variety is not { } variety) return;
+        if (body.Variety is not { } variety) return;
+        BindArmamentWeapon(body, equipment);
+        if (rolledSkills.Count == 0) return;
         var world = player.Instance.World;
         bool hasOrigin = world.MonsterOrigins.TryGetValue(id, out var origin);
         ushort expectedSeed = (ushort)(id & 0xffff);

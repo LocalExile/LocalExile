@@ -57,7 +57,7 @@ public static class MonsterRegeneration
                     return strongest;
                 }
             }
-            Game.StepMercenaryFrostShieldsLocked(a, now);
+            Game.StepMercenaryFrostShieldsLocked(a, now, players);
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
             Game.StepMonsterGroundTrailsLocked(a, living, now);
             Game.StepMonsterRulesLocked(a, living, now, players);

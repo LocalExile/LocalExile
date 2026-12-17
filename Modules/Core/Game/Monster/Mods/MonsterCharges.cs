@@ -340,6 +340,12 @@ public static partial class Game
     }
 
     /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
+    /// <c>of Power</c>, <c>MonsterImplicitGainsPowerChargeOnHit1</c>, and <c>of Enervation</c> charge removal.
+    /// This overload keeps the pre-skill-endurance signature for compiled mods.</summary>
+    public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random) =>
+        MonsterChargesOnHitDealtLocked(player, id, m, spell, blocked, now, random, 0);
+
+    /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
     /// <c>of Power</c>, <c>MonsterImplicitGainsPowerChargeOnHit1</c>, and <c>of Enervation</c> charge removal.</summary>
     public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random, int skillEndurancePct)
     {

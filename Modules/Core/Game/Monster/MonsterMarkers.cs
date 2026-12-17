@@ -33,6 +33,10 @@ public static partial class Game
         RemoveMercenaryStaticStrikeOnUnload();
         RemoveMercenaryBladeVorticesOnUnload();
         RemoveMercenaryChainsOnUnload();
+        RemoveMercenaryFrostShieldsOnUnload();
+        RemoveMercenaryTrarthusOnUnload();
+        RemoveMercenarySteelOnUnload();
+        RemoveMercenaryRelicsOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)
@@ -90,12 +94,29 @@ public static partial class Game
             if (strike.PulseSeconds > 0)
             {
                 double areaScale = m.Effects.AreaScaleFactor;
-                strike = strike with
+                if (effect == MercenaryBladestorm)
                 {
-                    PulseSeconds = effect == MercenaryBladestorm ? a.Seconds : strike.PulseSeconds,
-                    PulseRadius = strike.PulseRadius * areaScale,
-                    TargetRadius = strike.TargetRadius * areaScale,
-                };
+                    var stats = NativeMonsterSkillStats(SkillsFor(player), effect, m.Level);
+                    int Get(uint key) => NativeMonsterStat(stats, key);
+                    int Combined(uint key) => ActorScale.Saturate((long)Get(key) + m.Effects[key]);
+                    double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+                        key => m.Effects[key], Get);
+                    strike = strike with
+                    {
+                        Seconds = duration > 0 ? duration : strike.Seconds,
+                        PulseSeconds = Math.Max(.05, a.Seconds),
+                        PulseRadius = SkillArea.Radius(BladestormRadius, Combined, spell: false),
+                        TargetRadius = strike.TargetRadius * areaScale,
+                    };
+                }
+                else
+                {
+                    strike = strike with
+                    {
+                        PulseRadius = strike.PulseRadius * areaScale,
+                        TargetRadius = strike.TargetRadius * areaScale,
+                    };
+                }
             }
             markers.Markers[marker] = new(new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
             {

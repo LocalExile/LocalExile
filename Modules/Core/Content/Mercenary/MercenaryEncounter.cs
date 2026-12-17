@@ -833,6 +833,7 @@ public sealed partial class MercenaryModule
 
     async Task Tick(Player player, double seconds)
     {
+        EnsureArmamentWeapons(player);
         if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { WildsPlanned: false } pending
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
@@ -875,6 +876,24 @@ public sealed partial class MercenaryModule
         finally { lock (run) run.Busy = false; }
     }
 
+    static void BindArmamentWeapon(SpawnedMonster body, IReadOnlyList<MercenaryEquipment.Worn> equipment)
+    {
+        if (equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } weapon)
+            global::Game.SetArmamentWeapon(body, weapon.Item, weapon.Look);
+    }
+
+    void EnsureArmamentWeapons(Player player)
+    {
+        if (Peek(player) is not { } run) return;
+        if (run.Body != 0 && player.Area.Monsters.TryGetValue(run.Body, out var body)
+            && !body.Dead && body.Life > 0 && !global::Game.ArmamentWeaponBound(body))
+            BindArmamentWeapon(body, run.Equipment);
+        foreach (var wild in run.Wilds)
+            if (!wild.Paid && wild.Body != 0 && player.Area.Monsters.TryGetValue(wild.Body, out var wildBody)
+                && !wildBody.Dead && wildBody.Life > 0 && !global::Game.ArmamentWeaponBound(wildBody))
+                BindArmamentWeapon(wildBody, wild.Equipment);
+    }
+
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
         byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment,
         IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null,
@@ -912,10 +931,11 @@ public sealed partial class MercenaryModule
                     Effect = effect, AreaHitsAllPlayers = true, Projectile = null,
                     // shortcut: the geometry has no radius stat; use its parent leap's 15 cells pending a retail trace.
                     AreaRadius = SkillArea.Radius(15, Get, spell: false),
-                    Damage = fire.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                        Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
                     EnduranceChargeOnHitPct = Get(Stat.AddEnduranceChargeOnSkillHitPct),
                 };
+                fire = modifiers is null
+                    ? BossKits.ApplyNativeConversion(fire, level)
+                    : BossKits.ScaleOwnedKit([new MonsterKitSkill(effect, fire, 0)], modifiers, level)[0].Attack;
                 var step = new MonsterComboStep("landing", 0, 0, effect, fire, MonsterComboDispatch.TriggeredAction);
                 kit = [.. kit.Select(k => k == leap ? k with { Attack = k.Attack with { ComboSteps = [step] } } : k)];
             }

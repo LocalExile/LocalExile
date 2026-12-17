@@ -1405,33 +1405,26 @@ public static class BossKits
         if (effect == MercenaryScorchingRayTotemEffect && body)
             return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
                 StationaryAttack = true };
+        if (effect == MonsterSkills.MercenaryLeapSlam)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
+                AreaHitsAllPlayers = true,
+            };
         if (effect == MercenaryTectonicSlam)
-            return attack with
-            {
-                AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
-            };
+            return attack with { AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get) };
         if (effect == MercenaryHolyStrike)
-            return attack with
-            {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
-            };
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryDivineRetribution)
             return attack with
             {
                 Ranged = true, Projectile = null, StationaryAttack = true,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
         if (effect == MercenaryHolyHammers)
             return attack with
             {
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
         if (effect == MercenaryKineticRain)
             return attack with
@@ -1518,9 +1511,7 @@ public static class BossKits
         }
         if (effect == MercenarySmite)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
-                Range = Get(Stat.SmiteLightningTargetRange),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))) };
+                Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };
         if (effect == MercenaryTrarthusBlastRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) };

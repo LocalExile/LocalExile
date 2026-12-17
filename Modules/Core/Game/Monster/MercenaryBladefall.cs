@@ -19,31 +19,36 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim, ushort sequence)
     {
         var area = player.Area;
+        var instance = player.Instance;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryBladefallEffect, source.Level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         int waves = Math.Max(Get(Stat.VirtualBladefallNumberOfVolleys), Get(Stat.BladefallNumberOfVolleys));
         double scale = source.Effects.AreaScaleFactor;
         double radius = attack.AreaRadius * scale;
-        double gap = BladefallBaseGap * radius / BladefallBaseRadius
+        double gap = BladefallBaseGap
             * Math.Max(0, 1 + Get(Stat.BladefallVolleyGapDistancePlusPct) / 100d);
         var forward = GroundSlamWave.Direction(from, aim);
         if (forward == default) forward = (1, 0);
 
-        System.Diagnostics.Debug.Assert(waves > 0 && radius > 0);
+        if (waves <= 0 || radius <= 0) return;
         for (int wave = 0; wave < waves; wave++)
         {
             double distance = gap * wave;
             var centre = (aim.X + (int)Math.Round(forward.X * distance), aim.Y + (int)Math.Round(forward.Y * distance));
             double damage = Math.Max(0, 1 + wave * Get(Stat.BladefallDamagePerStagePlusPctFinal) / 100d);
             var hit = attack with { Damage = attack.Damage.Scale(damage), AreaRadius = radius };
-            SendAfter(player, wave * BladefallWaveInterval, async () =>
+            MonsterAreaAfter(player, area, BladefallWaveInterval * (wave + 1), async () =>
             {
-                bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, source);
-                if (!Current()) return;
+                if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+                bool Current(Player peer) => MonsterAreaAlive(area, id, source)
+                    && !MonsterDamageSuppressed(source, AreaTime(peer));
+                if (!Current(view)) return;
+                _ = SpawnMonsterEffectObject(view, instance, area, centre,
+                    "Metadata/Effects/Spells/rain_of_blade_02/bladefall.ao", .5, (float)Math.Max(.1, radius / 12f));
                 var struck = new HashSet<uint>();
-                foreach (var peer in AreaPlayers(player).ToArray())
+                foreach (var peer in AreaPlayersIn(instance, area))
                     await MonsterPeerAreaHit(peer, area, id, source, hit, centre, radius, sequence,
-                        hitOnce: struck, current: Current);
+                        hitOnce: struck, current: () => Current(peer));
             });
         }
     }
@@ -64,6 +69,37 @@ public static partial class Game
     internal static bool MercenaryTrarthusReady(SpawnedMonster source, double now) =>
         !MercenaryBladeRefill.TryGetValue(source, out var state) || now >= state.ReadyAt;
 
+    static void ClearMercenaryTrarthusStorm(GameArea area, uint id, MercenaryBladeRain storm)
+    {
+        area.Buffs.Clear(id, storm.Visual, id);
+        area.Buffs.Clear(id, storm.Cost, id);
+        area.Stats.Set(id, Stat.BladefallVolleyFrequencyMs, 0);
+        area.Stats.Set(id, Stat.ManaSpentPerMinute, 0);
+    }
+
+    internal static void CleanupMercenaryTrarthusOnDeath(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (MercenaryBladeRains.TryGetValue(area, out var storms) && storms.Remove(id, out var storm))
+            ClearMercenaryTrarthusStorm(area, id, storm);
+        MercenaryBladeRefill.Remove(monster);
+    }
+
+    internal static void RemoveMercenaryTrarthusOnUnload()
+    {
+        foreach (var (area, storms) in MercenaryBladeRains)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var (id, storm) in storms) ClearMercenaryTrarthusStorm(world, id, storm);
+                storms.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenaryBladeRains.Clear();
+        MercenaryBladeRefill.Clear();
+    }
+
     internal static void StartMercenaryTrarthusLocked(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
         MonsterSkillUse use, ushort sequence)
     {
@@ -72,7 +108,7 @@ public static partial class Game
             || BladefallVolleys.BuffRow(BladefallVolleys.BladesBuff) is not ushort visual
             || BladefallVolleys.BuffRow(BladefallVolleys.CostBuff) is not ushort cost) return;
 
-        int Get(uint key) => use.Stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)use.Stats.GetValueOrDefault(key) + source.Effects[key]);
         int mana = MonsterMaximumMana(key => source.Effects[key]);
         if (mana <= 0) return;
         int frequency = BladefallVolleys.FrequencyMs(Get(Stat.BladefallBaseVolleyFrequencyMs),
@@ -87,12 +123,14 @@ public static partial class Game
         double drain = spent - recovered;
         double until = drain > 0 ? now + 60d * mana / drain : double.PositiveInfinity;
         double refill = recovered > 0 ? until + 60d * mana / recovered : double.PositiveInfinity;
-        double interval = frequency / 1000d;
-        double scale = source.Effects.AreaScaleFactor;
-        double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) * scale;
-        double blade = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: true) * scale;
+        double interval = Math.Max(1.0 / 120, frequency / 1000d);
+        double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
+        double blade = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: true);
+        if (radius <= 0 || blade <= 0) return;
         var state = new MercenaryBladeRain(source, attack with { Use = null, AreaRadius = blade }, sequence, blades,
             radius, blade, interval, until, visual, cost) { Next = now + interval };
+        if (MercenaryBladeRains.TryGetValue(player.Area, out var previous) && previous.Remove(id, out var old))
+            ClearMercenaryTrarthusStorm(player.Area, id, old);
         MercenaryBladeRains.GetOrCreateValue(player.Area)[id] = state;
         MercenaryBladeRefill.AddOrUpdate(source, new(refill));
         var icon = SkillsFor(player).ActionHash(MercenaryTrarthusBladefall) is ushort action
@@ -105,20 +143,20 @@ public static partial class Game
     static async Task TickMercenaryTrarthus(Player player)
     {
         var area = player.Area;
+        var instance = player.Instance;
         if (!MercenaryBladeRains.TryGetValue(area, out var storms)) return;
         double now = AreaTime(player);
-        var peers = AreaPlayers(player).ToArray();
+        var peers = (instance is not null ? AreaPlayersIn(instance, area) : AreaPlayers(player).ToArray())
+            .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)).ToArray();
         foreach (var (id, storm) in storms.ToArray())
         {
-            if (!ReferenceEquals(player.Area, area)) return;
-            bool Current() => MonsterPresent(player, id, storm.Source)
-                && ReferenceEquals(player.Area, area) && !MonsterDamageSuppressed(storm.Source, AreaTime(player));
-            if (storm.Until <= now || !MonsterPresent(player, id, storm.Source))
+            bool Current(Player? peer = null) => MonsterAreaAlive(area, id, storm.Source)
+                && !MonsterDamageSuppressed(storm.Source, peer is null ? now : AreaTime(peer));
+            if (storm.Until <= now || !MonsterAreaAlive(area, id, storm.Source))
             {
                 storms.Remove(id);
-                area.Buffs.Clear(id, storm.Visual, id);
-                area.Buffs.Clear(id, storm.Cost, id);
-                SetStats(player, id, [(Stat.BladefallVolleyFrequencyMs, 0), (Stat.ManaSpentPerMinute, 0)]);
+                ClearMercenaryTrarthusStorm(area, id, storm);
+                MercenaryBladeRefill.Remove(storm.Source);
                 continue;
             }
             if (now < storm.Next) continue;
@@ -142,15 +180,21 @@ public static partial class Game
                 points.Add(CanLand(cell) ? cell : at);
             }
 
-            SendAfter(player, BladefallTrarthusImpactSeconds, async () =>
+            MonsterAreaAfter(player, area, BladefallTrarthusImpactSeconds, async () =>
             {
-                if (!Current()) return;
+                if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+                bool Alive(Player peer) => MonsterAreaAlive(area, id, storm.Source)
+                    && !MonsterDamageSuppressed(storm.Source, AreaTime(peer));
+                if (!Alive(view)) return;
                 var hitOnce = new HashSet<uint>();
-                var victims = AreaPlayers(player).ToArray();
+                var victims = AreaPlayersIn(instance, area);
                 foreach (var point in points)
+                {
+                    _ = SpawnMonsterEffectObject(view, instance, area, point, BladefallTrarthusImpactArt, 1);
                     foreach (var peer in victims)
                         await MonsterPeerAreaHit(peer, area, id, storm.Source, storm.Attack, point,
-                            storm.BladeRadius, storm.Sequence, hitOnce: hitOnce, current: Current);
+                            storm.BladeRadius, storm.Sequence, hitOnce: hitOnce, current: () => Alive(peer));
+                }
             });
         }
     }

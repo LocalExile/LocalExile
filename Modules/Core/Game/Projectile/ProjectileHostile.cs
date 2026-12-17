@@ -71,15 +71,25 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null)
+        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
     {
-        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll);
+        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits);
         if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
         int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
         var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
         int Get(uint key) => NativeMonsterStat(stats, key);
         if (effect == MercenaryStationaryShield)
-            return MercenaryStationaryShieldRelease(use, use.Profile.Count, Get);
+        {
+            var catalog = SkillsFor(session.Player);
+            double shardSpeed = catalog.Projectile("Metadata/Projectiles/TrarthanShieldThrowSecondary") is { Speed: > 0 } shard
+                ? Math.Max(.1, ProjectileSpeed.CellsPerSecond(shard.Speed, key => m.Effects[key],
+                    key => ActorScale.Saturate((long)m.Effects[key] + NativeMonsterStat(stats, key)),
+                    Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")))
+                : use.Profile.Speed;
+            return MercenaryStationaryShieldRelease(use,
+                key => ActorScale.Saturate((long)Get(key) + m.Effects[key]), shardSpeed);
+        }
         return use.Payload is HostileProjectileOffense { LancingSteelHits: { } hits }
             ? AimLancingSteelCluster(session, use, Get(Stat.LancingSteelTargetingRangePlusPct), hits.Targets.Contains) : use;
     }
@@ -87,7 +97,8 @@ public static partial class Game
     static ProjectileUse BuildMonsterProjectile(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor,
         (int X, int Y)? orderedAim, ushort sequence, (int X, int Y)? releasedFrom,
-        bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll)
+        bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -331,7 +342,7 @@ public static partial class Game
         ProjectileOffense.LancingSteelHitSeries? steelHits = null;
         if (nativeEffect == MercenaryLancingSteel)
         {
-            int spent = SpendMercenarySteel(player.Area, id, m, SkillStat(Stat.SteelAmmoConsumedPerUse));
+            int spent = lancingSteelSpent ?? SpendMercenarySteel(player.Area, id, m, SkillStat(Stat.SteelAmmoConsumedPerUse));
             long bonus = (long)SkillStat(Stat.NumberOfProjectilesToFirePlusPctFinalPerSteelAmmoConsumed) * spent;
             var lancing = GatewayProjectileSkillProfiles.Resolve("LancingSteel", projectile.Metadata, SkillStat, speed, attack: true);
             profile = profile with
@@ -340,7 +351,7 @@ public static partial class Game
                 SequentialDelay = lancing.SequentialDelay,
                 SpreadRadians = 0,
             };
-            steelHits = new(DamageFactor(SkillStat(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+            steelHits = lancingSteelHits ?? new(DamageFactor(SkillStat(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
         }
         if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
             profile = profile with
@@ -1034,12 +1045,22 @@ public static partial class Game
         // One spread and speed roll per spear keeps party collision on the visible trajectory.
         (double Angle, double Speed)? roll = attack.Effect == BossMoves.GreustSpearBarrageEffect ? RollSpear(target) : null;
         var from = source.Walk.Position(AreaTime(target));
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll);
+        int? steelSpent = null;
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if ((attack.Effect ?? attack.ReleaseEffect) == MercenaryLancingSteel)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(target), MercenaryLancingSteel, source.Level);
+            steelSpent = SpendMercenarySteel(target.Area, actor, source, NativeMonsterStat(stats, Stat.SteelAmmoConsumedPerUse));
+            steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
+        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll,
+            lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll);
+            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll,
+                lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         }
     }
 
@@ -1071,7 +1092,8 @@ public static partial class Game
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
         bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
-        (double Angle, double Speed)? sharedRoll = null)
+        (double Angle, double Speed)? sharedRoll = null,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
     {
         if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
         {
@@ -1086,7 +1108,8 @@ public static partial class Game
             () =>
             {
                 var use = MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
-                    turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll);
+                    turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll,
+                    lancingSteelSpent: lancingSteelSpent, lancingSteelHits: lancingSteelHits);
                 if (a.Effect is (MercenaryVaalIceShot or MercenaryIceShot) && m.SummonerId is null)
                 {
                     var aim = ((int)Math.Round(use.Aim.X), (int)Math.Round(use.Aim.Y));
@@ -1336,6 +1359,14 @@ public static partial class Game
         var origin = ProjectileSession.Vector(at);
         var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        int? steelSpent = null;
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if ((attack.Effect ?? attack.ReleaseEffect) == MercenaryLancingSteel)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), MercenaryLancingSteel, source.Level);
+            steelSpent = SpendMercenarySteel(area, id, source, NativeMonsterStat(stats, Stat.SteelAmmoConsumedPerUse));
+            steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
         // Each session independently owns its copy of the flight. Queue on the peer that will run it so the initiating
         // connection leaving the area cannot cancel the volley for the remaining party members.
         foreach (var peer in peers)
@@ -1351,7 +1382,8 @@ public static partial class Game
                 if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
                     || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
                 var use = MonsterProjectileUse(peerSession, id, source, shot, projectile, action,
-                    orderedAim: aim, sequence: sequence, releasedFrom: at);
+                    orderedAim: aim, sequence: sequence, releasedFrom: at,
+                    lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
                 use = use with
                 {
                     Origin = origin, Aim = origin + direction,
@@ -1474,6 +1506,9 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     /// <summary>What the shot does where it stops (a hit, a wall, its range or its landing): the ground its skill leaves
     /// (MonsterAttack.Ground). Run after the flight's end, outside the runtime's lock.</summary>
     public Func<(int X, int Y), Task>? OnEnd { get; init; }
+    /// <summary>End callback that also receives the projectile's termination reason (only for callers that distinguish
+    /// a landing from a hit, wall, lifetime or distance stop).</summary>
+    public Func<(int X, int Y), ProjectileEndReason, Task>? OnEndReason { get; init; }
 }
 
 /// <summary>A shot of a server object that is no monster (a Trial of Ascendancy's dart trap). Its own rule commits a

@@ -89,7 +89,7 @@ public sealed partial class MercenaryModule : IModule
     sealed record PlayerMercenarySnapshot(bool CanHaveFollower, bool AllowAllUniqueSlots, LuminaryBonuses Bonuses);
     sealed record EntitySyncSnapshot(IReadOnlyList<VisibleItem> Looks, IReadOnlyList<(uint Key, int Value)> ClientStats, uint Life);
 
-    static readonly ConditionalWeakTable<InstanceState, Run> runs = new();
+    readonly ConditionalWeakTable<InstanceState, Run> runs = new();
     readonly ConditionalWeakTable<Player, object> toldEncounter = new();
     readonly ConditionalWeakTable<Player, object> sentEncounterData = new();
     readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
@@ -277,13 +277,12 @@ public sealed partial class MercenaryModule : IModule
             ?? MercenaryTables.AreaOf(player.Layout.Id)?.AreaLevel
             ?? player.Pools.Level, 1, 100);
 
-    static Run? Peek(Player player)
+    Run? Peek(Player player)
     {
         if (runs.TryGetValue(player.Instance, out var run)) return run;
         if (!player.Instance.ContentState.TryGetValue(StateKey, out var text)) return null;
         return runs.GetValue(player.Instance, _ => JsonSerializer.Deserialize<Run>(text) ?? new());
     }
-
 
     Run State(Player player) => Peek(player) ?? runs.GetValue(player.Instance, _ => new());
 

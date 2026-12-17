@@ -51,10 +51,8 @@ public static partial class Game
     static void ReleaseHostilePerforate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         (int X, int Y) aim, ushort sequence)
     {
-        using var mutation = ProjectileMutation(player);
         if (!MonsterActionCurrent(player, id, monster, action)) return;
-        var session = ProjectilesFor(player);
-        if (!session.Active) return;
+        var instance = player.Instance;
         var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect!.Value, monster.Level);
         int Own(uint key) => NativeMonsterStat(stats, key);
         int count = PerforateSpikeCount(Own, changedStance: false);
@@ -66,21 +64,25 @@ public static partial class Game
             Own(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, id);
         var payload = attack with { Damage = attack.Damage.Scale(PerforateBloodDamageMore(Own)) };
         var areaInstance = player.Area;
-        bool Current() => session.Active && MonsterPresent(player, id, monster);
-        long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
-        long interval = ProjectileRuntime.Time(.05);
         for (int index = 0; index < steps.Length; index++)
         {
             var step = steps[index];
             if (step.Radius <= 0 || !MeleeArcSight(player, origin, step.Centre)) continue;
-            session.Runtime.Schedule(start + index * interval, () =>
+            MonsterAreaAfter(player, areaInstance, index * .05, async () =>
             {
-                if (!Current()) return;
+                if (instance is null || AreaViewer(player, instance, areaInstance) is not { } view) return;
+                bool Current(Player peer) => MonsterAreaAlive(areaInstance, id, monster)
+                    && !MonsterDamageSuppressed(monster, AreaTime(peer));
+                if (!Current(view)) return;
                 var hit = payload with { AreaRadius = step.Radius };
-                session.Enqueue(() => attack.AreaHitsAllPlayers
-                    ? Task.WhenAll(AreaPlayers(player).Select(peer => MonsterPeerAreaHit(peer, areaInstance, id,
-                        monster, hit, step.Centre, step.Radius, sequence, current: Current)))
-                    : MonsterDetachedAreaHit(player, id, monster, hit, step.Centre, step.Radius, sequence, Current));
+                if (attack.AreaHitsAllPlayers)
+                {
+                    var struck = new HashSet<uint>();
+                    foreach (var peer in AreaPlayersIn(instance, areaInstance))
+                        await MonsterPeerAreaHit(peer, areaInstance, id, monster, hit, step.Centre, step.Radius, sequence,
+                            hitOnce: struck, current: () => Current(peer));
+                }
+                else await MonsterDetachedAreaHit(view, id, monster, hit, step.Centre, step.Radius, sequence, () => Current(view));
             });
         }
     }

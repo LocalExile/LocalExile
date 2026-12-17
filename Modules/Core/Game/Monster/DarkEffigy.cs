@@ -153,7 +153,12 @@ public static partial class Game
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
         taken = taken.Scale(MonsterDamageTaken(body, spell, now, hit: true));
         int damage = (int)Math.Clamp(taken.MinTotal, 0, int.MaxValue);
-        GainMercenaryChainRage(player, attacker, source, attack, effigy.Id, body.Walk.Position(now), now);
+        if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+        {
+            MercenaryRelicOnAttackHitLocked(player, source, now);
+            GainEnemyTraumaLocked(player, attacker, source, attack, now);
+            GainMercenaryChainRage(player, attacker, source, attack, effigy.Id, body.Walk.Position(now), now);
+        }
         if (damage == 0) return true;
         int diverted = 0;
         if (effigy.RedirectToOwner > 0 && !player.Immune)

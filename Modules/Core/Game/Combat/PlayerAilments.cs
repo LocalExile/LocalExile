@@ -17,7 +17,9 @@ public static partial class Game
     public static PlayerElementalAilments.HitSettings IncomingAilmentSettings(Func<uint, int> get) => new(
         IncomingChance(get, Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct),
         IncomingChance(get, Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct),
-        IncomingChance(get, Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct),
+        get(Stat.AlwaysCauseElementalStatusAilment) != 0 || get(Stat.AlwaysShock) != 0 ? 100
+            : ActorScale.Saturate((long)get(Stat.BaseChanceToShockPct) + get(Stat.ChanceToShockPct)
+                + get(Stat.ChanceToFreezeShockIgnitePct) + get(Stat.BaseChanceToShockPctFromSkill)),
         get(Stat.ActiveSkillChillEffectPlusPctFinal), get(Stat.ActiveSkillShockDurationPlusPctFinal),
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {

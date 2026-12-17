@@ -1002,11 +1002,13 @@ public static partial class Game
             if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))
             {
                 StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-            {
                 EnemyHitAllyLocked(player, attacker, source, attack, effects, damageAfterInterception, retainedPhysical, retainedChaos, now);
-                GainEnemyTraumaLocked(player, attacker, source, attack, now);
-                GainMercenaryChainRage(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
-            }
+                if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+                {
+                    MercenaryRelicOnAttackHitLocked(player, source, now);
+                    GainEnemyTraumaLocked(player, attacker, source, attack, now);
+                    GainMercenaryChainRage(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
+                }
             }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);

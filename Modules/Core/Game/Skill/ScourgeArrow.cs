@@ -164,10 +164,10 @@ public static partial class Game
         {
             var stats = NativeMonsterSkillStats(SkillsFor(Player), MercenaryScourgeMenace, shot.Monster.Level);
             int Get(uint key) => NativeMonsterStat(stats, key);
-            int count = Get(Stat.ScourgeArrowXPodsPerProjectile);
-            int thorns = Get(Stat.VirulentArrowNumberOfPodProjectiles);
+            int count = Math.Clamp(Get(Stat.ScourgeArrowXPodsPerProjectile), 0, 32);
+            int thorns = Math.Clamp(Get(Stat.VirulentArrowNumberOfPodProjectiles), 0, 256);
             double thornMore = DamageFactor(Get(Stat.VirulentArrowPodProjectileDamagePlusPctFinal));
-            System.Diagnostics.Debug.Assert(count == 1 && thorns == 4 && arrow.Profile.Pierce == -1);
+            if (count <= 0 || thorns <= 0) return;
             var thornOffense = shot with { Presentation = null, Attack = shot.Attack with { Damage = shot.Attack.Damage.Scale(thornMore) } };
             ScheduleScourgePods(arrow, count, thorns, Get(Stat.SkillArtVariation), thornOffense, () => Active);
         }

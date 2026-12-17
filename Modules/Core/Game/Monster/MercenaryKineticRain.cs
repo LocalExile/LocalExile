@@ -7,7 +7,7 @@ public static partial class Game
     static void ReleaseMercenaryKineticRain(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence)
     {
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var area = player.Area;
         bool Current() => session.Active && ReferenceEquals(player.Area, area) && source.Hostile
             && MonsterPresent(player, id, source) && !MonsterDamageSuppressed(source, AreaTime(player));
@@ -20,12 +20,10 @@ public static partial class Game
         double reach = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) * scale;
         double width = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false) * scale;
         double radius = attack.AreaRadius * scale;
-        int count = Math.Max(0, Get(Stat.BaseNumberOfProjectiles) + Get(Stat.NumberOfAdditionalProjectiles)
-            + source.Effects.AdditionalProjectiles);
-        if (reach <= 0 || width <= 0 || radius <= 0 || count == 0) return;
-        var payload = catalog.Projectile(RainWandProjectile) is { } wand
-            ? attack with { Projectile = new(wand.Id, wand.Speed, Lobbed: true, 1) }
-            : attack;
+        int count = Math.Clamp(Get(Stat.BaseNumberOfProjectiles) + Get(Stat.NumberOfAdditionalProjectiles)
+            + source.Effects.AdditionalProjectiles, 1, 64);
+        if (reach <= 0 || width <= 0 || radius <= 0) return;
+        var payload = attack with { Projectile = null };
 
         var origin = ProjectileSession.Vector(from);
         var target = ProjectileSession.Vector(aim);

@@ -15,6 +15,34 @@ static partial class Game
         public int BeforeSwing;
     }
 
+    static void ReleaseMercenaryBoneshatterPulse(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        double stunSeconds, (int X, int Y) at, uint excludeTarget)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
+        var stats = NativeMonsterSkillStats(SkillsFor(player), MercenaryBoneshatter, source.Level);
+        int perStep = NativeMonsterStat(stats, Stat.TraumaStrikeShockwaveAreaOfEffectPlusPctPer100msStunDurationUpTo400Pct);
+        if (perStep <= 0) return;
+        int increased = Math.Min(400, (int)Math.Floor(10 * stunSeconds) * perStep);
+        int Radius(uint key) => ActorScale.Saturate((long)NativeMonsterStat(stats, key) + source.Effects[key]
+            + (key == SkillArea.BaseIncreased ? increased : 0));
+        double radius = SkillArea.Radius(14, Radius, spell: false);
+        if (radius <= 0) return;
+        MonsterAreaAfter(player, area, 0, async () =>
+        {
+            if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+            bool Current(Player peer) => MonsterAreaAlive(area, id, source)
+                && !MonsterDamageSuppressed(source, AreaTime(peer));
+            if (!Current(view)) return;
+            _ = SpawnMonsterEffectObject(view, instance, area, at,
+                "Metadata/Effects/Spells/trauma_strike/shockwave.ao", .6, (float)Math.Max(.1, radius / 14f));
+            var pulse = attack with { AreaRadius = radius, Projectile = null, AreaAtSelf = true, AreaHitsAllPlayers = true };
+            foreach (var peer in AreaPlayersIn(instance, area))
+                await MonsterPeerAreaHit(peer, area, id, source, pulse, at, radius, MonsterActionSequence,
+                    admitContact: entity => entity != excludeTarget, current: () => Current(peer));
+        });
+    }
+
     static DamagePacket ApplyEnemyTraumaDamage(DamagePacket hit, SpawnedMonster monster, MonsterAttack attack, double now)
     {
         if (attack.TraumaDamagePerStackPct == 0 || !EnemyTraumas.TryGetValue(monster, out var trauma)) return hit;
@@ -31,7 +59,10 @@ static partial class Game
         ExpireTrauma(trauma.Expiries, now);
         trauma.LastSwing = monster.ActionGeneration;
         trauma.BeforeSwing = trauma.Expiries.Count;
-        double expires = now + attack.TraumaDurationMs / 1000d;
+        double duration = SkillDurationModifiers.Seconds(attack.TraumaDurationMs,
+            key => monster.Effects[key], key => attack.Ailments.SourceStats?.Invoke(key) ?? 0);
+        if (duration <= 0) return;
+        double expires = now + duration;
         trauma.Expiries.Enqueue(expires, expires);
 
         var area = player.Area;

@@ -65,28 +65,38 @@ public static partial class Game
         };
     }
 
-    static ProjectileUse MercenaryStationaryShieldRelease(ProjectileUse use, int count, Func<uint, int> own)
+    static ProjectileUse MercenaryStationaryShieldRelease(ProjectileUse use, Func<uint, int> get, double shardSpeed)
     {
         var primary = use.Profile;
-        var shard = new ProjectileProfile("Metadata/Projectiles/TrarthanShieldThrowSecondary")
-        {
-            Speed = primary.Speed, Range = primary.Range, Radius = 2,
-            Count = (int)Math.Clamp((long)count + own(Stat.NumberOfAdditionalProjectiles), 1, 256),
-        };
+        const string shardArt = "Metadata/Projectiles/TrarthanShieldThrowSecondary";
+        var shard = GatewayProjectileModifiers.Resolve(
+            GatewayProjectileDefaults.Create(shardArt, get, shardSpeed),
+            get, attack: true);
         var shot = (HostileProjectileOffense)use.Payload!;
         var secondary = shot with
         {
-            Attack = shot.Attack with { Damage = shot.Attack.Damage.Scale(DamageFactor(own(Stat.ThrownShieldSecondaryProjectileDamagePlusPctFinal))) },
+            Attack = shot.Attack with
+            {
+                Damage = shot.Attack.Damage.Scale(DamageFactor(get(Stat.ThrownShieldSecondaryProjectileDamagePlusPctFinal))),
+            },
             Presentation = null,
         };
         var burst = new ProjectileEmissionRecipe(shard, Radial: true)
         {
             ChildPayload = _ => secondary, ExcludeImpactTarget = true, EndReasons = ShieldAtTarget,
         };
-        var (flight, lifetime) = StationaryShieldWaves(use, burst, own);
+        var (flight, lifetime) = StationaryShieldWaves(use with { Profile = primary with
+        {
+            Count = 1, CountConsumer = ProjectileCountConsumer.Children, EndEmission = burst, Pierce = -1,
+            ContactArea = null, CannotReturn = true, NativeVolley = null,
+        } }, burst, get);
         return use with
         {
-            Profile = flight with { Count = 1, Pierce = -1, CannotReturn = true },
+            Profile = flight with
+            {
+                Count = 1, CountConsumer = ProjectileCountConsumer.Children, Pierce = -1,
+                ContactArea = null, CannotReturn = true, NativeVolley = null,
+            },
             Payload = shot with { Presentation = (shot.Presentation ?? new()) with { StayAtEndOfRange = true, ImpactLifetime = lifetime } },
         };
     }

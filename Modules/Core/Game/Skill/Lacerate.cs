@@ -42,9 +42,22 @@ public static partial class Game
         int angle = sand ? (int)Math.Clamp(60 * (100L + NativeMonsterStat(stats, Stat.SkillAnglePlusPctInSandStance)) / 100, 0, 360) : 60;
         int radius = (int)(attack.AreaRadius * monster.Effects.AreaScaleFactor);
         var waves = LacerateWaves.At(origin, aim, radius, angle);
+        var ailments = attack.Ailments;
+        int bloodMore = sand ? 0 : NativeMonsterStat(stats, Stat.ActiveSkillBleedingDamagePlusPctFinalInBloodStance);
+        if (bloodMore != 0)
+        {
+            var source = ailments.SourceStats ?? (_ => 0);
+            int baseBleed = source(Stat.ActiveSkillBleedingDamagePlusPctFinal);
+            int combined = ActorScale.Saturate((100L + baseBleed) * (100L + bloodMore) / 100 - 100);
+            ailments = ailments with
+            {
+                SourceStats = key => key == Stat.ActiveSkillBleedingDamagePlusPctFinal ? combined : source(key),
+            };
+        }
         var wave = attack with
         {
             AreaHitsAllPlayers = true,
+            Ailments = ailments,
             BleedChanceOnHitPct = sand ? 0 : NativeMonsterStat(stats, Stat.ChanceToBleedOnHitPctChanceInBloodStance),
         };
         var clip = StanceClipOf(player, monster, attack, sequence);
@@ -53,13 +66,31 @@ public static partial class Game
         // shortcut: share the player's contact fractions when the mercenary's weapon clip has no contact data.
         double first = clip?.ContactFractionAt(0) ?? clip?.ContactFraction ?? .3;
         double second = clip?.ContactFractionAt(1) ?? Math.Max(2.0 / 3, first + (1 - first) / 2);
+        var area = player.Area;
+        var instance = player.Instance;
         for (int phase = 0; phase < 2; phase++)
         {
             double fraction = phase == 0 ? first : second;
-            if (!await WaitMonsterActionTime(player, id, monster, action, start + duration * fraction)) return;
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            double delay = Math.Max(0, start + duration * fraction - AreaTime(player));
             int side = phase;
-            await MonsterAreaHit(player, id, monster, wave, action, waves.Origin, radius + LivingCollision.PlayerSize,
-                sequence, reaveFrom: null, coverage: at => waves.Covers(side, at, LivingCollision.PlayerSize));
+            MonsterAreaAfter(player, area, delay, async () =>
+            {
+                try
+                {
+                    if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+                    bool Current(Player peer) => MonsterActionCurrent(peer, id, monster, action)
+                        && !MonsterDamageSuppressed(monster, AreaTime(peer));
+                    if (!Current(view)) return;
+                    foreach (var peer in AreaPlayersIn(instance, area))
+                        await MonsterPeerAreaHit(peer, area, id, monster, wave, waves.Origin,
+                            radius + LivingCollision.PlayerSize, sequence,
+                            coverage: at => waves.Covers(side, at, LivingCollision.PlayerSize),
+                            current: () => Current(peer));
+                }
+                finally { done.TrySetResult(); }
+            });
+            await done.Task;
         }
     }
 

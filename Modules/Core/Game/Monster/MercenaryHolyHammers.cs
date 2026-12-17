@@ -10,7 +10,7 @@ public static partial class Game
         var area = player.Area;
         var layout = player.Layout;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryHolyHammers, source.Level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         double radius = attack.AreaRadius * source.Effects.AreaScaleFactor;
         if (radius <= 0) return;
         bool Present() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, source)

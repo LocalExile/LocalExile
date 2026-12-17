@@ -3992,7 +3992,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryDivineRetribution(id, m, a, beamOrigin, areaAim, seq);
+                    EncounterProjectiles(player).ReleaseMercenaryDivineRetribution(id, m, a, beamOrigin, areaAim, seq);
             return false;
         }
         if (a.Effect == MercenaryKineticRain)
@@ -4760,6 +4760,20 @@ public static partial class Game
         if (summon.Variety == MercenaryDoubleVariety)
         {
             var melee = BossKits.AttackFor(player, variety, m.Level, DoubleMeleeEffect, 0x4000);
+            if (m.Kit.FirstOrDefault(k => k.Effect == MercenaryDoubleStrike)?.Attack is { } ownerAttack)
+            {
+                int bleed = Math.Max(ownerAttack.BleedChanceOnHitPct, NativeMonsterStat(
+                    NativeMonsterSkillStats(SkillsFor(player), MercenaryDoubleStrike, m.Level), Stat.BleedOnHitWithAttacksPct));
+                melee = melee with
+                {
+                    Effect = DoubleMeleeEffect,
+                    Damage = ownerAttack.Damage,
+                    Ailments = ownerAttack.Ailments,
+                    BleedChanceOnHitPct = bleed,
+                    AlwaysBleedsOnHit = ownerAttack.AlwaysBleedsOnHit,
+                    SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+                };
+            }
             doubleKit = [new(DoubleMeleeEffect, melee, 0)];
             if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                 doubleLooks = origin.Object.Equipped;
@@ -5421,8 +5435,6 @@ public static partial class Game
             if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
-            if (a.Effect == MercenaryDoubleStrike && a.Summon is not null && !MonsterDamageSuppressed(m, now))
-                doubleAt = m.Walk.Position(now);
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
             var here = contact;
             var from = m.Walk.Position(now);
@@ -5436,10 +5448,16 @@ public static partial class Game
             outcome = arcMinion is null
                 ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
                 : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
+            if (outcome is { Blocked: false } && a.Effect == MercenaryDoubleStrike && a.Summon is not null
+                && !MonsterDamageSuppressed(m, now))
+                doubleAt = m.Walk.Position(now);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null);
         if (sent && outcome is not null) await PresentMonsterHit(player, id, outcome);
-        if (doubleAt is { } at && a.Summon is { } doubles)
+        if (outcome is { Blocked: false, StunSeconds: > 0 } && a.Effect == MercenaryBoneshatter
+            && !MonsterDamageSuppressed(m, AreaTime(player)))
+            ReleaseMercenaryBoneshatterPulse(player, id, m, a, outcome.StunSeconds, contact, player.Id);
+        if (sent && doubleAt is { } at && a.Summon is { } doubles)
             await MonsterSummon(player, id, m, doubles, at);
         if (!sent || outcome is null) return;
         MapEssences.MiseryOnAttack(player, m, player);
@@ -5537,6 +5555,7 @@ public static partial class Game
         /// <summary>The spells this attack hit casts (monster_cast_spell_%_on_attack_hit) and the cell it struck.</summary>
         internal MonsterSiphon? Siphon { get; init; }
         internal (SpawnedMonster Caster, IReadOnlyList<int> Effects, (int X, int Y) At)? AttackHitSpells { get; init; }
+        public double StunSeconds { get; init; }
     }
 
     static bool TauntedForHit(Player player, SpawnedMonster target, double now) =>
@@ -6241,10 +6260,13 @@ public static partial class Game
         var knockback = a.Effect == MonsterSkills.MercenaryCyclone && !blocked && !damageSuppressed && life > 0
             ? MercenaryCyclonePullLocked(player, m, here, from, stats, now) : null;
         var direction = a.KnockbackDirection;
+        bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
+        if (mercenaryLeapSlam) direction ??= GroundSlamWave.Direction(from, here);
         var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
-            && (m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224)
+            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam)
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
-        bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0;
+        bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0
+            || NativeMonsterStat(pushStats, Stat.LeapSlamAlwaysKnockbackWithinRange) != 0;
         if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush)
             && m.Effects[Stat.CannotKnockback] == 0 && NativeMonsterStat(pushStats, Stat.CannotKnockback) == 0
             && StatOf(Stat.CannotBeKnockedBack) <= 0 && !ActiveSkillCannotBeKnockedBack(player, now)
@@ -6327,6 +6349,7 @@ public static partial class Game
                     Stat.SiphonLifeLeechFromDamagePermyriad)) : null,
             AttackHitSpells = !blocked && attackHit && RollAttackHitSpellsLocked(player, m, now) is { } spells ? (m, spells, here) : null,
             SurgeGround = !blocked && surgeIgnite > 0 ? CaptureMercenarySurgeGround(player, m, here, now, surgeIgnite) : null,
+            StunSeconds = stunningHit ? recovery?.Seconds ?? 0 : 0,
         };
     }
 
@@ -6483,7 +6506,8 @@ public static partial class Game
 
     static int MonsterAttackCriticalBase(Player player, SpawnedMonster source, MonsterAttack attack) =>
         attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
-            : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
+            : (attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0)
+                + MercenaryFrostShieldSpellCritPermyriad(source, AreaTime(player));
 
     static readonly IReadOnlyDictionary<uint, int> PlayerCrushedDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct };

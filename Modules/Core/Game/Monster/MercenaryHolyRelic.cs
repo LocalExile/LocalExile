@@ -11,9 +11,60 @@ public static partial class Game
         public double ReadyAt;
     }
 
-    sealed record RelicRegen(double Since, double Until, double PerSecond);
+    sealed record RelicRegen(double Since, double Until, double PerSecond, uint Source);
     static readonly RuleTable<SpawnedMonster, MercenaryRelic> MercenaryHolyRelics = new();
     static readonly RuleTable<SpawnedMonster, RelicRegen> MercenaryRelicRegeneration = new();
+
+    static void ClearMercenaryRelicRegenFor(GameArea area, uint sourceId)
+    {
+        List<SpawnedMonster> cleared = [];
+        foreach (var (ally, regen) in MercenaryRelicRegeneration)
+        {
+            if (regen.Source != sourceId) continue;
+            cleared.Add(ally);
+            uint allyId = ally.ObjectId;
+            if (allyId != 0) area.Buffs.ClearRow(allyId, HolyRelicRegenerationBuff);
+        }
+        foreach (var ally in cleared) MercenaryRelicRegeneration.Remove(ally);
+    }
+
+    internal static void CleanupMercenaryRelicsOnDeath(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (MercenaryHolyRelics.TryGetValue(monster, out var owned))
+            ClearMercenaryRelicRegenFor(area, owned.Id);
+        MercenaryHolyRelics.Remove(monster);
+        foreach (var (owner, relic) in MercenaryHolyRelics.ToArray())
+            if (ReferenceEquals(relic.Body, monster))
+            {
+                ClearMercenaryRelicRegenFor(area, relic.Id);
+                MercenaryHolyRelics.Remove(owner);
+            }
+    }
+
+    internal static void RemoveMercenaryRelicsOnUnload()
+    {
+        foreach (var (ally, regen) in MercenaryRelicRegeneration)
+        {
+            if (ally.ActiveArea is not { } area) continue;
+            uint id = ally.ObjectId;
+            if (id == 0) continue;
+            void Remove(GameArea world) => world.Buffs.ClearRow(id, HolyRelicRegenerationBuff);
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenaryRelicRegeneration.Clear();
+        MercenaryHolyRelics.Clear();
+        MercenaryHolyArmamentTargets.Clear();
+    }
+
+    /// <summary>Whether <paramref name="ally"/> belongs to a mercenary's party/retinue: explicitly scoped participants
+    /// compare by set, and an unscoped wild mercenary reaches only itself and its own summons. Ordinary map monsters
+    /// and unrelated summons are never included.</summary>
+    internal static bool MercenaryAllyInParty(SpawnedMonster owner, uint ownerId, SpawnedMonster ally, uint allyId) =>
+        ally.Hostile && !ally.Dead && ally.Life > 0
+        && (owner.CombatParticipants is { } mine
+            ? ally.CombatParticipants is { } theirs && mine.SetEquals(theirs)
+            : allyId == ownerId || ally.SummonerId == ownerId);
 
     static SkillCatalog.MonsterSummonInfo? MercenaryHolyRelicSummon(SkillCatalog catalog, int effect, byte level)
     {
@@ -50,11 +101,20 @@ public static partial class Game
         var stats = NativeMonsterSkillStats(catalog, MercenaryRelicNova, body.Level);
         int Nova(uint key) => NativeMonsterStat(stats, key);
         int Summon(uint key) => NativeMonsterStat(summon, key);
-        double cooldown = catalog.CooldownMs(MercenaryRelicNova, catalog.MaxLevelAt(MercenaryRelicNova, body.Level)) / 1000d;
+        double cooldown = Math.Max(1, catalog.CooldownMs(MercenaryRelicNova, catalog.MaxLevelAt(MercenaryRelicNova, body.Level))) / 1000d;
         System.Diagnostics.Debug.Assert(cooldown > 0 && Nova(Stat.HolyRelicTriggerOnParentAttackPct) > 0);
-        MercenaryHolyRelics.AddOrUpdate(owner, new(id, body, nova, cooldown, Nova(Stat.BaseSkillEffectDuration) / 1000d,
-            Nova(Stat.HolyRelicTriggerOnParentAttackPct), Summon(Stat.HolyRelicNovaLifeRegenerationRatePerMinute),
-            Summon(Stat.HolyRelicNovaMinionLifeRegenerationRatePerSecond)));
+        nova = BossKits.ScaleOwnedKit([new MonsterKitSkill(MercenaryRelicNova, nova, 0)], body.Mods.Effects, body.Level)[0].Attack;
+        body.Attack = nova;
+        double duration = SkillDurationModifiers.Seconds(Nova(Stat.BaseSkillEffectDuration),
+            key => body.Effects[key], key => ActorScale.Add(key, Nova(key), Summon(key)));
+        double effect = Math.Max(0, 1 + ActorScale.Saturate((long)Summon(Stat.SkillBuffEffectPlusPct)
+            + Summon(Stat.HolyRelicBuffEffectPlusPct) + owner.Effects[Stat.SkillBuffEffectPlusPct]
+            + owner.Effects[Stat.HolyRelicBuffEffectPlusPct]) / 100d);
+        int Rate(int native) => ActorScale.Saturate((long)Math.Round(native * effect));
+        int allyRate = Rate(Summon(Stat.HolyRelicNovaLifeRegenerationRatePerMinute));
+        int minionRate = Rate(Summon(Stat.HolyRelicNovaMinionLifeRegenerationRatePerSecond));
+        MercenaryHolyRelics.AddOrUpdate(owner, new(id, body, nova, cooldown, duration,
+            Nova(Stat.HolyRelicTriggerOnParentAttackPct), allyRate, minionRate));
     }
 
     static void FollowMercenaryRelic(Player player, SpawnedMonster owner, MercenaryRelic relic, double now)
@@ -76,11 +136,12 @@ public static partial class Game
         var centre = relic.Body.Walk.Position(now);
         double radius = relic.Nova.AreaRadius * relic.Body.Effects.AreaScaleFactor;
         relic.ReadyAt = now + relic.Cooldown;
+        uint ownerId = owner.ObjectId;
         foreach (var (allyId, ally) in area.Monsters)
         {
-            if (!ally.Hostile || ally.Dead || ally.Life == 0 || !ReferenceEquals(ally.CombatParticipants, owner.CombatParticipants)
+            if (!MercenaryAllyInParty(owner, ownerId, ally, allyId)
                 || Dist(centre, ally.Walk.Position(now)) > radius) continue;
-            double rate = ally.SummonerId.HasValue ? relic.MinionRatePerSecond : relic.AllyRatePerMinute / 60d;
+            double rate = ally.SummonerId == ownerId ? relic.MinionRatePerSecond : relic.AllyRatePerMinute / 60d;
             if (rate <= 0 || relic.Duration <= 0) continue;
             double since = now;
             if (MercenaryRelicRegeneration.TryGetValue(ally, out var current) && current.Until > now)
@@ -88,18 +149,25 @@ public static partial class Game
                 if (current.PerSecond > rate) continue;
                 if (current.PerSecond == rate) since = current.Since;
             }
-            MercenaryRelicRegeneration.AddOrUpdate(ally, new(since, now + relic.Duration, rate));
+            MercenaryRelicRegeneration.AddOrUpdate(ally, new(since, now + relic.Duration, rate, relic.Id));
             area.Buffs.ClearRow(allyId, HolyRelicRegenerationBuff);
             area.Buffs.Set(allyId, new(HolyRelicRegenerationBuff, relic.Id, U68: Buff.Seconds(relic.Duration)));
         }
-        _ = AreaFrames.Start(async () =>
+        if (player.Instance is not { } instance) return;
+        MonsterAreaAfter(player, area, 0, async () =>
         {
-            bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, relic.Id, relic.Body);
-            ushort sequence = player.NextActionSequence();
-            if (!await SendWorldRecord(player, relic.Id, () => Current() ? InstanceProtocol.ActionStarted(relic.Id,
-                centre.X, centre.Y, centre.X, centre.Y, relic.Nova.SkillId, sequence, player.MonsterOrderFlags) : null)) return;
-            foreach (var peer in AreaPlayers(player).ToArray())
-                await MonsterPeerAreaHit(peer, area, relic.Id, relic.Body, relic.Nova, centre, radius, sequence, current: Current);
+            var view = AreaViewer(player, instance, area);
+            if (view is null) return;
+            bool Current() => MonsterAreaAlive(area, relic.Id, relic.Body)
+                && !MonsterDamageSuppressed(owner, AreaTime(view));
+            if (!Current()) return;
+            ushort sequence = view.NextActionSequence();
+            if (!await SendWorldRecord(view, relic.Id, () => Current() ? InstanceProtocol.ActionStarted(relic.Id,
+                centre.X, centre.Y, centre.X, centre.Y, relic.Nova.SkillId, sequence, view.MonsterOrderFlags) : null)) return;
+            var struck = new HashSet<uint>();
+            foreach (var peer in AreaPlayersIn(instance, area))
+                await MonsterPeerAreaHit(peer, area, relic.Id, relic.Body, relic.Nova, centre, radius, sequence,
+                    hitOnce: struck, current: Current);
         });
     }
 }

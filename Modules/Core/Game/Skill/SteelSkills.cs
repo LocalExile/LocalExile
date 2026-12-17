@@ -46,7 +46,7 @@ public static partial class Game
                 if (Dist(from, target.At) > SteelCollectionRadius || !IncomingImpales.TryGetValue(peer, out var incoming)
                     || incoming.Epoch != target.Epoch) continue;
                 var (count, damage) = incoming.Stacks.Consume(now);
-                IncomingImpales.Remove(peer);
+                SyncIncomingImpaleBuff(peer, incoming, now);
                 removed += count;
                 if (damage > 0) blasts.Add((target.At, damage));
             }
@@ -57,10 +57,13 @@ public static partial class Game
                 foreach (var target in targets)
                 {
                     var peer = target.Player;
-                    if (Dist(at, target.At) > SteelReflectionRadius || peer.PlayerUpdatesState is not PlayerUpdatesState updates) continue;
+                    if (peer.PlayerUpdatesState is not PlayerUpdatesState updates) continue;
+                    if (Dist(at, peer.Walk.Position(AreaTime(peer))) > SteelReflectionRadius) continue;
                     session.Enqueue(() => AsPlayer(peer, updates, () =>
                     {
-                        if (ReferenceEquals(peer.Area, area) && peer.IncomingHitEpoch == target.Epoch && !InGracePeriod(peer))
+                        if (ReferenceEquals(peer.Area, area) && peer.IncomingHitEpoch == target.Epoch
+                            && Dist(at, peer.Walk.Position(AreaTime(peer))) <= SteelReflectionRadius
+                            && !InGracePeriod(peer))
                             ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel", reflectedPhysical: true);
                         return Task.CompletedTask;
                     }));
@@ -96,6 +99,26 @@ public static partial class Game
         state.Refill++;
         SetMercenarySteel(area, id, state, state.Shards - spent);
         return spent;
+    }
+
+    internal static void ClearMercenarySteelLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (MercenarySteelStates.Remove(monster))
+            area.Buffs.Clear(id, SteelShardBuff, id);
+    }
+
+    internal static void RemoveMercenarySteelOnUnload()
+    {
+        foreach (var (monster, _) in MercenarySteelStates)
+        {
+            if (monster.ActiveArea is not { } area) continue;
+            uint id = monster.ObjectId;
+            if (id == 0) continue;
+            void Remove(GameArea world) => world.Buffs.Clear(id, SteelShardBuff, id);
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenarySteelStates.Clear();
     }
 
     sealed class SteelState

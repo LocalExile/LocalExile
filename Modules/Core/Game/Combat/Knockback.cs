@@ -179,7 +179,10 @@ static partial class Game
     static SpawnedMonster.NativeKnockback? MercenaryCyclonePullLocked(Player player, SpawnedMonster source,
         (int X, int Y) at, (int X, int Y) origin, IReadOnlyDictionary<uint, int> stats, double now)
     {
-        if (stats.GetValueOrDefault(Stat.CannotBeKnockedBack) != 0 || ActiveSkillCannotBeKnockedBack(player, now)) return null;
+        if (player.Immune || stats.GetValueOrDefault(Stat.CannotBeKnockedBack) != 0
+            || ActiveSkillCannotBeKnockedBack(player, now)
+            || GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
+            return null;
         int size = LivingCollision.PlayerSize, sourceSize = Math.Max(0, LivingCollision.Size(source));
         double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + source.Effects[KnockbackDistanceStat] / 100d);
         if (KnockbackDestination(origin, at, cells,
