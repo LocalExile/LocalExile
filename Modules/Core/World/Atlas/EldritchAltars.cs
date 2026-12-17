@@ -1030,6 +1030,12 @@ public static class EldritchAltars
         var ctx = EldritchInfluence.ContextOf(roll.Player);
         if (ctx is null) return;
         TryAddEldritchInfluencedItemDrop(roll, ctx);
+        if (EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId))
+        {
+            string source = ctx.Boss == PrimordialBoss.Tangle ? "EaterOfWorlds" : "SearingExarch";
+            if (DropsFor(roll.Player).AtlasInfluenceCurrency(source, roll.Monster.Level, global::Game.AreaRng(roll.Player)) is { } currency)
+                roll.Made.Add(currency.Item);
+        }
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;
 
