@@ -326,6 +326,10 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, HunterCitadel.Leaving);
         GameEvents.AreaTick.Add(module.Manifest.Id, HunterCitadel.ForArea);
         GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.ElderMapKill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderMapTick);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderArenaTick);
+        module.Lifetime.Own(new global::Game.ElderMapCleanup());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);

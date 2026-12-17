@@ -369,6 +369,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Venarius took no damage before or during his descent and died after it.
   Repeat runs sent 0x1a4 ("completed again") for Machinarium and Cortex; Oba's Cursed Trove was checked live earlier.
 - Shaper Guardians run their arena hazards and adds ([game/maps.md](../docs/game/maps.md#shaper-guardians)).
+- An Elder Guardian map's boss is seized by the Elder (`ElderAbsorb`), who opens an ElderPortal to the guardian's arena.
+  The guardian breaks out of its cocoon, and at 66% and 33% the Elder moves it and the player to the next platform.
+  On its death the Elder drains it; the 66/33 thresholds are not in the client data.
+  Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with

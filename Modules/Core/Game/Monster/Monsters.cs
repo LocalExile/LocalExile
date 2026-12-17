@@ -1278,8 +1278,8 @@ public static partial class Game
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
         bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
-        byte transitionState = DominusEncounter.StartState(player, variety,
-            BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))));
+        byte transitionState = ElderGuardianStartState(player, variety, DominusEncounter.StartState(player, variety,
+            BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)))));
         var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
             CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
