@@ -146,7 +146,7 @@ public static partial class Game
         return rolls.Create(all, set.NameWords, MonsterRarity.Magic, level);
     }
 
-    /// <summary>The stats the client needs for the mods (it applies no modifier of its own to a monster, 14 Â§2): the
+    /// <summary>The stats the client needs for the mods (it applies no modifier of its own to a monster, 14 §2): the
     /// rarity's life stats and the final maximum_life its life bars read, movement_velocity_+% for its walk (the server
     /// walks it at the same speed), actor_scale_+% for its size and life_regeneration_rate_per_minute_%.</summary>
     public static IEnumerable<(uint Key, int Value)> MonsterModClientStats(MonsterModEffects e, uint maxLife, int baseLife)
@@ -175,7 +175,7 @@ public static partial class Game
 
     /// <summary>The monster's own part of its hit on the player, after the roll and before the player's defences: its
     /// critical strike (base 5% for attacks or skill SpellCritChance, scaled by critical_strike_chance_+% and power
-    /// charges; Ã— Monster.ot's 130% multiplier less the player's <paramref name="selfCriticalReduction"/>), Frenzy
+    /// charges; × Monster.ot's 130% multiplier less the player's <paramref name="selfCriticalReduction"/>), Frenzy
     /// charge more damage (+4% per charge), and Executioner's missing-life scaling. Call in the area's frame.</summary>
     public static DamagePacket MonsterModHit(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife, Random random,
         out bool critical, Func<int>? selfCriticalReduction = null, double now = double.NaN, bool cannotCrit = false,
