@@ -1326,6 +1326,11 @@ public static class BossKits
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
                 Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
                     Get(Stat.SkillPhysicalDamagePctToConvertToFire))) };
+        if (effect == MercenaryPurifyingFlameEffect)
+            return attack with { Ranged = true, Projectile = null,
+                AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))) };
         if (effect == MercenaryWildStrikeEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryFrostBladesEffect)
