@@ -21,7 +21,7 @@ public static class SkillArtBase
     /// keeps its original meaning as a final index, except Holy Sweep where it remains an offset.
     /// Arc validates that index against its known range; Ground Slam and Sunder reject known missing art.
     /// Zero bases respect named ranges except for signed or sparse values linked to the gem's cosmetics.
-    /// Without a known bound they retain the supplied value. For positive bases,
+    /// Without a known bound they retain nonnegative values and verified signed cosmetics. For positive bases,
     /// invalid offsets normally keep the skill's own art. An authored base outside its known range falls back to zero.
     /// Xoph Molten Shell and Tul Tornado use only supported positive indices, defaulting to their authored art.</summary>
     public static int Variation(SkillCatalog skills, int effectRow, int? worn, int stat = 0) =>
@@ -66,7 +66,20 @@ public static class SkillArtBase
         if (id.EndsWith("AltX", StringComparison.Ordinal) || id.EndsWith("AltY", StringComparison.Ordinal)) id = id[..^4];
         return id switch
         {
-            "Haste" or "Anger" or "Hatred" or "Wrath" => value is >= -70 and <= -1,
+            // Global aura skins share -1 through -70. Some auras also have one exclusive slot.
+            "Haste" or "VaalHaste" or "Anger" or "Hatred" or "Wrath" or "SupportBlasphemy" or "SupportAwakenedBlasphemy"
+                or "SupportEldritchBlasphemy" or "GluttonyOfElements" or "Envy" or "DeathAura" or "BlindingAura"
+                or "WarBanner" or "DreadBanner" or "DefianceBanner" or "Zealotry" or "Malevolence" or "Pride" => value is >= -70 and <= -1,
+            "Grace" or "GraceHardMode" or "VaalGrace" => value is >= -71 and <= -1,
+            "Determination" or "DeterminationHardMode" => value is -72 or >= -70 and <= -1,
+            "Discipline" or "VaalDiscipline" => value is -73 or >= -70 and <= -1,
+            "Clarity" or "VaalClarity" => value is -74 or >= -70 and <= -1,
+            "Vitality" => value is -75 or >= -70 and <= -1,
+            "Precision" => value is -76 or >= -70 and <= -1,
+            "PurityOfIce" or "VaalImpurityOfIce" => value is -77 or >= -70 and <= -1,
+            "PurityOfFire" or "VaalImpurityOfFire" => value is -78 or >= -70 and <= -1,
+            "PurityOfLightning" or "VaalImpurityOfLightning" => value is -79 or >= -70 and <= -1,
+            "PurityOfElements" => value is -80 or >= -70 and <= -1,
             "SummonChaosGolem" or "SummonIceGolem" or "SummonFlameGolem" or "SummonStoneGolem" or "SummonLightningGolem" => value is >= -4 and <= -1,
             "FlickerStrike" or "VaalFlickerStrike" => value is 4 or 8,
             "WarlordsMark" or "AssassinsMark" or "SnipersMark" or "PoachersMark" or "KineticRainKineticInstability" or "ForbiddenRite" => value == 1,
@@ -109,7 +122,7 @@ public static class SkillArtBase
         int graft = GraftBase(id);
         if (graft > 0) return value >= 0 && value <= graft ? value : 0;
         int limit = ShippedArt(id).Count;
-        if ((limit == 0 || IsFireball(id)) && count is not null
+        if ((limit == 0 || IsFireball(id))
             && (value < 0 || value >= count) && !(KnownCosmetic(id, value) && skills.HasGemArt(effectRow, value))) return 0;
         return Reserved(id, value) || limit > 0 && (value < 0 || value >= limit) ? 0 : value;
     }
@@ -161,9 +174,8 @@ public static class SkillArtBase
             // simple_nova_spell names only Default; its animated slot actually supplies 0–2.
             return own is 1 or 2 ? own : id == "BitingBraidNova" ? 2 : 1;
         }
-        if (count is null)
-            return proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own;
         if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
+        if (count is null) return proxy ? null : own;
         if (count == 0) return own >= bound ? 0 : own;
         if (contributed && !sweep)
         {

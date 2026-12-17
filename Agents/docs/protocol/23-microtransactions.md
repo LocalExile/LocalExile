@@ -262,6 +262,7 @@ Without a worn effect, a nonzero stat contributed by a mod still means the final
 its legacy offset behavior. A skill with a positive base keeps its own art for a contributed index outside its named
 range (Arc uses its shipped range). On zero-base skills both sources fall back to 0 outside the supported
 values (Fireball accepts 0 through 27 and Spark 0 through 19 even when names are absent).
+Even without names, negative indices require both a known signed cosmetic and a matching gem link.
 Shipped limits and reserved slots still apply. Ground Slam's missing Blood art and Sunder's reserved indices 2–4 fall back
 to safe art from either source.
 The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
