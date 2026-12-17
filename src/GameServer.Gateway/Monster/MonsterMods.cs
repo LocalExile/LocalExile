@@ -811,6 +811,7 @@ public sealed class MonsterModCatalog
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
+        Stat.RemovePctOfCurrentManaOnHit, Stat.RemovePctOfCurrentEnergyShieldOnHit,
         Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
