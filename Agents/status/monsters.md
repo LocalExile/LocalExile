@@ -7,6 +7,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
 - Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
+- Hostile mercenary ground effects, ally protection, offerings and returning blades.
 - Renkarr in Silo switches stance at half life and uses his enraged melee attack.
 - Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
 - Distant Memory guardians pause attacks until their reinforcement wave dies.

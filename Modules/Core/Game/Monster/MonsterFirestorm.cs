@@ -52,6 +52,9 @@ public static partial class Game
         if (!session.Active) return;
         session.Advance();
         var skills = SkillsFor(player);
+        double iceSeconds = a.Effect is int effect
+            ? NativeMonsterStat(NativeMonsterSkillStats(skills, effect, m.Level), Stat.FirestormDropGroundIceDurationMs) / 1000d
+            : 0;
         int speed = skills.Projectile(StormFallProjectile) is (_, int rowSpeed) ? rowSpeed : 3260;
         int collision = skills.ProjectileContactCells(StormFallProjectile) ?? 2;
         double aoeScale = m.Effects.AreaScaleFactor > 0 ? m.Effects.AreaScaleFactor : 1;
@@ -79,7 +82,7 @@ public static partial class Game
             var hit = i == 0 && storm.FirstDamageFactor != 1 ? offense with
                 { Attack = falling with { Damage = falling.Damage.Scale(storm.FirstDamageFactor) } } : offense;
             var hitArea = i == 0 && storm.FirstAreaFactor != 1 ? area with { Radius = area.Radius * storm.FirstAreaFactor } : area;
-            ScheduleMonsterFirestormFall(session, player, id, m, profile, hitArea, hit, at, cell);
+            ScheduleMonsterFirestormFall(session, player, id, m, profile, hitArea, hit, at, cell, iceSeconds);
         }
     }
 
@@ -118,7 +121,8 @@ public static partial class Game
     }
 
     static void ScheduleMonsterFirestormFall(ProjectileSession session, Player player, uint id, SpawnedMonster m,
-        ProjectileProfile profile, ProjectileAreaRecipe area, HostileProjectileOffense offense, double at, (int X, int Y) cell)
+        ProjectileProfile profile, ProjectileAreaRecipe area, HostileProjectileOffense offense, double at, (int X, int Y) cell,
+        double iceSeconds = 0)
     {
         session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(at)), () =>
         {
@@ -133,6 +137,12 @@ public static partial class Game
                 var owner = session.ActorKey(id, m);
                 var use = new ProjectileUse(profile, owner, owner, 2, from, centre) { Payload = offense };
                 session.Runtime.Impact(use, centre, area);
+                if (iceSeconds > 0 && m.Hostile && GroundKindOf("Ice") is { } ice)
+                {
+                    var world = player.Area;
+                    session.EnqueueLater(() => PlaceHostileGround(player, id, ice, MonsterSkills.MonsterChilledGroundStats,
+                        cell, area.Radius, iceSeconds, combatParticipants: m.CombatParticipants, expectedArea: world));
+                }
             }
             catch (InvalidOperationException ex)
             { Console.WriteLine($"[gateway] {player.Connection.Remote} firestorm fall unavailable: {ex.Message}"); }
