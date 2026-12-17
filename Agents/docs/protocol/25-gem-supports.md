@@ -203,7 +203,7 @@ maximum damage (`Volatility.cs`); Combustion's `ignites_apply_fire_resistance_+`
 for its duration; Item Quantity's `base_killed_monster_dropped_item_quantity_+%` multiplies the loot of the last hit's
 kill (`ItemQuantityFactor`) and Item Rarity's `base_killed_monster_dropped_item_rarity_+%` raises that kill's rarity
 chances (`IncreasedItemRarity`); both also fill the selected skill's panel rows
-(`display_skill_increased_item_quantity_+%`/`..._rarity_+%`); a damage-over-time kill keeps no skill attribution; Iron Grip's `keystone_strong_bowman`
+(`display_skill_increased_item_quantity_+%`/`..._rarity_+%`), including damage-over-time kills; Iron Grip's `keystone_strong_bowman`
 adds Strength's damage bonus to projectile attack physical damage and Iron Will's `strong_casting` to spell damage
 (`DamageStats.StrengthDamageBonus`). Immolate's added fire against burning enemies, Bloodthirst's added physical from
 maximum life on low life, Bonechill's cold damage taken equal to the chill, and Coursing Current's equivalent
@@ -285,8 +285,9 @@ Barrage's attack-time penalty uses the resolved projectile count, including addi
 rounding: in 3.29.3c, `0x142706610` reads the count (`0x2d5`, or bow alias `0x2d6`) and
 `support_barrage_attack_time_+%_per_projectile_fired` (`0x2a28`), multiplying final speed by
 `100 / (100 + count * penalty)` at `0x142708769..0x1427087fd` before rounding to an integer percent.
-Generic trigger supports outside CWDT, CoC, CwC, Cast on Melee Kill, Cast when Stunned, Manaforged Arrows, Hextouch
-and Mark on Hit remain open, as do unmodelled specialised supports.
+Trigger supports and item triggers route through the unified `TriggerPayloadRegistry` (CWDT, CoC, CwC, Cast on Melee
+Kill, Cast when Stunned, Manaforged Arrows, Hextouch, Mark on Hit, Spellslinger, Automation, Autoexertion, Arcanist
+Brand); unmodelled specialised supports remain open.
 Righteous Fire refreshes its linked profile while the original gem remains active. Its damage history integrates
 Lifetap over time, so a snapshot must exclude the same multiplier. The hidden `lifetap_life_spent` row (1845)
 tracks the outstanding payment. Supported minions pay their own action cost, never a repeat or a free action.
@@ -303,7 +304,8 @@ Accepted hit damage counts after taken modifiers and before Ward, ES and Mana ab
 Counters are per skill instance; copies of the same effect share trigger cooldown. Trigger release uses the original supported projectile payload and ignores player
 windup/action replacement; it does not repeat Spell Echo or run another manual cast.
 Adopted projectile spells, Ice Nova, native curses and QuickGuard/ImmortalCall/MoltenShell have independent releases.
-Reservations, minions, placements and unimplemented non-projectile recipes stay unavailable.
+Reservations and unimplemented trigger recipes stay unavailable; placements, summons and utility payloads route through
+`TriggerPayloadRegistry`.
 Guard cooldown recovery begins when the buff ends; guard damage absorption precedes CWDT observation.
 CoC alternates linked executable spells after an accepted attack critical hit, with native per-effect cooldown
 and separate spell payment; attacks retain manual use. CwC uses its native interval on the projectile pump,
