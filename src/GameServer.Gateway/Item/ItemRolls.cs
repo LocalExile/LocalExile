@@ -631,15 +631,17 @@ public sealed class ItemRolls
 
     bool MirrorTarget(ItemCatalog.BaseType type)
     {
-        if (type.CanBeMirrored || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
+        if (type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
+            || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
         if (!type.Components.Contains("Map") && !type.Components.Contains("MapKey")) return false;
         return _mirrorMapTypes.Contains(type.Hash);
     }
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
-    /// Logbook. The copy keeps the item's properties and socket layout. Socketed items stay in the original.</summary>
+    /// <summary>Mirror of Kalandra: a mirrored copy of an identified non-unique equipment item, jewel (regular, abyss
+    /// or cluster), flask, tier 1-16 map or Expedition Logbook. The copy keeps the item's properties and socket layout.
+    /// Socketed items stay in the original.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        item.Identified && item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
             : null;

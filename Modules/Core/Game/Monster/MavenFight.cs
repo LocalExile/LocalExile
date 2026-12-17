@@ -45,6 +45,7 @@ abstract class MavenActorFight(uint id, SpawnedMonster boss, Player player) : At
 sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActorFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/";
+    const int PunishmentSeconds = 10;
     const string StasisPodArt = Art + "stasis_pod/stasis_pod.ao";
     const string StartFightArt = Art + "start_fight_01/rig.ao";
     const string EyeLaserArt = Art + "carpet_bomb_01/eyelaser.ao";
@@ -196,8 +197,8 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActo
                 {
                     var st = AtlasBosses.EffectsOf(peer);
                     st.MavenNoRegenActive = true;
-                    st.MavenNoRegenUntil = now + 6.0;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenPunishmentRow, id, U68: Buff.Seconds(6)));
+                    st.MavenNoRegenUntil = now + PunishmentSeconds;
+                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenPunishmentRow, id, U68: Buff.Seconds(PunishmentSeconds)));
                     await RefreshPlayerStats(peer);
                     await Hit(peer, tick, centre);
                 }

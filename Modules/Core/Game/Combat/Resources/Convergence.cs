@@ -21,8 +21,9 @@ public static partial class Game
         stats ??= PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.GainConvergenceOnHittingUniqueEnemy) == 0) return;
 
-        ConvergenceWindows.AddOrUpdate(player, new(area, now + ConvergenceSeconds, now + ConvergenceCooldown));
-        area.Buffs.Set(player.Id, BuffRows.Spec(ConvergenceBuffRow, player.Id, null, ConvergenceSeconds));
+        double duration = ConvergenceSeconds / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        ConvergenceWindows.AddOrUpdate(player, new(area, now + duration, now + ConvergenceCooldown));
+        area.Buffs.Set(player.Id, BuffRows.Spec(ConvergenceBuffRow, player.Id, null, duration));
         MarkPlayerStats(player, PlayerStatStep.PanelDefaults);
     }
 

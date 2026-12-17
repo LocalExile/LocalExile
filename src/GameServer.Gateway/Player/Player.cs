@@ -224,6 +224,14 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
     }
 }
 
+/// <summary>Whom one use of a monster's skill has struck already; every player's connection asks the same one.</summary>
+public sealed class MonsterFirstBlow(int more)
+{
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> _struck = new();
+
+    public int MoreAgainst(uint target) => _struck.TryAdd(target, 0) ? more : 0;
+}
+
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public bool IntimidatingExert { get; init; }
@@ -250,6 +258,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int SkillPhysicalToLightning { get; init; }
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
+    /// <summary>More damage for the first blow of one use against each target (combo_attack_first_hit_damage_+%_final); null for
+    /// none.</summary>
+    public MonsterFirstBlow? FirstBlow { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }

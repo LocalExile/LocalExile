@@ -90,17 +90,23 @@ mirrored items `cannot be altered in any way except through the use of currency 
 items, such as Reflective Oil`.
 
 The [Equipment](https://www.poewiki.net/wiki/Equipment) page defines equipment as weapons, off-hands, armour and
-jewellery. Flasks and trinkets are equippable but are not "equipped items"; jewels are socketables, not equipment.
-The game data agrees: `ItemClasses.__col21` (unnamed in the dat schema) is true for the equipment classes (weapons,
-armour, jewellery and quivers) and false for flasks, jewels, maps and currency. `ItemCatalog.BaseType.CanBeMirrored`
-reads that column.
+jewellery, which matches `ItemClasses.__col21` (`ItemCatalog.BaseType.CanBeMirrored`). The 3.29.3c client registers
+`CurrencyItems.Action = "duplicate"` at `0x140030480` with vtable `0x143467750`, whose first slot `0x141f88650` looks up
+the target and calls the validator `0x1421f3080` (after the shared currency gate `0x141f84a30`); a refusal returns
+`0x4c9` (`ItemErrorItemCannotBeMirrored`). The validator does not gate on `__col21` or `__col28`: it checks the item
+header flags (bit 3 `+0x2b`, bit 6 `+0x2c`, bit 7 `+0x2e` and the bit-9 `HeaderFlags` word at `+0x30` all zero), a
+`Mods` component, `!Mirrored` (`+0x2df`), `Identified` (`+0xb0`) and `Rarity < Unique` (`+0xb4 <= 2`), and rejects the
+1-based `ItemClasses` ids 39 `MapFragment` (row 38), 54 `Incubator` (row 53), 86 `Breachstone` (row 85) and 60
+`AtlasUpgradeItem` (row 59) unless `BaseItemTypes.ModDomain == 25` (the craftable Watchstones). The caller
+`0x141d64457` tests Base `+0xc7` bit 0 and
+returns `0x4b4` for corrupted targets before the gate. Jewels (row 41, id 42; cluster jewels share the class) and
+Abyss Jewels (row 50, id 51) pass the client validator and are valid Mirror targets.
 
-The beta engine has no Mirror method; it only carries a mirrored item flag. The wiki is therefore the rule source
-for the target class and the uniqueness check.
+The beta engine has no Mirror method; it only carries a mirrored item flag.
 
-Local rule (`ItemRolls.Mirror`): the item must be non-unique, not corrupted, not already mirrored, have a supported
-base with `Mods`, not be `Unmodifiable`, and its class must have `CanBeMirrored` or be a flask or tier 1–16 map.
-Flask/map admission is a LocalExile extension to the equipment rule above. The copy keeps the item's properties,
+Local rule (`ItemRolls.Mirror`): the item must be identified, non-unique, not corrupted, not already mirrored, have no
+skin transfer, have a supported base with `Mods`, not be `Unmodifiable`, and its class must have `CanBeMirrored`, be
+`Jewel` or `AbyssJewel`, a flask, an Expedition Logbook, or a tier 1–16 map. The copy keeps the item's properties,
 including socket colours and links, and sets `Item.Mirrored`. Socketed items stay in the original.
 `Game.UseItemOn` puts the copy on the cursor and spends one Mirror.
 A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil, Split and Sanctified items
@@ -116,7 +122,10 @@ created the items and sent framed 0x71 messages; the Gateway log and the 0xbf up
   and the orb stack stayed at 4.
 - Mirror of Kalandra on a rare Driftwood Wand: the 0xbf cursor update carried the mirrored copy, the original stayed
   unchanged, and the Mirror stack went from 5 to 4.
-- Mirror on Mageblood (unique), a Diamond Flask and a Crimson Jewel: all refused without spending.
+- Mirror on Mageblood (unique), a Diamond Flask and a Crimson Jewel: all refused without spending under the
+  2026-10-30 equipment-only rule. Flasks and Expedition Logbooks were admitted later, and a live 2026-12-17 check
+  duplicated non-unique regular and abyss jewels onto the cursor while mirrored and corrupted jewels were refused
+  without spending.
 - Scroll of Wisdom on the mirrored copy: refused without spending.
 - The client accepted every 0xbf update; the fractured/mirrored tooltip payload is unchanged from the 2026-10-21 live
   check. A rare item of a non-fracturable class is covered by the unit and gateway tests: the native `/item` command

@@ -50,6 +50,7 @@ public sealed class HerEmbraceState
         set => Exposure.Bypass = value;
     }
     internal readonly SelfFireExposure Exposure = new();
+    public double ExpiryRate = 1;
     public ushort Buff;
     public readonly HashSet<ushort> Retired = [];
     public void Settle(double now)
@@ -64,6 +65,7 @@ public sealed class HerEmbraceState
         Exposure.Clear();
         if (Buff != 0) Retired.Add(Buff);
         Buff = 0; Hosts = []; Until = At = PerSecond = ShownUntil = 0;
+        ExpiryRate = 1;
     }
 }
 
@@ -119,7 +121,10 @@ public static partial class Game
         int duration = state.GainMilliseconds;
         if (duration <= 0 || state.Hosts.Length == 0) return;
         SettleHerEmbrace(player, state, now);
-        state.Until = Math.Max(state.Until, now + duration / 1000d);
+        double rate = RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
+        state.Until = Math.Max(RecipientEffectTime.RetimedDeadline(state.Until, now, state.ExpiryRate, rate),
+            now + duration / (1000d * rate));
+        state.ExpiryRate = rate;
         player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
         state.PerSecond = Math.Max(0, state.Degeneration) * (double)player.Pools.Level
             * ((double)player.PlayerMaxLife + player.Pools.EnergyShield) / 6000d;
@@ -151,6 +156,16 @@ public static partial class Game
         if (!HerEmbraces.TryGetValue(player, out var state) || state.Hosts.Length == 0
             || state.Until <= 0 && !state.Exposure.Pending) return 0;
         RequalifyHerEmbrace(player, new Dictionary<string, bool>());
+        double rate = RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        if (rate != state.ExpiryRate && state.Until > now)
+        {
+            state.Until = RecipientEffectTime.RetimedDeadline(state.Until, now, state.ExpiryRate, rate);
+            state.ExpiryRate = rate;
+            System.Diagnostics.Debug.Assert(state.Until >= now);
+            if (state.Until > now)
+                player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
         SettleHerEmbrace(player, state, now);
         return TakeSelfFireDamage(player, now, stats, state.Exposure);
     }
@@ -189,7 +204,7 @@ public static partial class Game
     {
         var state = HerEmbraceOf(player); SettleHerEmbrace(player, state, at);
         return state.Hosts.Length > 0 && (state.Until > at || state.Exposure.Pending)
-            ? new([.. state.Hosts], Math.Max(0, state.Until - at), state.Pending, state.TakenCarry, state.BypassCarry)
+            ? new([.. state.Hosts], Math.Max(0, state.Until - at) * state.ExpiryRate, state.Pending, state.TakenCarry, state.BypassCarry)
             { Guarded = [.. state.Exposure.Guarded], TypedCarry = [.. state.Exposure.Carry] } : null;
     }
     public static void RestoreHerEmbrace(Player player, CarriedHerEmbrace value, double at)

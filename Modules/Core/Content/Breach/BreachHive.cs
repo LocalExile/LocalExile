@@ -171,11 +171,15 @@ public sealed class BreachHive
         public int Kills { get; set; }
         public int IndirectKills { get; set; }
         public bool EnragedWave { get; set; }
+        public int? EnrageStartingWave { get; set; }
+        public HashSet<uint> EnragedMonsterIds { get; set; } = [];
+        internal bool EnrageActive => EnragedWave || EnrageStartingWave <= Wave;
         public double ShieldUntil { get; set; }
         public double AuraUntil { get; set; }
         public double DecoyUntil { get; set; }
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
+        [JsonIgnore] internal TotemState.Totem? DecoyTarget;
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
         public double NextAilithHitAt { get; set; }
@@ -834,6 +838,8 @@ public sealed class BreachHive
                     }
                 }
 
+                UpdateAilithDecoy(runner, hive.Monsters, (hive.DecoyX, hive.DecoyY), hive.DecoyUntil, now, ref hive.DecoyTarget);
+
                 // Clear Ailith shield when expired
                 if (hive.ShieldUntil > 0 && now >= hive.ShieldUntil)
                 {
@@ -899,7 +905,7 @@ public sealed class BreachHive
                     hive.NextAilithHitAt = now + AilithCheckInterval;
                     bool shielded = hive.ShieldUntil > now;
                     bool decoyActive = hive.DecoyUntil > now;
-                    var defendTarget = decoyActive ? (hive.DecoyX, hive.DecoyY) : (hive.AilithX, hive.AilithY);
+                    var defendTarget = (hive.AilithX, hive.AilithY);
                     int attackers = 0;
                     foreach (uint id in hive.Monsters)
                     {
@@ -999,10 +1005,11 @@ public sealed class BreachHive
                 _ => 2,
             };
             // Banked, not paid: the run's Hiveblood and Wombgifts come only with a successful defence.
-            hive.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, hive.BrokenSpawners, hive.EnragedWave);
+            bool enraged = hive.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
+            hive.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, hive.BrokenSpawners, enraged);
             var rng = AreaRng(actor);
             double giftChance = (kill.Monster.Rarity == MonsterRarity.Rare ? 0.16 : kill.Monster.Rarity == MonsterRarity.Magic ? 0.03 : 0.004)
-                * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnragedWave);
+                * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: enraged);
             if (rng.NextDouble() < Math.Min(0.95, giftChance))
                 hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
             Save(instance, hive);
@@ -1034,7 +1041,8 @@ public sealed class BreachHive
         var pack = FortPacks[rng.Next(FortPacks.Count)];
         var rarity = hive.Wave >= hive.TotalWaves && rng.Next(3) == 0 ? MonsterRarity.Rare : atlas.RollPackRarity(rng);
         byte level = AreaLevel(runner);
-        var extra = atlas.BuildMonsterMods(level, isBoss: false, brokenSpawners: hive.BrokenSpawners, enraged: hive.EnragedWave);
+        bool enraged = hive.EnrageActive;
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, brokenSpawners: hive.BrokenSpawners, enraged: enraged);
         var layout = runner.Layout;
         bool Open(int x, int y) => Reachable(layout, hive, x, y);
         var spawns = AreaPopulation.AtPacks([(pack, anchor.X, anchor.Y, rarity)], Open,
@@ -1052,6 +1060,7 @@ public sealed class BreachHive
                 if (id == 0) continue;
                 hive.Monsters.Add(id);
                 hive.AllMonsterIds.TryAdd(id, 0);
+                if (enraged) hive.EnragedMonsterIds.Add(id);
                 hive.WaveSpawned++;
                 if (runner.Area.Monsters.TryGetValue(id, out var mon))
                 {
@@ -1220,6 +1229,24 @@ public sealed class BreachHive
     /// League_Chayula folders): the skills used to deal their damage with nothing drawn.</summary>
     const string FlameWallArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/HiveEncounter/ChayulaSkills/PurpleFlameWall/flamewall.ao";
     const string FreezePulseArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/FreezePulse/freeze_pulse.ao";
+    internal const int AilithHealSegments = 6;
+    internal static void UpdateAilithDecoy(Player runner, IReadOnlyList<uint> monsters,
+        (int X, int Y) at, double until, double now, ref TotemState.Totem? decoy)
+    {
+        if (until <= now) return;
+        if (decoy is null || decoy.Until != until)
+        {
+            if (decoy is not null) decoy.Until = now;
+            decoy = new(runner.TakeObjectId(), 0, at, 1, until, null)
+            {
+                EncounterDecoy = true,
+                BodySize = 2,
+                DecoyRadius = 30,
+            };
+        }
+        TauntToEncounterDecoy(runner, decoy, monsters, now);
+    }
+
     const string DecoyArt = "Metadata/NPC/League/Chayula/ChayulaFarmerClone.ao";
     const string HealArt = "Metadata/Effects/Spells/NPC/League/Chayula/ao/beamcontact.ao";
     const string ShieldArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/AilithShield/ailithshield_01.ao";
@@ -1367,7 +1394,7 @@ public sealed class BreachHive
                 await PlayerOf(player).Tell("Ailith summons a Decoy to distract the Hiveborn!");
                 break;
             case 4: // ChayulaAilithHealDaemon: Heal Ailith
-                hive.HitsTaken = Math.Max(0, hive.HitsTaken - 6);
+                hive.HitsTaken = Math.Max(0, hive.HitsTaken - AilithHealSegments);
                 if (hive.AilithId != 0)
                 {
                     await SetMonsterStates(player, hive.AilithId, ("number_of_hits", hive.HitsTaken));
@@ -1399,7 +1426,7 @@ public sealed class BreachHive
                 await PlayerOf(player).Tell("Ailith shatters the surrounding Hive walls!");
                 break;
             case 9: // ChayulaEnrageHivebornDameon: Enrage the Hiveborn
-                hive.EnragedWave = true;
+                hive.EnrageStartingWave ??= hive.Wave + 1;
                 await PlayerOf(player).Tell("The Hiveborn become Enraged — increased ferocity and rewards!");
                 break;
         }
@@ -1726,8 +1753,8 @@ public sealed class BreachHive
                     await SetLeagueQuestFlags(m, [BreachHub.LqfTutorialEncounterComplete]);
                 }
             }
-            await GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnragedWave));
-            int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnragedWave) ? 2 : 1;
+            await GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnrageActive));
+            int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnrageActive) ? 2 : 1;
             for (int g = 0; g < gifts; g++)
             {
                 string giftId = atlas.RollWombgiftBaseId(m, rng);
@@ -1918,7 +1945,11 @@ public sealed class BreachHive
     {
         // A real freeze (the client shows it and the monster stands still), through the monster's own ailment rules: its
         // immunity and freeze threshold still apply. Not the player's hit, so no freeze credit goes to the player.
-        if (freezeSeconds > 0) m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
+        if (freezeSeconds > 0)
+        {
+            m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
+            global::Game.ApplyHinderLocked(m, now, seconds: 6);
+        }
         if (slowSeconds > 0) m.BusyUntil = Math.Max(m.BusyUntil, now + slowSeconds * 0.5);
         uint dealt = (uint)Math.Min(m.Life, (uint)Math.Max(1, damage));
         m.Life -= dealt;

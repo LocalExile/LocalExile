@@ -583,13 +583,14 @@ public static partial class Game
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
-        int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems);
+        int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems) + mods.Get(Stat.MapBossAdditionalCurrencyToDrop);
         for (int i = 0; i < extraCurrency; i++)
             if (drops.CurrencyDrop(monsterLevel, rng, excludeScrolls: true, weights: weights) is { } cur)
                 yield return cur;
 
         int uniquePermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalUniqueItemPermyriad)
-            + mods.Get(Stat.MapBossChanceToDropAdditionalUniquePermillage) * 10;
+            + mods.Get(Stat.MapBossChanceToDropAdditionalUniquePermillage) * 10
+            + mods.Get(Stat.MapBossAdditionalUniquesToDrop) * 10000;
         if (uniquePermyriad > 0)
         {
             int guaranteed = uniquePermyriad / 10000;
@@ -618,6 +619,9 @@ public static partial class Game
 
         if (!ScarabsDisabled(mods))
         {
+            for (int i = mods.Get(Stat.MapBossAdditionalScarabsToDrop); i > 0; i--)
+                if (drops.Scarab(rng, monsterLevel, mods, weights) is { } extraScarab)
+                    yield return extraScarab;
             foreach (var (statId, prefix) in BossMasterScarabStats)
             {
                 int pct = mods.Get(statId);

@@ -513,12 +513,18 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
         bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         if (TakeBrine(gain, toMaximum, now, rng, log)) return;
-        int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
-        // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
-        // the gain leaves.
+        int after = toMaximum ? current.Maximum : Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
+        // Per-charge duration uses the number this gain actually leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
+        // A named duration times only this gain; the cached limits keep the character's own duration.
+        var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
+        if (timed.DurationMs <= 0)
+        {
+            log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges last 0 s");
+            return;
+        }
+        var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
@@ -529,7 +535,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
-            (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
+            (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {

@@ -486,7 +486,8 @@ public static partial class Game
             : state.ChampionWasLowLife ?? low;
         state.ChampionWasLowLife = low;
         if (!low || wasLow || player.WardBreak.Adrenaline(now)) return false;
-        if (!player.WardBreak.GrantAdrenaline(now, seconds * 1000, Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline))
+        double milliseconds = seconds * 1000d / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        if (!player.WardBreak.GrantAdrenaline(now, milliseconds, Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline))
             return false;
         ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
         state.ChampionWasLowLife = CriticalOnLowLife(player, stats);
@@ -504,6 +505,7 @@ public static partial class Game
         {
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
+            RemovePlayerAlternateElementalAilments(player, now);
         }
         int recoverPct = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenGainingAdrenaline);
         if (recoverPct > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault))

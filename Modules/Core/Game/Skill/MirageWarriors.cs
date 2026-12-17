@@ -972,6 +972,8 @@ public static partial class Game
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
+                            weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
+                                || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                             decay: new(DecayActor.Player, More: factor));

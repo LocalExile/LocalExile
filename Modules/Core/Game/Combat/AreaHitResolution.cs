@@ -1650,7 +1650,7 @@ public static partial class Game
 
         if (state.HolyHammers is { } hammers)
             _ = RunHolyHammers(player, skillId, gem, hammers, state.SkillStats, state.From, state.To, state.Radius,
-                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll);
+                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll, state.CryExerted == true);
 
         if (state.OwnerContact && state.EffectId != VaalReapEffect && BloodCharges.Uses(state.SkillStat) && state.Snapshot is { } snap)
         {

@@ -6,6 +6,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
+  damage and who receives each debuff when a projectile lands after its attacker leaves the area.
+
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes

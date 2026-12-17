@@ -21,10 +21,11 @@ public static partial class Game
             return;
         }
         bool loyalty = get(MaxRageInPresenceTrigger) != 0;
+        double expiryRate = RecipientEffectTime.Rate(1, get);
         player.Rage.SpentAtMaximum = (spent, now) =>
         {
             var area = player.Area;
-            double seconds = spent / (double)ragePerSecond;
+            double seconds = spent / (ragePerSecond * expiryRate);
             var state = new WildSavageryState(area, now + seconds);
             WildSavagery.AddOrUpdate(player, state);
             area.Buffs.Set(player.Id, BuffRows.Spec(WildSavageryBuffRow, player.Id, WildSavageryStats, seconds));

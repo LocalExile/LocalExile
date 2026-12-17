@@ -508,14 +508,38 @@ public static class BlightAnointing
     }
 
     /// <summary>Creates a randomly anointed Rare Ring or Amulet (for <c>map_blight_bosses_drop_X_anointed_items</c>).</summary>
+    internal static Item? RollDoubleAnointedAmulet(Player player, int level, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var bases = AnointedJewelleryBases(catalog, "Amulet", level);
+        var passives = BlightTables.Recipes
+            .Where(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId != 0)
+            .Select(r => r.PassiveGraphId).Distinct().ToArray();
+        if (bases.Length == 0 || passives.Length < 2
+            || catalog.Mods.ById(ItemAnoints.GrantedPassiveModIds[0]) is not { } firstSlot
+            || catalog.Mods.ById(ItemAnoints.GrantedPassiveModIds[1]) is not { } secondSlot) return null;
+
+        int first = rng.Next(passives.Length);
+        int second = rng.Next(passives.Length - 1);
+        if (second >= first) second++;
+        var rare = RollsFor(player).Roll(ItemCatalog.Create(bases[rng.Next(bases.Length)])
+            with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, ItemRarity.Rare, rng);
+        return rare with { Mods = [.. rare.Mods,
+            new(ModSection.Enchant, firstSlot.Hash, [(int)passives[first]]),
+            new(ModSection.Enchant, secondSlot.Hash, [(int)passives[second]])] };
+    }
+
+    static ItemCatalog.BaseType[] AnointedJewelleryBases(ItemCatalog catalog, string itemClass, int level) =>
+        catalog.All.Where(t => t.Supported && t.Class == itemClass && t.DropLevel <= level && ItemDrops.Droppable(t)).ToArray();
+
     public static Item? RollRandomAnointedJewellery(Player player, int level, Random rng)
     {
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         bool amulet = rng.Next(100) < LootConstants.Get("blight.anoint.random_amulet_chance_pct", 50);
-        var bases = catalog.All.Where(t => t.Supported && t.Class == (amulet ? "Amulet" : "Ring") && t.DropLevel <= level && ItemDrops.Droppable(t)).ToList();
-        if (bases.Count == 0) return null;
-        var baseItem = rolls.Roll(ItemCatalog.Create(bases[rng.Next(bases.Count)]) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, ItemRarity.Rare, rng);
+        var bases = AnointedJewelleryBases(catalog, amulet ? "Amulet" : "Ring", level);
+        if (bases.Length == 0) return null;
+        var baseItem = rolls.Roll(ItemCatalog.Create(bases[rng.Next(bases.Length)]) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, ItemRarity.Rare, rng);
         int typeRow = amulet ? _uniqueOrAmuletType : _ringType;
         var pool = BlightTables.Recipes.Where(r => r.CraftingType == typeRow
             && (amulet ? r.PassiveGraphId != 0 : r.ModHash != 0)).ToList();

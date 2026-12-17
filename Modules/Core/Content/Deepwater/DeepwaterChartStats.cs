@@ -258,17 +258,7 @@ public static class DeepwaterChartStats
             {
                 if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class)) continue;
                 if (rules.EquipToGoldPct < 100 && rng.Next(100) >= rules.EquipToGoldPct) continue;
-                double rarityScale = drops[i].Item.Rarity switch
-                {
-                    ItemRarity.Magic => 1.5,
-                    ItemRarity.Rare => 2.5,
-                    ItemRarity.Unique => 5.0,
-                    _ => 1.0,
-                };
-                int amount = Math.Max(1, (int)Math.Round((8 + 2.5 * Math.Max(1, monsterLevel)) * rarityScale * (0.75 + 0.5 * rng.NextDouble())));
-                drops[i] = new ItemDrops.Drop(
-                    ItemCatalog.Create(goldType) with { StackSize = (ushort)Math.Min(amount, ushort.MaxValue) },
-                    goldType);
+                drops[i] = global::Game.EquipmentGold(goldType, drops[i], monsterLevel, rng);
             }
         }
 

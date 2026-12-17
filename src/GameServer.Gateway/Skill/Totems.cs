@@ -85,6 +85,7 @@ public sealed class TotemState
         public ushort GrantedId => grantedId;
         /// <summary>Its corpse meal; null unless it is a Devouring Totem.</summary>
         public Devour? Devour => devour;
+        public bool EncounterDecoy { get; init; }
         public double DecoyRadius { get; init; }
         public SpawnedMonster? MercenaryOwner { get; init; }
         public double? DecoyCastSeconds { get; init; }
