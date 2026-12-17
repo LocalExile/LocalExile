@@ -652,9 +652,6 @@ public static class EldritchAltars
             if (rng.Next(100) >= chance) return null;
         }
 
-        var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget: !ctx.MapBossDead, areaStats, rng);
-        if (rolled is null) return null;
-
         var cell = player.Layout.Near(at);
         string path = EldritchInfluence.Bosses.TryGetValue(ctx.Boss, out var cfg)
             ? cfg.AltarMetadataPath
