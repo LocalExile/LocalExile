@@ -1422,6 +1422,7 @@ public static partial class Game
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,
+                SpawnFacingRadians = monster.Rotation, ActorStance = monster.ActorStance, FixedElevationZ = monster.FixedHeight?.F,
                 HitAnimations = Monsters.TakeHit(variety.Id), Mods = mods, SpeedRoll = speedRoll,
                 Threshold = QuestsOf(player).ThresholdOf(player.Layout.Id, variety.Id),
                 CannotBeStunned = !friendly && (KingInMists.IsBoss(variety) || scripted || atlas),
@@ -1436,13 +1437,16 @@ public static partial class Game
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
             onRevived?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
+            SpawnedMonster? addedMonster = null;
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
+                addedMonster = added;
                 if (!friendly)
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
@@ -1461,10 +1465,18 @@ public static partial class Game
             }
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
-            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+            // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
+            var live = addedMonster ?? (player.Area.DormantMonsters.TryGetValue(id, out var dormant) ? dormant : made);
+            var originMonster = monster with
+            {
+                ActorStance = live.ActorStance,
+                FixedHeight = MonsterFlight.ToFixedHeight(live.FixedElevationZ),
+                StateMachine = live.States ?? monster.StateMachine,
+            };
+            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
             else
             {
-                player.Instance.World.MonsterOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+                player.Instance.World.MonsterOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
                 if (soulPack is not null
                     && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
                     RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
@@ -1935,6 +1947,7 @@ public static partial class Game
         public List<(uint Owner, (int X, int Y) At, double Seconds)>? ArcticTrails;
         // What changed on the monsters' chill, freeze and shock (MonsterAilmentChangesLocked), sent before the orders.
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
+        internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, string Log)>? Knockbacks;
         // On a lockstep client, the start of the frame the walks were placed in (PlayerWalk.FrameOf at the plan's time).
         public double FrameStart = double.NaN;
     }
@@ -3103,7 +3116,7 @@ public static partial class Game
                 m.Walk.Teleport(from.X, from.Y, now);
                 m.ClientActionWalkStop = null;
                 if (wasMoving)
-                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                    stopTeleport = MonsterPositionCorrection(id, m, from);
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;

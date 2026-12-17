@@ -165,13 +165,13 @@ public static partial class Game
             foreach (var (id, target) in targets)
                 await RampageOwnedHit(player, job.Epoch, job.Actor, id, target, packet, own,
                     job.Step.Kind == RampageExecution.StepKind.Corpses ? "Rampage corpse explosion" : "Rampage nova",
-                    addedEffectiveness: addedEffectiveness);
+                    addedEffectiveness: addedEffectiveness, partOrigin: origin);
         }
     }
 
     static async Task<bool> RampageOwnedHit(Player player,
         long epoch, uint actor, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
-        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1)
+        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1, (int X, int Y)? partOrigin = null)
     {
         MonsterHit? hit; int damage; RampageStunToken? stun;
         using (ProjectileMutation(player))
@@ -183,6 +183,7 @@ public static partial class Game
             int hitChance = 100;
             if (attack)
             {
+                if (!MonsterFlight.IsMeleeReachable(target)) return false;
                 hitChance = RampageAttackHitChance(player, id, target, accuracy, now);
                 if (!DamageModel.Hits(hitChance, AreaRng(player).Next(100))) return false;
             }
@@ -208,9 +209,10 @@ public static partial class Game
                 ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, 0, now, allyAt: weaponAt, byMinion: true);
                 return false;
             }
-            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true, playerStats: caster, allyAt: weaponAt,
+            hit = ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: true, playerStats: caster, allyAt: weaponAt,
                 cull: attack ? MinionCullLocked(player, null, weaponAt!.Value, now)
-                    : Cull.Of(caster, own?.Stats, critical, spell: true));
+                    : Cull.Of(caster, own?.Stats, critical, spell: true),
+                cullPlayer: null, chaosDamage: 0, partOrigin: partOrigin);
             if (hit is null) return false;
             player.RecentEvents.RecordCriticalOutcome(ProjectileWorldTime(player), critical);
             if (hit.Value.StageStarts) CommitBossStage(player, id, target, ProjectileWorldTime(player));
@@ -392,7 +394,7 @@ public static partial class Game
             double fire = current.Corpse.MaxLife * percent / 100.0;
             foreach (var (id, target) in targets)
                 if (await RampageOwnedHit(player, epoch, actor, id, target,
-                    DamagePacket.Of(DamageType.Fire, fire, fire), null, "Rampage kill explosion"))
+                    DamagePacket.Of(DamageType.Fire, fire, fire), null, "Rampage kill explosion", partOrigin: at))
                     pending.Enqueue((id, target));
         }
     }

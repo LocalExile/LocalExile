@@ -330,6 +330,10 @@ public static partial class Game
         bool swingsDispatched = false;
         try
         {
+            if (plan.Knockbacks is { } knockbacks)
+                foreach (var (id, monster, at, log) in knockbacks)
+                    await Send(player, [], log, atGate: () => ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster)
+                        ? MonsterPositionCorrection(id, monster, at) : null);
             foreach (var intent in MonsterIntents.PreludeFromPlan(plan))
             {
                 if (intent.Kind == MonsterActionIntentKind.Ailment)

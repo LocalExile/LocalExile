@@ -85,7 +85,8 @@ public static partial class Game
             if (source.Count == 0) return;
             foreach (var g in source.Values)
             {
-                if (g.Monster.Dead || g.Monster.Life == 0) continue;
+                if (g.Monster.Dead || g.Monster.Life == 0
+                    || enemy.Attack is { } attack && !MonsterAttackCanReach(g.Monster, attack)) continue;
                 if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
                     && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
                 double dist = Dist(here, g.Monster.Walk.Position(now));
@@ -529,6 +530,7 @@ public static partial class Game
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
+        if (!reflectedPhysical && !projectileContact && !MonsterAttackCanReach(g.Monster, attack)) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
             || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
@@ -543,8 +545,7 @@ public static partial class Game
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
         int hitChance = 100;
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
-        bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
-            && attack.Projectile is null;
+        bool meleeThornsContact = !reflectedPhysical && MonsterAttackIsMelee(attack);
         int Evasion()
         {
             int evasion = GolemEvasion(m.Level, m, key => effects[key], now);

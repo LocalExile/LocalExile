@@ -247,12 +247,15 @@ abstract class AtlasBossFight
     protected async Task Teleport(Player player, (int X, int Y) to, double now)
     {
         boss.Walk.Teleport(to.X, to.Y, now);
-        await Blink(id, to);
+        await Blink(id, to, boss);
     }
 
-    protected Task Blink(uint actor, (int X, int Y) to) =>
+    protected Task Blink(uint actor, (int X, int Y) to) => Blink(actor, to, area.Monsters.GetValueOrDefault(actor));
+
+    protected Task Blink(uint actor, (int X, int Y) to, SpawnedMonster? monster) =>
         SendToAreaMembers(Present(), peer => SendWorldRecord(peer, actor,
-            InstanceProtocol.Teleport(actor, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), null));
+            monster is not null ? MonsterPositionCorrection(actor, monster, to)
+                : InstanceProtocol.Teleport(actor, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), null));
 
     /// <summary>The intermission shield: an invisible cannot-be-damaged buff (the boss's own row, so the client shows the
     /// right icon) plus the shield .ao around it. Damage never lands while it is up, the phase gate stops it anyway.</summary>

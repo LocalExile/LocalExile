@@ -198,7 +198,8 @@ public static partial class Game
                 if (!player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead) continue;
                 var from = actor.Walk.Position(now);
                 var target = player.Area.Monsters
-                    .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && !p.Value.Invulnerable && p.Value.OwnerId is null)
+                    .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && !p.Value.Invulnerable
+                        && p.Value.OwnerId is null && MonsterFlight.IsMeleeReachable(p.Value))
                     .OrderBy(p => Dist(from, p.Value.Walk.Position(now)))
                     .FirstOrDefault();
                 if (target.Value is null)
@@ -234,8 +235,10 @@ public static partial class Game
                     critical: false, attack: true, now, HitResistMods(playerStats, null), default, false, rng,
                     trapOrMine: false, spell: false);
                 int chaos = MonsterHitChaosDamage(target.Value, resisted, spell: false, now, damage, takenRules);
-                if (ApplyTypedMonsterHitLocked(player, target.Value, damage, chaos, playerStats: playerStats,
-                    cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now))) is { } accepted)
+                // Use the summon for part direction without changing which owner-hit effects apply.
+                if (ApplyMonsterHitCoreLocked(player, target.Value, damage, null, playerStats, allyAt: null,
+                    cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now)),
+                    cullPlayer: null, chaosDamage: chaos, partOrigin: from) is { } accepted)
                     CommitAcceptedHitLocked(player, target.Key, target.Value, accepted, damage, now, ManifestDancingDervishesEffect,
                         playerKill: false, skill: gemNow.Stats, killerId: actorId);
 

@@ -22,7 +22,7 @@ public static partial class Game
         StrikeExtrasLocked(Player player, ushort skillId,
         int effect, IReadOnlyDictionary<uint, int> ownStats, (int X, int Y) playerAt, (int X, int Y) centre, ushort sequence,
         uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0, bool recordLocation = true,
-        bool hitHydrosphere = false)
+        bool hitHydrosphere = false, bool meleeOnly = true)
     {
         var skills = SkillsFor(player);
         if (effect < 0 || !skills.IsStrike(effect)) return ([], null, null);
@@ -43,7 +43,8 @@ public static partial class Game
         if (count > 0)
         {
             var candidates = player.Area.Monsters
-                .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                    && (!meleeOnly || MonsterFlight.IsMeleeReachable(e.Value)))
                 .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value)));
             if (hitHydrosphere && player.ProjectileRuntime?.ReadyHydrosphere() is { } sphere
                 && MeleeArcSight(player, playerAt, sphere.At))

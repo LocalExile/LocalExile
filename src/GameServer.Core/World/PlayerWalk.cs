@@ -39,7 +39,9 @@ public sealed class PlayerWalk
     private (int X, int Y) _rest;
     private double _restSince;
     private (int X, int Y) _target;
-    private (int X, int Y) _facing = (0, -1);
+    private (int X, int Y) _facing;
+    // Face() set an explicit heading that wins over historical path segments until a new walk starts.
+    private bool _explicitFacing;
     private int _maxRange, _tolerance = -1;
     // The current order's precision (MoveTo +0x528): the projectile grid value its line to the target needs; 1 again once
     // a search above 1 found nothing (0x141e82010), for the rest of the order.
@@ -336,6 +338,7 @@ public sealed class PlayerWalk
         var left = _segments[i];
         var end = _segments[last].Cells[^1];
         if (end == here) return;
+        _explicitFacing = false;
         // A charge is the mover's direct move, not a MoveTo: the client lays its piece again only for an active MoveTo
         // (0x141ea3840 tests the Pathfinding's +0x54c bit 0 before 0x141e81de0), so a charge keeps its line and only its
         // speed changes. Live 2026-12-08: the charge's own speed message laid a charge again from a cell along it, and the
@@ -403,15 +406,26 @@ public sealed class PlayerWalk
     }
 
     /// <summary>Facing of the path piece at this cell, or the last known facing when standing.</summary>
-    public (int X, int Y) Facing(double now) => PathFacing(Frame(now));
+    public (int X, int Y) Facing(double now) => KnownFacing(now) ?? (0, -1);
+
+    /// <summary>Returns null until a path or explicit turn establishes a heading.</summary>
+    public (int X, int Y)? KnownFacing(double now)
+    {
+        var direction = PathFacing(Frame(now));
+        return direction == default ? null : direction;
+    }
 
     public void Face((int X, int Y) from, (int X, int Y) target)
     {
-        if (from != target) _facing = (target.X - from.X, target.Y - from.Y);
+        if (from == target) return;
+        _facing = (target.X - from.X, target.Y - from.Y);
+        _explicitFacing = true;
     }
 
     (int X, int Y) PathFacing(double now)
     {
+        // An explicit turn (standing attack, lockstep walk-up swing, teleport face) wins over the last path segment.
+        if (_explicitFacing) return _facing;
         for (int i = _segments.Count - 1; i >= 0; i--)
         {
             var segment = _segments[i];
@@ -445,7 +459,7 @@ public sealed class PlayerWalk
         readonly double _skillTravelCells;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
-        readonly bool _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
+        readonly bool _explicitFacing, _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
 
         internal Snapshot(PlayerWalk w)
         {
@@ -453,6 +467,7 @@ public sealed class PlayerWalk
             _distance = w._distance;
             _skillTravelCells = w._skillTravelCells;
             _facing = w._facing;
+            _explicitFacing = w._explicitFacing;
             _onGround = w._onGround;
             (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
                 (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
@@ -468,6 +483,7 @@ public sealed class PlayerWalk
             w._distance = _distance;
             w._skillTravelCells = _skillTravelCells;
             w._facing = _facing;
+            w._explicitFacing = _explicitFacing;
         }
     }
 
@@ -563,6 +579,7 @@ public sealed class PlayerWalk
         if (i < 0) return;
         var left = _segments[i];
         int done = Math.Max(0, (int)((now - left.T0) / left.Step));
+        _explicitFacing = false;
         var walk = new List<Segment> { left with { From = here, Cells = left.Cells[done..], T0 = Math.Max(left.T0, now + seconds - fraction * left.Step) } };
         foreach (var next in _segments.Skip(i + 1)) walk.Add(next with { T0 = walk[^1].End });
         SettleTravel(now);
@@ -881,6 +898,7 @@ public sealed class PlayerWalk
 
     private void StartSlide((int X, int Y) here, (int X, int Y) to, double now, List<Segment> segments)
     {
+        _explicitFacing = false;
         (_target, _maxRange, _tolerance) = (to, 0, -1);
         _kept = default;
         _rest = here;
@@ -907,6 +925,7 @@ public sealed class PlayerWalk
             _segments = EmptySegments;
             return;
         }
+        _explicitFacing = false;
         bool standing = !Moving(now);
         var walk = new List<Segment>(path.Count - 1);
         double t = now;
