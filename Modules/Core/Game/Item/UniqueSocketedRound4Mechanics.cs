@@ -138,7 +138,7 @@ public static partial class Game
                     total += (long)filled * value;
                     break;
                 case SocketedGemRuleKind.OnlySocketedGem:
-                    if (filled == 1) total += value;
+                    if (host.Sockets.Count(s => s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null) == 1) total += value;
                     break;
                 case SocketedGemRuleKind.ActivePerXPlayerLevels:
                     if (!info.IsSupport && value > 0 && playerLevel > 0)
