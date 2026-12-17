@@ -124,13 +124,8 @@ public static class GatewayProjectileSkillProfiles
         else if (effect == Game.VaalBurningArrowEffect && get(Stat.VaalBurningArrowExplodeOnHit) != 0)
             p = p with
             {
-                ContactArea = new("vaal-burning-arrow-explosion", 0)
-                {
-                    CentreOnContactTarget = true,
-                    ExcludeContactTarget = true,
-                    RequiresEnemyHit = true,
-                },
-                ContactAreaReplacesDirectContact = true,
+                EndArea = new("vaal-burning-arrow-explosion", 0),
+                EndAreaReasons = TerminalStops,
             };
         else if (Game.IsCreepingFrost(effect))
             p = p with { EndArea = new("creeping-frost-burst", 0), EndAreaReasons = TerminalStops };
@@ -584,8 +579,8 @@ public static class GatewayProjectileSkillProfiles
         if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell, areaMore) } };
-        if (effect == Game.VaalBurningArrowEffect && p.ContactArea is { } burningArrow)
-            return p with { ContactArea = burningArrow with
+        if (effect == Game.VaalBurningArrowEffect && p.EndArea is { } burningArrow)
+            return p with { EndArea = burningArrow with
                 { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
             return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
