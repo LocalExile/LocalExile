@@ -691,6 +691,11 @@ public static partial class Game
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
+                        LightningArrowTargets = IsMercenaryLightningArrow(nativeEffect)
+                            ? SkillStat(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0,
+                        LightningArrowRadius = IsMercenaryLightningArrow(nativeEffect)
+                            ? SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var nativeLightningRadius ? nativeLightningRadius : 18,
+                                SkillStat, spell: false) * effects.AreaScaleFactor : 0,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
@@ -1150,6 +1155,42 @@ public static partial class Game
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 
+    static void QueueMercenaryLightningArrow(ProjectileSession session, ProjectileDamage contact,
+        HostileProjectileOffense shot, ProjectileVector position)
+    {
+        var player = session.Player;
+        var area = player.Area;
+        var centre = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
+        uint primary = contact.Target.Id;
+        double radius = shot.LightningArrowRadius;
+        var attack = HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)) with
+        {
+            Projectile = null, AreaRadius = radius,
+        };
+        session.Enqueue(async () =>
+        {
+            if (!ReferenceEquals(player.Area, area)) return;
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+            HashSet<uint> targets = [];
+            await SendWorldBatch(player, [], _ =>
+            {
+                if (!ReferenceEquals(player.Area, area)) return null;
+                targets = EncounterCombatTargets(peers, area, shot.Monster, AreaTime(player))
+                    .Where(target => target.Id != primary).DistinctBy(target => target.Id)
+                    .Select(target => (target.Id, Distance: Dist(centre, target.Position)))
+                    .Where(target => target.Distance <= radius)
+                    .OrderBy(target => target.Distance).ThenBy(target => target.Id)
+                    .Take(shot.LightningArrowTargets).Select(target => target.Id).ToHashSet();
+                return null;
+            });
+            if (targets.Count == 0) return;
+            HashSet<uint> struck = [];
+            foreach (var peer in peers)
+                await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
+                    hitOnce: struck, targets: targets);
+        });
+    }
+
     static async Task ShareMercenaryKineticBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
         (int X, int Y) centre, double radius, double multiplier)
     {
@@ -1274,6 +1315,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    public int LightningArrowTargets { get; init; }
+    public double LightningArrowRadius { get; init; }
     internal static double CloseRangeFactor(int penaltyPct, double distance) =>
         1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
 

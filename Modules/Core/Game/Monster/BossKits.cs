@@ -1718,7 +1718,23 @@ public static class BossKits
                 Range = variety.AttackRange,
             };
         }
-        if (effect == AntalieVaalBurningArrow && catalog.Projectile("Metadata/Projectiles/VaalBurningArrow") is { } arrow)
+        if (IsMercenaryLightningArrow(effect)
+            && catalog.Projectile(effect == MercenaryVaalLightningArrow ? "Metadata/Projectiles/VaalLightningArrow"
+                : "Metadata/Projectiles/LightningArrow") is { } lightningArrow)
+        {
+            var encounterShot = new SkillCatalog.MonsterProjectileInfo(lightningArrow.Id, lightningArrow.Speed, false,
+                catalog.ProjectileContactCells(lightningArrow.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfArrows)) + Get(Stat.NumberOfAdditionalProjectiles),
+                SpreadRadians = Math.PI / 6,
+            };
+            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                Get(Stat.SkillPhysicalDamagePctToConvertToLightning)));
+            return attack with { Ranged = true, Damage = damage, Projectile = encounterShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
+        }
+        if (effect is AntalieVaalBurningArrow or MercenaryVaalBurningArrow
+            && catalog.Projectile("Metadata/Projectiles/VaalBurningArrow") is { } arrow)
         {
             var burningArrow = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
                 catalog.ProjectileContactCells(arrow.Id) ?? 1);

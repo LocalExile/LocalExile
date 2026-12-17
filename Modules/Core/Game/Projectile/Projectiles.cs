@@ -1155,7 +1155,15 @@ public static partial class Game
         {
             if (!Active) return ProjectileHitResult.Miss;
             // A monster's shot: the player is the target and the monster's damage pipeline commits the hit.
-            if (contact.Projectile.Use.Payload is HostileProjectileOffense hostile) return HostileHit(this, contact, hostile);
+            if (contact.Projectile.Use.Payload is HostileProjectileOffense hostile)
+            {
+                var primary = hostile.LightningArrowTargets > 0 && contact.Stage == "direct"
+                    ? Actor(contact.Target, contact.At)?.Position(contact.At) : null;
+                var hostileResult = HostileHit(this, contact, hostile);
+                if (hostileResult == ProjectileHitResult.Hit && primary is { } primaryPosition)
+                    QueueMercenaryLightningArrow(this, contact, hostile, primaryPosition);
+                return hostileResult;
+            }
             // A player minion's shot: a hostile monster is the target and the existing minion outcome pipeline owns it.
             if (contact.Projectile.Use.Payload is MinionProjectileOffense minion) return MinionProjectileHit(this, contact, minion);
             // A server object's shot (a trial's dart trap): its own rule commits the hit.
