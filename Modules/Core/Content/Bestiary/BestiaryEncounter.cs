@@ -806,15 +806,19 @@ public sealed partial class BestiaryEncounter
         string key = live.Run.Key + "/" + capture.Beast.Id;
         int duplication = MapModsOf(player)?.Get(Stat.MapDuplicateCapturedBeastsChancePct) ?? 0;
         var random = AreaRng(player);
-        var recipients = Clients(player).Where(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase)
-            || Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
+        var clients = Clients(player).ToArray();
+        var host = clients.FirstOrDefault(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase));
+        var party = host ?? player;
+        int shareChance = (int)Math.Round((PartyFactorsOf(party, cell).Quantity - 1.0) * 100);
+        var recipients = clients.Where(peer => ReferenceEquals(peer, host)
+            || party.PartyId != 0 && peer.PartyId == party.PartyId && Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
         var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)>();
         Saves.Atomically(() =>
         {
             foreach (var peer in recipients)
             {
                 bool own = CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase);
-                if (!own && random.Next(100) >= 50) continue;
+                if (!own && random.Next(100) >= shareChance) continue;
                 int copies = random.Next(100) < duplication ? 2 : 1;
                 var account = WorldOf(PlayerOf(peer)).AccountData;
                 var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies, out var evicted);
