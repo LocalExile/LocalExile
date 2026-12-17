@@ -378,6 +378,8 @@ public static class SolarisLunaris
                     await ArenaHazards.Hit(p, h.SourceId, h.Source, atk,
                         at => CampaignBossHelpers.Distance(at, h.Spot) <= h.Radius,
                         () => !stopped && Alive(h.Source));
+                if (h.Effect == LunarisCycloneEffect && !stopped && Alive(h.Source))
+                    await CastCycloneSpells(c, h.SourceId, h.Source, h.Gen, c.NextActionSequence());
             }
         }
         public async Task Step(Player c, double now)

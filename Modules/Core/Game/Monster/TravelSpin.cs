@@ -13,10 +13,14 @@ public static partial class Game
         var end = ArenaHazards.Landing(player, m, origin,
             (aim.X + (int)Math.Round(extra * direction.X), aim.Y + (int)Math.Round(extra * direction.Y)));
         m.Walk.Slide(end.X, end.Y, seconds, start);
+        var trail = CycloneTrailOf(player, id, m, a.Effect.Value, origin);
         for (double t = .2; t < seconds; t += .4)
         {
             if (!await WaitMonsterActionTime(player, id, m, action, start + t)) return;
+            if (trail is not null) await trail.Follow(m.Walk.Position(start + t));
             await MonsterAreaHit(player, id, m, a, action, m.Walk.Position(start + t), a.AreaRadius, sequence);
         }
+        if (trail is not null && await WaitMonsterActionTime(player, id, m, action, start + seconds))
+            await trail.Follow(m.Walk.Position(start + seconds));
     }
 }

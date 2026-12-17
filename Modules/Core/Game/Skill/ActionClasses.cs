@@ -189,6 +189,9 @@ public static class ActionClasses
         // Molten Shell: the Guard skill's shield is molten_shell_shield; the older threshold form (a Rogue Exile's
         // molten_shell_monster, fire_shield_damage_threshold) is fire_shield. Both grant the skill's armour stats.
         new("FireShield") { SelfBuff = (skills, effect) => skills.HasType(effect, "Guard") ? "molten_shell_shield" : "fire_shield" },
+        // A monster enrages itself. The client's table marks the skills as spells only, not as buffs.
+        new("Enrage") { SelfBuff = (_, _) => "enrage_buff" },
+        new("FireEnrage") { SelfBuff = (_, _) => "fire_enrage" },
         new("RalakeshBlessing") { SelfBuff = (_, _) => "ralakesh_buff" },
         new("CorpseErruption") { BaseRadius = 15 },
         new("StormCall") { BaseRadius = 20 },
