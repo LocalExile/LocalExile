@@ -3905,6 +3905,11 @@ public static partial class Game
                 if (!ContinueMonsterAction(ref player, next)) return false;
             }
             else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
+        if (a.Effect == MercenaryHolyHammers)
+        {
+            await ReleaseMercenaryHolyHammers(player, id, m, a, action, seq, beamOrigin, beamAim);
+            return false;
+        }
         }
         if (a.Effect == MercenaryConflagrationEffect)
         {
@@ -5216,14 +5221,20 @@ public static partial class Game
             allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId), now,
                 area: true, sequence: sequence);
         }
+        bool totemHit = false;
+        if (targets is not null)
+            foreach (var totem in player.Totems.All.ToArray())
+                if (Inside(totem.At, Closest(totem.At)) && TryContact(totem.Id))
+                    totemHit |= TotemTakeHitLocked(player, totem, id, m, HitAt(totem.At, totem.Id), now, 1, sequence);
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
             && TryContact(player.Id))
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
-        if (reave is not null && (allyHit || outcome is { Blocked: false }))
-            GainMonsterReaveStage(m, now, reaveStages, reaveCap);
+        bool hit = allyHit || outcome is { Blocked: false };
+        if (reave is not null && hit) GainMonsterReaveStage(m, now, reaveStages, reaveCap);
+        if (hit || totemHit) a.AreaHitConfirmed?.Invoke();
         return outcome;
     }
 

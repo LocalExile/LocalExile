@@ -246,6 +246,7 @@ public sealed class MonsterFirstBlow(int more)
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public Action? AreaHitConfirmed { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
