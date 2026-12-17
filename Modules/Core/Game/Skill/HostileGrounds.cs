@@ -238,6 +238,13 @@ public static partial class Game
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<ushort, object>> GroundHolders = new();
     static readonly RuleTable<InstanceState, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> EncounterGrounds = new();
 
+    sealed class HostileGroundResidue(GameArea area)
+    {
+        public readonly GameArea Area = area;
+        public readonly Dictionary<uint, (MonsterPlacedObjects.Ground Ground, double Until)> Contacts = [];
+    }
+    static readonly RuleTable<Player, HostileGroundResidue> GroundResidue = new();
+
     internal static void PlaceEncounterGround(Player player, uint objectId, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double until)
     {
@@ -443,6 +450,12 @@ public static partial class Game
                 }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !player.Immune && player.PendingTransfer is null && !InGracePeriod(player);
+            GroundResidue.TryGetValue(player, out var residue);
+            if (residue is not null && (!exposed || !ReferenceEquals(residue.Area, area)))
+            {
+                GroundResidue.Remove(player);
+                residue = null;
+            }
             var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
@@ -497,10 +510,28 @@ public static partial class Game
                     || iceBuff != 0 && ground.BuffRow == iceBuff
                     || lightningBuff != 0 && ground.BuffRow == lightningBuff
                     || desecrationBuff != 0 && ground.BuffRow == desecrationBuff) continue;
+                if (ground.LingerSeconds > 0)
+                {
+                    if (residue is null) GroundResidue.Add(player, residue = new(area));
+                    residue.Contacts[ground.Id] = (ground, now + ground.LingerSeconds);
+                }
+                Consider(ground);
+            }
+            if (residue is not null)
+            {
+                foreach (var (id, (ground, until)) in residue.Contacts)
+                    if (now < until && ground.CombatParticipants?.Contains(CharacterName(player)) != false)
+                        Consider(ground);
+                    else residue.Contacts.Remove(id);
+                if (residue.Contacts.Count == 0) GroundResidue.Remove(player);
+            }
+
+            void Consider(MonsterPlacedObjects.Ground ground)
+            {
                 if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
                 {
                     long strength = Strength(ground), strongest = Strength(best);
-                    if (strength < strongest || strength == strongest && ground.Id > best.Id) continue;
+                    if (strength < strongest || strength == strongest && ground.Id > best.Id) return;
                 }
                 standing[ground.BuffRow] = ground;
             }

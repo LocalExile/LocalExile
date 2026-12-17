@@ -170,6 +170,8 @@ public sealed class MonsterPlacedObjects
         double Radius, double Until, bool Drawn, bool UsesEffectObject = false)
     {
         public IReadOnlySet<string>? CombatParticipants { get; init; }
+        public double LingerSeconds { get; init; }
+        public GroundMotion? Motion { get; init; }
     }
 }
 
@@ -206,7 +208,10 @@ public sealed record MonsterSkillUse(MonsterSkillShape Shape, ushort BuffRow, do
 /// long. <paramref name="ClientDrawn"/>: the skill's own action draws it (a Fire Trap's burning ground, on the trap), so the
 /// server sends no object of its own and keeps the drawing object while it lasts.</summary>
 public sealed record MonsterGroundSpec(string Type, int ArtVariation, IReadOnlyDictionary<uint, int> Stats, double Radius,
-    double Seconds, bool ClientDrawn = false);
+    double Seconds, bool ClientDrawn = false)
+{
+    public double LingerSeconds { get; init; }
+}
 
 /// <summary>A debuff a monster skill puts on the player it hits (Game.PlayerDebuffs): a BuffDefinitions row, the stats it
 /// gives the player and how long it lasts.</summary>
