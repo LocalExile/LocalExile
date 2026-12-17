@@ -37,6 +37,8 @@ public static class MapInfluence
     static IReadOnlyDictionary<string, HashSet<int>> AreaBosses = FrozenDictionary<string, HashSet<int>>.Empty;
     static IReadOnlyDictionary<int, int> PackInfluences = FrozenDictionary<int, int>.Empty;
     static IReadOnlyDictionary<int, MonsterModEffects> DropEffects = FrozenDictionary<int, MonsterModEffects>.Empty;
+    static ItemMod? OriginatorPackMod;
+    static MonsterModEffects OriginatorPackEffects = MonsterModEffects.None;
     public static IReadOnlyList<MonsterCatalog.Variety> Companions { get; private set; } = [];
 
     public static void LoadGameData()
@@ -57,6 +59,11 @@ public static class MapInfluence
             .DistinctBy(p => p.Row).ToFrozenDictionary(p => p.Row, p => p.Influence);
         DropEffects = new[] { (1, "MonsterDroppedItemsInfluenceShaper"), (2, "MonsterDroppedItemsInfluenceElder") }
             .ToFrozenDictionary(p => p.Item1, p => new MonsterModEffects(Program.Items.Mods.All.Single(m => m.Id == p.Item2).Stats.ToDictionary(s => s.Id, s => s.Min)));
+        if (Program.Items.Mods.ById("MonsterZanaInfluenced") is { } originator)
+        {
+            OriginatorPackMod = new(ModSection.Implicit, originator.Hash, originator.Stats.Select(s => s.Min).ToArray());
+            OriginatorPackEffects = new(originator.Stats.ToDictionary(s => s.Id, s => s.Min));
+        }
         Loot = ClientTables.Table("MonsterVarieties").Select(r =>
         {
             var stats = new Dictionary<uint, int>();
@@ -142,6 +149,17 @@ public static class MapInfluence
         string flag = influence == 1 ? Shaper : Elder;
         uint count = influence == 1 ? Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters : Stat.MapElderInfluenceAdditionalPacksOfElderMonsters;
         return map.ContentFlags.Contains(flag) || map.Get(count) > 0 ? mods with { Effects = mods.Effects.Plus(DropEffects[influence]) } : mods;
+    }
+
+    public static MonsterModSet OriginatorMonsterMods(Player player, MonsterModSet mods, MapMods? map, int packId)
+    {
+        if (OriginatorPackMod is not { } marker || map is null || packId <= 0
+            || map.Get(Stat.MapZanaInfluence) <= 0 || map.Get(Stat.DropZanaInfluencePetalsOnDeath) <= 0
+            || Game.MapRunOf(player) is not { Atlas: true, Area.UsesAtlas: true }
+            || mods.Effects[Stat.DropZanaInfluencePetalsOnDeath] > 0) return mods;
+        // shortcut: one pack in five until an original map establishes the encounter density.
+        if ((player.Seed + (ulong)packId) % 5 != 0) return mods;
+        return mods with { Mods = [.. mods.Mods, marker], Effects = mods.Effects.Plus(OriginatorPackEffects) };
     }
 
     public static void Drops(DropRoll roll)

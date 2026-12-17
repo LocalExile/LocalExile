@@ -1525,6 +1525,8 @@ public static partial class Game
         int? wisps = extraMods?.SpawnAreaStats?.TryGetValue(MapWisps.CountStat, out int count) == true ? count : null;
         mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
         mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
+        if (freshMods && revivedFrom is null)
+            mods = MapInfluence.OriginatorMonsterMods(player, mods, MapModsOf(player), packId);
         if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);
         // Kept bodies already contain both the encounter and the map rolls. For a new body (or an in-place activation

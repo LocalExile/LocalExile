@@ -393,6 +393,7 @@ public static partial class MemoryTears
         GameEvents.AreaQuestFlags.Add(owner, TransientAreaFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
+        MemoryPetals.Register(owner);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player, kill.Monster));
         GameEvents.Kill.Add(owner, kill =>
