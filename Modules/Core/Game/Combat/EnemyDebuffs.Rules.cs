@@ -151,6 +151,7 @@ public static partial class Game
         MaddeningPresenceOf.Remove(player);
         KeepChillingAreaLightning(player, 0);
         ForgetAscendancyBuffs(player);
+        ForgetDrowningDomain(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values) Forget(m);

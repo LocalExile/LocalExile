@@ -34,23 +34,38 @@ public static partial class Game
     // The Domain follows the player while they are alive and have the passive. Run with the player's other enemy auras.
     static void SyncDrowningDomain(Player player, bool active, (int X, int Y) here)
     {
-        bool had = DrowningDomains.TryGetValue(player, out var area) && ReferenceEquals(area, player.Area);
-        if (!active && !had) return;
+        bool mapped = DrowningDomains.TryGetValue(player, out var mappedArea);
+        bool had = mapped && ReferenceEquals(mappedArea, player.Area);
+        if (!active && !mapped) return;
         if (active) anyBrineRot = true;
         SyncZones(player, player.Id, ZoneKind.DrowningDomain, active ? [(BrineRotZone, BrineRotRadius, here)] : [],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => DrowningDomainChanged(player, id.Value)));
-        if (active == had) return;
-        DrowningDomains.Remove(player);
-        if (active) DrowningDomains.Add(player, player.Area);
-        if (BrineRotAuraRow is not (> 0 and var row)) return;
-        if (active) player.Area.Buffs.Set(player.Id, new(row, player.Id, AuraSource: true, DisplayState: 0) { AuraRadius = BrineRotRadius, AuraFilter = 0x00004004u });
-        else player.Area.Buffs.Clear(player.Id, row, player.Id, auraSource: true);
+        if (active && had) return;
+        if (mapped)
+        {
+            DrowningDomains.Remove(player);
+            if (mappedArea is not null && BrineRotAuraRow is > 0 and var oldRow)
+                mappedArea.Buffs.Clear(player.Id, oldRow, player.Id, auraSource: true);
+        }
+        if (!active) return;
+        DrowningDomains.Add(player, player.Area);
+        if (BrineRotAuraRow is > 0 and var row)
+            player.Area.Buffs.Set(player.Id, new(row, player.Id, AuraSource: true, DisplayState: 0) { AuraRadius = BrineRotRadius, AuraFilter = 0x00004004u });
     }
 
     // A monster came in, left, died or changed sides.
     static void DrowningDomainChanged(Player player, uint id)
     {
-        if (player.Area.Monsters.GetValueOrDefault(id) is not { } m) return;
+        if (player.Area.Monsters.GetValueOrDefault(id) is not { } m)
+        {
+            // The zone's Left callback can run after the monster has left the area's roster (death cleanup, despawn, a
+            // form change). Its store is dead with it: drop it and its buff, without a loss of life.
+            if (!anyBrineRot) return;
+            foreach (var (monster, orphan) in BrineRotStores.ToArray())
+                if (monster.ObjectId == id && ReferenceEquals(orphan.Area, player.Area))
+                    EndBrineRotLocked(monster, orphan);
+            return;
+        }
         if (InZone(player, player.Id, ZoneKind.DrowningDomain, BrineRotZone, id))
         {
             if (!BrineRotStores.TryGetValue(m, out var entered))
@@ -88,11 +103,13 @@ public static partial class Game
         uint before = m.Life;
         (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, amount);
         if (m.Life == before) return;
+        if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: true);
         if (BrineRotLossArt.Value is { Length: > 0 } art)
             QueueUtilityEffect(player, m.Walk.Position(now), art, ArtMs(art) / 1000d, "Brine Rot");
         var session = ProjectilesFor(player);
         if (m.Life == 0)
         {
+            RecordDegenLoot(player.Area, m, now);
             m.Aggro = false;
             m.Dead = true;
             m.LastHitBy = player;
@@ -102,7 +119,7 @@ public static partial class Game
             session.Enqueue(() => DotKilled(player, id, m));
         }
         var order = HitOrder(player, player.Id);
-        session.World(id, InstanceProtocol.LifeUpdate(id, m.Life, orderKey: order.Key, checkpoint: order.Life),
+        session.World(id, InstanceProtocol.LifeUpdate(id, m.Life, u2c: DotDeathKind(m, m.Life), orderKey: order.Key, checkpoint: order.Life),
             $"Brine Rot took {before - m.Life} life of monster 0x{id:x}");
         if (stageStarts) CommitBossStage(player, id, m, now);
         if (m.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, m));
@@ -115,16 +132,26 @@ public static partial class Game
             EndBrineRotLocked(m, store);
     }
 
+    static void ForgetDrowningDomain(Player player)
+    {
+        if (!DrowningDomains.TryGetValue(player, out var area)) return;
+        DrowningDomains.Remove(player);
+        if (BrineRotAuraRow is > 0 and var row) area.Buffs.Clear(player.Id, row, player.Id, auraSource: true);
+    }
+
     public static IDisposable CleanupBrineRot() => new BrineRotUnload();
 
     sealed class BrineRotUnload : IDisposable
     {
         public void Dispose()
         {
-            foreach (var (monster, store) in BrineRotStores)
+            foreach (var (monster, store) in BrineRotStores.ToArray())
                 Off(store.Area, () => EndBrineRotLocked(monster, store));
-            foreach (var (player, area) in DrowningDomains)
+            foreach (var (player, area) in DrowningDomains.ToArray())
+            {
+                DrowningDomains.Remove(player);
                 Off(area, () => { if (BrineRotAuraRow is > 0 and var row) area.Buffs.Clear(player.Id, row, player.Id, auraSource: true); });
+            }
         }
 
         static void Off(GameArea area, Action end)
