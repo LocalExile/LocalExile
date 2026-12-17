@@ -1650,8 +1650,9 @@ public static partial class Game
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
-        bool markedByMinion = TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, g.Id, effects.Stats, a.Stats);
-        blocked = !a.Attack.Secondary && !markedByMinion && MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now,
+        bool cannotBlockOrSuppress = a.Attack.CannotBeBlockedDodgedOrSuppressed
+            || TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, g.Id, effects.Stats, a.Stats);
+        blocked = !a.Attack.Secondary && !cannotBlockOrSuppress && MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now,
             supported.Stats, effects.Stats, projectile, g.Id, attackHit ? g.Weapon : null);
         if (effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(g.Monster)) return true;
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a, now);
@@ -1792,7 +1793,7 @@ public static partial class Game
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMinionDamage(g, a, profile, supported.Stats, currentPlayer,
-            target, now, rolled, critical, markedByMinion, against, projectileTaken, random);
+            target, now, rolled, critical, cannotBlockOrSuppress, against, projectileTaken, random);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -2098,7 +2099,7 @@ public static partial class Game
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMinionDamage(
         GolemState.Golem g, GolemState.Ability a, MinionHitProfile? profile, IReadOnlyDictionary<uint, int> summon,
         IReadOnlyDictionary<uint, int> currentPlayer, SpawnedMonster target, double now, DamagePacket rolled,
-        bool critical, bool markedByMinion, TargetStateEffects against, int projectileTaken, Random random)
+        bool critical, bool cannotBlockOrSuppress, TargetStateEffects against, int projectileTaken, Random random)
     {
         var effects = g.Monster.Mods.Effects;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
@@ -2133,7 +2134,7 @@ public static partial class Game
         return ResolveMonsterHit(target, rolled, critical, attackHit, now, resistanceMods,
             penetration, invert, random, additionalTakenPct: projectileTaken, additionalElementalTakenPct: witheredElemental,
             spell: a.Attack.Spell, overwhelmPhysicalReduction: overwhelm,
-            cannotSuppress: markedByMinion || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+            cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
                 || GolemStat(a.Stats, Stat.YourSpellsCannotBeSuppressed) != 0);
     }
 

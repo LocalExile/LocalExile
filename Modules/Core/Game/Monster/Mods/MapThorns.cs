@@ -90,6 +90,68 @@ public static partial class Game
         TotemsDiedLocked(player, now, ownerStats);
     }
 
+    static bool AllyReflectImmune(MonsterModEffects effects, bool physical, bool critical) =>
+        effects[Stat.ImmuneToReflectedDamage] != 0 || effects[Stat.DamageCannotBeReflected] != 0
+        || effects[Stat.VirtualDamageCannotBeReflected] != 0
+        || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
+        || effects[physical ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0
+        || effects[physical ? Stat.VirtualCannotTakeReflectedPhysicalDamage : Stat.VirtualCannotTakeReflectedElementalDamage] != 0
+        || !physical && effects[Stat.ElementalDamageCannotBeReflected] != 0;
+
+    static long SharedReflectPrevention(IReadOnlyDictionary<uint, int> stats, bool physical) =>
+        (long)stats.GetValueOrDefault(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+        + stats.GetValueOrDefault(physical ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+            : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
+        - stats.GetValueOrDefault(physical ? Stat.MinusPctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+            : Stat.MinusPctOfYourAndYourMinionsElementalDamageCannotBeReflected);
+
+    static double AllyReflectableFactor(MonsterModEffects effects, bool physical, long extraPrevention = 0)
+    {
+        long prevented = extraPrevention + SharedReflectPrevention(effects.Stats, physical)
+            + effects[Stat.PctOfYourDamageCannotBeReflected] - effects[Stat.MinusPctOfYourDamageCannotBeReflected]
+            + effects[physical ? Stat.PctOfYourPhysicalDamageCannotBeReflected : Stat.PctOfYourElementalDamageCannotBeReflected]
+            + effects[physical ? Stat.VirtualPctOfYourPhysicalDamageCannotBeReflected : Stat.VirtualPctOfYourElementalDamageCannotBeReflected];
+        return 1 - Math.Clamp(prevented, 0, 100) / 100d;
+    }
+
+    // Reflection is a hit. Add its increased damage taken to the other increases before applying final factors.
+    static double AllyThornsDamage(SpawnedMonster body, DamageType type, double mitigated, bool fullShield,
+        double now, GolemState.Golem? minion = null)
+    {
+        var effects = body.Effects;
+        bool physical = type == DamageType.Physical;
+        double increased = (double)effects[Stat.ReflectDamageTakenPlusPct]
+            + effects[physical ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]
+            + effects[Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct]
+            + effects[physical ? Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct
+                : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct]
+            + effects[Stat.DamageTakenPlusPctFromHits] + effects[PlayerDamageTaken.TypedIncreased(type)]
+            + body.Ailments.ChillDamageTakenPct(now) + body.Ailments.FrozenDamageTakenPct(now)
+            + AllyHitDebuffIncrease(body, type, now);
+        if (effects[Stat.UnaffectedByShock] == 0 && !(minion is not null
+            && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now)))
+            increased += body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (MonsterOnFullLife(body)) increased += effects[Stat.DamageTakenPlusPctOnFullLife];
+        if (MonsterOnLowLife(body)) increased += effects[Stat.DamageTakenPlusPctOnLowLife];
+        if (fullShield) increased += effects[Stat.DamageTakenPlusPctWhileEsFull];
+        if (!physical)
+        {
+            increased += (double)effects[Stat.ElementalDamageTakenPlusPct] + effects[Stat.BaseElementalDamageTakenWhenHitPlusPct];
+            if (!body.Walk.Moving(now)) increased += effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        }
+        if (minion is not null)
+        {
+            int Owner(uint key) => GolemStat(minion.Player, key);
+            increased += (double)Owner(Stat.MinionsReflectedDamageTakenPlusPct)
+                + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
+                + Owner(physical ? Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct
+                    : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct)
+                + HitDebuffTaken(body, false, now);
+        }
+        return Math.Max(0, mitigated + effects[PlayerDamageTaken.TypedFlat(type)])
+            * effects.DamageTaken(false, increased) * AllyFinalHitFactor(body, type, now);
+    }
+
     static void CompanionMapThornsOnHitLocked(Player player, ActiveCompanion companion, uint enemy,
         SpawnedMonster monster, DamagePacket hit, bool critical, double now)
     {
@@ -111,12 +173,14 @@ public static partial class Game
             var body = companion.Monster;
             var effects = body.Effects;
             bool phys = type == DamageType.Physical;
-            if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0 || effects[Stat.ImmuneToReflectedDamage] != 0
-                || effects[Stat.DamageCannotBeReflected] != 0 || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
-                || effects[phys ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0) return;
+            if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0
+                || AllyReflectImmune(effects, phys, critical)) return;
             int reacted;
-            int armour = (int)Math.Clamp(Math.Round(CompanionArmourAt(companion, now)), 0, int.MaxValue);
-            int share = PlayerHitMitigation.ArmourPercent(type, key => effects[key], false);
+            bool recentBlock = MinionBlockRecent(companion.AttackBlockedAt, now) || MinionBlockRecent(companion.SpellBlockedAt, now);
+            int share = phys ? PlayerHitMitigation.ArmourPercent(type, key => effects[key], false)
+                : MinionArmourShare(effects, type, recentBlock);
+            int armour = share == 0 ? 0 : (int)Math.Clamp(Math.Round(CompanionHitArmour(companion,
+                CompanionArmourAt(companion, now), false, now, player.IncomingHitRandom)), 0, int.MaxValue);
             if (phys)
             {
                 int physReduction = effects[Stat.NoPhysicalDamageReduction] != 0 ? 0
@@ -136,9 +200,9 @@ public static partial class Game
                 reacted = PlayerHitMitigation.AfterResistance(type, reacted, 0, CompanionElementalReduction(body, now),
                     armour, share, effects[Stat.KeystoneSacredBastion] != 0, overwhelm: 0);
             }
-            int taken = ActorScale.Saturate((long)effects[Stat.ReflectDamageTakenPlusPct]
-                + effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]);
-            int damage = (int)Math.Clamp(Math.Round(reacted * DamageFactor(taken)), 0, int.MaxValue);
+            double taken = AllyThornsDamage(body, type, reacted, companion.EnergyShieldFull?.Invoke() == true, now);
+            int damage = (int)Math.Clamp(Math.Round(taken * AllyReflectableFactor(effects, phys)
+                * CompanionFortificationHitFactorLocked(player, body, now)), 0, int.MaxValue);
             if (damage == 0 || companion.ApplyDamageLocked is not { } apply) return;
             receivedAt = now;
             apply(player, companion.Ward.Damage(damage, now, key => effects[key]), now);
@@ -167,43 +231,40 @@ public static partial class Game
             var effects = body.Effects;
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
+            bool phys = type == DamageType.Physical;
             if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
                 || effects.IsImmuneTo(type)
-                || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
+                || AllyReflectImmune(effects, phys, critical) || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
-                || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
+                || critical && Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0
                 || DamageTypes.IsElemental(type) && (GolemElementalImmune(minion) || Skill(Stat.ElementalDamageCannotBeReflected) != 0))
                 return;
-            bool phys = type == DamageType.Physical;
-            int typedReflect = effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]
-                + Owner(phys ? Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct
-                    : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct);
-            double taken = Math.Max(0, 1 + (typedReflect + (double)effects[Stat.ReflectDamageTakenPlusPct]
-                + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
-            double prevented = (double)Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
-                + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
-                    : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
+            double reflectable = AllyReflectableFactor(effects, phys, SharedReflectPrevention(minion.Player, phys)
                 - Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
-                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected);
-            double reflectable = Math.Max(0, 1 - prevented / 100d);
-            double mitigated = basis;
-            if (phys)
-            {
-                double armour = GolemArmour(minion, now);
-                mitigated *= 1 - Math.Clamp(armour / (armour + 5 * basis)
-                    + (effects.PhysicalReduction - CrushReduction(body, now)) / 100d, 0, .9);
-            }
-            else
+                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected));
+            bool recentBlock = MinionBlockRecent(minion.BlockedAt, now);
+            int share = phys ? PlayerHitMitigation.ArmourPercent(type, key => effects[key], false)
+                : MinionArmourShare(effects, type, recentBlock);
+            int postResistance = basis;
+            if (!phys)
             {
                 var resistance = MonsterHitResistance(body, type, default, now);
-                mitigated = DamageModel.Mitigate(DamagePacket.Of(type, basis, basis), _ => resistance)[type].Min
-                    * GolemElementalReductionFactor(effects);
+                postResistance = (int)Math.Clamp(Math.Round(DamageModel.Mitigate(
+                    DamagePacket.Of(type, basis, basis), _ => resistance)[type].Min), 0, int.MaxValue);
             }
-            int damage = (int)Math.Min(int.MaxValue, Math.Round(mitigated * reflectable * taken
-                * effects.DamageTaken(false, body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now)
-                    + body.Ailments.ChillDamageTakenPct(now)
-                    + body.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(body, false, now))
-                * MinionFortificationHitFactor(player, minion, now) * GolemMeatShieldDamageFactor(minion)
+            int armour = share == 0 ? 0 : (int)Math.Min(int.MaxValue, GolemHitArmour(minion, now, minion.Shield,
+                false, false, true, recentBlock, MinionBlockRecent(minion.SuppressedAt, now), player.IncomingHitRandom));
+            int physicalReduction = !phys || effects[Stat.NoPhysicalDamageReduction] != 0 ? 0
+                : effects.PhysicalReduction - CrushReduction(body, now) + (body.Walk.Moving(now)
+                    ? effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving]
+                    : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving]);
+            int mitigated = PlayerHitMitigation.AfterResistance(type, postResistance, physicalReduction,
+                phys ? 0 : CompanionElementalReduction(body, now), armour, share, effects[Stat.KeystoneSacredBastion] != 0, overwhelm: 0);
+            double taken = AllyThornsDamage(body, type, mitigated, minion.MaximumShield > 0 && minion.ShieldPool.Full, now, minion);
+            int damage = (int)Math.Min(int.MaxValue, Math.Round(taken * reflectable
+                * MinionFortificationHitFactor(player, minion, now)
+                * GolemMeatShieldDamageFactor(minion) * MinionSoulEaterDamageTaken(minion, now)
+                * DamageFactor(GolemStat(minion.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal))
                 * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)));
             if (damage <= 0) return;
             receivedAt = now;
