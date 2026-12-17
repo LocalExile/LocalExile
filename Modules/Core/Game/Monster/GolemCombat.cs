@@ -285,6 +285,7 @@ public static partial class Game
         {
             if (!m.Ailments.Idle) PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
             TickGuardianBootScorchLocked(player, g, now);
+            LeaveGuardianBootGroundLocked(player, g, now);
         }
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);

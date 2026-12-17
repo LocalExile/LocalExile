@@ -1260,7 +1260,11 @@ public static partial class Game
                 if (m.Curses.All.Count > 0)
                 {
                     var effects = m.Effects;
-                    int Get(uint key) => effects[key];
+                    bool unaffectedTc = effects[Stat.UnaffectedByTemporalChains] != 0
+                        || effects[Stat.VirtualUnaffectedByTemporalChains] != 0;
+                    int tcExpiry = unaffectedTc ? m.Curses[Stat.BuffTimePassedPlusPctOtherThanTemporalChains] : 0;
+                    int Get(uint key) => effects[key]
+                        - (key == Stat.BuffTimePassedPlusPctOtherThanTemporalChains ? tcExpiry : 0);
                     m.Curses.Retime(now, RecipientEffectTime.Rate(5, Get), RecipientEffectTime.Rate(5, Get, temporalChains: true));
                 }
                 MonsterCurses.Curse? Visible(uint caster, string effect) =>
@@ -1289,7 +1293,9 @@ public static partial class Game
         PresentMaledictionLocked(player, id, m, now);
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         if (anyActiveCurse) anyActiveCurse = m.Curses.HasActive(now);
-        double slow = !anyActiveCurse ? 0
+        bool unaffectedByTemporalChains = m.Effects[Stat.UnaffectedByTemporalChains] != 0
+            || m.Effects[Stat.VirtualUnaffectedByTemporalChains] != 0;
+        double slow = !anyActiveCurse || unaffectedByTemporalChains ? 0
             : m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 ? m.Curses[Stat.TemporalChainsActionSpeedPlusPctVsRareOrUniqueFinal] : m.Curses[Stat.TemporalChainsActionSpeedPlusPctFinal];
         if (!ExternalTemporalChains(player, "TemporalChains"))
@@ -1303,7 +1309,11 @@ public static partial class Game
             else
             {
                 var effects = m.Effects;
-                rate = RecipientEffectTime.Rate(2, n => effects[n] + (n == Stat.BuffTimePassedPlusPct ? shapersPresence : 0));
+                int curseExpiry = unaffectedByTemporalChains && anyActiveCurse
+                    ? m.Curses[Stat.BuffTimePassedPlusPctOtherThanTemporalChains] : 0;
+                rate = RecipientEffectTime.Rate(2, n => effects[n]
+                    + (n == Stat.BuffTimePassedPlusPct ? shapersPresence
+                        : n == Stat.BuffTimePassedPlusPctOtherThanTemporalChains ? -curseExpiry : 0));
             }
             if (rate != oldRate)
             {

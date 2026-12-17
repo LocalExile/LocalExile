@@ -610,9 +610,11 @@ public sealed class MonsterModEffects
     {
         int alwaysCrit = this[Stat.AlwaysCrit];
         int incPct = this[Stat.CriticalStrikeChancePlusPct];
-        int code = alwaysCrit > 0 ? 10_000
-            : basePermyriad <= 0 ? 0
-            : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100, 0, 10_000);
+        int uniqueFinal = this[Stat.UniqueCriticalStrikeChancePlusPctFinal];
+        long scaled = basePermyriad <= 0 ? 0 : basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100;
+        if (uniqueFinal != 0 && scaled > 0)
+            scaled = scaled * Math.Max(0L, 100L + uniqueFinal) / 100;
+        int code = alwaysCrit > 0 ? 10_000 : (int)Math.Clamp(scaled, 0, 10_000);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_critical_chance_permyriad", code, s_monsterCriticalChancePermyriadInputs,
                 [basePermyriad, incPct, increasedAgainstTarget, alwaysCrit > 0 ? 1 : 0]), 0, 10_000);

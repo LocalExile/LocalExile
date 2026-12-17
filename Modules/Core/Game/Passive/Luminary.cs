@@ -867,7 +867,8 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
-        int fireConversion = source.Ignites.ActivePhysicalConversion(now);
+        int fireConversion = ActorScale.Saturate((long)source.Ignites.ActivePhysicalConversion(now)
+            + NearbyEnemyPhysToFireAuraLocked(player, source.Walk.Position(now), now));
         int coldConversion = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
         int lightningConversion = source.Ailments.ShockPhysicalConversion(now);
         if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
