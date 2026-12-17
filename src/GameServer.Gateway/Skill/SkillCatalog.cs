@@ -84,15 +84,19 @@ public sealed class SkillCatalog
     // require resolution; explicit row-based calls retain their exact identity (including monster effects).
     private readonly Dictionary<int, int> _modeEffects;
 
+    static int? GemLink(ClientRow row, string column, int count) =>
+        row.Get(column) is long link and >= 0 && link < count ? (int)link : null;
+
     Dictionary<int, int> LoadModeEffects()
     {
         var result = new Dictionary<int, int>();
         if (!hardMode || !ClientTables.Has("GemEffects")) return result;
         var doc = ClientTables.Table("GemEffects");
+        int effectCount = ClientTables.TableOrNull("GrantedEffects")?.Count ?? 0;
         foreach (var r in doc)
             foreach (string name in new[] { "GrantedEffect", "GrantedEffect2" })
-                if (r.IntOrNull(name) is int regular && r.IntOrNull(name + "Hardmode") is int alternate
-                    && regular >= 0 && alternate >= 0)
+                if (GemLink(r, name, effectCount) is int regular
+                    && GemLink(r, name + "Hardmode", effectCount) is int alternate)
                     result.TryAdd(regular, alternate);
         return result;
     }
@@ -1098,15 +1102,18 @@ public sealed class SkillCatalog
 
     /// <summary>Common range of the effect's named variants, including lite art (Firestorm: 41 rather than 42).
     /// Rows driven by other stats or without variant names supply no bound.</summary>
-    public int? ArtVariantCount(int effectRow)
+    public int? ArtVariantCount(int effectRow) => ArtVariantLimit(effectRow) is > 0 and var count ? count : null;
+
+    // Zero means a matching range failed to decode. Null means no named range applies.
+    internal int? ArtVariantLimit(int effectRow)
     {
         int? count = null;
         void Include(List<int> matches)
         {
             foreach (int row in matches)
             {
-                int length = _skillArt.VariantCounts[row];
-                if (length > 0 && (count is null || length < count)) count = length;
+                if (_skillArt.VariantCounts[row] is int length && (count is null || length < count))
+                    count = length;
             }
         }
         if (_skillArt.ByEffect.TryGetValue(effectRow, out var rows))
@@ -1119,7 +1126,7 @@ public sealed class SkillCatalog
 
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
         Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory,
-        List<int> VariantCounts);
+        List<int?> VariantCounts);
 
     private readonly SkillArt _skillArt;
 
@@ -1171,26 +1178,46 @@ public sealed class SkillCatalog
             }
         }
         var effects = ClientTables.Table("GemEffects");
+        int effectCount = ClientTables.TableOrNull("GrantedEffects")?.Count ?? 0;
+        int itemCount = ClientTables.TableOrNull("BaseItemTypes")?.Count ?? int.MaxValue;
         string[] columns = ["GrantedEffect", "GrantedEffect2", "GrantedEffectHardmode", "GrantedEffect2Hardmode"];
         foreach (var gem in ClientTables.Table("SkillGems"))
         {
-            if (gem.IntOrNull("BaseItemTypesKey") is not int item || !byBase.TryGetValue(item, out var art)) continue;
+            if (GemLink(gem, "BaseItemTypesKey", itemCount) is not int item || !byBase.TryGetValue(item, out var art)) continue;
             foreach (int variant in ReadSkillArtLinks(gem, "GemVariants"))
             {
                 if (variant >= effects.Count) continue;
                 foreach (string column in columns)
-                    if (effects[variant].IntOrNull(column) is int effect && effect >= 0)
+                    if (GemLink(effects[variant], column, effectCount) is int effect)
                         foreach (int value in art) result.Add((effect, value));
             }
         }
         return result;
     }
 
+    static int? ReadVariantCount(ClientRow row)
+    {
+        try
+        {
+            if (row.Get("Stat") is { } value)
+            {
+                if (value is not long stat || stat is < 0 or > int.MaxValue) return 0;
+                if (stat != Stat.SkillArtVariation - 1L) return null;
+            }
+            return row.Texts("Variants").Length is > 0 and var length ? length : null;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or JsonException or InvalidOperationException or OverflowException)
+        {
+            Console.WriteLine($"[gateway] SkillArtVariations row {row.Index}, Stat/Variants: {ex.Message}; ignoring this field");
+            return 0;
+        }
+    }
+
     SkillArt LoadSkillArt()
     {
         Dictionary<int, List<int>> byEffect = [], byActive = [];
         List<IReadOnlyList<int>> projectileArt = [];
-        List<int> variantCounts = [];
+        List<int?> variantCounts = [];
         Dictionary<int, string> artIds = [];
         Dictionary<(string, int), List<(string, int, int)>> directory = [];
         if (!ClientTables.Has("SkillArtVariations"))
@@ -1199,22 +1226,11 @@ public sealed class SkillCatalog
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations"))
         {
-            T ReadArtField<T>(string field, Func<T> read, T fallback)
-            {
-                try { return read(); }
-                catch (Exception ex) when (ex is InvalidCastException or JsonException or InvalidOperationException or OverflowException)
-                {
-                    Console.WriteLine($"[gateway] SkillArtVariations row {r.Index}, {field}: {ex.Message}; ignoring this field");
-                    return fallback;
-                }
-            }
             int[] effects = ReadSkillArtLinks(r, "GrantedEffect");
             int[] activeSkills = ReadSkillArtLinks(r, "ActiveSkill");
             int[] slots = hasProjectiles ? ReadSkillArtLinks(r, "ProjectileArt") : [];
-            int variantCount = ReadArtField("Stat/Variants",
-                () => r.LongOrNull("Stat") is not long statRow || statRow == Stat.SkillArtVariation - 1L ? r.Texts("Variants").Length : 0, 0);
             projectileArt.Add(slots);
-            variantCounts.Add(variantCount);
+            variantCounts.Add(ReadVariantCount(r));
             foreach (int e in effects.Distinct()) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
             foreach (int a in activeSkills.Distinct()) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
             index++;

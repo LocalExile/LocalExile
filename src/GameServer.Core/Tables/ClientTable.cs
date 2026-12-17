@@ -143,7 +143,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
         using (stmt)
         {
             var columns = new List<Column>();
-            var ordinals = new List<(int Index, bool ArtStat, bool InvalidDeclaration)>();
+            var ordinals = new List<(int Index, bool ArtStat, bool InvalidDeclaration, bool OptionalKey)>();
             var lists = new List<ListBuilder?>();
             int fields = raw.sqlite3_column_count(stmt);
             for (int i = 0; i < fields; i++)
@@ -158,15 +158,18 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     "BOOLEAN" => Kind.Boolean,
                     _ => Kind.List,
                 };
-                if (name == "GrantedEffects" && column == "__col23" && kind != Kind.Integer) continue;
+                bool optionalKey = (name, column) is ("GrantedEffects", "__col23")
+                    or ("SkillGems", "BaseItemTypesKey")
+                    or ("GemEffects", "GrantedEffect" or "GrantedEffect2" or "GrantedEffectHardmode" or "GrantedEffect2Hardmode");
+                if (optionalKey && kind != Kind.Integer) continue;
                 bool artStat = (name, column) is ("SkillArtVariations", "Stat")
                     or ("MiscAnimatedArtVariations" or "ProjectilesArtVariations", "Variant");
                 bool invalidDeclaration = artStat && kind != Kind.Integer;
                 if (artStat) kind = Kind.Integer;
                 columns.Add(new Column(column, kind, count));
-                ordinals.Add((i, artStat, invalidDeclaration));
+                ordinals.Add((i, artStat, invalidDeclaration, optionalKey));
                 bool deferInvalidJson = ValidateArtList(name, column);
-                lists.Add(kind == Kind.List ? new ListBuilder(count, deferInvalidJson, column == "Variants") : null);
+                lists.Add(kind == Kind.List ? new ListBuilder(count, deferInvalidJson, column == "Variants", column == "__col7") : null);
             }
             int row = 0;
             while (row < count && (rc = raw.sqlite3_step(stmt)) == raw.SQLITE_ROW)
@@ -174,7 +177,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 for (int k = 0; k < columns.Count; k++)
                 {
                     var column = columns[k];
-                    var (i, artStat, invalidDeclaration) = ordinals[k];
+                    var (i, artStat, invalidDeclaration, optionalKey) = ordinals[k];
                     int storage = raw.sqlite3_column_type(stmt, i);
                     if (artStat && storage != raw.SQLITE_NULL && (invalidDeclaration || storage != raw.SQLITE_INTEGER))
                     {
@@ -184,7 +187,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     }
                     // A malformed optional quest notice key must not turn into a different ClientStrings row.
                     if (storage == raw.SQLITE_NULL
-                        || (name == "GrantedEffects" && column.Name == "__col23" && storage != raw.SQLITE_INTEGER)
+                        || (optionalKey && storage != raw.SQLITE_INTEGER)
                         || (name == "QuestStaticRewards" && column.Name == "ClientStringsKey"
                             && (column.Kind != Kind.Integer || storage != raw.SQLITE_INTEGER)))
                     {
@@ -211,12 +214,13 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
 
     internal static bool ValidateArtList(string table, string column) => (table, column) is
         ("SkillArtVariations", "Variants" or "GrantedEffect" or "ActiveSkill" or "ProjectileArt" or "AnimatedArt" or "MonsterVarieties")
+        or ("SkillGems", "GemVariants") or ("ItemisedVisualEffect", "Stats" or "__col7" or "BaseItemTypes")
         or ("MiscAnimatedArtVariations", "Animation") or ("ProjectilesArtVariations", "Projectiles");
 
     /// <summary>A list column being read: the items of every row so far, in one array per kind. A column whose items
     /// turn out to be of more than one kind switches to keeping each row's JSON text (the rows already parsed are written
     /// back from their items, which were of one kind) and is parsed on read.</summary>
-    sealed class ListBuilder(int rows, bool deferInvalidJson = false, bool artNames = false)
+    sealed class ListBuilder(int rows, bool deferInvalidJson = false, bool artNames = false, bool signed = false)
     {
         readonly int[] starts = new int[rows + 1];
         readonly List<long> longs = [];
@@ -264,7 +268,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             {
                 if (reader.TokenType == JsonTokenType.Number && !strings)
                 {
-                    if (deferInvalidJson && (artNames || !reader.TryGetInt32(out int id) || id < 0)) return false;
+                    if (deferInvalidJson && (artNames || !reader.TryGetInt32(out int id) || (!signed && id < 0))) return false;
                     numbers = true;
                     if (reals is null && reader.TryGetInt64(out long l)) longs.Add(l);
                     else
@@ -554,8 +558,8 @@ public readonly struct ClientRow(ClientTable table, int index)
         if (c.ItemKind == ClientTable.Items.Json)
         {
             if (ClientTable.ValidateArtList(Table.Name, c.Name) && c.Name != "Variants")
-                return Parse<double>(c, "a list of nonnegative row IDs", static (ref Utf8JsonReader r) =>
-                    r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && id >= 0 ? id : throw new FormatException());
+                return Parse<double>(c, "a list of art integers", (ref Utf8JsonReader r) =>
+                    r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && (id >= 0 || c.Name == "__col7") ? id : throw new FormatException());
             return Parse(c, "a list of numbers", static (ref Utf8JsonReader r) =>
                 r.TokenType != JsonTokenType.Number ? throw new FormatException() : r.GetDouble());
         }

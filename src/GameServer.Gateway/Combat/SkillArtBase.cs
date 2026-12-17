@@ -32,6 +32,10 @@ public static class SkillArtBase
 
     static bool IsSunder(string? id) => id is "Sunder" or "SunderAltX" or "SunderAltY" or "SunderRoyale";
 
+    static bool IsFireball(string? id) => id is
+        "Fireball" or "FireballAltX" or "FireballAltY" or "FireballRoyale" or "VaalFireball"
+            or "FireballMercenary" or "FireballMercenaryEncounter" or "FireballAltMercenary" or "FireballAltMercenaryEncounter";
+
     static bool IsFirestorm(string? id) => id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
 
     // Blood lacks Ground Slam's ancestral impact and cluster rows. Sunder names 2–4 UNUSED.
@@ -45,6 +49,7 @@ public static class SkillArtBase
     // A longer local names list cannot add slots to the shipped client. Firestorm also uses its lite list.
     static (int Base, int Count) ShippedArt(string? id) => id switch
     {
+        _ when IsFireball(id) => (0, 28),
         "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam" => (0, 11),
         "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling" => (3, 10),
         _ when IsFirestorm(id) => (30, 41),
@@ -57,7 +62,7 @@ public static class SkillArtBase
     {
         string? id = skills.EffectId(effectRow);
         int limit = ShippedArt(id).Count;
-        if (limit == 0 && count is not null
+        if ((limit == 0 || IsFireball(id)) && count is not null
             && (value < 0 || value >= count) && !skills.HasGemArt(effectRow, value)) return 0;
         return Reserved(id, value) || limit > 0 && (value < 0 || value >= limit) ? 0 : value;
     }
@@ -81,15 +86,15 @@ public static class SkillArtBase
         // The animated slots contain these authored variants even though the names lists omit them.
         if (id == "GraftSkillXophMoltenShell" && own == 8 || id == "GraftSkillTulTornado" && own == 2)
             return proxy ? null : offset == 0 ? own : offset;
-        int? count = skills.ArtVariantCount(effectRow);
-        if (Reserved(id, own)) own = sunder && (count is null or > 5) ? 5 : 0;
+        int? count = skills.ArtVariantLimit(effectRow);
+        if (Reserved(id, own)) own = sunder && (count is null or 0 or > 5) ? 5 : 0;
         if (shipped.Count > 0)
         {
             if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
-            if (count is null && IsFirestorm(id))
+            if (count is null or 0 && IsFirestorm(id))
                 return shipped.Base;
             if (own >= shipped.Count) return proxy ? null : shipped.Base;
-            if (count is null || count > shipped.Count) count = shipped.Count;
+            if (count is null or 0 || count > shipped.Count) count = shipped.Count;
             if (count <= own) return own;
         }
         // Keep the shipped safe ranges if the local index is cut short or the base is missing.
@@ -112,6 +117,7 @@ public static class SkillArtBase
         if (count is null)
             return proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own;
         if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
+        if (count == 0) return own;
         if (contributed && !sweep)
         {
             // A final index outside a positive-base skill's named range has no art on the client.
@@ -131,7 +137,7 @@ public static class SkillArtBase
     public static int ProxyVariation(SkillCatalog skills, int effectRow, int resolved, int original)
     {
         if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0)
-            return Fallback(skills, effectRow, original, skills.ArtVariation(effectRow) == 0 ? skills.ArtVariantCount(effectRow) : null);
+            return Fallback(skills, effectRow, original, skills.ArtVariation(effectRow) == 0 ? skills.ArtVariantLimit(effectRow) : null);
         // Check the candidate through the same range and sparse-slot rules used for a worn offset.
         return resolved >= 0 && Resolve(skills, effectRow, resolved - own, proxy: true) == resolved ? resolved : own;
     }
