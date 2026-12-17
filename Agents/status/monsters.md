@@ -19,7 +19,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
 - Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
-- Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
+- Every monster's Orb of Storms stands, charges from its caster's lightning skills and strikes whoever is in range
+  ([11](../docs/protocol/11-skills.md)).
+- A monster's landed Static Strike discharges around it when its time is over (`MonsterStaticStrike.cs`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
