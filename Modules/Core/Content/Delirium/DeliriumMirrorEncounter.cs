@@ -916,6 +916,7 @@ public sealed class DeliriumMirrorEncounter
         bool pausedNow = playerPaused || AnyMemberInPausingEncounter(player);
         bool shouldEnd = false;
         bool shouldSpawn = false;
+        List<uint>? departed = null;
         byte[]? tilesPacket = null;
         byte[]? pausePacket = null;
         int? timerChange = null;
@@ -956,10 +957,23 @@ public sealed class DeliriumMirrorEncounter
                     else
                         state.PauseTimer += step;
 
-                    // Reap dead Delirium monsters from our active tracking set.
+                    // Once the fog tail passes a generated monster, retire it without awarding a kill.
+                    float inner = state.IsDeliriousMap ? 0 : state.Wave.InnerRadius(state.OuterElapsed);
                     foreach (uint id in state.Monsters.ToArray())
-                        if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0)
+                    {
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                            || m.Dead || m.Life == 0)
+                        {
                             state.Monsters.Remove(id);
+                            continue;
+                        }
+                        if (inner <= 0) continue;
+                        var at = m.Walk.Position(nowTime);
+                        double dx = (long)at.X - state.MirrorX, dy = (long)at.Y - state.MirrorY;
+                        if (dx * dx + dy * dy >= inner * inner) continue;
+                        state.Monsters.Remove(id);
+                        (departed ??= []).Add(id);
+                    }
 
                     bool anyInFog = false;
                     int maxDepth = 0;
@@ -1033,6 +1047,12 @@ public sealed class DeliriumMirrorEncounter
         }
         finally { state.Gate.Release(); }
 
+        if (departed is not null)
+        {
+            using (ProjectileMutation(player, advance: false, phase: "delirium fog tail"))
+                departed = RemoveFogMonsters(player, departed);
+            foreach (uint id in departed) await SendWorldRemoval(player, id);
+        }
         if (shouldEnd)
         {
             await EndEncounter(player, state, byPlayer: false);
