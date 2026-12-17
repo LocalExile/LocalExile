@@ -407,7 +407,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
@@ -434,7 +434,7 @@ public static partial class Game
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
         bool notChilledBefore = PreHitNotChilledLocked(target, now);
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds, countAsInflicted: true,
-            playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
+            playerStats: playerStats, wasNotChilledBefore: notChilledBefore, ownAilment: ailmentOwned);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
@@ -524,11 +524,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         bool playerIgnite, bool ownIgnite,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
         if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
-            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit) is { Count: > 0 } packets)
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
     }
 

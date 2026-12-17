@@ -632,8 +632,25 @@ public static partial class Game
         }
         if (state.Trail.Count == 0) return;
         foreach (var m in player.Area.Monsters.Values)
-            if (m is { Hostile: true, Dead: false, Life: > 0 } && state.Trail.Any(t => Dist(t.At, m.Walk.Position(now)) <= t.Radius))
-                InflictedLocked(player, m, m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, .3, now, _ => 0, n => m.Effects[n], stated: 10), countAsInflicted: false);
+        {
+            if (m is not { Hostile: true, Dead: false, Life: > 0 }) continue;
+            var position = m.Walk.Position(now);
+            // An ally's ice chills as an ally's chill, unless the player's own ice reaches the monster too.
+            bool own = false, reached = false;
+            foreach (var t in state.Trail)
+                if (Dist(t.At, position) <= t.Radius)
+                {
+                    reached = true;
+                    if (!t.Ally)
+                    {
+                        own = true;
+                        break;
+                    }
+                }
+            if (reached)
+                InflictedLocked(player, m, m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, .3, now,
+                    _ => 0, n => m.Effects[n], stated: 10), countAsInflicted: false, ownAilment: own);
+        }
     }
 
     // Herald of Ice's shatter explosion: the worn skin's herald_of_ice_impact (MiscAnimatedArtVariations by
@@ -696,7 +713,8 @@ public static partial class Game
         RemoveSharedEffectAfter(player, area, instance, epoch, obj, seconds);
     }
 
-    static void AddChilledGroundLocked(Player player, (int X, int Y) at, double until, int radius, string artPath)
+    static void AddChilledGroundLocked(Player player, (int X, int Y) at, double until, int radius, string artPath,
+        bool ally = false)
     {
         if (radius <= 0) return;
         uint obj = player.TakeObjectId();
@@ -705,7 +723,7 @@ public static partial class Game
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             art.Blob()), null, WorldId: obj, CreatesObject: true));
         player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(obj), null, WorldId: obj));
-        player.Reservations.Trail.Add(new(at, until, obj, radius, player.ProjectileEpoch));
+        player.Reservations.Trail.Add(new(at, until, obj, radius, player.ProjectileEpoch) { Ally = ally });
     }
 
     static byte[] RecallTemporalRiftLocked(Player player)

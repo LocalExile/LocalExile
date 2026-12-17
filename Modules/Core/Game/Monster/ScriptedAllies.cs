@@ -392,7 +392,7 @@ public static partial class Game
         {
             onKill?.Invoke();
             if (player.Companion?.EntityId == sourceId && effects[Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy] != 0)
-                SpreadShockOnKillLocked(player, target, now);
+                SpreadShockOnKillLocked(player, target, now, ownAilment: false);
         }
         bool destroyCorpse = hit.Life == 0 && player.Companion?.EntityId == sourceId
             && effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
@@ -405,7 +405,8 @@ public static partial class Game
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
-                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
+                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, default, out _,
+                    playerIgnite: false, ailmentOwned: false) is not null
                 && player.Companion?.EntityId == sourceId)
             {
                 if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);

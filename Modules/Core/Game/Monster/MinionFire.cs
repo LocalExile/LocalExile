@@ -257,8 +257,8 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now,
-                    playerIgnite: false) is { } ignitePackets)
+                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now, default, out _,
+                    playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
                     player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
         }

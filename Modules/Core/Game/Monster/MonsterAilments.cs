@@ -51,7 +51,8 @@ public static partial class Game
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
             + m.Ailments.FrozenDamageTakenPct(now) + VoidSphereDamageTaken(m, now)
-            + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
+            + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct]
+                + ShockedOrFrozenElementalTakenPct(m, now) : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
@@ -217,9 +218,14 @@ public static partial class Game
 
     /// <summary>Records that this player (their hit, or their own totem's, trap's or mine's) inflicted an ailment of
     /// <paramref name="type"/> on a monster lasting until <paramref name="until"/>. A minion's ailments are not its
-    /// owner's. Under the Monsters lock.</summary>
+    /// owner's own: one that still records the owner's mark passes ownAilment false. Under the Monsters lock.</summary>
     const string PoisonedChaosResistance = "poisoned_chaos_resistance";
     const string PoisonedPhysicalToChaos = "poisoned_physical_to_chaos";
+    const string IgnitedOrChilledResistance = "ignited_or_chilled_elemental_resistance";
+    const string ShockedOrFrozenElementalTaken = "shocked_or_frozen_elemental_damage_taken";
+    // The player's own ignite, chill, freeze or shock, by AilmentType, while they keep a value for it: InflictedKeys
+    // also hold an ally's ailment for them, which their "Enemies Ignited/Chilled/Shocked/Frozen by you" lines ignore.
+    static readonly string[] OwnInflictedKeys = ["own_ignite", "own_chill", "own_freeze", "own_shock"];
 
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
         InflictedLocked(player, m, type, until, countAsInflicted: true, playerStats: null);
@@ -234,8 +240,10 @@ public static partial class Game
         return Math.Min(100, conversion);
     }
 
+    // ownAilment false: an ally's ailment that records the player's mark (a minion's, a golem's, a companion's, a
+    // mirage's). It is not their own, so their "Enemies Ignited/Chilled/Shocked/Frozen by you" notables don't read it.
     internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted,
-        IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false)
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false, bool ownAilment = true)
     {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
@@ -248,6 +256,14 @@ public static partial class Game
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos));
         }
+        if (ownAilment && type is AilmentType.Ignite or AilmentType.Chill)
+            OwnAilmentValueLocked(m, player.Id, type, until, IgnitedOrChilledResistance,
+                playerStats?.GetValueOrDefault(Stat.IgnitesAndChillApplyElementalResistancePlus)
+                    ?? PlayerStat(player, Stat.IgnitesAndChillApplyElementalResistancePlus));
+        if (ownAilment && type is AilmentType.Shock or AilmentType.Freeze)
+            OwnAilmentValueLocked(m, player.Id, type, until, ShockedOrFrozenElementalTaken,
+                playerStats?.GetValueOrDefault(Stat.ShockAndFreezeApplyElementalDamageTakenPlusPct)
+                    ?? PlayerStat(player, Stat.ShockAndFreezeApplyElementalDamageTakenPlusPct));
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
         if (!rules && !GameEvents.Combat.Any) return;
@@ -299,17 +315,58 @@ public static partial class Game
         return weakestResistance;
     }
 
+    /// <summary>Keeps <paramref name="source"/>'s value of an "Enemies ... by you" line, read when their own ailment
+    /// reached the monster, and marks that ailment as their own while they have a value.</summary>
+    static void OwnAilmentValueLocked(SpawnedMonster m, uint source, AilmentType type, double until, string key,
+        int value)
+    {
+        m.SetSourceValue(source, key, value);
+        if (value != 0) m.MarkSource(source, OwnInflictedKeys[(int)type], until);
+    }
+
+    /// <summary>Snowforged: "Enemies Ignited or Chilled by you have -5% to Elemental Resistances", the strongest value
+    /// among the players whose own ignite or chill is still on the monster.</summary>
+    static int IgnitedOrChilledResistancePct(SpawnedMonster target, double now)
+    {
+        if (!target.HasSourceValues || !target.HasSourceValue(IgnitedOrChilledResistance)) return 0;
+        bool ignited = AilmentOn(target, AilmentType.Ignite, now), chilled = AilmentOn(target, AilmentType.Chill, now);
+        if (!ignited && !chilled) return 0;
+        int weakestResistance = 0;
+        foreach (var (source, value) in target.SourceValues(IgnitedOrChilledResistance))
+            if (ignited && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Ignite], now)
+                || chilled && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Chill], now))
+                weakestResistance = Math.Min(weakestResistance, value);
+        return weakestResistance;
+    }
+
+    /// <summary>Storm Weaver: "Enemies Shocked or Frozen by you take 5% increased Elemental Damage", the strongest value
+    /// among the players whose own shock or freeze is still on the monster.</summary>
+    static int ShockedOrFrozenElementalTakenPct(SpawnedMonster target, double now)
+    {
+        if (!target.HasSourceValues || !target.HasSourceValue(ShockedOrFrozenElementalTaken)) return 0;
+        bool shocked = AilmentOn(target, AilmentType.Shock, now), frozen = AilmentOn(target, AilmentType.Freeze, now);
+        if (!shocked && !frozen) return 0;
+        int strongest = 0;
+        foreach (var (source, value) in target.SourceValues(ShockedOrFrozenElementalTaken))
+            if (shocked && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Shock], now)
+                || frozen && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Freeze], now))
+                strongest = Math.Max(strongest, value);
+        return strongest;
+    }
+
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
     /// shock the player's hit or effect put on it (null: none).</summary>
     public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect) =>
         InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: null);
 
     internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted,
-        IReadOnlyDictionary<uint, int>? playerStats = null, bool recoverOnNewChill = true, bool wasNotChilledBefore = false)
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool recoverOnNewChill = true,
+        bool wasNotChilledBefore = false, bool ownAilment = true)
     {
         if (effect is null) return;
         bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
-        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill);
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill,
+            ownAilment);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
@@ -463,11 +520,24 @@ public static partial class Game
     }
 
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
-    /// monster it reached, for no longer than the spread copy lasts.</summary>
-    static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, AilmentType type, double until)
+    /// monster it reached, for no longer than the spread copy lasts. An inflicter whose own ailment it was passes their
+    /// value for it too while that own ailment still runs, unless their own ailment already left one there.</summary>
+    static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, AilmentType type, double until,
+        double now)
     {
         string key = InflictedKeys[(int)type];
         foreach (var (source, mark) in from.SourceMarks(key).ToList()) to.MarkSource(source, key, Math.Min(mark, until));
+        string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
+            : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
+        if (valueKey is null || !from.HasSourceValues || !from.HasSourceValue(valueKey)) return;
+        string own = OwnInflictedKeys[(int)type];
+        foreach (var (source, value) in from.SourceValues(valueKey))
+            foreach (var (marked, mark) in from.SourceMarks(own))
+                if (marked == source && mark > now)
+                {
+                    to.MarkSource(source, own, Math.Min(mark, until));
+                    if (!to.HasSourceValue(source, valueKey)) to.SetSourceValue(source, valueKey, value);
+                }
     }
 
     /// <summary>The shocks a kill of a monster by the player (its life reached 0 from a hit or Righteous Fire) inflicts.
@@ -475,22 +545,29 @@ public static partial class Game
     /// hostile monster within 2 m of it (20 cells, which area of effect does not change) gets an equivalent shock (wiki
     /// Berek's Respite). Within the Tempest (enemy_shock_on_kill): it is shocked through the player's modifiers, and its
     /// corpse spreads that shock by the player's own area of effect. <paramref name="player"/> is the caller's
-    /// CharacterPlayerStats, so a kill computes no stats of its own. In the area's frame.</summary>
-    public static void ShockOnKillLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats, double now)
+    /// CharacterPlayerStats, so a kill computes no stats of its own. ownAilment false: an ally's hit killed it, so the
+    /// ailments it spreads are not the player's own (InflictedLocked). In the area's frame.</summary>
+    public static void ShockOnKillLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        double now, bool ownAilment)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         // Before Within the Tempest's, which comes after the death.
         if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0)
-            SpreadShockOnKillLocked(player, m, now, playerKill: true);
+            SpreadShockOnKillLocked(player, m, now, playerKill: true, ownAilment);
         if (Get(Stat.EnemyShockOnKill) != 0
             && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
         {
-            InflictedLocked(player, m, killShock);
+            InflictedLocked(player, m, killShock, countAsInflicted: true, ownAilment: ownAilment);
             player.ProjectileRuntime?.GalvanicOnShock(m, now);
         }
-        IgniteOnKillProliferateLocked(player, m, playerStats, now);
+        IgniteOnKillProliferateLocked(player, m, playerStats, now, ownAilment: ownAilment);
     }
+
+    /// <summary>The player's own kill: the five-argument form with ownAilment true, kept for mods built against this
+    /// one.</summary>
+    public static void ShockOnKillLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        double now) => ShockOnKillLocked(player, m, playerStats, now, ownAilment: true);
 
     static IEnumerable<SpawnedMonster> BlockAilmentTargets(Player player, double now, double radius)
     {
@@ -501,7 +578,8 @@ public static partial class Game
                 yield return target;
     }
 
-    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now, bool playerKill = false)
+    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now, bool playerKill = false,
+        bool ownAilment = true)
     {
         if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
         var at = killed.Walk.Position(now);
@@ -509,7 +587,8 @@ public static partial class Game
             if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
-                InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                InflictedLocked(player, other, AilmentType.Shock, shock.Until, countAsInflicted: true,
+                    ownAilment: ownAilment);
                 if (playerKill) player.ProjectileRuntime?.GalvanicOnShock(other, now);
             }
     }
@@ -647,7 +726,7 @@ public static partial class Game
                             coldTaken = ailment;
                 m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
                     coldTaken);
-                if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until);
+                if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until, now);
             }
         }
     }
@@ -693,7 +772,19 @@ public static partial class Game
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (best is { Owner: { } owner } spread)
+            {
                 m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
+                // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
+                string own = OwnInflictedKeys[(int)AilmentType.Ignite];
+                if (player.Area.Monsters.GetValueOrDefault(from) is { } origin
+                    && origin.SourceMarked(owner.Id, own, now))
+                {
+                    if (!m.SourceMarked(owner.Id, own, now))
+                        foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance))
+                            if (source == owner.Id) m.SetSourceValue(owner.Id, IgnitedOrChilledResistance, value);
+                    m.MarkSource(owner.Id, own, spread.Until);
+                }
+            }
             if (best is { PreventsWitherExpiry: true } witherSpread)
                 ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
             if (!started || showing) continue;
@@ -1275,7 +1366,7 @@ public static partial class Game
                     && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
                     CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             }
-            else ShockOnKillLocked(player, m, playerStats, now);
+            else ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
             return froze;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);

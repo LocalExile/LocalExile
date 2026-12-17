@@ -683,7 +683,8 @@ public static partial class Game
             {
                 int SourceStat(uint key) => m.Effects[key];
                 InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
+                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30),
+                    countAsInflicted: true, ownAilment: false);
             }
             if (comp.IsPermanent && MinionMayTarget(source)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
