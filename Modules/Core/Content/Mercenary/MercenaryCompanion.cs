@@ -1296,6 +1296,15 @@ public sealed partial class MercenaryModule
         return WithAttackFamily(shape, hand?.ItemClass, hand?.LocalStats) with { Wand = wand };
     }
 
+    static int TemporaryStatSum(SpawnedMonster? monster, uint stat)
+    {
+        if (monster is not { TemporaryStats.Count: > 0 }) return 0;
+        long total = 0;
+        foreach (var layer in monster.TemporaryStats.Values)
+            total += layer.GetValueOrDefault(stat);
+        return ActorScale.Saturate(total);
+    }
+
     static CompanionOffence EvaluateCompanionOffence(
         Player player, MonsterCatalog.Variety variety, HiredMercenary merc, byte skillLevel,
         MercenaryEquipment.ComputedStats computed, MonsterKitSkill entry,
@@ -1319,6 +1328,7 @@ public sealed partial class MercenaryModule
             (long)computed.StatValues.GetValueOrDefault(stat)
             + (supportStats?.GetValueOrDefault(stat) ?? 0)
             + (selfBuffStats?.GetValueOrDefault(stat) ?? 0)
+            + TemporaryStatSum(companion, stat)
             + skillStats.GetValueOrDefault(stat));
 
         // Read skill/support-only stats for skill-local stats that shouldn't double-count
@@ -1647,6 +1657,9 @@ public sealed partial class MercenaryModule
             Include(skillStats);
             Include(supportStats);
             Include(selfBuffStats);
+            if (companion is { TemporaryStats.Count: > 0 })
+                foreach (var layer in companion.TemporaryStats.Values)
+                    Include(layer);
         if (iceShotCone) conversionStats[Stat.SkillPhysicalDamagePctToConvertToCold] = 100;
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
             var local = attackHit ? hand?.LocalStats : null;
@@ -2083,7 +2096,9 @@ public sealed partial class MercenaryModule
         // non-base rows are panel totals, so this translation belongs only to the follower.
         long ExtraPenetration(uint key)
         {
-            long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0) + (selfBuffStats?.GetValueOrDefault(key) ?? 0);
+            long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0)
+                + (selfBuffStats?.GetValueOrDefault(key) ?? 0)
+                + TemporaryStatSum(companion, key);
             return extra + (key switch
             {
                 Stat.BaseReduceEnemyFireResistancePct => Get(Stat.ReduceEnemyFireResistancePct),
@@ -5910,11 +5925,12 @@ public sealed partial class MercenaryModule
 
         comp.SupportStatsByEffect.TryGetValue(effect, out var supp);
         var skillStats = GolemData.TrySkill(catalog, effect, comp.SkillLevel, out var ns) ? ns.Item2 : null;
-        int Get(uint stat) =>
-            comp.Computed.StatValues.GetValueOrDefault(stat)
+        int Get(uint stat) => ActorScale.Saturate(
+            (long)comp.Computed.StatValues.GetValueOrDefault(stat)
             + (supp?.GetValueOrDefault(stat) ?? 0)
             + (comp.Monster.BuffStats?.GetValueOrDefault(stat) ?? 0)
-            + (skillStats?.GetValueOrDefault(stat) ?? 0);
+            + TemporaryStatSum(comp.Monster, stat)
+            + (skillStats?.GetValueOrDefault(stat) ?? 0));
 
         var hand = useOffHand && comp.Computed.Weapons.OffHand is not null
             ? comp.Computed.Weapons.OffHand : comp.Computed.Weapons.MainHand;

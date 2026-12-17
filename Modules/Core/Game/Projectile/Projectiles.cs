@@ -1788,13 +1788,10 @@ public static partial class Game
             if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
                 contact.Projectile.ReactionRandomSource, MaimStat))
             {
-                int scaledSlow = (int)Math.Truncate(shot.MaimMovementSlowPct * Math.Max(0, 100L + MaimStat(Stat.MaimEffectPlusPct)) / 100d);
-                if (scaledSlow > 30)
-                {
-                    var maims = StrongMaims.GetOrCreateValue(target);
-                    maims.ForgetEnded(at);
-                    maims.Add(at, at + MaimSeconds / target.RecipientDebuffRate, scaledSlow);
-                }
+                // VaalRainOfArrows already scaled MaimMovementSlowPct by MaimEffectPlusPct.
+                var maims = StrongMaims.GetOrCreateValue(target);
+                maims.ForgetEnded(at);
+                maims.Add(at, at + MaimSeconds / target.RecipientDebuffRate, shot.MaimMovementSlowPct);
             }
             int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)

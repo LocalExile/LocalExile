@@ -11,7 +11,8 @@ public static partial class Game
     const double VoidShockwaveChainDelay = 0.10;
 
     static void TriggerShockwaveLocked(Player player, ushort drivingSkill, SupportedGem parent,
-        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now)
+        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now,
+        uint triggerTargetId = 0)
     {
         const uint chance = Stat.SupportBluntChanceToTriggerShockwaveOnHitPct;
         if (parent.Supports.FirstOrDefault(s => SupportHas(s, chance)) is not { } support
@@ -24,7 +25,8 @@ public static partial class Game
             source = PlayerSkillSourcesLocked(player).FirstOrDefault(row => row.Active && row.Level == support.Gem.Level
                 && row.WornGrant is { } grant && grant.Host == (parent.WornGrant?.Host ?? parent.Host)
                 && grant.EffectId == ShockwaveEffect && grant.ModId.StartsWith("WeaponTreeSupportShockwave", StringComparison.Ordinal));
-        ScheduleShockwaveLocked(player, source, parent.Stats.GetValueOrDefault(chance), hand, weapon, offCritical, at, now);
+        ScheduleShockwaveLocked(player, source, parent.Stats.GetValueOrDefault(chance), hand, weapon, offCritical, at, now,
+            triggerTargetId);
     }
 
     static PlayerSkillSource? GoreShockwaveForHit(Player player, IReadOnlyDictionary<uint, int> playerStats) =>
@@ -40,7 +42,8 @@ public static partial class Game
     }
 
     static void ScheduleShockwaveLocked(Player player, PlayerSkillSource? source, int chance,
-        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now)
+        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now,
+        uint triggerTargetId = 0)
     {
         if (source is null || chance <= 0 || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null
             || CooldownForSkill(player, source.Id) is not { } cooldown) return;
@@ -95,6 +98,7 @@ public static partial class Game
             }
 
             var chainedOrigins = new HashSet<uint>();
+            if (triggerTargetId != 0) chainedOrigins.Add(triggerTargetId);
             var queuedIds = new HashSet<uint>();
             var repeatHits = new HashSet<uint>();
             // Prefer chaining outward from enemies hit by the latest wave; fall back to earlier waves on a dead end.

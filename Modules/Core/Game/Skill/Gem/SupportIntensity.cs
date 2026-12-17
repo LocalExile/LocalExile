@@ -259,6 +259,8 @@ public static partial class Game
                 playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault,
                 DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff));
         }
+        else
+            state.OverloadDurationSeconds = 0;
         int before = state.Stacks;
         state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
         if (state.Stacks == before) return;

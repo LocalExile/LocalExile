@@ -670,7 +670,7 @@ public static partial class Game
                 }
                 if (skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0)
                     TriggerShockwaveLocked(player, skillId, supported, hand, weapon,
-                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now);
+                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now, id);
                 if (pyreTarget)
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
