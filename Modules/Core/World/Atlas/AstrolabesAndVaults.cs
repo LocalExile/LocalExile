@@ -56,7 +56,10 @@ public static class AstrolabesAndVaults
         byte QuadrantId, byte MissionTypeRow, List<string> RemainingNodeIds,
         ushort ModHash16, int[] ModStatValues, int CompletedMaps = 0,
         Dictionary<string, List<SavedShapedMod>>? NodeModifiers = null,
-        Guid? HarvestApplication = null, HashSet<ulong>? CompletedHarvestInstances = null);
+        Guid? HarvestApplication = null, HashSet<ulong>? CompletedHarvestInstances = null)
+    {
+        public bool FailedObjective { get; init; }
+    }
 
     readonly record struct HarvestObjective(byte Quadrant, Guid? Application, ulong Instance);
 
@@ -240,6 +243,8 @@ public static class AstrolabesAndVaults
         try { return (JsonSerializer.Deserialize<List<byte>>(json) ?? []).FindAll(q => q < Vaults.Count); }
         catch (JsonException) { return []; }
     }
+
+    static string ChoiceKey(int quadrant) => $"atlas.vaultChoices.{quadrant}";
 
     static void SavePendingVaults(ISavedData data, List<byte> quadrants) =>
         data.Change(PendingVaultsKey, _ => JsonSerializer.Serialize(quadrants));
@@ -567,6 +572,11 @@ public static class AstrolabesAndVaults
                     regions.RemoveAt(i);
                     var pending = PendingVaults(data);
                     pending.Add(completedQuadrant);
+                    int requested = global::Game.MapModsOf(player)?.Get(Stat.MapAstrolabeVaultNumberOfRewardsOverride) ?? 0;
+                    // Two after a failed objective is an estimate. The explicit override takes priority.
+                    int choices = requested > 0 ? Math.Clamp(requested, 1, 4)
+                        : region.FailedObjective ? 2 : completedQuadrant < 2 ? 4 : 3;
+                    data.Change(ChoiceKey(completedQuadrant), _ => choices.ToString());
                     SavePendingVaults(data, pending);
                 }
                 else
@@ -724,6 +734,7 @@ public static class AstrolabesAndVaults
         var vault = Vaults.FirstOrDefault(v => string.Equals(v.AreaId, player.Layout.Id, StringComparison.OrdinalIgnoreCase));
         if (vault is null) return;
 
+        int choices = 3;
         var gate = VaultGate(player);
         await gate.WaitAsync();
         try
@@ -733,6 +744,7 @@ public static class AstrolabesAndVaults
             {
                 var pending = PendingVaults(data);
                 if (!pending.Remove((byte)vault.Index)) return false;
+                if (int.TryParse(data.Get(ChoiceKey(vault.Index)), out int count)) choices = Math.Clamp(count, 1, 4);
                 SavePendingVaults(data, pending);
                 return pending.Count == 0;
             });
@@ -765,13 +777,13 @@ public static class AstrolabesAndVaults
             state.EagonId = await global::Game.SpawnNpc(player, eagonNpc with { StateMachine = sm }, ex, ey, 0f);
         }
 
-        // 2. Spawn 3 TemplarVaultRewardDisplay cases with rolled rewards
+        // 2. Spawn the earned TemplarVaultRewardDisplay cases with rolled rewards
         if (QuestObjectTypes.Find(TemplarVaultDisplayPath) is { } displayInfo
             && QuestObject.CanSerialize(displayInfo.Components, haveStateMachine: true))
         {
             var rng = global::Game.AreaRng(player);
-            (int Dx, int Dy)[] offsets = [(24, -10), (28, 0), (24, 10)];
-            foreach (var (dx, dy) in offsets)
+            (int Dx, int Dy)[] offsets = [(24, -10), (28, 0), (24, 10), (14, 18)];
+            foreach (var (dx, dy) in offsets.Take(choices))
             {
                 var (cx, cy) = player.Layout.Near((player.Layout.SpawnX + dx, player.Layout.SpawnY + dy));
                 var reward = RollVaultReward(player, vault, rng);
