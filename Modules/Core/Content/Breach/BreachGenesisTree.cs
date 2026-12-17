@@ -1627,16 +1627,11 @@ public static partial class BreachGenesisTree
                 continue;
             }
 
-            // Rarer rewards: Hivebrain Gland, Breach Blessings / Flesh of Xesht, or high-tier currency fallback.
+            // Rarer rewards: Hivebrain Gland, Flesh of Xesht, or high-tier currency fallback.
             string[] rareIds =
             [
                 "Metadata/Items/MapFragments/CurrencyBrequelBossKey",
                 "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueChaos",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueFire",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueCold",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueLightning",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniquePhysical",
             ];
             var rareBases = rareIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
             if (rareBases.Length > 0)
