@@ -601,8 +601,20 @@ public static class InstanceProtocol
     /// &lt; 1, and its revive slot (+0x100) on the way back.
     /// </summary>
     public static byte[] LifeUpdate(uint objectId, uint current, uint reserved = 0, byte pool = 0, ushort u2a = 0, byte u2c = 0,
-        uint orderKey = 0, ushort checkpoint = 0) =>
-        new LoginWriter().U16(LifeUpdateId).U32(objectId).U32(orderKey).U16(checkpoint).U32(current).U32(reserved).U8(pool).U16(u2a).U8(u2c).ToArray();
+        uint orderKey = 0, ushort checkpoint = 0)
+    {
+        var bytes = new byte[24];
+        BinaryPrimitives.WriteUInt16BigEndian(bytes, LifeUpdateId);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(2), objectId);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), orderKey);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), checkpoint);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(12), current);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16), reserved);
+        bytes[20] = pool;
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(21), u2a);
+        bytes[23] = u2c;
+        return bytes;
+    }
 
     public const ushort AnimationUpdateId = 0x1b2;
 
