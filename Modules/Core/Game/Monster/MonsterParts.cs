@@ -145,7 +145,12 @@ public static partial class Game
             RetireSharedPartObject(area, id);
             throw;
         }
-        if (!created) return 0;
+        if (!created)
+        {
+            // The last viewer can disconnect after publication but before delivery.
+            if (area.Objects.Has(id)) RetireSharedPartObject(area, id);
+            return 0;
+        }
 
         uint retire = 0;
         AreaTimer? cancelled = null;
