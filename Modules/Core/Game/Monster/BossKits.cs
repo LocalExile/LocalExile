@@ -1322,6 +1322,12 @@ public static class BossKits
         if (effect == MercenaryBaneEffect)
             return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
+        if (effect == MercenaryBlightEffect)
+        {
+            double radius = SkillArea.Radius(BlightBaseRadius, Get, spell: true);
+            return attack with { Damage = DamagePacket.Empty, Ranged = true, Range = radius, AreaRadius = radius,
+                Projectile = null, Seconds = catalog.CastTimeMs(effect) / 1000d };
+        }
         if (effect == MercenaryFlameblastEffect)
         {
             int stages = Math.Max(1, Get(Stat.FlameblastMaximumStages));

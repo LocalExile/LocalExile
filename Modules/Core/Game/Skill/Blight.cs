@@ -4,9 +4,94 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryBlightEffect = 5853;
+    internal const int BlightBaseRadius = 26;
+    internal const int MercenaryBlightPulses = 4;
     const ushort BlightBuffRow = 813; // new_blight has no per-record recovery values.
     static readonly RuleTable<GameArea, BlightArea> BlightMonsters = new();
     static readonly RuleTable<SpawnedMonster, BlightDebuff> BlightDebuffs = new();
+
+    static async Task RunMercenaryBlight(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double interval, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var own = GolemData.Skill(SkillsFor(player), MercenaryBlightEffect, monster.Level).Stats;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        var effects = monster.Effects;
+        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => effects[key], Get);
+        double hinder = SkillDurationModifiers.Seconds(Get(Stat.BaseSecondarySkillEffectDuration), key => effects[key],
+            Get, SkillDurationModifiers.Kinds.Secondary);
+        int limit = Get(Stat.DisplayMaxBlightStacks);
+        double radius = attack.AreaRadius * effects.AreaScaleFactor;
+        var direction = ((long)aim.X - origin.X, (long)aim.Y - origin.Y);
+        var area = player.Area;
+        int increased = Get(Stat.SpellDamagePlusPct) + effects[Stat.SpellDamagePlusPct]
+            + Get(Stat.AreaDamagePlusPct) + effects[Stat.AreaDamagePlusPct];
+        int perMinute = (int)Math.Clamp(effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased),
+            0, int.MaxValue);
+        var damage = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = perMinute };
+        var noDamage = new Dictionary<uint, int>();
+        var slow = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Get(Stat.BaseMovementVelocityPlusPct), [Stat.IsHindered] = 1 };
+        System.Diagnostics.Debug.Assert(duration > 0 && hinder > 0 && limit > 0);
+
+        for (int pulse = 1; pulse <= MercenaryBlightPulses; pulse++)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + pulse * interval)) return;
+            double now = AreaTime(player);
+            origin = monster.Walk.Position(now);
+            var targets = AreaPlayers(player).Where(target => !target.Closed && !target.LeavingArea && !target.Paused
+                && ReferenceEquals(target.Area, area) && monster.CanFight(target) && target.PlayerLife > 0
+                && !InGracePeriod(target) && Covers(target.Walk.Position(now))).ToArray();
+            foreach (var target in targets)
+                if (target.PlayerUpdatesState is PlayerUpdatesState updates)
+                    await AsPlayer(target, updates, () => Apply(target));
+
+            // shortcut: cap the hostile AI's hold at four pulses or until its target leaves the cone.
+            if (!Covers(player.Walk.Position(AreaTime(player)))) break;
+        }
+
+        await SendMonsterAction(player, id, monster, action, () =>
+        {
+            monster.BusyUntil = AreaTime(player) + player.LockstepActionTail;
+            return InstanceProtocol.ChannelFinished(id, sequence);
+        });
+
+        bool Covers((int X, int Y) at) =>
+            AimedPulseChannel.InFront(origin, direction, at) && Dist(origin, at) <= radius
+            && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(origin, at, sight, 1));
+
+        async Task Apply(Player target)
+        {
+            if (limit <= 0 || !ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;
+            if (!HasPlayerDebuff(target, BlightBuffRow))
+                await AddPlayerDebuff(target, HinderedBuffRow, id, slow, hinder, endsOnDeath: true);
+            if (!ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;
+            await ApplyPlayerDebuff(target, BlightBuffRow, id,
+                MonsterDamageSuppressed(monster, AreaTime(player)) ? noDamage : damage,
+                duration, holder: null, stackLimit: limit);
+        }
+    }
+
+    static void PresentPlayerBlight(Player player, PlayerDebuffSet set, double now)
+    {
+        int count = 0;
+        uint caster = 0;
+        foreach (var layer in set.Active)
+            if (layer.Row == BlightBuffRow && layer.Until > now)
+            {
+                if (count == 0) caster = layer.Caster;
+                count++;
+            }
+        if (count > 0)
+        {
+            set.BlightShownSource ??= caster;
+            player.Area.Buffs.Keep(player.Id, new(BlightBuffRow, set.BlightShownSource.Value, Stacks: (ushort)count));
+        }
+        else if (set.BlightShownSource is uint previous)
+        {
+            player.Area.Buffs.Clear(player.Id, BlightBuffRow, previous);
+            set.BlightShownSource = null;
+        }
+    }
 
     sealed class BlightArea
     {
@@ -144,7 +229,7 @@ public static partial class Game
         int Own(uint k) => own.GetValueOrDefault(k);
         int Player(uint k) => caster.GetValueOrDefault(k);
         int Get(uint k) => Own(k) + Player(k);
-        int baseRadius = effectId == "BlightAltX" ? 28 : 26;
+        int baseRadius = effectId == "BlightAltX" ? 28 : BlightBaseRadius;
         int radius = SkillRadius(player, baseRadius, own, spell: true, effect, caster);
         int maximum = Own(Stat.DisplayMaxBlightStacks);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);

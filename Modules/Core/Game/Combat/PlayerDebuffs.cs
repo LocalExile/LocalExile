@@ -62,6 +62,7 @@ public static partial class Game
     {
         public readonly List<PlayerDebuff> Active = [];
         public object? Area;
+        public uint? BlightShownSource;
         public readonly Dictionary<ushort, PlayerDebuff> ActiveCurses = [];
         public readonly Dictionary<ushort, PlayerDebuff> ActiveExposures = [];
         public double HinderImmuneUntil = double.NegativeInfinity, MaimImmuneUntil = double.NegativeInfinity;
@@ -492,6 +493,7 @@ public static partial class Game
             set.Area = player.Layout;
             set.ActiveCurses.Clear();
             set.ActiveExposures.Clear();
+            set.BlightShownSource = null;
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
         }
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
@@ -516,7 +518,8 @@ public static partial class Game
         int toAdd = 1;
         if (row != 0 && info is { Stacks: true })
         {
-            toAdd = holder is null ? Math.Max(1, info.Limit > 0 ? Math.Min(stackCount, info.Limit) : stackCount) : 1;
+            int limit = stackLimit > 0 ? stackLimit : info!.Limit;
+            toAdd = holder is null ? Math.Max(1, limit > 0 ? Math.Min(stackCount, limit) : stackCount) : 1;
             var same = set.Active.Where(d => d.Row == row && d.Holder is null).ToList();
             if (holder is null && limit > 0 && same.Count + toAdd > limit)
             {
@@ -715,6 +718,7 @@ public static partial class Game
             set.Area = player.Layout;
             set.ActiveCurses.Clear();
             set.ActiveExposures.Clear();
+            set.BlightShownSource = null;
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
         }
         else if (removeCurses > 0)
@@ -839,6 +843,7 @@ public static partial class Game
         if (player.Closed) return;
         var set = DebuffsOf.GetValue(player, _ => new());
         double now = AreaTime(player);
+        PresentPlayerBlight(player, set, now);
         ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         ReconcileActivePlayerExposures(player, set, now);
