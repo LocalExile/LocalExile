@@ -54,7 +54,8 @@ internal static class TowerPair
                 || MonsterSwingOrderLocked(player, caster, attack, action, false, attack.Seconds, now) is not { } order)
                 return null;
             var at = bazur.Walk.Position(order.StartedAt);
-            contact = order.StartedAt + order.Seconds * (StanceContact(player, caster, attack, order.Sequence) ?? .6);
+            contact = order.StartedAt + order.Seconds * (CustomAnimationContact(player, caster, attack, order.Sequence)
+                ?? StanceContact(player, caster, attack, order.Sequence) ?? .6);
             return InstanceProtocol.ActionStarted(id, order.From.X, order.From.Y, at.X, at.Y,
                 attack.SkillId, order.Sequence, player.MonsterOrderFlags, targetObjectId: partner.Key);
         })) return;

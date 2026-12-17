@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -57,6 +59,47 @@ public static class MonsterKitHooks
     /// saved order, actor skill ids and continuation flags still come from the save; an entry is matched by effect.</summary>
     public delegate IReadOnlyList<MonsterKitSkill>? OwnedKitProvider(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> savedEffects);
 
+    /// <summary>Context passed to <see cref="KitCustomizer"/> when a non-scripted monster's kit is built or refreshed.</summary>
+    public readonly record struct KitCustomizeContext(
+        Player Player,
+        MonsterCatalog.Variety Variety,
+        byte Level,
+        MonsterRarity Rarity,
+        bool Friendly,
+        MonsterModEffects Modifiers);
+
+    /// <summary>Customizes a non-scripted monster's autonomous AI kit (reordering, adding, removing, or modifying
+    /// <see cref="MonsterKitSkill"/> entries) without marking the monster as scripted or disabling standard chase/attack AI.
+    /// Return the input list unchanged (or <c>null</c>) to leave the kit untouched.</summary>
+    public delegate IReadOnlyList<MonsterKitSkill>? KitCustomizer(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit);
+
+    /// <summary>Context passed to <see cref="AttackOverride"/> when a monster skill's <see cref="MonsterKitSkill"/> is built.</summary>
+    public readonly record struct AttackOverrideContext(
+        Player Player,
+        MonsterCatalog.Variety Variety,
+        byte Level,
+        MonsterRarity Rarity,
+        bool Friendly,
+        MonsterModEffects Modifiers);
+
+    /// <summary>Transforms a built <see cref="MonsterKitSkill"/> for a specific <c>(VarietyId, Effect)</c> pair
+    /// (custom poison/ailment chance and duration, cooldown, range, area radius, projectile metadata, custom <c>.act</c>
+    /// <see cref="MonsterAttack.AnimationKey"/>, or opting out of stock <see cref="MonsterSkillUse"/> side effects such as
+    /// Endurance Charges). Return the input skill unchanged (or <c>null</c>) to leave it untouched.</summary>
+    public delegate MonsterKitSkill? AttackOverride(AttackOverrideContext context, MonsterKitSkill skill);
+
+    sealed class AttackOverrideKeyComparer : IEqualityComparer<(string VarietyId, int Effect)>
+    {
+        public static readonly AttackOverrideKeyComparer Instance = new();
+        public bool Equals((string VarietyId, int Effect) x, (string VarietyId, int Effect) y) =>
+            x.Effect == y.Effect && string.Equals(x.VarietyId, y.VarietyId, StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode((string VarietyId, int Effect) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.VarietyId), obj.Effect);
+    }
+
+    static readonly ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> EmptyAttackOverrides =
+        ImmutableDictionary.Create<(string VarietyId, int Effect), ImmutableArray<AttackOverride>>(AttackOverrideKeyComparer.Instance);
+
     static readonly Lock Gate = new();
     static ImmutableArray<EffectFilter> effectFilters = [];
     static ImmutableArray<ComboBindingProvider> comboProviders = [];
@@ -65,6 +108,10 @@ public static class MonsterKitHooks
     static ImmutableArray<ContactOwner> contactOwners = [];
     static ImmutableArray<StateTransitionProvider> stateProviders = [];
     static ImmutableArray<OwnedKitProvider> ownedKitProviders = [];
+    // A kit build must see the same registrations for every slot, even during reload.
+    sealed record KitHooks(ImmutableArray<KitCustomizer> Customizers,
+        ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> Overrides);
+    static KitHooks kitHooks = new([], EmptyAttackOverrides);
     static int effectFilterVersion;
     static int comboProviderVersion;
 
@@ -75,6 +122,15 @@ public static class MonsterKitHooks
     public static bool HasContactOwners => !contactOwners.IsEmpty;
     public static bool HasStateProviders => !stateProviders.IsEmpty;
     public static bool HasOwnedKitProviders => !ownedKitProviders.IsEmpty;
+    public static bool HasKitCustomizers => !Volatile.Read(ref kitHooks).Customizers.IsEmpty;
+    public static bool HasAttackOverrides => !Volatile.Read(ref kitHooks).Overrides.IsEmpty;
+
+    public static bool HasAttackOverride(string varietyId, int effect)
+    {
+        if (string.IsNullOrEmpty(varietyId)) return false;
+        var map = Volatile.Read(ref kitHooks).Overrides;
+        return !map.IsEmpty && map.ContainsKey((varietyId, effect));
+    }
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
     public static int EffectFilterVersion => Volatile.Read(ref effectFilterVersion);
@@ -82,9 +138,13 @@ public static class MonsterKitHooks
     /// <summary>Monotonic version incremented whenever combo binding providers change (for cache-key invalidation).</summary>
     public static int ComboProviderVersion => Volatile.Read(ref comboProviderVersion);
 
+    // Equal delegates may be registered more than once, even across Clear and reload.
+    static T Registration<T>(T hook) where T : Delegate => (T)hook.Clone();
+
     public static IDisposable AddEffectFilter(EffectFilter filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        filter = Registration(filter);
         lock (Gate)
         {
             effectFilters = effectFilters.Add(filter);
@@ -94,7 +154,9 @@ public static class MonsterKitHooks
         {
             lock (Gate)
             {
-                effectFilters = effectFilters.Remove(filter);
+                var updated = effectFilters.Remove(filter, ReferenceEqualityComparer.Instance);
+                if (updated == effectFilters) return;
+                effectFilters = updated;
                 Interlocked.Increment(ref effectFilterVersion);
             }
         });
@@ -103,6 +165,7 @@ public static class MonsterKitHooks
     public static IDisposable AddComboBindings(ComboBindingProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate)
         {
             comboProviders = comboProviders.Add(provider);
@@ -112,7 +175,9 @@ public static class MonsterKitHooks
         {
             lock (Gate)
             {
-                comboProviders = comboProviders.Remove(provider);
+                var updated = comboProviders.Remove(provider, ReferenceEqualityComparer.Instance);
+                if (updated == comboProviders) return;
+                comboProviders = updated;
                 Interlocked.Increment(ref comboProviderVersion);
             }
         });
@@ -121,36 +186,80 @@ public static class MonsterKitHooks
     public static IDisposable AddClipEventObserver(ClipEventObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
+        observer = Registration(observer);
         lock (Gate) clipObservers = clipObservers.Add(observer);
-        return new Token(() => { lock (Gate) clipObservers = clipObservers.Remove(observer); });
+        return new Token(() => { lock (Gate) clipObservers = clipObservers.Remove(observer, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddActionLifecycleObserver(ActionLifecycleObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
+        observer = Registration(observer);
         lock (Gate) actionObservers = actionObservers.Add(observer);
-        return new Token(() => { lock (Gate) actionObservers = actionObservers.Remove(observer); });
+        return new Token(() => { lock (Gate) actionObservers = actionObservers.Remove(observer, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddContactOwner(ContactOwner owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        owner = Registration(owner);
         lock (Gate) contactOwners = contactOwners.Add(owner);
-        return new Token(() => { lock (Gate) contactOwners = contactOwners.Remove(owner); });
+        return new Token(() => { lock (Gate) contactOwners = contactOwners.Remove(owner, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddStateTransitions(StateTransitionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate) stateProviders = stateProviders.Add(provider);
-        return new Token(() => { lock (Gate) stateProviders = stateProviders.Remove(provider); });
+        return new Token(() => { lock (Gate) stateProviders = stateProviders.Remove(provider, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddOwnedKitProvider(OwnedKitProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate) ownedKitProviders = ownedKitProviders.Add(provider);
-        return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider); });
+        return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider, ReferenceEqualityComparer.Instance); });
+    }
+
+    /// <summary>Registers a non-scripted kit customizer that runs after stock <c>BossKits</c>/<c>MonsterKits</c>
+    /// construction without marking the monster as scripted.</summary>
+    public static IDisposable AddKitCustomizer(KitCustomizer customizer)
+    {
+        ArgumentNullException.ThrowIfNull(customizer);
+        customizer = Registration(customizer);
+        lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Add(customizer) });
+        return new Token(() =>
+        {
+            lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Remove(customizer, ReferenceEqualityComparer.Instance) });
+        });
+    }
+
+    /// <summary>Registers a per-<c>(VarietyId, Effect)</c> <see cref="MonsterKitSkill"/>/<see cref="MonsterAttack"/>
+    /// override. Multiple registrations for the same key compose in registration order.</summary>
+    public static IDisposable AddAttackOverride(string varietyId, int effect, AttackOverride transform)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(varietyId);
+        ArgumentNullException.ThrowIfNull(transform);
+        transform = Registration(transform);
+        var key = (varietyId, effect);
+        lock (Gate)
+        {
+            var current = kitHooks.Overrides;
+            var list = current.TryGetValue(key, out var existing) ? existing.Add(transform) : [transform];
+            Volatile.Write(ref kitHooks, kitHooks with { Overrides = current.SetItem(key, list) });
+        }
+        return new Token(() =>
+        {
+            lock (Gate)
+            {
+                var current = kitHooks.Overrides;
+                if (!current.TryGetValue(key, out var existing)) return;
+                var updated = existing.Remove(transform, ReferenceEqualityComparer.Instance);
+                Volatile.Write(ref kitHooks, kitHooks with { Overrides = updated.IsEmpty ? current.Remove(key) : current.SetItem(key, updated) });
+            }
+        });
     }
 
     /// <summary>The first registered provider's kit for a restored own kit, or <c>null</c> when none answers.</summary>
@@ -218,6 +327,351 @@ public static class MonsterKitHooks
         return current;
     }
 
+    static readonly ConditionalWeakTable<object, object?> LoggedHookFailures = [];
+
+    static void LogHookFailureOnce(object hookKey, string message)
+    {
+        if (ServerTrace.Ai || LoggedHookFailures.TryAdd(hookKey, null))
+            Console.WriteLine(message);
+    }
+
+    /// <summary>Applies per-skill attack overrides followed by registered <see cref="KitCustomizer"/> delegates to a
+    /// non-scripted monster's kit, normalizing actor <see cref="MonsterAttack.SkillId"/> slots when the kit changes.
+    /// Returns the original <paramref name="kit"/> reference when nothing changed.</summary>
+    public static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit) =>
+        CustomizeKit(context, kit, hasStageSkill: false);
+
+    internal static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context,
+        IReadOnlyList<MonsterKitSkill> kit, bool hasStageSkill, IReadOnlyList<GrantedSkill>? tormentGrants = null)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        var hooks = Volatile.Read(ref kitHooks);
+        var overrides = hooks.Overrides;
+        var customizers = hooks.Customizers;
+        if (overrides.IsEmpty && customizers.IsEmpty) return kit;
+
+        IReadOnlyList<MonsterKitSkill> current = kit;
+
+        if (!overrides.IsEmpty && context.Variety is { } variety && !string.IsNullOrEmpty(variety.Id))
+        {
+            var overrideCtx = new AttackOverrideContext(context.Player, context.Variety, context.Level,
+                context.Rarity, context.Friendly, context.Modifiers);
+            for (int i = 0; i < current.Count; i++)
+            {
+                if (current[i] is not { } entry || !overrides.TryGetValue((variety.Id, entry.Effect), out var list)) continue;
+                foreach (var hook in list)
+                {
+                    try
+                    {
+                        var input = HookInput(current[i]);
+                        if (hook(overrideCtx, input) is not { } next || ReferenceEquals(next, input)) continue;
+                        var candidate = current.ToArray();
+                        candidate[i] = next;
+                        current = Normalize(candidate);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {entry.Effect}: {ex.GetType().FullName}");
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < customizers.Length; i++)
+        {
+            var hook = customizers[i];
+            try
+            {
+                var view = Array.AsReadOnly(current.Select(HookInput).ToArray());
+                if (hook(context, view) is { } next && !ReferenceEquals(next, view))
+                    current = Normalize(next);
+            }
+            catch (Exception ex)
+            {
+                string varietyId = context.Variety?.Id ?? "<unknown>";
+                LogHookFailureOnce(hook, $"[monster-kit] KitCustomizer failed for '{varietyId}': {ex.GetType().FullName}");
+            }
+        }
+
+        return current;
+
+        IReadOnlyList<MonsterKitSkill> Normalize(IReadOnlyList<MonsterKitSkill> replacement)
+        {
+            var normalized = NormalizeKitSkillIds(replacement);
+            if (normalized.Count == 0)
+            {
+                if (current.Count > 0)
+                    throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
+                return current;
+            }
+            ReadOnlySpan<ushort> reserved = (context.Player.Layout.Id, context.Variety?.Id) switch
+            {
+                (Yugul.Area, Yugul.Boss) => [Yugul.HideSkill, Yugul.LeapBehindSkill],
+                (SolarisLunaris.Area, SolarisLunaris.Sun) => [SolarisLunaris.TransformSkill,
+                    SolarisLunaris.DodgeLeftSkill, SolarisLunaris.DodgeRightSkill, SolarisLunaris.DodgeBackSkill,
+                    SolarisLunaris.BackflipSkill, SolarisLunaris.SkyBeamSkill],
+                (SolarisLunaris.Area, SolarisLunaris.Moon) => [SolarisLunaris.TransformSkill,
+                    SolarisLunaris.DodgeLeftSkill, SolarisLunaris.DodgeRightSkill, SolarisLunaris.CycloneSkill],
+                _ => [],
+            };
+            int childSlots = byte.MaxValue - normalized.Count - reserved.Length - (hasStageSkill ? 1 : 0);
+            if (childSlots < 0)
+                throw new ArgumentException("Monster kit leaves no room for required actor skills.");
+            var catalog = Game.SkillsFor(context.Player);
+            var missing = tormentGrants?.Select(g => g.EffectsPerLevelRow).ToHashSet();
+            Dictionary<ushort, int>? children = null;
+            foreach (var slot in normalized)
+            {
+                RequireGrant(slot.Attack.SkillId, slot.Effect);
+                if (slot.Attack.ComboSteps is not { } steps) continue;
+                if (slot.Attack.Effect == MonsterCombos.VaganLeapParent && slot.Attack.ComboControls is { } controls
+                    && controls.Any(c => c.Kind == "leave_ground") && !controls.Any(c => c.Kind == "hit_ground"))
+                    throw new ArgumentException("A leap requires a landing control.");
+                foreach (var step in steps)
+                {
+                    if (step.Dispatch != MonsterComboDispatch.TriggeredAction) continue;
+                    ushort id = step.ChildAttack.SkillId;
+                    if (id < MonsterCombos.ChildSkillIdBase)
+                        throw new ArgumentException($"Triggered skill {id} must use a child slot.");
+                    if (reserved.Contains(id))
+                        throw new ArgumentException($"Triggered skill {id} conflicts with an encounter skill.");
+                    if (!(children ??= []).TryAdd(id, step.ChildEffect))
+                    {
+                        if (children[id] != step.ChildEffect)
+                            throw new ArgumentException($"Conflicting effects for triggered skill {id}.");
+                        continue;
+                    }
+                    if (children.Count > childSlots)
+                        throw new ArgumentException("Monster kit and triggered skills exceed the actor skill limit.");
+                    RequireGrant(id, step.ChildEffect);
+                }
+            }
+
+            if ((missing?.Count ?? 0) > childSlots - (children?.Count ?? 0))
+                throw new ArgumentException("Monster kit leaves no room for Torment grants.");
+            return normalized;
+
+            void RequireGrant(ushort id, int effect)
+            {
+                if (catalog.FindByRow(id, effect, catalog.MaxLevelAt(effect, context.Level)) is not { } grant)
+                    throw new ArgumentException($"No actor grant for monster effect {effect}.");
+                missing?.Remove(grant.EffectsPerLevelRow);
+            }
+        }
+    }
+
+    /// <summary>Ensures every entry in a customized kit has its slot-aligned actor <see cref="MonsterAttack.SkillId"/>
+    /// (<c>0x4000 + slot</c>), matching <c>BossKits.SkillsOf</c> and <c>MonsterKits.SkillsForOrdinary</c>.</summary>
+    public static IReadOnlyList<MonsterKitSkill> NormalizeKitSkillIds(IReadOnlyList<MonsterKitSkill> kit)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        int count = kit.Count;
+        if (count == 0) return Array.Empty<MonsterKitSkill>();
+        const int maxSlots = byte.MaxValue;
+        if (count > maxSlots)
+            throw new ArgumentException($"Monster kit exceeds maximum of {maxSlots} actor skill slots.", nameof(kit));
+
+        // A read-only view may still wrap a mutable list owned by the caller.
+        var normalized = new MonsterKitSkill[count];
+        for (int i = 0; i < normalized.Length; i++)
+            normalized[i] = SnapshotSkill(kit[i], i);
+        return Array.AsReadOnly(normalized);
+    }
+
+    // Even an accepted kit contains writable summon alternatives. Never lend them to a callback.
+    static MonsterKitSkill HookInput(MonsterKitSkill skill) =>
+        skill with { Attack = SnapshotAttack(skill.Attack, skill.Attack.SkillId) };
+
+    static bool Blank(string? value) => value is not null && string.IsNullOrWhiteSpace(value);
+    static bool ValidMagnitude(double value) => value is >= 0 and <= 10000;
+    static bool ValidDuration(double value) => value is >= 0 and <= 86400;
+    static bool ValidPoint(ContactPoint? point) => point is not { } p
+        || ValidMagnitude(Math.Abs(p.X)) && ValidMagnitude(Math.Abs(p.Y)) && ValidMagnitude(Math.Abs(p.Z));
+
+    static void ValidateStrike(MonsterDelayedStrike? strike)
+    {
+        if (strike is null) return;
+        if (Blank(strike.MarkerArt) || Blank(strike.ImpactArt) || !ValidDuration(strike.Seconds) || !ValidDuration(strike.ImpactSeconds)
+            || strike.ImpactArt is not null && strike.ImpactSeconds == 0
+            || !ValidDuration(strike.PulseSeconds) || strike.PulseSeconds is > 0 and < .001
+            || !ValidMagnitude(strike.PulseRadius) || !ValidMagnitude(strike.TargetRadius))
+            throw new ArgumentException("Invalid monster strike art, timing or radius.", nameof(strike));
+    }
+
+    static MonsterKitSkill SnapshotSkill(MonsterKitSkill skill, int slot)
+    {
+        string prefix = $"Kit entry at slot {slot}";
+        if (skill?.Attack is not { } attack)
+            throw new ArgumentException($"{prefix} requires a non-null skill and attack.", nameof(skill));
+        if (!ValidMagnitude(skill.MinRange))
+            throw new ArgumentOutOfRangeException(nameof(skill), "Invalid minimum skill range.");
+        double cooldownSeconds = skill.CooldownSeconds;
+        if (!ValidDuration(cooldownSeconds))
+            throw new ArgumentOutOfRangeException(nameof(cooldownSeconds), $"{prefix} CooldownSeconds must be finite and in [0, 86400].");
+
+        return skill with { Attack = SnapshotAttack(attack, (ushort)(0x4000 + slot)) };
+    }
+
+    static MonsterAttack SnapshotAttack(MonsterAttack attack, ushort? parentId)
+    {
+        ArgumentNullException.ThrowIfNull(attack);
+        if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Seconds must be finite and in [0.001, 3600].");
+        if (!ValidMagnitude(attack.Range))
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Range must be finite and in [0, 10000].");
+        if (!ValidMagnitude(attack.AreaRadius))
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.AreaRadius must be finite and in [0, 10000].");
+
+        static bool ValidFraction(double value) => value is >= 0 and <= 1;
+
+        static bool ValidDamage(GameServer.Core.World.DamagePacket? damage) =>
+            damage is { MinTotal: >= 0 and <= int.MaxValue, MaxTotal: >= 0 and <= int.MaxValue };
+
+        static bool ValidPercent(int value) => value is >= -10000 and <= 10000;
+
+        var ailments = attack.Ailments;
+        if (ailments.ColdThreshold is not (>= 0 and <= uint.MaxValue)
+            || !ValidPercent(ailments.IgniteDurationPlusPct) || !ValidPercent(ailments.FreezeDurationPlusPct)
+            || !ValidPercent(ailments.ChillDurationPlusPct) || !ValidPercent(ailments.ShockDurationPlusPct)
+            || !ValidPercent(ailments.ShockDurationFinalPct))
+            throw new ArgumentException("Invalid monster ailment threshold or duration.", nameof(attack));
+        if (!ValidPercent(attack.FrenzyAttackSpeedPerCharge) || !ValidPercent(attack.FrenzyPhysicalDamagePerCharge)
+            || !ValidPercent(attack.DamageMoreAtAreaCentre) || !ValidPercent(attack.DamageMoreVsBurning)
+            || !ValidPercent(attack.ProjectileFormCriticalIncreasePct))
+            throw new ArgumentException("Invalid monster speed or damage modifier.", nameof(attack));
+        if (!ValidDamage(attack.Damage) || !ValidDuration(attack.CooldownSeconds) || !ValidDuration(attack.PoisonSeconds)
+            || !ValidMagnitude(Math.Abs(attack.StunDurationIncrease)) || !ValidMagnitude(attack.AftershockDamageFactor)
+            || attack.Hits is < 1 or > 255 || attack.LaunchFrames is < 0 or > 2_592_000
+            || attack.ArcMinionChainRange is < 0 or > 10000
+            || attack.KnockbackDirection is { } dir && (!ValidMagnitude(Math.Abs(dir.X)) || !ValidMagnitude(Math.Abs(dir.Y)))
+            || attack.CorruptedBlood is { } blood && (!ValidDuration(blood.Seconds) || blood.Stacks is < 1 or > 255)
+            || attack.OnlyDamageType is { } onlyType && !Enum.IsDefined(onlyType))
+            throw new ArgumentException("Invalid monster hit payload.", nameof(attack));
+        if (Blank(attack.AnimationKey) || attack.Release is { } release
+            && (string.IsNullOrWhiteSpace(release.Clip) || !ValidFraction(release.Fraction) || !ValidPoint(release.Point)))
+            throw new ArgumentException("Invalid monster release.", nameof(attack));
+        ValidateStrike(attack.Strike);
+        ValidateStrike(attack.Aftershock);
+        if (attack.Ground is { } patch && (string.IsNullOrWhiteSpace(patch.Type) || !ValidMagnitude(patch.Radius) || patch.Radius == 0
+            || !ValidDuration(patch.Seconds) || patch.Seconds == 0 || patch.Stats is null))
+            throw new ArgumentException("Invalid monster ground type, radius or lifetime.", nameof(attack));
+        if (attack.Use is { } action && (!ValidDuration(action.Seconds) || !ValidDuration(action.PulseSeconds)
+            || !ValidMagnitude(action.MinRange) || !ValidMagnitude(action.Radius) || !ValidMagnitude(action.Reach)
+            || action.Corpses is < 0 or > 255 || action.Pulses is < 0 or > 255
+            || action.RallyCount is < 0 or > 255 || action.SelfEnduranceCharges is < 0 or > 255
+            || action.Stats is null || !Enum.IsDefined(action.Shape)
+            || action.BuffRow != 0 && BuffRows.Of(action.BuffRow) is null
+            || action.RallyCharge is { } rallyCharge && !Enum.IsDefined(rallyCharge)))
+            throw new ArgumentException("Invalid monster skill use.", nameof(attack));
+        if (attack.Projectile is { } shot && (string.IsNullOrWhiteSpace(shot.Metadata)
+            || Blank(shot.AnimationKey) || Blank(shot.FallbackAnimationKey) || Blank(shot.LandingArt)
+            || shot.Speed is <= 0 or > 10000 || shot.Count is < 1 or > 255
+            || !ValidMagnitude(shot.CollisionRadius) || !ValidMagnitude(shot.AreaRadius) || shot.MinimumRange is < 0 or > 10000
+            || shot.SpreadRadius is < 0 or > 10000 || shot.SpreadRadians is not (>= 0 and <= Math.Tau)
+            || shot.SpiralTimeMs is < 0 or > 86_400_000 || shot.SpiralAngle is < -36000 or > 36000
+            || shot.SpiralStartAngle is < -36000 or > 36000))
+            throw new ArgumentException("Invalid monster projectile.", nameof(attack));
+        if (attack.Storm is { } storm && (storm.CascadeCount is < 0 or > SkillCatalog.StormInfo.MaxFalls
+            || storm.DelayMs is < 0 or > 86_400_000 || storm.DurationMs is < 0 or > 86_400_000
+            || storm.CascadeCount == 0 && (storm.DelayMs == 0 || storm.DurationMs == 0)
+            || !ValidMagnitude(storm.Radius) || !ValidMagnitude(storm.ImpactRadius) || !ValidDamage(storm.Damage)
+            || !ValidMagnitude(storm.FirstDamageFactor) || !ValidMagnitude(storm.FirstAreaFactor) || !ValidMagnitude(storm.FirstPlacementFactor)))
+            throw new ArgumentException("Invalid monster storm.", nameof(attack));
+        if (parentId is null && attack.Trap is not null)
+            throw new ArgumentException("Nested monster traps are not supported.", nameof(attack));
+
+        // The timeline dispatches children directly, never another combo.
+        if (parentId is null && attack.ComboSteps is { Count: > 0 })
+            throw new ArgumentException("Nested monster combos are not supported.", nameof(attack));
+
+        static IReadOnlyList<T>? Timeline<T>(IReadOnlyList<T>? source, Func<T, T> snapshot)
+        {
+            if (source is null) return null;
+            int count = source.Count;
+            if (count > 1024) throw new ArgumentException("Monster combo timeline is too long.");
+            var copy = ImmutableArray.CreateBuilder<T>(count);
+            for (int i = 0; i < count; i++) copy.Add(snapshot(source[i]));
+            return copy.MoveToImmutable();
+        }
+
+        static IReadOnlyDictionary<uint, int> SnapshotStats(IReadOnlyDictionary<uint, int> stats) =>
+            SpawnedMonster.SnapshotTemporaryStats(stats, 1024);
+
+        static IReadOnlyList<MonsterDebuffSpec> Snapshot(IReadOnlyList<MonsterDebuffSpec> specs)
+        {
+            ArgumentNullException.ThrowIfNull(specs);
+            int count = specs.Count;
+            if (count > 255) throw new ArgumentException("Too many monster debuffs.", nameof(specs));
+            if (count == 0) return [];
+            var copy = ImmutableArray.CreateBuilder<MonsterDebuffSpec>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var spec = specs[i];
+                if (spec?.Stats is null)
+                    throw new ArgumentException("Debuffs require a non-null entry and stats.", nameof(specs));
+                if (spec.Row != 0 && BuffRows.Of(spec.Row) is null)
+                    throw new ArgumentException($"Unknown monster debuff row {spec.Row}.", nameof(specs));
+                if (!ValidDuration(spec.Seconds) || spec.Seconds == 0)
+                    throw new ArgumentOutOfRangeException(nameof(specs), "Debuff duration must be finite and in (0, 86400] seconds.");
+                copy.Add(spec with { Stats = SnapshotStats(spec.Stats) });
+            }
+            return copy.MoveToImmutable();
+        }
+
+        return attack with
+        {
+            SkillId = parentId ?? attack.SkillId,
+            Summon = attack.Summon is { } summon ? SnapshotSummon(summon) : null,
+            Trap = attack.Trap is { } trap ? SnapshotAttack(trap, null) : null,
+            Debuffs = Snapshot(attack.Debuffs),
+            HitDebuffs = Snapshot(attack.HitDebuffs),
+            Use = attack.Use is { } use ? use with { Stats = SnapshotStats(use.Stats) } : null,
+            Ground = attack.Ground is { } ground ? ground with { Stats = SnapshotStats(ground.Stats) } : null,
+            ComboSteps = parentId is null ? null : Timeline(attack.ComboSteps, static step =>
+            {
+                if (step is null || !Enum.IsDefined(step.Dispatch) || string.IsNullOrWhiteSpace(step.EventName)
+                    || step.Ms is < 0 or > 86_400_000 || !ValidFraction(step.Fraction) || !ValidPoint(step.Point))
+                    throw new ArgumentException("Invalid monster combo step.");
+                return step with { ChildAttack = SnapshotAttack(step.ChildAttack, null) };
+            }),
+            ComboControls = Timeline(attack.ComboControls, static control =>
+            {
+                if (control is null || string.IsNullOrWhiteSpace(control.Kind)
+                    || control.Ms is < 0 or > 86_400_000 || control.EndMs is < 0 or > 86_400_000
+                    || !ValidFraction(control.Fraction) || !ValidPoint(control.Point)
+                    || control.EndFraction is { } end && !ValidFraction(end))
+                    throw new ArgumentException("Invalid monster combo control.");
+                return control;
+            }),
+        };
+    }
+
+    static SkillCatalog.MonsterSummonInfo SnapshotSummon(SkillCatalog.MonsterSummonInfo summon)
+    {
+        if (summon.Count is < 1 or > Game.MaxMonsterSummonsPerCast)
+            throw new ArgumentOutOfRangeException(nameof(summon), "Invalid monster summon count.");
+        // Permanent minions use the catalog's positive-infinity lifetime.
+        if (!ValidMagnitude(Math.Abs(summon.Offset)) || !ValidDuration(summon.CastSeconds) || !ValidDuration(summon.CooldownSeconds)
+            || !double.IsPositiveInfinity(summon.Lifetime) && !ValidDuration(summon.Lifetime)
+            || summon.Limit is < 0 or > 10000 || summon.PlacementRadiusPercent is < -100 or > 10000
+            || summon.ParentActivationRange is < 0 or > 10000)
+            throw new ArgumentException("Invalid monster summon timing, placement or limit.", nameof(summon));
+        if (summon.Groups is not { } groups) return summon;
+
+        int remaining = summon.Count;
+        var copy = ImmutableArray.CreateBuilder<SkillCatalog.SummonGroup>();
+        foreach (var group in groups)
+        {
+            if (group is not { Count: > 0, Varieties.Length: > 0 and <= 1024 } || group.Count > remaining)
+                throw new ArgumentException("Invalid monster summon group.", nameof(summon));
+            remaining -= group.Count;
+            copy.Add(group with { Varieties = [.. group.Varieties] });
+        }
+        if (remaining != 0)
+            throw new ArgumentException("Summon groups must match the summon count.", nameof(summon));
+        return summon with { Groups = copy.ToImmutable() };
+    }
+
     /// <summary>Clears all registered hooks when the Game module unloads.</summary>
     public static void Clear()
     {
@@ -230,6 +684,8 @@ public static class MonsterKitHooks
             contactOwners = [];
             stateProviders = [];
             ownedKitProviders = [];
+            LoggedHookFailures.Clear();
+            Volatile.Write(ref kitHooks, new([], EmptyAttackOverrides));
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
         }

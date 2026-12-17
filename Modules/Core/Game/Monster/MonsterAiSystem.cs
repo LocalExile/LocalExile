@@ -68,6 +68,7 @@ public static partial class Game
         cadence?.ClearPendingSwing(m);
         if (m.SwingGeneration is int swingGen) ClearOrdinaryTotemSwing(m, swingGen);
         m.SwingGeneration = null;
+        m.QueuedActionGeneration = null;
     }
 
     /// <summary>Releases a body that died or left the area. Uses the live executor only.</summary>
@@ -105,7 +106,7 @@ public static partial class Game
     {
         public bool RebuildPending;
     }
-    static readonly ConditionalWeakTable<SpawnedMonster, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
+    static readonly ConditionalWeakTable<SpawnedMonster.AreaBinding, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
     const string AreaStatBuffsKey = "area_stat_buffs";
 
     public static void StartMonsterAi(GameArea area, Player player, object source)
@@ -271,37 +272,55 @@ public static partial class Game
     /// Monsters without active <see cref="AreaStatBuffs"/> never receive <see cref="StatBuffsChanged"/> (zero-alloc hot path).</summary>
     public static void SyncMonsterAreaStatBuffs(GameArea area, MonsterTable monsters, AreaFrames? frames, EntityId entity)
     {
-        if (!monsters.TryGetValue(entity.Value, out var monster)) return;
+        if (!monsters.TryGetValue(entity.Value, out var monster) || monster.Binding is not { } binding
+            || !ReferenceEquals(binding.Area, area) || binding.Id != entity.Value) return;
         var combined = area.CombinedStatBuffs(entity);
         int beforeMovementPct = monster.Effects.MovementPct;
         if (combined is { Count: > 0 })
             monster.SetTemporaryStats(AreaStatBuffsKey, combined);
         else if (!monster.RemoveTemporaryStats(AreaStatBuffsKey))
             return;
-        var sync = AreaStatBuffSyncs.GetValue(monster, static _ => new());
+        var sync = AreaStatBuffSyncs.GetValue(binding, static _ => new());
         if (!sync.RebuildPending)
         {
             sync.RebuildPending = true;
             monster.AfterStatsRebuild((_, after) =>
             {
                 sync.RebuildPending = false;
-                if (beforeMovementPct != after.MovementPct && !monster.Dead && monster.Life > 0)
-                {
-                    double now = area.Time;
-                    int speed = (int)Math.Round(100 * (MonsterActionFactor(monster, now, freeze: false) - 1));
-                    var (groundTar, groundOil) = ProjectileSession.GroundSlow(area, monster, now);
-                    SyncMonsterWalkLocked(area, entity.Value, monster, now, speed,
-                        ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
-                        MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
-                        MonsterLifeMovementPct(monster) != 0,
-                        after.MovementPct != monster.Mods.Effects.MovementPct,
-                        tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), groundTar) + groundOil);
-                }
-                if (frames?.View is { } swingView && monster.Attack is not null)
-                    SendAttackerSlows(swingView, entity.Value);
+                if (!ReferenceEquals(monster.Binding, binding)) return;
+                SyncMonsterStatEffectsChange(area, frames, entity.Value, monster, beforeMovementPct, after);
             });
         }
-        monster.PresentationChanged?.Invoke();
+        NotifyMonsterPresentationChanged(monster);
+    }
+
+    internal static void SyncMonsterStatEffectsChange(GameArea area, AreaFrames? frames, uint monsterId, SpawnedMonster monster,
+        int beforeMovementPct, MonsterModEffects after)
+    {
+        if (beforeMovementPct != after.MovementPct && !monster.Dead && monster.Life > 0)
+        {
+            double now = area.Time;
+            int speed = (int)Math.Round(100 * (MonsterActionFactor(monster, now, freeze: false) - 1));
+            var (groundTar, groundOil) = ProjectileSession.GroundSlow(area, monster, now);
+            SyncMonsterWalkLocked(area, monsterId, monster, now, speed,
+                ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
+                MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, monsterId, monster, now),
+                MonsterLifeMovementPct(monster) != 0,
+                after.MovementPct != monster.Mods.Effects.MovementPct,
+                tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), groundTar) + groundOil);
+        }
+        if (monster.Attack is not null && ResolveAreaView(area, frames) is { } swingView && ReferenceEquals(swingView.Area, area))
+            SendAttackerSlows(swingView, monsterId);
+    }
+
+    static Player? ResolveAreaView(GameArea area, AreaFrames? frames)
+    {
+        if (frames is not null)
+            return ReferenceEquals(frames.Area, area) ? frames.View : null;
+        foreach (var (liveArea, liveView) in AreaFrames.LiveAreas())
+            if (ReferenceEquals(liveArea, area))
+                return liveView;
+        return null;
     }
 
 
@@ -342,6 +361,7 @@ public static partial class Game
         ClearOrdinaryTotemSwing(m, action);
         cadence.CompleteSwing(m, action);
         if (m.SwingGeneration == action) m.SwingGeneration = null;
+        if (m.QueuedActionGeneration == action) m.QueuedActionGeneration = null;
     }
 
     static async Task SendMonsterTrails(Player player, MonsterAiPlan plan)

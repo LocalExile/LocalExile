@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -20,7 +21,7 @@ public static partial class Game
     {
         [Stat.PhysicalDamagePctToAddAsCold] = 10,
         [Stat.PhysicalDamagePctToAddAsLightning] = 10,
-    };
+    }.ToFrozenDictionary();
     static readonly IReadOnlyDictionary<uint, int> BrineEnemyStats = new Dictionary<uint, int>
     {
         [Stat.ColdAilmentEffectOnSelfPlusPct] = 30,

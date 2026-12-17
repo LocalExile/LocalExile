@@ -26,7 +26,8 @@ internal static class JeineiCloneArrows
             from = order.From;
             aim = player.Layout.WalkableFor(order.Player.X, order.Player.Y, 0) && !player.Barrier.Contains(order.Player)
                 ? order.Player : player.Layout.Near(order.Player);
-            contact = order.StartedAt + order.Seconds * (StanceContact(player, boss, attack, order.Sequence) ?? .6);
+            contact = order.StartedAt + order.Seconds * (CustomAnimationContact(player, boss, attack, order.Sequence)
+                ?? StanceContact(player, boss, attack, order.Sequence) ?? .6);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y,
                 attack.SkillId, order.Sequence, player.MonsterOrderFlags);
         });

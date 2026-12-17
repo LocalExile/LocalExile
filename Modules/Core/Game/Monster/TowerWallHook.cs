@@ -19,7 +19,8 @@ public static partial class Game
                 || MonsterSwingOrderLocked(player, boss, attack, action, false, attack.Seconds, now) is not { } order)
                 return null;
             (from, aim, sequence) = (order.From, order.Player, order.Sequence);
-            contact = order.StartedAt + order.Seconds * (StanceContact(player, boss, attack, sequence) ?? .4);
+            contact = order.StartedAt + order.Seconds * (CustomAnimationContact(player, boss, attack, sequence)
+                ?? StanceContact(player, boss, attack, sequence) ?? .4);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y,
                 attack.SkillId, sequence, player.MonsterOrderFlags);
         })) return;
