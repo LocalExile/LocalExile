@@ -139,10 +139,9 @@ public static partial class Game
         state.CriticalTrigger = state.Spell || !state.LinkedSource ? null : CaptureCriticalTriggerSource(player, skillId);
         state.MeleeKillTrigger = state.Spell || !state.LinkedSource ? null : CaptureMeleeKillTriggerSource(player, skillId);
         state.SkillStats = state.AdmittedGem.Stats;
-        if (overlay.RetainedAttack is null && overlay.InfernalBlast is null && state.Sacrifice is null
-            && (state.SkillStats.GetValueOrDefault(global::Stat.SupportSacrificeSacrificePctOfCurrentLife) > 0
-                || state.SkillStats.GetValueOrDefault(global::Stat.SupportSacrificeGainPctOfSacrificedLifeAsAddedChaosDamage) > 0))
-            state.Sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: context.TriggeredCurrent is not null);
+        if (overlay.RetainedAttack is null && overlay.InfernalBlast is null && state.Sacrifice is null)
+            state.Sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem,
+                triggered: context.TriggeredCurrent is not null, captured: currentGem);
         state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
         state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
             && player.Area.Monsters.ContainsKey(mirageActor.Id);

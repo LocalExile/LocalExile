@@ -173,7 +173,7 @@ public static partial class Game
             alwaysFinal = Has(Stat.SpellSkillsAlwaysCritOnFinalRepeat);
         }
         return new(spell, finalSpellRepeat, never, alwaysFinal,
-            CriticalProhibitedBy(playerStats, attack: false, own),
+            CriticalProhibitedBy(playerStats, attack: !spell, own),
             AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0),
             CriticalChanceLimit(playerStats, own),
             spell && BifurcatesSpellCritical(playerStats, own));

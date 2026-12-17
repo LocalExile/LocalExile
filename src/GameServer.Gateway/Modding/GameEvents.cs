@@ -1649,7 +1649,8 @@ public static class GameEvents
         if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
         {
             var list = new List<GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber>(snapshot.Length);
-            for (int i = 0; i < snapshot.Length; i++) list.Add(snapshot[i]);
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].AppliesTo(league, player)) list.Add(snapshot[i]);
             cache = new PlayerHitMonsterCache { Subscribers = [.. list], League = league, Revision = revision };
         }
         var runs = cache.Subscribers;

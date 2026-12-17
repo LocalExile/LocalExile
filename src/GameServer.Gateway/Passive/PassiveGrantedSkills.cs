@@ -48,6 +48,10 @@ public sealed class PassiveGrantedSkills
     public IReadOnlyList<Grant> For(IEnumerable<ushort> nodes) =>
         [.. nodes.Distinct().Where(_grants.ContainsKey).Select(n => _grants[n])];
 
+    /// <summary>Whether one allocated node grants the named skill effect, without allocating the grant list.</summary>
+    public bool GrantsNode(ushort node, string effectId) =>
+        _grants.TryGetValue(node, out var grant) && grant.EffectId == effectId;
+
     static Dictionary<ushort, Grant> Load(SkillCatalog skills, string folder, bool ruthless)
     {
         var grants = new Dictionary<ushort, Grant>();

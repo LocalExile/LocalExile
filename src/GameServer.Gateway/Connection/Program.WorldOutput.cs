@@ -33,13 +33,29 @@ public partial class Program
                 for (int j = 0; j < reservations.Length; j++)
                     if (ReferenceEquals(dependencies[i], reservations[j]))
                         throw new ArgumentException("An output batch cannot wait on its own unadmitted birth.");
-            if (!await output.AwaitBirths(dependencies)) return false;
             var wire = player.Connection.Session;
+            var births = output.AwaitBirths(dependencies);
+            if (!births.IsCompleted && CurrentWireBatch.Value is { } pendingBatch
+                && pendingBatch.IsActiveFor(wire.Ciphers, wire.Stream))
+                await pendingBatch.PauseAsync().ConfigureAwait(false);
+            if (!await births.ConfigureAwait(false)) return false;
             var gate = SendGates.GetValue(wire.Ciphers, _ => new(1, 1));
+            // A framed lockstep batch enters WorldOutput's frame queue; its birth cannot become ready until the
+            // frame end takes the send gate, so release the wire batch before admitting framed records.
+            if (output.Started && player.Connection.LockstepClient
+                && CurrentWireBatch.Value is { } framedBatch && framedBatch.IsActiveFor(wire.Ciphers, wire.Stream))
+                await framedBatch.PauseAsync().ConfigureAwait(false);
             if (quest) await player.Character.QuestGate.WaitAsync();
             try
             {
-                await gate.WaitAsync();
+                var activeBatch = CurrentWireBatch.Value;
+                bool useBatch = activeBatch is not null && activeBatch.IsActiveFor(wire.Ciphers, wire.Stream);
+                bool holdsGate = false;
+                if (!useBatch)
+                {
+                    await gate.WaitAsync().ConfigureAwait(false);
+                    holdsGate = true;
+                }
                 try
                 {
                     if (player.Closed || player.LeavingArea || output.Closed) return false;
@@ -71,7 +87,7 @@ public partial class Program
                     return true;
                 }
                 catch { if (admitted) FailWorldOutput(player); throw; }
-                finally { gate.Release(); }
+                finally { if (holdsGate) gate.Release(); }
             }
             finally { if (quest) player.Character.QuestGate.Release(); }
         }
@@ -117,10 +133,12 @@ public partial class Program
         var output = player.Connection.WorldOutput;
         if (!ReferenceEquals(target.Owner, output)) throw new ArgumentException("A World incarnation belongs to another connection.");
         if (GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return NotAdmitted;
+        if (!output.IsReady(target) || (!target.Placeholder && !output.IsPresented(target)))
+            return SendSingleWorldRecordAfterBirthAsync(player, target, bytes, log, owned);
         var wire = player.Connection.Session;
         var wireBatch = CurrentWireBatch.Value;
-        if (wireBatch is not null && wireBatch.IsActiveFor(wire.Ciphers)
-            && wireBatch.OwnerThread == Environment.CurrentManagedThreadId)
+        if (wireBatch is not null && wireBatch.IsActiveFor(wire.Ciphers, wire.Stream)
+            && !(CurrentSendBatch.Value is { } sendBatch && ReferenceEquals(sendBatch.Ciphers, wire.Ciphers)))
             return SendSingleWorldRecordBatched(wireBatch, player, target, bytes, log, owned, output, wire);
         var gate = SendGates.GetValue(wire.Ciphers, static _ => new(1, 1));
         if (!gate.Wait(0)) return SendSingleWorldRecordAsync(player, target, bytes, log, owned, wire, gate);
@@ -155,6 +173,18 @@ public partial class Program
         finally { if (!transferGate) gate.Release(); }
     }
 
+    static async Task<bool> SendSingleWorldRecordAfterBirthAsync(Player player, WorldObject target, byte[] bytes,
+        string? log, bool owned)
+    {
+        var output = player.Connection.WorldOutput;
+        var wire = player.Connection.Session;
+        var births = output.AwaitBirths([target]);
+        if (!births.IsCompleted && CurrentWireBatch.Value is { } batch && batch.IsActiveFor(wire.Ciphers, wire.Stream))
+            await batch.PauseAsync().ConfigureAwait(false);
+        if (!await births.ConfigureAwait(false)) return false;
+        return await SendSingleWorldRecord(player, target, bytes, log, owned).ConfigureAwait(false);
+    }
+
     // The unframed sweep/run already holds its send gate in the wire batch; queue the record into the batch's single write
     // after the same readiness, projection, direct-area record and write side effects as the ordinary path.
     static Task<bool> SendSingleWorldRecordBatched(WireBatch batch, Player player, WorldObject target, byte[] bytes,
@@ -162,6 +192,8 @@ public partial class Program
     {
         if (player.Closed || player.LeavingArea) return NotAdmitted;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return NotAdmitted;
+        if (CurrentSendBatch.Value is { } sendBatch && ReferenceEquals(sendBatch.Ciphers, wire.Ciphers))
+            return SendSingleWorldRecord(player, target, bytes, log, owned);
         var order = new WorldOrder(
             System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
             System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
@@ -174,12 +206,30 @@ public partial class Program
             if (record is not null) RecordDirectAreaObject(player, record);
             else RecordDirectAreaObject(player, target.Id, bytes, log);
         }
-        if (!batch.TryQueue(wire.Remote, record?.Bytes ?? bytes, log))
-            _ = owned
-                ? WritePacketOwned(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log)
-                : WritePacket(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log);
-        output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
-        return Admitted;
+        var payload = record?.Bytes ?? bytes;
+        if (batch.TryQueue(wire.Remote, payload, log))
+        {
+            RecordBatchedSend(wire.Ciphers, payload);
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            return Admitted;
+        }
+        return FallbackBatchedSingleWorldRecordAsync(wire, payload, log, owned, output);
+    }
+
+    static async Task<bool> FallbackBatchedSingleWorldRecordAsync(Session wire, byte[] bytes, string? log, bool owned,
+        WorldOutput output)
+    {
+        var gate = SendGates.GetValue(wire.Ciphers, static _ => new(1, 1));
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Task write = WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, bytes, log, record: null, ownedBytes: owned);
+            await write.ConfigureAwait(false);
+            RecordBatchedSend(wire.Ciphers, bytes);
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            return true;
+        }
+        finally { gate.Release(); }
     }
 
     static async Task<bool> SendSingleWorldRecordAsync(Player player, WorldObject target, byte[] bytes, string? log,

@@ -58,23 +58,26 @@ public sealed class PacketHistory
     /// <summary>The last <paramref name="last"/> messages, oldest first: "12:34:56.789 => 0x01ab 34 B 01AB…".</summary>
     public IReadOnlyList<string> Lines(int last = Capacity)
     {
-        (Entry Entry, int Slot)[] copy;
+        (Entry Entry, byte[] Head)[] copy;
         lock (gate)
         {
             int n = (int)Math.Min(Math.Min(count, Capacity), Math.Max(0, last));
-            copy = new (Entry, int)[n];
+            copy = new (Entry, byte[])[n];
             for (int i = 0; i < n; i++)
             {
                 int slot = ((next - n + i) % Capacity + Capacity) % Capacity;
-                copy[i] = (entries[slot], slot);
+                var entry = entries[slot];
+                int kept = Math.Min(entry.Length, KeptBytes);
+                var head = new byte[kept];
+                heads.AsSpan(slot * KeptBytes, kept).CopyTo(head);
+                copy[i] = (entry, head);
             }
         }
         return copy.Select(p =>
         {
             var e = p.Entry;
-            int kept = Math.Min(e.Length, KeptBytes);
             return $"{e.At.ToLocalTime():HH:mm:ss.fff} {(e.Sent ? "=>" : "<=")} 0x{e.Id:x4} {e.Length,5} B " +
-                   Convert.ToHexString(heads.AsSpan(p.Slot * KeptBytes, kept)) + (e.Length > kept ? "…" : "");
+                   Convert.ToHexString(p.Head) + (e.Length > p.Head.Length ? "…" : "");
         }).ToList();
     }
 

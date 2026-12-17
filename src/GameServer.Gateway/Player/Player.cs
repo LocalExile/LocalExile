@@ -2358,7 +2358,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The monsters that stand in paths, the dormant ones too (the area's movement reads them). In the area's frame.</summary>
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonstersView => CollisionMonsters;
 
-    IEnumerable<KeyValuePair<uint, SpawnedMonster>> Merged(SortedDictionary<uint, SpawnedMonster> awake, SortedDictionary<uint, SpawnedMonster> dormant)
+    IEnumerable<KeyValuePair<uint, SpawnedMonster>> Merged(IEnumerable<KeyValuePair<uint, SpawnedMonster>> awake,
+        IEnumerable<KeyValuePair<uint, SpawnedMonster>> dormant)
     {
         using var others = dormant.GetEnumerator();
         bool NextBody()

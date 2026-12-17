@@ -252,8 +252,8 @@ public static partial class Game
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
             if (atGate is null && still is null && sync is null
-                && Program.TrySendDirectWorldInBatch(player, id, bytes, log))
-                return Task.CompletedTask;
+                && Program.TrySendDirectWorldInBatch(player, id, bytes, log) is { } directBatched)
+                return directBatched;
             var viewer = Program.ViewOf.Value;
             return Send(player, bytes, log, still, atGate: () =>
             {
@@ -268,11 +268,11 @@ public static partial class Game
             && !InAreaFrame(player)
             && (player.Connection.LockstepFrame is null || bytes.Length < 21
                 || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool)
-            && Program.TrySendLockstepWorldInBatch(player, id, bytes, log))
-            return Task.CompletedTask;
+            && Program.TrySendLockstepWorldInBatch(player, id, bytes, log, owned) is { } batched)
+            return batched;
         var target = player.Connection.WorldOutput.PublishedObject(id);
         if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null
-            && !InAreaFrame(player)
+            && !InAreaFrame(player) && player.Connection.WorldOutput.IsReady(target)
             && (player.Connection.LockstepFrame is null || bytes.Length < 21
                 || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool))
             return Program.SendSingleWorldRecord(player, target, bytes, log, owned);

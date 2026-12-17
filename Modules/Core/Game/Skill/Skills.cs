@@ -2093,12 +2093,17 @@ public static partial class Game
     public static bool OwnAuraSkillRestricted(Player player, int effect, ushort? skillId)
     {
         if (effect == 0 && (skillId is not ushort sid || !SkillsFor(player).IsGemSkill(sid))) return false;
+        // The restriction can only disable an aura skill: a non-aura effect and gem are allowed regardless of the
+        // source stats, so do not build them for the common case (GemSkillInstanceDisabled runs per cast).
+        if (!SkillsFor(player).IsAura(effect))
+        {
+            if (skillId is not ushort id) return false;
+            var gem = SupportedSkill(player, id);
+            if (gem.Effect != effect || !OwnAuraRestriction.IsAura(gem.Stats)) return false;
+        }
         var sources = StatSourceValues(player);
         if (OwnAuraRestrictionValue(player, new(sources)) == 0 && !SublimeDisables(player, effect, sources)) return false;
-        if (SkillsFor(player).IsAura(effect)) return true;
-        if (skillId is not ushort id) return false;
-        var gem = SupportedSkill(player, id);
-        return gem.Effect == effect && OwnAuraRestriction.IsAura(gem.Stats);
+        return true;
     }
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)

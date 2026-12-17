@@ -155,7 +155,7 @@ public sealed class WorldOutput
     readonly TaskCompletionSource<bool> closedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<Packet> frame = [];
     readonly List<OutputRecord> prepared = [];
-    bool closed;
+    volatile bool closed;
     volatile bool started;
     int preparedCount;
     long number;
@@ -500,14 +500,16 @@ public sealed class WorldOutput
                 packets.Select(p => p.Removes).OfType<WorldObject>().ToArray());
         }
     }
-    /// <summary>Gets an existing ready published incarnation without creating a placeholder. Used by the hot
-    /// single-record batch path; false falls back to <see cref="PublishedObject"/> so absence/closed semantics match.</summary>
+    /// <summary>Gets an existing ready published incarnation (including an already-created placeholder, which is
+    /// admissible like <see cref="PublishedObject"/> would return) without creating one. Used by the hot single-record
+    /// batch path; false falls back to <see cref="PublishedObject"/> so absence/closed semantics match.</summary>
     internal bool TryGetDirectPublished(uint id, out WorldObject target)
     {
         lock (sync)
         {
             if (!closed && objects.TryGetValue(id, out var found) && ReferenceEquals(found.Owner, this)
-                && found.State == WorldObject.BirthState.Ready && !found.RemovalRequested)
+                && found.State == WorldObject.BirthState.Ready && !found.RemovalRequested
+                && found.Birth.Task.IsCompletedSuccessfully)
             {
                 target = found;
                 return true;
@@ -515,6 +517,14 @@ public sealed class WorldOutput
             target = null!;
             return false;
         }
+    }
+
+    /// <summary>Whether <paramref name="target"/> is a real (non-placeholder) ready incarnation that has not been
+    /// queued for removal and whose birth presentation has completed.</summary>
+    public bool IsPresented(WorldObject target)
+    {
+        lock (sync)
+            return Published(target) && !target.Placeholder && !target.RemovalRequested && target.Birth.Task.IsCompletedSuccessfully;
     }
 
     public void Written(IReadOnlyList<WorldObject> births, IReadOnlyList<WorldObject> removals, bool frameEnded)

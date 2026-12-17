@@ -308,10 +308,11 @@ The ring A build (`27664 22056 26231 32742 21979 61900 59443 46465`) has Garukha
   Gateway log still shows the shock ("elemental ailments changed"), but the next hits take the same damage as
   unshocked ones; refunded, they take up to 50% more.
 - Solaris: monsters within 3.5 m show the blind effect ("blinded by the passive aura" in the Gateway log, "out of the
-  blind aura" when they leave or the player dies). Their hits miss more often and deal 10% less (compare the 0x01b1
-  damage with a monster outside the radius); the of_Deadliness monster still crits while blinded. The player's
-  critical strikes ("(critical)" in the hit log) come more often against blinded monsters (twice as often with no
-  other increased critical chance).
+  blind aura" when they leave or the player dies). Their hits miss more often and deal 10% less (with `Game_TRACE=combat`
+  compare the `0x01b1 player hit by monster` damage with a monster outside the radius; the player's per-victim hit
+  lines need `Game_TRACE=hits`); the of_Deadliness monster still crits while blinded. The player's critical strikes
+  ("(critical)" in the hit log) come more often against blinded monsters (twice as often with no other increased
+  critical chance).
 - Abberath: walk and watch the fire explode at the player's feet about twice a second, with the burning hoofprints
   behind; a monster within about 0.7 m of a step takes the hit ("hit by RepeatingShockwave (footstep)" in the Gateway
   log). Standing, casting or using a movement skill sets off nothing. Check the explosion art and size against the

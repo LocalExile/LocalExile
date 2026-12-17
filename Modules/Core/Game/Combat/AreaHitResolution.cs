@@ -433,7 +433,6 @@ public static partial class Game
         bool rageSpellFastPath = state.Spell && !state.Retaliation;
         RageState.Inputs rageInputs = rageSpellFastPath ? RageStats.Inputs(player, key =>
             (int)Math.Clamp((long)playerStats.GetValueOrDefault(key) + skillStats.GetValueOrDefault(key), int.MinValue, int.MaxValue)) : default;
-        bool rageSpellInert = rageSpellFastPath && RageState.Inputs.HitIsInert(in rageInputs);
         var snapshotResult = new AreaSweepSnapshot
         {
             PlayerStats = playerStats,
@@ -557,7 +556,6 @@ public static partial class Game
                 || skillStats.GetValueOrDefault(global::Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) != 0,
             RageSpellFastPath = rageSpellFastPath,
             RageInputs = rageInputs,
-            RageSpellInert = rageSpellInert,
             RageSoulGainPrevention = rageSpellFastPath
                 && (playerStats.GetValueOrDefault(global::Stat.HasSoulGainPrevention) != 0
                     || skillStats.GetValueOrDefault(global::Stat.HasSoulGainPrevention) != 0),
@@ -952,7 +950,7 @@ public static partial class Game
                 baseRoll = mainRolled.Add(offRolled);
                 rollRange = contactHit;
             }
-            var outgoing = GameEvents.WithOutgoingDamage(player, playerStats, m, baseRoll);
+            var outgoing = GameEvents.WithOutgoingDamageCached(ref snap.OutgoingDamageCache, player, playerStats, m, baseRoll);
             var rolled = snap.HasConditionalSupportDamage
                 ? WithConditionalSupportDamageLocked(player, skillStats, !state.Spell, m, outgoing,
                     at, immolateResolved: snap.SweepSpider is not null, controlledBlaze: profile.Ignite.ControlledBlaze)
@@ -1417,8 +1415,6 @@ public static partial class Game
                         if (player.Character.Name is null || player.Closed || player.LeavingArea || player.RageRetired
                             || player.Paused || player.PlayerLife == 0)
                             state.RageGranted = false;
-                        else if (snap.RageSpellInert && player.Rage.Current == 0)
-                            _ = AreaRng(player).Next(100);   // keep the hit's Rage chance draw; an inert hit changes nothing
                         else
                             state.RageGranted = player.Rage.Hit(at, snap.RageInputs, attack: false, melee: false, critical,
                                 AreaRng(player).Next(100), soulGainPrevention: snap.RageSoulGainPrevention);

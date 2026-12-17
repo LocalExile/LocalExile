@@ -172,7 +172,13 @@ public static partial class Game
     static bool SpellsDisabled(Player player, Dictionary<uint, int>? sources = null)
     {
         uint key = Stat.YourSpellsAreDisabled;
-        return ((sources ?? StatSourceValues(player)).GetValueOrDefault(key)) != 0;
+        if (sources is not null) return sources.GetValueOrDefault(key) != 0;
+        if (CurrentFrameStatSources(player) is { } frame) return frame.GetValueOrDefault(key) != 0;
+        // In a message's stat scope, CharacterPlayerStats is the one snapshot the scope exposes for the whole flow;
+        // raw sources remain for the PlayerSkills build, where the final stats are being rebuilt.
+        if (BuildScopeOf(player) is { Building: false })
+            return CharacterPlayerStats(player).GetValueOrDefault(key) != 0;
+        return StatSourceValues(player).GetValueOrDefault(key) != 0;
     }
 
     // What the client counts as a spell for that restriction: the casting_spell flag SkillCatalog publishes.

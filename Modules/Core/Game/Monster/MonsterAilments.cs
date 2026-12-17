@@ -48,8 +48,6 @@ public static partial class Game
             this.combined = combined;
         }
 
-        AilmentHitCalculator Clone() => new(playerStats, skill, skillPanelLookup, combined);
-
         public readonly struct Lease(AilmentHitCalculator calculator, bool release) : IDisposable
         {
             public readonly AilmentHitCalculator Calculator = calculator;
@@ -66,7 +64,7 @@ public static partial class Game
                     shared.InUse = true;
                     return new(shared, true);
                 }
-                return new(shared.Clone(), false);
+                return new(new AilmentHitCalculator(playerStats, skill, skillLookup, null), false);
             }
             return new(new AilmentHitCalculator(playerStats, skill, skillLookup, null), false);
         }
@@ -93,9 +91,12 @@ public static partial class Game
         {
             if (Prismatic && name switch
             {
-                Stat.VirtualAlwaysInflictSapped => PlayerStat(Stat.PrismaticSkillsAlwaysInflictSapped) != 0,
-                Stat.VirtualAlwaysInflictScorch => PlayerStat(Stat.PrismaticSkillsAlwaysScorch) != 0,
-                Stat.VirtualAlwaysInflictFrostburn => PlayerStat(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0,
+                Stat.VirtualAlwaysInflictSapped => PlayerStat(Stat.PrismaticSkillsAlwaysInflictSapped) != 0
+                    || SkillStat(Stat.PrismaticSkillsAlwaysInflictSapped) != 0,
+                Stat.VirtualAlwaysInflictScorch => PlayerStat(Stat.PrismaticSkillsAlwaysScorch) != 0
+                    || SkillStat(Stat.PrismaticSkillsAlwaysScorch) != 0,
+                Stat.VirtualAlwaysInflictFrostburn => PlayerStat(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0
+                    || SkillStat(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0,
                 _ => false,
             }) return 1;
             int value = BaseValue(name);
@@ -1490,8 +1491,9 @@ public static partial class Game
                     + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         bool prismatic = false;
         if (playerAilmentOwned && context?.PrismaticPossible != false
-            && (Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0
-            || Player(Stat.PrismaticSkillsAlwaysScorch) != 0 || Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0))
+            && (Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0 || Skill(Stat.PrismaticSkillsAlwaysInflictSapped) != 0
+            || Player(Stat.PrismaticSkillsAlwaysScorch) != 0 || Skill(Stat.PrismaticSkillsAlwaysScorch) != 0
+            || Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0 || Skill(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0))
         {
             int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
             prismatic = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
@@ -1785,7 +1787,13 @@ public static partial class Game
         int poisonStacksBefore = poisonPossible ? m.Poisons.Stacks(now) : 0;
         if (poisonPossible)
         {
+            bool poisonAgainstVines = poison.AllDamageAgainstVines is { } vineDamage
+                && (critical ? vineDamage.CriticalMax : vineDamage.Max) > 0
+                && HasMonsterGraspingVinesLocked(m, now, Player(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
+            bool tinctureCanPoison = !spell && !poison.Secondary && Player(Stat.TinctureApplied) != 0
+                && (Player(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0 || Skill(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0);
             bool all = poisonSkill.AllDamage || poison.AllDamageWithTriggeredSpell || poison.AllDamageWithWeapon
+                || poisonAgainstVines || tinctureCanPoison
                 || (context is { } pc ? pc.AllDamageCanPoison
                     : Player(Stat.AllDamageCanPoison) != 0 || Skill(Stat.AllDamageCanPoison) != 0);
             bool fire = all || (context is { } pcF ? pcF.FireDamageCanPoison

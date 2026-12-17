@@ -240,6 +240,7 @@ public static partial class Game
 
         bool alternatePossible = AnyStatNonZero(playerStats, skillStats, ailmentSkillStats,
                 [Stat.KeystoneSecretsOfSuffering, Stat.ChanceToInflictScorchBrittleSapPct, Stat.ApplyScorchInsteadOfIgnite])
+            || AnyStatNonZero(playerStats, skillStats, ailmentSkillStats, PrismaticHitStats)
             || HasAlternateAilmentSource(playerStats, skillStats, ailmentSkillStats);
 
         bool witherPossible = weaponWitherChance != 0
@@ -247,7 +248,7 @@ public static partial class Game
 
         bool hitDebuffsPossible = AnyStatNonZero(playerStats, skillStats, ailmentSkillStats, HitDebuffHitStats);
         var calculator = new AilmentHitCalculator(playerStats, ailmentSkillStats, null,
-            PanelStats.CombinedWithSkill(playerStats, skillStats ?? NoSkillStats));
+            PanelStats.CombinedWithSkill(playerStats, ailmentSkillStats ?? NoSkillStats));
         calculator.Owner = player;
         calculator.Spell = spell;
         calculator.PlayerAilmentOwned = true;
@@ -370,6 +371,7 @@ public static partial class Game
     static bool HasAlternateAilmentSource(IReadOnlyDictionary<uint, int> a, IReadOnlyDictionary<uint, int>? b,
         IReadOnlyDictionary<uint, int>? c)
     {
+        if (AnyStatNonZero(a, b, c, PrismaticHitStats)) return true;
         foreach (var ailment in AlternateAilments)
             if (a.GetValueOrDefault(ailment.Always) != 0 || a.GetValueOrDefault(ailment.OnCritical) != 0
                 || a.GetValueOrDefault(ailment.Chance) != 0

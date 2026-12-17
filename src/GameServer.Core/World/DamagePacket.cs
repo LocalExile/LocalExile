@@ -389,17 +389,20 @@ public sealed class DamagePacket
 
     /// <summary>Like <see cref="Select"/>, with each of the five damage-type ranges already computed by the caller and
     /// <paramref name="pendingChaosChanged"/> the change applied to a non-zero pending chaos slot. Applies the same
-    /// normalization and physical-origin/elemental-origin rescaling without a per-call delegate and closure.</summary>
+    /// normalization and physical-origin/elemental-origin rescaling without a per-call delegate and closure, reading
+    /// the caller's array without modifying it.</summary>
     public DamagePacket SelectRanges(DamageRange[] ranges, DamageRange pendingChaosChanged)
     {
-        for (int i = 0; i < ranges.Length; i++) ranges[i] = ranges[i].Normalized.NonNegative;
-        return SelectRangesNormalized(Ranges5.FromArray(ranges), pendingChaosChanged);
+        ArgumentNullException.ThrowIfNull(ranges);
+        return SelectRanges(ranges.AsSpan(), pendingChaosChanged);
     }
 
     /// <summary>Allocation-free <see cref="SelectRanges(DamageRange[], DamageRange)"/> for internal callers; the input
     /// span is not modified.</summary>
     public DamagePacket SelectRanges(ReadOnlySpan<DamageRange> ranges, DamageRange pendingChaosChanged)
     {
+        if (ranges.Length < 5)
+            throw new ArgumentException("At least five damage ranges are required.", nameof(ranges));
         var normalized = default(Ranges5);
         for (int i = 0; i < 5; i++) normalized[i] = ranges[i].Normalized.NonNegative;
         return SelectRangesNormalized(normalized, pendingChaosChanged);

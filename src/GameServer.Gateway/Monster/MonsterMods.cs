@@ -61,7 +61,14 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
 public sealed class MonsterModEffects : IHasComponents
 {
     Components? components;
-    public Components Components => components ??= new();
+    public Components Components
+    {
+        get
+        {
+            if (components is { } existing) return existing;
+            lock (this) return components ??= new Components();
+        }
+    }
     public static readonly MonsterModEffects None = new(new Dictionary<uint, int>());
 
     readonly IReadOnlyDictionary<uint, int> ids;

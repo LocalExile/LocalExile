@@ -240,7 +240,6 @@ public static partial class Game
         public bool MarkedCannotBlockOrSuppress { get; init; }
         public RageState.Inputs RageInputs { get; init; }
         public bool RageSpellFastPath { get; init; }
-        public bool RageSpellInert { get; init; }
         public bool RageSoulGainPrevention { get; init; }
         public bool HitChargeEventPossible { get; init; }
         public bool StunEventsPossible { get; init; }

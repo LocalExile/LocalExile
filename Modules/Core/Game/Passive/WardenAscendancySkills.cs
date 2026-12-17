@@ -351,7 +351,23 @@ public static partial class Game
 
     public static UnboundAvatarState UnboundAvatarStatus(Player player) => UnboundAvatarStateOf(player);
 
-    internal static bool HasAilmentBearerGrant(Player player) => HasAilmentBearerGrant(player, UnboundAvatarStatus(player));
+    internal static bool HasAilmentBearerGrant(Player player)
+    {
+        var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
+        bool possible = false;
+        var passives = player.Character.Passives;
+        for (int i = 0; i < passives.Count && !possible; i++)
+            possible = catalog.GrantsNode(passives[i], AilmentBearerEffect);
+        if (!possible)
+        {
+            var ascendancy = player.Character.MainAscendancy.Allocated;
+            for (int i = 0; i < ascendancy.Count && !possible; i++)
+                possible = catalog.GrantsNode(ascendancy[i], AilmentBearerEffect);
+        }
+        if (!possible && ForbiddenPassives.GrantedFor(player) is ushort forbidden)
+            possible = catalog.GrantsNode(forbidden, AilmentBearerEffect);
+        return possible && HasAilmentBearerGrant(player, UnboundAvatarStatus(player));
+    }
 
     /// <summary>
     /// Pre-payment / pre-cooldown gate (for <c>Combat.cs</c> / <c>Cooldowns.cs</c>): refuses casting
@@ -375,8 +391,8 @@ public static partial class Game
     public static bool RecordUnboundFuryLocked(Player player, UnboundFuryAilment ailment, double now)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
-        var state = UnboundAvatarStateOf(player);
-        if (!HasAilmentBearerGrant(player, state)) return false;
+        if (!HasAilmentBearerGrant(player)) return false;
+        var state = UnboundAvatarStatus(player);
         if (state.UnboundActive && now < state.UnboundUntil) return false;
         if (state.Charges >= state.MaxCharges) return false;
 

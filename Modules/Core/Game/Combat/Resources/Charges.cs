@@ -126,7 +126,7 @@ public static partial class Game
             });
         }
         if (m.HasCurses) CurseCharges(player, m, death: false, Now());
-        if (!skipNearbyCharges) PlayerGrantsNearbyChargesLocked(player, kill: false, now);
+        if (!skipNearbyCharges) PlayerGrantsNearbyChargesLocked(player, kill: false, Now());
     }
 
     // The player died (PlayerDied): every gained charge goes now, not at the ticker's next step, which a pause holds back.

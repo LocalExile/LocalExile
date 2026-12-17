@@ -656,7 +656,10 @@ public sealed class MonsterElementalAilments
             || attacker(Stat.UniqueFireDamageShocks) != 0
             || attacker(Stat.SpellChanceToShockFrozenEnemiesPct) != 0
             || attacker(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
-            || attacker(Stat.AlwaysShockLowLifeEnemies) != 0)
+            || attacker(Stat.AlwaysShockLowLifeEnemies) != 0
+            || attacker(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning) != 0
+            || attacker(Stat.EnemiesYouShockCastSpeedPlusPct) != 0
+            || attacker(Stat.EnemiesYouShockMovementSpeedPlusPct) != 0)
             return false;
         if (AllDamageCan("chill", attacker) || AllDamageCan("freeze", attacker) || AllDamageCan("shock", attacker))
             return false;

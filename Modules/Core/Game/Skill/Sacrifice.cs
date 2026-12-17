@@ -36,21 +36,41 @@ static partial class Game
     }
 
     // Owned by one original player cast, shared by its repeats/cascades; never created by a proxy executor.
-    public sealed class SacrificeUse(Player caster, ushort skill, int effect, uint gem, bool triggered = false)
+    public sealed class SacrificeUse
     {
-        readonly int epoch = caster.ProjectileEpoch;
-        readonly GameServer.Modding.IModuleLifetime? owner = CombatLifetime;
+        readonly Player caster;
+        readonly ushort skill;
+        readonly int effect;
+        readonly uint gem;
+        readonly bool triggered;
+        readonly int epoch;
+        readonly GameServer.Modding.IModuleLifetime? owner;
         int? added;
-        readonly SupportedGem original = SupportedSkill(caster, skill);
-        readonly (uint Host, int Socket, object Identity)[] sources = CaptureSources(caster, skill);
+        readonly SupportedGem original;
+        readonly (uint Host, int Socket, object Identity)[] sources;
 
-        static (uint, int, object)[] CaptureSources(Player player, ushort skill)
+        public SacrificeUse(Player caster, ushort skill, int effect, uint gem, bool triggered = false,
+            SupportedGem? captured = null)
         {
-            var supported = SupportedSkill(player, skill);
+            this.caster = caster;
+            this.skill = skill;
+            this.effect = effect;
+            this.gem = gem;
+            this.triggered = triggered;
+            epoch = caster.ProjectileEpoch;
+            owner = CombatLifetime;
+            original = captured ?? SupportedSkill(caster, skill);
+            sources = CaptureSources(caster, original);
+        }
+
+        static (uint, int, object)[] CaptureSources(Player player, SupportedGem supported)
+        {
+            // Current ignores sources when the skill has no source gem (item/passive grants).
+            if (supported.SourceGem is null) return [];
             var sockets = supported.Supports.Select(s => s.Gem.Socket).Where(s => s >= 0).ToHashSet();
-            object? sourceId = supported.SourceGem is not null ? PlayerInventories.GemIdentity(supported.SourceGem) : null;
+            object? sourceId = PlayerInventories.GemIdentity(supported.SourceGem);
             return [.. ItemsOf(player).SocketedGemPlaces().Where(p => p.ItemId == supported.Host
-                && ((sourceId is not null && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId)) || sockets.Contains(p.Socket)))
+                && (ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId) || sockets.Contains(p.Socket)))
                 .Select(p => (p.ItemId, p.Socket, PlayerInventories.GemIdentity(p.Gem)))];
         }
 

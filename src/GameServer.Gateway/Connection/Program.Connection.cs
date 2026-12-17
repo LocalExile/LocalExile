@@ -934,8 +934,7 @@ public partial class Program
             && batch.TryAdd(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync)))
             return Task.CompletedTask;
         // Inside an unframed wire batch this flow already holds the send gate and buffers the packet for one write.
-        if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers)
-            && wireBatch.OwnerThread == Environment.CurrentManagedThreadId)
+        if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
         {
             if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
@@ -946,10 +945,14 @@ public partial class Program
             }
             if (bytes.Length == 0) return Task.CompletedTask;
             if (sync is not null) MetricsFor(ciphers).SyncPublished(sync);
-            if (!wireBatch.TryQueue(remote, bytes, log))
-                WritePacket(remote, stream, ciphers, bytes, log).GetAwaiter().GetResult();
-            if (ConnectionPerformance.LagProbe) MetricsFor(ciphers).Send(PacketHistory.IdOf(bytes), 0, bytes.Length);
-            return Task.CompletedTask;
+            if (wireBatch.TryQueue(remote, bytes, log))
+            {
+                RecordBatchedSend(ciphers, bytes);
+                return Task.CompletedTask;
+            }
+            return TrackBatchedWriteAsync(
+                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record: null, ownedBytes: false),
+                ciphers, bytes);
         }
         return SendAsync(remote, stream, ciphers, bytes, log, still, atGate, sync);
     }
@@ -1020,12 +1023,53 @@ public partial class Program
     static Task WritePacketCore(string remote, NetworkStream stream, ConnectionCiphers ciphers,
         byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
     {
+        if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
+        {
+            if (wireBatch.TryQueue(remote, bytes, log))
+            {
+                RecordBatchedSend(ciphers, bytes);
+                return Task.CompletedTask;
+            }
+            // The batch paused or disposed after IsActiveFor: its send gate is released, so reacquire it before writing.
+            return TrackBatchedWriteAsync(
+                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record, ownedBytes),
+                ciphers, bytes);
+        }
+        return WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes);
+    }
+
+    // Called under the send gate: the caller already owns the wire order (SendAsync, a batch, or a single-record path).
+    static Task WritePacketDirect(string remote, NetworkStream stream, ConnectionCiphers ciphers,
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+    {
         SupersedeQueuedTalks(ciphers, bytes);
         string? trace = Written(remote, ciphers, bytes, log, record);
         Task write = WriteCore(stream, ciphers, bytes, ownedBytes);
         if (!write.IsCompletedSuccessfully) return FinishWritePacketAsync(write, trace);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
         return Task.CompletedTask;
+    }
+
+    // Fallback when a WireBatch stopped being active before a send could queue: take the send gate and write directly.
+    static async Task WritePacketDirectGatedAsync(string remote, NetworkStream stream, ConnectionCiphers ciphers,
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+    {
+        var gate = SendGates.GetValue(ciphers, static _ => new(1, 1));
+        await gate.WaitAsync().ConfigureAwait(false);
+        try { await WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes).ConfigureAwait(false); }
+        finally { gate.Release(); }
+    }
+
+    static async Task TrackBatchedWriteAsync(Task write, ConnectionCiphers ciphers, byte[] bytes)
+    {
+        try { await write.ConfigureAwait(false); }
+        finally { RecordBatchedSend(ciphers, bytes); }
+    }
+
+    static void RecordBatchedSend(ConnectionCiphers ciphers, byte[] bytes)
+    {
+        if (ConnectionPerformance.LagProbe && bytes.Length > 0)
+            MetricsFor(ciphers).Send(PacketHistory.IdOf(bytes), 0, bytes.Length);
     }
 
     static async Task FinishWritePacketAsync(Task write, string? trace)
@@ -1120,21 +1164,24 @@ public partial class Program
     // instance's other clients. Its move trace, if traced, for after the write.
     static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record)
     {
+        WrittenEffects(remote, ciphers, bytes, log);
+        return MoveTrace && bytes.Length >= 6 && (bytes[0] << 8 | bytes[1]) is 0x01ab or 0x01b7 or 0x01ba
+            ? Convert.ToHexString(bytes) : null;
+    }
+
+    static void WrittenEffects(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log)
+    {
+        if (log is not null)
         {
-            if (log is not null)
-            {
-                string line = $"[gateway] {remote} => {log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
-                // Explicit traces retain synchronous output; normal summaries cannot stall the wire on disk IO.
-                if (ServerTrace.Packets) Console.WriteLine(line);
-                else PacketSummaries.Value.Write(line);
-            }
-            if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
-                Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
-            HistoryFor(ciphers).Sent(bytes);   // before Write, which encrypts the bytes in place
-            NotifyOutgoing(ciphers, bytes);
-            return MoveTrace && bytes.Length >= 6 && (bytes[0] << 8 | bytes[1]) is 0x01ab or 0x01b7 or 0x01ba
-                ? Convert.ToHexString(bytes) : null;
+            string line = $"[gateway] {remote} => {log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
+            // Explicit traces retain synchronous output; normal summaries cannot stall the wire on disk IO.
+            if (ServerTrace.Packets) Console.WriteLine(line);
+            else PacketSummaries.Value.Write(line);
         }
+        if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
+            Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
+        HistoryFor(ciphers).Sent(bytes);   // before Write, which encrypts the bytes in place
+        NotifyOutgoing(ciphers, bytes);
     }
 
     // What the wire is about to send for a connection: the benchmark/observer hook and, under the lag probe only, the
@@ -1205,6 +1252,7 @@ public partial class Program
     public static async Task<bool> SendBatched(string remote, NetworkStream stream, ConnectionCiphers ciphers, Func<Task<bool>> body)
     {
         if (CurrentSendBatch.Value is not null) return await body();
+        if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream)) return await body();
         var batch = new SendBatch(ciphers);
         bool result;
         CurrentSendBatch.Value = batch;
@@ -1301,33 +1349,40 @@ public partial class Program
         int length;
         volatile bool active;
         bool disposed;
-        int ownerThread;
         ConnectionPerformance? performance;
-        PacketHistory? history;
 
         internal WireBatch(ConnectionCiphers ciphers, NetworkStream stream, SemaphoreSlim sendGate, WireBatch? previous)
         {
             Ciphers = ciphers; this.stream = stream; this.sendGate = sendGate; this.previous = previous;
-            active = true; ownerThread = Environment.CurrentManagedThreadId;
+            active = true;
         }
 
-        internal bool IsActiveFor(ConnectionCiphers ciphers) => active && ReferenceEquals(Ciphers, ciphers);
-        internal int OwnerThread => Volatile.Read(ref ownerThread);
+        internal bool IsActiveFor(ConnectionCiphers ciphers, NetworkStream? target = null) =>
+            active && ReferenceEquals(Ciphers, ciphers) && (target is null || ReferenceEquals(target, stream));
 
         internal bool TryQueue(string remote, byte[] bytes, string? log)
         {
-            SupersedeQueuedTalks(Ciphers, bytes);
-            if (log is not null)
+            lock (sync)
             {
-                string line = $"[gateway] {remote} => {log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
-                if (ServerTrace.Packets) Console.WriteLine(line);
-                else PacketSummaries.Value.Write(line);
+                if (!active || disposed) return false;
+                int needed = length + bytes.Length;
+                if (buffer is null || needed > buffer.Length)
+                {
+                    int size = buffer is null ? Math.Max(4096, needed) : Math.Max(needed, buffer.Length * 2);
+                    byte[] next = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
+                    if (length > 0) Buffer.BlockCopy(buffer!, 0, next, 0, length);
+                    if (buffer is not null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = next;
+                }
+                SupersedeQueuedTalks(Ciphers, bytes);
+                WrittenEffects(remote, Ciphers, bytes, log);
+                if (bytes.Length > 0)
+                {
+                    Buffer.BlockCopy(bytes, 0, buffer!, length, bytes.Length);
+                    length = needed;
+                }
+                return true;
             }
-            if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
-                Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
-            (history ??= HistoryFor(Ciphers)).Sent(bytes);
-            NotifyOutgoing(Ciphers, bytes);
-            return TryAppend(Ciphers, stream, bytes);
         }
 
         internal bool TryAppend(ConnectionCiphers ciphers, NetworkStream target, byte[] bytes)
@@ -1345,8 +1400,11 @@ public partial class Program
                     if (buffer is not null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
                     buffer = next;
                 }
-                Buffer.BlockCopy(bytes, 0, buffer, length, bytes.Length);
-                length += bytes.Length;
+                if (bytes.Length > 0)
+                {
+                    Buffer.BlockCopy(bytes, 0, buffer!, length, bytes.Length);
+                    length = needed;
+                }
                 return true;
             }
         }
@@ -1403,7 +1461,7 @@ public partial class Program
             lock (sync)
             {
                 if (disposed) { sendGate.Release(); return false; }
-                active = true; ownerThread = Environment.CurrentManagedThreadId;
+                active = true;
             }
             return true;
         }
@@ -1422,59 +1480,74 @@ public partial class Program
     }
     static readonly AsyncLocal<WireBatch?> CurrentWireBatch = new();
 
-    /// <summary>Starts buffering this unframed connection's direct sends into one write, or returns null when the
-    /// connection is framed (frames already write together), already inside a batch, or its send gate is busy.</summary>
     /// <summary>Fast path for a single direct World record (no still/atGate/sync) inside the current wire batch:
     /// same guard, direct-area recording, logging, history, mirror and buffer append as Send with a closure gate,
-    /// without the closure, task or send-gate lookup. False when no current batch applies.</summary>
-    public static bool TrySendDirectWorldInBatch(Player player, uint id, byte[] bytes, string? log)
+    /// without the closure, task or send-gate lookup. Null when no current batch applies; a task when it handled the
+    /// record (the queued batch task, or the fallback write if the batch stopped being active).</summary>
+    public static Task? TrySendDirectWorldInBatch(Player player, uint id, byte[] bytes, string? log)
     {
         var wire = player.Connection.Session;
         var wireBatch = CurrentWireBatch.Value;
-        if (wireBatch is null || !wireBatch.IsActiveFor(wire.Ciphers)
-            || wireBatch.OwnerThread != Environment.CurrentManagedThreadId) return false;
-        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return false;
-        if (ProjectileOutputGuard.Value is { } guard && !guard()) return true;
-        if (bytes.Length == 0) return true;
+        if (wireBatch is null || !wireBatch.IsActiveFor(wire.Ciphers, wire.Stream)) return null;
+        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
+        if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
+        if (bytes.Length == 0) return Task.CompletedTask;
         var viewer = ViewOf.Value;
         if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
             player.Area.Objects.RecordDirect(id, bytes, AreaDelta.Kind.World, player, log);
-        if (!wireBatch.TryQueue(wire.Remote, bytes, log))
-            WritePacket(wire.Remote, wire.Stream, wire.Ciphers, bytes, log).GetAwaiter().GetResult();
-        return true;
+        if (wireBatch.TryQueue(wire.Remote, bytes, log))
+        {
+            RecordBatchedSend(wire.Ciphers, bytes);
+            return Task.CompletedTask;
+        }
+        return TrackBatchedWriteAsync(
+            WritePacketDirectGatedAsync(wire.Remote, wire.Stream, wire.Ciphers, bytes, log, record: null, ownedBytes: false),
+            wire.Ciphers, bytes);
     }
 
     /// <summary>Fast path for the lockstep single-record hit send inside the current wire batch: same admission,
     /// validation, direct-area record, queue and completion side effects as SendSingleWorldRecordBatched, without
-    /// repeating the gate lookup and locking the published object twice. False falls back to the original path.</summary>
-    public static bool TrySendLockstepWorldInBatch(Player player, uint id, byte[] bytes, string? log)
+    /// repeating the gate lookup and locking the published object twice. Null falls back to the original path.</summary>
+    public static Task? TrySendLockstepWorldInBatch(Player player, uint id, byte[] bytes, string? log, bool owned = false)
     {
         var wire = player.Connection.Session;
         var wireBatch = CurrentWireBatch.Value;
-        if (wireBatch is null || !wireBatch.IsActiveFor(wire.Ciphers)
-            || wireBatch.OwnerThread != Environment.CurrentManagedThreadId) return false;
-        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return false;
+        if (wireBatch is null || !wireBatch.IsActiveFor(wire.Ciphers, wire.Stream)) return null;
+        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
         var output = player.Connection.WorldOutput;
-        if (!output.TryGetDirectPublished(id, out var target)) return false;
-        if (GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return true;
-        if (player.Closed || player.LeavingArea) return true;
-        if (ProjectileOutputGuard.Value is { } guard && !guard()) return true;
+        if (!output.TryGetDirectPublished(id, out var target)) return null;
+        if (GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return Task.CompletedTask;
+        if (player.Closed || player.LeavingArea) return Task.CompletedTask;
+        if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
         var order = new WorldOrder(
             System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
             System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
         OutputRecord.ValidateWorld(target, order, bytes);
         if (ViewOf.Value is null) RecordDirectAreaObject(player, id, bytes, log);
-        if (!wireBatch.TryQueue(wire.Remote, bytes, log))
-            WritePacketOwned(wire.Remote, wire.Stream, wire.Ciphers, bytes, log).GetAwaiter().GetResult();
-        output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
-        return true;
+        if (wireBatch.TryQueue(wire.Remote, bytes, log))
+        {
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            RecordBatchedSend(wire.Ciphers, bytes);
+            return Task.CompletedTask;
+        }
+        Task write = WritePacketDirectGatedAsync(wire.Remote, wire.Stream, wire.Ciphers, bytes, log, record: null, ownedBytes: owned);
+        return FinishBatchedLockstepWriteAsync(write, output, wire.Ciphers, bytes);
     }
 
+    static async Task FinishBatchedLockstepWriteAsync(Task write, WorldOutput output, ConnectionCiphers ciphers, byte[] bytes)
+    {
+        await write.ConfigureAwait(false);
+        RecordBatchedSend(ciphers, bytes);
+        output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+    }
+
+    /// <summary>Starts buffering this unframed connection's direct sends into one write, or returns null when the
+    /// connection is framed (frames already write together), already inside a batch, or its send gate is busy.</summary>
     public static WireBatch? BeginWireBatch(Player player)
     {
         var wire = player.Connection.Session;
         if (wire.Ciphers is null || wire.Stream is null || HasNoWire(wire.Ciphers) || MoveTrace
-            || CurrentWireBatch.Value is not null) return null;
+            || CurrentWireBatch.Value is not null || CurrentSendBatch.Value is not null) return null;
         var output = player.Connection.WorldOutput;
         if (player.Area.Owned && output.Started) return null;
         var gate = SendGates.GetValue(wire.Ciphers, static _ => new(1, 1));
