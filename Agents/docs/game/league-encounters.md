@@ -396,6 +396,14 @@ at the player's cell at the first eruption, not at the use (within 6 degrees). T
 Id 425: the player was hit at 10.0 and 12.4 cells and missed from 16.0 up, totems were hit up to 14.9 cells from the cell
 they were created on.
 
+Vengeful Pack (Mods row 22745) and Vengeful Gang (22746, both with the Touch's light, visual 1310) were in all five areas, on
+8 of 2045 Normal and 2 of 256 Magic monsters, Pack about four times as often as Gang. The death creates
+`AfflictionSummonDemonPackOnDeathDaemon_` (Pack) or `AfflictionSummonDemonPackOnDeathDaemonMagic` (Gang) in the same frame. One
+frame later the daemon uses its nova (0x4003) and one of its three summoning skills (0x4000 to 0x4002), both by 0x1ce, five
+Normal (Pack) or Magic (Gang) demons are created 3 to 13 cells away, and it is gone. Which demons come is the skill's
+`alternate_minion`, for the daemons and for the fog's pods alike (41 summons): 473 brought AfflictionMinion6_ and 1 (38 : 7),
+482 brought 2 and 5_ (23 : 4), 483 brought 4 and 3 (37 : 5), 481 brought 6_ and 4 (42 : 36).
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

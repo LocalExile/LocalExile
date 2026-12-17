@@ -1284,7 +1284,7 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
-            DeliriumTouches.OnKill(kill, state);
+            DeliriumTouches.OnKill(kill, state, SpawnPodPack);
             if (_deliriousMercenaryVarieties.Contains(kill.VarietyId) && state.IsCellInFog(kill.At.X, kill.At.Y))
             {
                 var instance = kill.Player.Instance;
@@ -1552,7 +1552,19 @@ public sealed class DeliriumMirrorEncounter
     /// <summary>Independent pack-pod spawner: reads the pod's granted summon skill (<c>NumberOfMonstersToSummon</c>,
     /// <c>SummonedMonsterRarity</c>, <c>AlternateMinion</c>, <c>SummonSpecificMonstersRadiusPlusPct</c>), does not abort
     /// when periodic <c>state.Spawning</c> is true, and retains headroom above <see cref="MaxActiveMonsters"/>.</summary>
-    public async Task SpawnPodPack(Player player, MirrorState state, (int X, int Y) centre, string podPath)
+    public Task SpawnPodPack(Player player, MirrorState state, (int X, int Y) centre, string podPath)
+    {
+        byte level;
+        lock (state) level = PackLevel(player, state);
+        var specs = DeliriumVolatiles.PodSummonSpecs(SkillsFor(player), podPath, level);
+        return SpawnPodPack(player, state, centre, specs.Count > 0 ? specs[AreaRng(player).Next(specs.Count)] : null);
+    }
+
+    static byte PackLevel(Player player, MirrorState state) =>
+        state.Level > 0 ? state.Level : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 68, 84);
+
+    /// <summary>The same for a summoning skill that is chosen already.</summary>
+    async Task SpawnPodPack(Player player, MirrorState state, (int X, int Y) centre, DeliriumVolatiles.PodSummonSpec? spec)
     {
         if (!_context.Lifetime.IsActive || !Current(player)) return;
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
@@ -1563,14 +1575,12 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
-            level = state.Level > 0 ? state.Level : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 68, 84);
+            level = PackLevel(player, state);
             activeMonsters = state.Monsters.Count;
             angleBase = state.PodSpawned;
             delirious = Math.Max(0.05, DeliriumScarabs.MonsterDepth(state.DepthPercent,
                 stats.GetValueOrDefault(Stat.MapAfflictionEncounterMonsterDepthPlusPct)) / 100.0);
         }
-        var specs = DeliriumVolatiles.PodSummonSpecs(SkillsFor(player), podPath, level);
-        var spec = specs.Count > 0 ? specs[AreaRng(player).Next(specs.Count)] : null;
         int desired = spec?.Count ?? 3;
         int cap = MaxActiveMonsters + MaxPodActiveHeadroom;
         int packSize = activeMonsters < cap ? Math.Min(desired, cap - activeMonsters) : 1;
@@ -1615,14 +1625,21 @@ public sealed class DeliriumMirrorEncounter
         _ => 96,
     } * Math.Clamp(delirious, 0, 1)));
 
-    static string[] PodMonsterIds(int alternateMinion) => alternateMinion switch
+    /// <summary>The demons that a summoning skill brings, each as often as its part of them. Counted at 41 summons of pods and
+    /// daemons in the official recordings: 481 brought 42 of AfflictionMinion6_ and 36 of 4, 473 brought 38 of 6_ and 7 of 1,
+    /// 482 brought 23 of 2 and 4 of 5_, 483 brought 37 of 4 and 5 of 3.</summary>
+    static string[] PodMonsterIds(int alternateMinion)
     {
-        481 => ["AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion3"],
-        473 => ["AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion4"],
-        482 => ["AfflictionMinion3", "AfflictionMinion4", "AfflictionMinion5_"],
-        483 => ["AfflictionMinion5_", "AfflictionMinion6_", "AfflictionMinion4"],
-        _ => DeliriumMonsterIds,
-    };
+        return alternateMinion switch
+        {
+            481 => Of(1, "AfflictionMinion6_", "AfflictionMinion4"),
+            473 => Of(6, "AfflictionMinion6_", "AfflictionMinion1"),
+            482 => Of(6, "AfflictionMinion2", "AfflictionMinion5_"),
+            483 => Of(6, "AfflictionMinion4", "AfflictionMinion3"),
+            _ => DeliriumMonsterIds,
+        };
+        static string[] Of(int often, string most, string other) => [.. Enumerable.Repeat(most, often), other];
+    }
 
     async Task SpawnDeliriumMonsters(Player player, MirrorState state, IReadOnlyDictionary<uint, int> stats,
         byte level, int packSize, int angleSeedBase, double delirious, (int X, int Y) centre,
