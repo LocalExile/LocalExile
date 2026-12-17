@@ -1908,6 +1908,7 @@ public static partial class Game
                 if (p.Use.Payload is ObjectProjectileOffense { OnEnd: { } objectEnd }) objectEnd(value);
                 LeaveKnifeBlade(value);
                 ExplosiveArrowAtEnd(value);
+                MercenaryExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);
                 ElectrocutionAtEnd(value);
                 // A player projectile that flies and lands breaks breakables and smashables along its flight segment

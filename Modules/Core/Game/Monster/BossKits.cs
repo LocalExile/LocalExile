@@ -1721,6 +1721,15 @@ public static class BossKits
                 Get(Stat.SkillPhysicalDamagePctToConvertToFire)));
             return attack with { Ranged = true, Damage = fireDamage, Projectile = burningArrow, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, burningArrow) };
+        if (effect == MercenaryExplosiveArrow && catalog.Projectile(FuseArrowProjectile) is { } encounterFuse)
+        {
+            var encounterShot = new SkillCatalog.MonsterProjectileInfo(encounterFuse.Id, encounterFuse.Speed, false,
+                catalog.ProjectileContactCells(encounterFuse.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfArrows)) + Get(Stat.NumberOfAdditionalProjectiles),
+            };
+            return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
         }
         if (effect == MercenaryVaalCausticArrow && catalog.Projectile(VaalCausticArrowProjectile) is { } causticArrow)
         {
