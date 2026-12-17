@@ -1085,8 +1085,8 @@ public static partial class Game
                     var attackGains = snap.SweepAttackGains;
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
-                    flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, alive) =>
+                    var wound = flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
+                        (when, alive, elementalHit) =>
                         {
                             LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
                             if (!alive) return;
@@ -1094,11 +1094,8 @@ public static partial class Game
                             AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
                                 ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
                                 sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                meleeStrike: true);
-                            if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
-                                playerIgnite: true, ownIgnite: true, playerStats: playerStats,
-                                skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
-                                foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
+                                meleeStrike: true, cursesAlreadyApplied: true,
+                                elementalHitOverride: elementalHit, skipElementalAilments: elementalHit is null);
                             bool physical = rolled[DamageType.Physical].Max > 0;
                             if ((physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),

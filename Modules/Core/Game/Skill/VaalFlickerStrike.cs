@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -20,11 +21,35 @@ public static partial class Game
             public byte HitCode;
             public bool Critical;
             public Cull Cull;
-            public readonly List<Action<double, bool>> Effects = [];
+            public StunHit Stun;
+            public DamagePacket AilmentHit = DamagePacket.Empty;
+            public double ImpalePhysical;
+            public ImpaleRules Impale;
+            public MonsterIgnites.Settings Ignite;
+            public double IgniteDps;
+            public bool IgniteCritical;
+            public readonly List<Action<double, bool, (DamagePacket Damage, bool Critical)?>> Effects = [];
+
+            public void AddIgnite(Player player, SpawnedMonster target, DamagePacket rolled, MonsterIgnites.Settings settings,
+                bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
+            {
+                critical &= !settings.NeverFromCrit;
+                if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical || !settings.CanIgnite(rolled)) return;
+                var ranges = settings.ChilledTarget is { } chilled
+                    && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0 ? chilled : settings.Ranges;
+                double min = critical ? ranges.CriticalMin : ranges.Min;
+                double max = critical ? ranges.CriticalMax : ranges.Max;
+                if (max <= 0 || (!critical || settings.CriticalNeedsIgniteChance)
+                    && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, true, stats, skill),
+                        100, player.IgniteRandom)) return;
+                if (IgniteDps <= 0) Ignite = settings;
+                IgniteDps += min + (Math.Max(min, max) - min) * player.IgniteRandom.NextDouble();
+                IgniteCritical |= critical;
+            }
         }
 
-        public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, Action<double, bool> effects)
+        public Wounds Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
+            Cull cull, Action<double, bool, (DamagePacket Damage, bool Critical)?> effects)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
@@ -35,6 +60,7 @@ public static partial class Game
             wound.Effects.Add(effects);
             Area.Buffs.Set(id, new(VaalFlickerCutBuff, player.Id, skill,
                 Stacks: (ushort)wound.Effects.Count, Tag: tag));
+            return wound;
         }
 
         public void Clear()
@@ -154,7 +180,19 @@ public static partial class Game
                     CommitBossStage(player, wound.Id, target, now);
                     applied = applied with { StageStarts = false };
                 }
-                foreach (var effect in wound.Effects) effect(now, applied.Life > 0);
+                for (int i = 0; i < wound.Effects.Count; i++)
+                    wound.Effects[i](now, applied.Life > 0, i == 0 ? (wound.AilmentHit, wound.Critical) : null);
+                if (applied.Life > 0 && wound.IgniteDps > 0)
+                {
+                    double dps = wound.IgniteDps;
+                    var ignite = wound.Ignite.WithRanges(new(dps, dps, dps, dps)) with
+                    {
+                        Chance = int.MaxValue, ChilledTarget = null, NeverFromCrit = false, OnlyFromCrit = false,
+                    };
+                    IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
+                        AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
+                        playerStats: stats, skillStats: source.Stats);
+                }
                 if (applied.Life == 0)
                 {
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
