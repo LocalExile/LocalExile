@@ -515,6 +515,12 @@ public static partial class Game
                             .OrderBy(e => Dist(origin, e.At)).FirstOrDefault();
                         if (fallback.Value is not null) victims.Add(fallback);
                     }
+                    uint primary = victims.Count == 0 ? 0 : victims[0].Id;
+                    var (extras, _, _) = StrikeExtrasLocked(player, skillId, gem.Effect, skillStats, origin, aim, 0xffff,
+                        primary, now, recordLocation: false);
+                    foreach (uint extra in extras)
+                        if (player.Area.Monsters.TryGetValue(extra, out var extraTarget))
+                            victims.Add((extra, extraTarget, extraTarget.Walk.Position(now)));
                 }
                 if (!elementalHit && splash is { } splashSettings && victims.Count > 0)
                 {
@@ -652,7 +658,7 @@ public static partial class Game
                     if (reach <= 0) continue;
                     foreach (var (nearId, nearby) in player.Area.MonstersNear(targetAt, reach))
                     {
-                        if (nearId == id || nearby is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }) continue;
+                        if (victims.Any(v => v.Id == nearId) || nearby is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }) continue;
                         var nearAt = nearby.Walk.Position(now);
                         double distance = Dist(nearAt, targetAt);
                         if (distance > reach) continue;
