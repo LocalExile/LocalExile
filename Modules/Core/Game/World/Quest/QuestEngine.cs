@@ -424,8 +424,8 @@ public static partial class Game
         IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
         if (committedKillFlags.Count > 0)
         {
-            await SyncCampaignTransitionsForFlags(player, committedKillFlags);
             await UpdateShownTransitions(player, $"quest flags {string.Join(", ", committedKillFlags)}");
+            await SyncCampaignTransitionsForFlags(player, committedKillFlags);
             await UpdateQuestObjectStates(player, committedKillFlags);
         }
         if (frees || committedKillFlags.Count > 0)

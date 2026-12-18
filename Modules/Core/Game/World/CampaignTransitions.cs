@@ -11,10 +11,103 @@ using static Game;
 /// </summary>
 public static partial class Game
 {
+    sealed record CampaignTransitionSpec(
+        string Type,
+        string? AreaId,
+        string? Flag,
+        byte OpenState = 2,
+        byte FlagSyncState = 2,
+        bool ScriptedOnEntry = true,
+        bool CustomComponentOrder = false);
+
+    static readonly CampaignTransitionSpec[] CampaignTransitionSpecs =
+    [
+        new("Metadata/QuestObjects/SouthBeachTownEntrance", null, "a1q1-KilledHillock", OpenState: 3, FlagSyncState: 2),
+        new("Metadata/QuestObjects/Act4/AscentTransition", null, "a4q1-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MineEntranceTransition", null, "a4q2-UsedBanner"),
+        new("Metadata/QuestObjects/Act4/RaptureTransition", null, "a4q1-RaptureActivated"),
+        new("Metadata/QuestObjects/Act4/CoreTransition", null, "a4q5-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MalachaiDepthsReturn", null, null),
+        new("Metadata/QuestObjects/Act4/MalachaiDeathPortal", MalachaiEncounter.Area, "a4q1-QuestComplete", ScriptedOnEntry: false, CustomComponentOrder: true),
+        new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", null, "a5q1-UsedResonator"),
+        new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_4_3", "a4q3-KilledKaom"),
+        new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_5_2", "a4q4-KilledDaresso"),
+        new("Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse", "1_4_5_2", "a4q4-FinishedArenas"),
+    ];
+
+    static CampaignTransitionSpec? FindCampaignTransitionSpec(string? type, string? areaId)
+    {
+        if (type is null) return null;
+        CampaignTransitionSpec? fallback = null;
+        foreach (var spec in CampaignTransitionSpecs)
+        {
+            if (!string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) continue;
+            if (spec.AreaId is not null && areaId is not null
+                && string.Equals(spec.AreaId, areaId, StringComparison.OrdinalIgnoreCase))
+                return spec;
+            if (spec.AreaId is null) fallback = spec;
+        }
+        return fallback;
+    }
+
+    internal static bool KeepsCampaignTransitionableType(string? type)
+    {
+        if (type is null) return false;
+        foreach (var spec in CampaignTransitionSpecs)
+            if (string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    internal static bool AllowsCampaignCustomComponentOrder(string? type)
+    {
+        if (type is null) return false;
+        foreach (var spec in CampaignTransitionSpecs)
+            if (spec.CustomComponentOrder && string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    static readonly Func<string?, bool> KeepsCampaignTransitionableDelegate = KeepsCampaignTransitionableType;
+    static readonly Func<string?, bool> AllowsCampaignCustomComponentOrderDelegate = AllowsCampaignCustomComponentOrder;
+    static GameServer.Modding.IModuleLifetime? campaignTransitionHooksLifetime;
+    static GameServer.Modding.IModuleLifetime? campaignTransitionRetryLifetime;
+
+    static void EnsureCampaignTransitionHooksInstalled()
+    {
+        AreaTransitionCatalog.KeepsTransitionableHook = KeepsCampaignTransitionableDelegate;
+        AreaTransitionCatalog.AllowsCustomComponentOrderHook = AllowsCampaignCustomComponentOrderDelegate;
+        var lifetime = CombatLifetime;
+        if (lifetime is not { IsActive: true }) return;
+        if (ReferenceEquals(Interlocked.Exchange(ref campaignTransitionHooksLifetime, lifetime), lifetime)) return;
+        lifetime.Stopping.Register(() =>
+        {
+            Interlocked.CompareExchange(ref AreaTransitionCatalog.KeepsTransitionableHook, null, KeepsCampaignTransitionableDelegate);
+            Interlocked.CompareExchange(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, null, AllowsCampaignCustomComponentOrderDelegate);
+        });
+    }
+
+    static void EnsureCampaignTransitionRetryTick()
+    {
+        var lifetime = CombatLifetime;
+        if (lifetime is not { IsActive: true }) return;
+        if (ReferenceEquals(Interlocked.Exchange(ref campaignTransitionRetryLifetime, lifetime), lifetime)) return;
+        lifetime.Own(GameEvents.AreaTick.Add("Core.CampaignTransitions", GameEvents.Always((player, _) =>
+            HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask)));
+    }
+
+    static bool HasPendingCampaignTransitions(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return false;
+        if (!CampaignTransitionRuntimes.TryGetValue(player, out var runtime)) return false;
+        return runtime.Area == player.Layout.Id && runtime.PendingStates.Count > 0;
+    }
+
+    internal static void InitializeCampaignTransitionHooks() => EnsureCampaignTransitionHooksInstalled();
+
     sealed class CampaignTransitionRuntime
     {
         public string Area = "";
-        public readonly Dictionary<uint, byte> States = [];
+        public readonly Dictionary<uint, byte> DeliveredStates = [];
+        public readonly Dictionary<uint, (byte State, string Why)> PendingStates = [];
     }
 
     static readonly RuleTable<Player, CampaignTransitionRuntime> CampaignTransitionRuntimes = new();
@@ -25,7 +118,8 @@ public static partial class Game
         if (state.Area != player.Layout.Id)
         {
             state.Area = player.Layout.Id;
-            state.States.Clear();
+            state.DeliveredStates.Clear();
+            state.PendingStates.Clear();
         }
         return state;
     }
@@ -38,21 +132,19 @@ public static partial class Game
 
     /// <summary>Whether the exit is a scripted transition that exists from area entry in its closed/hidden state and is
     /// opened by a flag or a proximity script rather than appearing/disappearing with its gate flag.</summary>
-    public static bool IsCampaignScriptedTransition(string? type) => type is
-        "Metadata/QuestObjects/SouthBeachTownEntrance"
-        or "Metadata/QuestObjects/Act4/AscentTransition"
-        or "Metadata/QuestObjects/Act4/MineEntranceTransition"
-        or "Metadata/QuestObjects/Act4/RaptureTransition"
-        or "Metadata/QuestObjects/Act4/CoreTransition"
-        or "Metadata/QuestObjects/Act4/MalachaiDepthsReturn"
-        or "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition"
-        or "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR"
-        or "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+    public static bool IsCampaignScriptedTransition(string? type)
+    {
+        if (type is null) return false;
+        foreach (var spec in CampaignTransitionSpecs)
+            if (spec.ScriptedOnEntry && string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
-    static bool CampaignTransitionIsOpen(AreaTransitionObject transition, byte state) =>
-        CampaignTransitionType(transition) == "Metadata/QuestObjects/SouthBeachTownEntrance"
-            ? state >= 3
-            : state >= 2;
+    static byte CampaignTransitionOpenState(AreaTransitionObject transition, string? areaId = null) =>
+        FindCampaignTransitionSpec(CampaignTransitionType(transition), areaId)?.OpenState ?? 2;
+
+    static bool CampaignTransitionIsOpen(AreaTransitionObject transition, byte state, string? areaId = null) =>
+        state >= CampaignTransitionOpenState(transition, areaId);
 
     internal static AreaTransitionObject ApplyCampaignTransitionState(AreaTransitionObject transition, byte state)
     {
@@ -61,70 +153,59 @@ public static partial class Game
         if (!hasTransitionable) return transition;
         state = AreaTransitionObject.NormalizeTransitionState(state);
         bool hasInteraction = components?.Contains("InteractionAction") == true;
+        bool open = CampaignTransitionIsOpen(transition, state);
         return transition with
         {
             Components = components,
             TransitionState = state,
-            InteractionState = (byte)(hasInteraction && CampaignTransitionIsOpen(transition, state) ? 1 : 0),
-            Wake = CampaignTransitionIsOpen(transition, state),
+            InteractionState = (byte)(hasInteraction && open ? 1 : 0),
+            Wake = open,
         };
     }
 
     static byte InitialCampaignTransitionState(Player player, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
-        bool Has(string flag) => ClientHasQuestFlag(player, flag);
-        return type switch
-        {
-            "Metadata/QuestObjects/SouthBeachTownEntrance" => Has("a1q1-KilledHillock") ? (byte)3 : (byte)1,
-            "Metadata/QuestObjects/Act4/AscentTransition" => Has("a4q1-QuestComplete") ? (byte)2 : (byte)1,
-            "Metadata/QuestObjects/Act4/MineEntranceTransition" => Has("a4q2-UsedBanner") ? (byte)2 : (byte)1,
-            "Metadata/QuestObjects/Act4/RaptureTransition" => Has("a4q1-RaptureActivated") ? (byte)2 : (byte)1,
-            "Metadata/QuestObjects/Act4/CoreTransition" => Has("a4q5-QuestComplete") ? (byte)2 : (byte)1,
-            "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => Has("a5q1-UsedResonator") ? (byte)2 : (byte)1,
-            "Metadata/QuestObjects/Act4/MalachaiDepthsReturn" => (byte)2,
-            "Metadata/QuestObjects/Act4/MalachaiDeathPortal" =>
-                player.Layout.Id == MalachaiEncounter.Area
-                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
-                && Has("a4q1-QuestComplete") ? (byte)2 : (byte)1,
-            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" => player.Layout.Id switch
-            {
-                "1_4_4_3" => Has("a4q3-KilledKaom") ? (byte)2 : (byte)1,
-                "1_4_5_2" => Has("a4q4-KilledDaresso") ? (byte)2 : (byte)1,
-                _ => (byte)2,
-            },
-            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" => player.Layout.Id == "1_4_5_2"
-                && !Has("a4q4-FinishedArenas") ? (byte)1 : (byte)2,
-            _ => (byte)2,
-        };
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec) return 2;
+        if (spec.Flag is null) return spec.OpenState;
+        if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
+            return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
+                && ClientHasQuestFlag(player, spec.Flag) ? spec.OpenState : (byte)1;
+        return ClientHasQuestFlag(player, spec.Flag) ? spec.OpenState : (byte)1;
     }
 
-    internal static byte CampaignTransitionStateOf(Player player, uint id, AreaTransitionObject transition)
+    static byte ActualLayoutTransitionState(Player player, uint id, AreaTransitionObject transition)
     {
         var runtime = CampaignTransitionRuntimeOf(player);
-        if (runtime.States.TryGetValue(id, out byte stored)) return stored;
-        byte initial = AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, transition));
-        runtime.States[id] = initial;
-        return initial;
+        if (runtime.DeliveredStates.TryGetValue(id, out byte delivered))
+            return AreaTransitionObject.NormalizeTransitionState(delivered);
+        if (transition.TransitionState is byte layoutState)
+            return AreaTransitionObject.NormalizeTransitionState(layoutState);
+        return AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, transition));
     }
+
+    internal static byte CampaignTransitionStateOf(Player player, uint id, AreaTransitionObject transition) =>
+        ActualLayoutTransitionState(player, id, transition);
 
     /// <summary>Normalizes every scripted transition of the player's layout before the entering batch is built: its wire
     /// component order and its initial one-based Transitionable state.</summary>
     public static void PrepareCampaignTransitions(Player player)
     {
+        EnsureCampaignTransitionHooksInstalled();
         if (player.Layout.AreaTransitions.Length == 0) return;
         var runtime = CampaignTransitionRuntimeOf(player);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
-            if (!AreaTransitionCatalog.KeepsTransitionableType(CampaignTransitionType(transition))
+            if (!KeepsCampaignTransitionableType(CampaignTransitionType(transition))
                 && transition.Components?.Contains("Transitionable") != true)
                 continue;
             var withComponents = transition.Components is null && AreaTransitionCatalog.ComponentsOf(transition.Type) is { } components
                 ? transition with { Components = components } : transition;
-            byte state = runtime.States.TryGetValue(id, out byte stored)
+            byte state = runtime.DeliveredStates.TryGetValue(id, out byte stored)
                 ? AreaTransitionObject.NormalizeTransitionState(stored)
                 : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, withComponents));
-            runtime.States[id] = state;
+            runtime.DeliveredStates[id] = state;
+            runtime.PendingStates.Remove(id);
             var updated = ApplyCampaignTransitionState(withComponents, state);
             if (!ReferenceEquals(updated, transition) || !Equals(updated.TransitionState, transition.TransitionState)
                 || updated.Components is null && transition.Components is null)
@@ -133,22 +214,28 @@ public static partial class Game
     }
 
     /// <summary>Changes a scripted transition's state in place and sends 0x02bc updates for its InteractionAction and
-    /// Transitionable components (component 7 and 8 of the standard AreaTransition order).</summary>
+    /// Transitionable components (component 7 and 8 of the standard AreaTransition order). Failed deliveries are retained
+    /// as pending and retried on subsequent syncs so a committed quest flag never leaves a scripted exit closed.</summary>
     public static async Task<bool> SetCampaignTransitionState(Player player, uint id, byte state, string why,
         bool syncClient = true)
     {
+        EnsureCampaignTransitionHooksInstalled();
         var entry = player.Layout.AreaTransitions.FirstOrDefault(e => e.Id == id);
         if (entry.Transition is null) return false;
         state = AreaTransitionObject.NormalizeTransitionState(state);
         var runtime = CampaignTransitionRuntimeOf(player);
-        byte before = runtime.States.TryGetValue(id, out byte stored)
-            ? AreaTransitionObject.NormalizeTransitionState(stored)
-            : CampaignTransitionStateOf(player, id, entry.Transition);
-        if (before == state) return false;
+        byte before = ActualLayoutTransitionState(player, id, entry.Transition);
+        if (before == state)
+        {
+            runtime.DeliveredStates[id] = state;
+            runtime.PendingStates.Remove(id);
+            return false;
+        }
         var updated = ApplyCampaignTransitionState(entry.Transition, state);
         if (!syncClient || !player.Connection.PlayerSent || player.Closed || player.LeavingArea)
         {
-            runtime.States[id] = state;
+            runtime.DeliveredStates[id] = state;
+            runtime.PendingStates.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
@@ -156,20 +243,43 @@ public static partial class Game
         lock (player.Connection.ShownTransitions) shown = player.Connection.ShownTransitions.Contains(id);
         if (!shown)
         {
-            runtime.States[id] = state;
+            runtime.DeliveredStates[id] = state;
+            runtime.PendingStates.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
+        runtime.PendingStates[id] = (state, why);
         var components = updated.Components ?? AreaTransitionCatalog.ComponentsOf(updated.Type);
+        int ia = components?.Contains("InteractionAction") == true
+            ? AreaTransitionCatalog.ComponentIndex(updated.Type, "InteractionAction") : -1;
+        int tr = areaTransitionableIndex(updated);
         bool delivered = true;
-        if (components?.Contains("InteractionAction") == true && AreaTransitionCatalog.ComponentIndex(updated.Type, "InteractionAction") is int ia and >= 0)
-            delivered = await SendWorldRecord(player, id, () => InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
-                $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
-        if (delivered && areaTransitionableIndex(updated) is int tr and >= 0)
-            delivered = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
-                $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
-        if (!delivered) return false;
-        runtime.States[id] = state;
+        if (QuestKillCommitOutput is not null)
+        {
+            if (ia >= 0)
+                await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
+                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
+            if (tr >= 0)
+                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
+                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+        }
+        else
+        {
+            if (ia >= 0)
+                delivered = await SendWorldRecord(player, id, () => InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
+                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
+            if (delivered && tr >= 0)
+                delivered = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
+                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+        }
+        if (!delivered)
+        {
+            // Keep pending state so the next AreaTick / flag sync / interaction retries delivery.
+            EnsureCampaignTransitionRetryTick();
+            return false;
+        }
+        runtime.DeliveredStates[id] = state;
+        runtime.PendingStates.Remove(id);
         player.ReplaceAreaTransition(id, updated);
         return true;
     }
@@ -177,25 +287,14 @@ public static partial class Game
     static int areaTransitionableIndex(AreaTransitionObject transition) =>
         AreaTransitionCatalog.ComponentIndex(transition.Type, "Transitionable");
 
-    /// <summary>Whether the exit may be used now: scripted exits require their open state; normal exits are unchanged.
-    /// The client also disables untransitioned scripted exits, so this guards the server's walk estimate and refusal.</summary>
+    /// <summary>Whether the exit may be used now: scripted exits require their quest flag and their actual delivered/layout
+    /// open state; normal exits are unchanged. The client also disables untransitioned scripted exits, so this guards the
+    /// server's walk estimate and refusal.</summary>
     static bool CampaignTransitionFlagOpen(Player player, AreaTransitionObject transition)
     {
-        var type = CampaignTransitionType(transition);
-        bool Has(string flag) => ClientHasQuestFlag(player, flag);
-        return type switch
-        {
-            "Metadata/QuestObjects/SouthBeachTownEntrance" => Has("a1q1-KilledHillock"),
-            "Metadata/QuestObjects/Act4/AscentTransition" => Has("a4q1-QuestComplete"),
-            "Metadata/QuestObjects/Act4/MineEntranceTransition" => Has("a4q2-UsedBanner"),
-            "Metadata/QuestObjects/Act4/RaptureTransition" => Has("a4q1-RaptureActivated"),
-            "Metadata/QuestObjects/Act4/CoreTransition" => Has("a4q5-QuestComplete"),
-            "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => Has("a5q1-UsedResonator"),
-            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_4_3" => Has("a4q3-KilledKaom"),
-            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2" => Has("a4q4-KilledDaresso"),
-            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2" => Has("a4q4-FinishedArenas"),
-            _ => true,
-        };
+        var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
+        if (spec?.Flag is null) return true;
+        return ClientHasQuestFlag(player, spec.Flag);
     }
 
     public static bool CampaignTransitionUsable(Player player, AreaTransitionObject transition)
@@ -205,17 +304,41 @@ public static partial class Game
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
         // even if no 0x02bc update reached the client yet.
         if (!CampaignTransitionFlagOpen(player, transition)) return false;
-        byte state = CampaignTransitionStateOf(player, TransitionIdOf(player, transition), transition);
-        return type switch
+        uint id = TransitionIdOf(player, transition);
+        byte state = id != 0
+            ? ActualLayoutTransitionState(player, id, transition)
+            : transition.TransitionState is byte layoutState
+                ? AreaTransitionObject.NormalizeTransitionState(layoutState)
+                : (byte)1;
+        return CampaignTransitionIsOpen(transition, state, player.Layout.Id);
+    }
+
+    /// <summary>Retries any scripted transition whose committed quest flag or pending state is ahead of its actual
+    /// delivered layout state.</summary>
+    public static async Task RetryPendingCampaignTransitions(Player player, string why = "pending campaign transition retry")
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var runtime = CampaignTransitionRuntimeOf(player);
+        foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
-            "Metadata/QuestObjects/SouthBeachTownEntrance" => state >= 3,
-            "Metadata/QuestObjects/Act4/RaptureTransition" => state >= 2,
-            "Metadata/QuestObjects/Act4/CoreTransition" => state >= 2,
-            "Metadata/QuestObjects/Act4/MalachaiDepthsReturn" => state >= 2,
-            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" => state >= 2,
-            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" => state >= 2,
-            _ => state >= 2,
-        };
+            byte actual = ActualLayoutTransitionState(player, id, transition);
+            if (runtime.PendingStates.TryGetValue(id, out var pending))
+            {
+                if (actual != pending.State)
+                    await SetCampaignTransitionState(player, id, pending.State, pending.Why);
+                else
+                    runtime.PendingStates.Remove(id);
+                continue;
+            }
+            if (FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id) is not { Flag: { } flag } spec)
+                continue;
+            if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
+                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
+                continue;
+            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(actual, spec.FlagSyncState) : (byte)1;
+            if (actual != target)
+                await SetCampaignTransitionState(player, id, target, why);
+        }
     }
 
 
@@ -266,37 +389,23 @@ public static partial class Game
     public static async Task SyncCampaignTransitionsForFlags(Player player, IReadOnlyCollection<string> effective)
     {
         if (effective.Count == 0) return;
-        bool Has(string flag) => ClientHasQuestFlag(player, flag);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
-            var type = CampaignTransitionType(transition);
-            string? flag = type switch
-            {
-                "Metadata/QuestObjects/SouthBeachTownEntrance" => "a1q1-KilledHillock",
-                "Metadata/QuestObjects/Act4/AscentTransition" => "a4q1-QuestComplete",
-                "Metadata/QuestObjects/Act4/MineEntranceTransition" => "a4q2-UsedBanner",
-                "Metadata/QuestObjects/Act4/RaptureTransition" => "a4q1-RaptureActivated",
-                "Metadata/QuestObjects/Act4/CoreTransition" => "a4q5-QuestComplete",
-                "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => "a5q1-UsedResonator",
-                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_4_3" => "a4q3-KilledKaom",
-                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2" => "a4q4-KilledDaresso",
-                "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2" => "a4q4-FinishedArenas",
-                _ => null,
-            };
-            if (flag is null || !effective.Contains(flag)) continue;
+            var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
+            if (spec?.Flag is not { } flag || !effective.Contains(flag)) continue;
+            if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
+                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
+                continue;
             byte next;
-            if (Has(flag))
+            if (ClientHasQuestFlag(player, flag))
             {
-                if (type == "Metadata/QuestObjects/SouthBeachTownEntrance")
-                {
-                    byte current = CampaignTransitionStateOf(player, id, transition);
-                    next = current >= 3 ? (byte)3 : (byte)2;
-                }
-                else next = 2;
+                byte current = ActualLayoutTransitionState(player, id, transition);
+                next = Math.Max(current, spec.FlagSyncState);
             }
             else next = 1;
             await SetCampaignTransitionState(player, id, next, "quest flags " + string.Join(", ", effective));
         }
+        await RetryPendingCampaignTransitions(player, "quest flags " + string.Join(", ", effective));
     }
     /// <summary>The Ascent's Resonator lever (3.5): pulling it immediately transitions PortalDeviceLever (comp 3
     /// InteractionAction 0, comp 4 Transitionable 2) and PortalDevice (comp 3 Transitionable 2), then after 2.6 s sets
@@ -323,6 +432,7 @@ public static partial class Game
             }
             if (ClientHasQuestFlag(player, "a5q1-UsedResonator"))
             {
+                await RetryPendingCampaignTransitions(player, "ResonatorLever retry");
                 Console.WriteLine($"[gateway] {player.Connection.Remote} ResonatorLever: already used");
                 return;
             }
@@ -368,6 +478,7 @@ public static partial class Game
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
                     || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7") return;
                 await SetQuestFlags(player, ["a5q1-UsedResonator"]);
+                await RetryPendingCampaignTransitions(player, "ResonatorLever committed");
                 committed = true;
             }
             finally

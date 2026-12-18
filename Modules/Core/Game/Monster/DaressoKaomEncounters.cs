@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
@@ -61,6 +62,7 @@ public static class DaressoKaomEncounters
     internal const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
     const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
+    const string GladiatorTrioStateKey = "DaressoKaom/GladiatorTrio";
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";
     const string PitGateTransitionType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGateTransition";
     const string PitSpawnerType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawner";
@@ -161,7 +163,7 @@ public static class DaressoKaomEncounters
     {
         if (kill.Player.Layout.Id != GrandArena || kill.Player.Instance is not { } instance) return;
         if (!GladiatorTrio.Contains(kill.VarietyId)) return;
-        var fight = ArenaFights.GetValue(instance, _ => new GrandArenaFight(kill.Player.Area, kill.Player.Seed));
+        var fight = ArenaFights.GetValue(instance, _ => new GrandArenaFight(instance, kill.Player.Area, kill.Player.Seed));
         fight.RecordTrioKill(kill.VarietyId, kill.Monster);
     }
 
@@ -613,7 +615,14 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave > PitWaves) continue;
 
-                bool playerInside = livingPlayers.Any(p => pit.Holds(p.Walk.Position(now), margin: -8));
+                bool playerInside = false;
+                foreach (var p in livingPlayers)
+                {
+                    if (!pit.Holds(p.Walk.Position(now), margin: -8)) continue;
+                    playerInside = true;
+                    if (!ClientHasQuestFlag(p, "a4q4-EnterPit"))
+                        await SetQuestFlags(p, ["a4q4-EnterPit"]);
+                }
                 if (pit.Wave == 0)
                 {
                     if (pit.IsFinal && pit.Gates.Any(g => g.Locked)
@@ -624,7 +633,6 @@ public static class DaressoKaomEncounters
                     {
                         pitIntroStarted = true;
                         await SetArenaQuestObject(runner, introId, "Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1", 2, "a4q4-EnterPit");
-                        if (!ClientHasQuestFlag(runner, "a4q4-EnterPit")) await SetQuestFlags(runner, ["a4q4-EnterPit"]);
                     }
                     pit.Wave = 1;
                     pit.WaveSpawned = false;
@@ -758,7 +766,7 @@ public static class DaressoKaomEncounters
 
     static async Task TickGrandArena(Player player)
     {
-        var fight = ArenaFights.GetValue(player.Instance, _ => new GrandArenaFight(player.Area, player.Seed));
+        var fight = ArenaFights.GetValue(player.Instance, _ => new GrandArenaFight(player.Instance, player.Area, player.Seed));
         await fight.Gate.WaitAsync();
         try
         {
@@ -772,10 +780,12 @@ public static class DaressoKaomEncounters
 
     sealed record SwordVortex((int X, int Y) At, double Ends, double Radius);
     sealed record ActiveSwordTrap(uint Id, double Ends);
+    sealed record PersistedGladiatorTrioState(string[] ConfirmedDead, bool Completed);
 
     sealed class GrandArenaFight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly InstanceState instance;
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<SwordVortex> vortexes = [];
@@ -792,16 +802,46 @@ public static class DaressoKaomEncounters
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
-        volatile bool arenaTalk1, arenaTalk2, arenaTalk3;
+        volatile bool arenaTalk1, arenaTalk2, arenaTalk3, trioCompleted;
 
         public void RecordTrioKill(string varietyId, SpawnedMonster monster)
         {
+            bool changed;
             lock (trioKillLock)
             {
-                confirmedDeadTrioVarieties.Add(varietyId);
+                changed = confirmedDeadTrioVarieties.Add(varietyId);
                 if (monster.ObjectId != 0)
                     trackedTrio[monster.ObjectId] = (varietyId, monster);
             }
+            if (changed) PersistGladiatorTrioState();
+        }
+
+        void RestoreGladiatorTrioState()
+        {
+            if (!instance.ContentState.TryGetValue(GladiatorTrioStateKey, out string? raw)) return;
+            PersistedGladiatorTrioState? saved;
+            try { saved = JsonSerializer.Deserialize<PersistedGladiatorTrioState>(raw); }
+            catch { return; }
+            if (saved is null) return;
+            lock (trioKillLock)
+            {
+                if (saved.ConfirmedDead is not null)
+                {
+                    foreach (string varietyId in saved.ConfirmedDead)
+                        if (GladiatorTrio.Contains(varietyId))
+                            confirmedDeadTrioVarieties.Add(varietyId);
+                }
+                trioCompleted = saved.Completed && GladiatorTrio.All(v => confirmedDeadTrioVarieties.Contains(v));
+                if (trioCompleted) arenaTalk3 = true;
+            }
+        }
+
+        void PersistGladiatorTrioState()
+        {
+            PersistedGladiatorTrioState snapshot;
+            lock (trioKillLock)
+                snapshot = new([.. confirmedDeadTrioVarieties], trioCompleted);
+            instance.ContentState[GladiatorTrioStateKey] = JsonSerializer.Serialize(snapshot);
         }
         int reaveState = 1;
         static readonly int[] EnrageThresholds = [75, 50, 25];
@@ -834,9 +874,11 @@ public static class DaressoKaomEncounters
             return null;
         }
 
-        public GrandArenaFight(GameArea area, uint seed)
+        public GrandArenaFight(InstanceState instance, GameArea area, uint seed)
         {
+            this.instance = instance;
             this.area = area;
+            RestoreGladiatorTrioState();
             var placements = LoadAreaPlacements(GrandArena, seed);
             var allColosseumDoors = placements.Of(ColosseumDoorsType);
             List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
@@ -945,13 +987,14 @@ public static class DaressoKaomEncounters
             if (!doorsInitialized)
             {
                 doorsInitialized = true;
+                bool startTrioLocked = !trioCompleted;
                 foreach (var p in trioDoorPlacements)
-                    if (await CreateGate(runner, ColosseumDoorsType, p, startLocked: true, ColosseumDoorLockedState, ColosseumDoorUnlockedState) is { } g)
+                    if (await CreateGate(runner, ColosseumDoorsType, p, startLocked: startTrioLocked, ColosseumDoorLockedState, ColosseumDoorUnlockedState) is { } g)
                         trioDoors.Add(g);
                 foreach (var p in daressoDoorPlacements)
                     if (await CreateGate(runner, ColosseumDaressoDoorType, p, startLocked: true, ColosseumDoorLockedState, ColosseumDoorUnlockedState) is { } g)
                         daressoDoors.Add(g);
-                trioLocked = true;
+                trioLocked = startTrioLocked;
                 daressoLocked = true;
                 string[] scriptTypes =
                 [
@@ -1033,12 +1076,13 @@ public static class DaressoKaomEncounters
         async Task StepGladiatorTrio(Player runner, double now)
         {
             List<(uint Id, SpawnedMonster Monster)> livingTrio = [];
+            bool confirmedChanged = false;
             foreach (var (id, m) in runner.Area.Monsters)
             {
                 if (m.Variety is not { } v || !GladiatorTrio.Contains(v.Id)) continue;
                 lock (trioKillLock) trackedTrio[id] = (v.Id, m);
                 if (Alive(m)) livingTrio.Add((id, m));
-                else lock (trioKillLock) confirmedDeadTrioVarieties.Add(v.Id);
+                else lock (trioKillLock) confirmedChanged |= confirmedDeadTrioVarieties.Add(v.Id);
             }
             bool hasPendingDormantOrHeld = false;
             foreach (var m in runner.Area.DormantMonsters.Values)
@@ -1064,16 +1108,25 @@ public static class DaressoKaomEncounters
             if (livingTrio.Count == 0)
             {
                 // Require confirmed deaths of all required trio participants (including shattered/consumed corpses
-                // recorded via OnKill or retained SpawnedMonster references) and no living dormant/held members.
+                // recorded via OnKill, retained SpawnedMonster references, or ContentState across reload) and no
+                // living dormant/held members.
                 bool allConfirmedDead;
+                bool completedNow = false;
                 lock (trioKillLock)
                 {
                     foreach (var (_, (varietyId, m)) in trackedTrio)
-                        if (ConfirmedDead(m)) confirmedDeadTrioVarieties.Add(varietyId);
+                        if (ConfirmedDead(m)) confirmedChanged |= confirmedDeadTrioVarieties.Add(varietyId);
                     allConfirmedDead = !hasPendingDormantOrHeld
                         && GladiatorTrio.All(v => confirmedDeadTrioVarieties.Contains(v))
                         && trackedTrio.Values.All(entry => ConfirmedDead(entry.Monster));
+                    if (allConfirmedDead && !trioCompleted)
+                    {
+                        trioCompleted = true;
+                        completedNow = true;
+                    }
                 }
+                if (confirmedChanged || completedNow)
+                    PersistGladiatorTrioState();
                 if (!allConfirmedDead) return;
                 await SetTrioLocked(runner, false);
                 if (!arenaTalk3)
@@ -1085,6 +1138,8 @@ public static class DaressoKaomEncounters
                 }
                 return;
             }
+            if (confirmedChanged)
+                PersistGladiatorTrioState();
             bool engaged = false;
             foreach (var (gid, gladiator) in livingTrio)
             {

@@ -214,7 +214,8 @@ public static partial class Game
         if (TransitionShown(player, id, transition))
         {
             records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)));
-            records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+            if (AreaTransitionCreateAwake(transition))
+                records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
         else
         {

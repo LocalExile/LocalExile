@@ -247,9 +247,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 5's Cathedral Rooftop: the flame wall is created from an `ObjectRule` (it has no `Transitionable`, so it goes
   when `a5q6-SeenItem` arrives) and the rooftop exit stands only with that flag. Code: `Act5.cs`.
 
-- Act 1/4-5: Transitionable exits, Strand gate, Daresso/Kaom/Belly/Harvest bosses, and Vaal Vessel lock.
-  Code: `CampaignTransitions.cs`, `Act5SlavePens.cs`, `DaressoKaomEncounters.cs`, `BellyPiety.cs`,
-  `MalachaiEncounter.cs`, `VaalSideAreas.cs`. Docs: [act4](../docs/game/campaign/act4.md).
+- Act 1/4-5: scripted exits, Strand gate, Act 4 bosses, and Vaal Vessel lock. Docs: [act4](../docs/game/campaign/act4.md).
 
 ## Not working yet
 

@@ -617,12 +617,14 @@ public static class MalachaiEncounter
         readonly HashSet<uint> p1Adds = [];
         readonly HashSet<uint> p2Adds = [];
         readonly uint[] heartIds = new uint[3];
+        readonly bool[] heartExposed = new bool[3];
+        readonly bool[] heartAddsSpawned = new bool[3];
         readonly (int X, int Y)? pietyPlacement;
         readonly (int X, int Y)? mapBoss2Placement;
         readonly (int X, int Y)?[] heartPlacements = new (int X, int Y)?[3];
         GlyphQuest.Placement? groundHolePlacement;
         uint groundHoleId;
-        int p1TransitionState, p2TransitionState;
+        int p1TransitionState, p1PendingTransitionState, p2TransitionState, p2PendingTransitionState;
         readonly List<(string VarietyId, int X, int Y)> organPlacements = [];
         readonly List<(int X, int Y)> bloodWormSpawners = [];
         readonly List<(int X, int Y)> flayedSpawners = [];
@@ -1161,10 +1163,24 @@ public static class MalachaiEncounter
             if (isCoreMap)
                 await EnsurePietyAlly(runner, bossId, boss.Level, pos);
 
+            if (!isCoreMap && p1PendingTransitionState > p1TransitionState)
+            {
+                int targetState = p1PendingTransitionState;
+                await SetMonsterTransition(runner, bossId, boss, (byte)targetState,
+                    $"[Malachai] P1 Transitionable → {targetState} (cleanse {p1Cleanses})");
+                p1TransitionState = targetState;
+            }
+
             // Phase cleanup and spawn watchdogs run before the target gate: kiting, death or sleep must not freeze
             // an active Piety scan/heart interval or leave Malachai invulnerable.
             if (!isCoreMap && boss.LifePhases is { } phases)
             {
+                if (phases.NextPercent == 0 && !phases.Active && boss.ThresholdReached)
+                {
+                    await QuestThreshold(runner, bossId, boss);
+                    await CleanupPhase1(runner);
+                    return;
+                }
                 if (phases.Active)
                 {
                     p1AllySpawnFailedSince = double.NaN;
@@ -1218,22 +1234,29 @@ public static class MalachaiEncounter
                         && (!area.Monsters.TryGetValue(p1PietyCorruptedId, out var cp)
                             || !Alive(cp) || (ulong)cp.Life * 5 <= cp.MaxLife))
                     {
-                        await RetireMonsters(runner, [p1PietyCorruptedId]);
-                        p1Adds.Remove(p1PietyCorruptedId);
+                        uint corruptedId = p1PietyCorruptedId;
+                        p1Adds.Remove(corruptedId);
                         p1PietyCorruptedId = 0;
                         p1PietySpawnFailedSince = double.NaN;
                         phases.Finish();
                         p1Cleanses = phases.Completed;
-                        if (!isCoreMap && p1TransitionState < 3 + p1Cleanses)
+                        bool p1FinalCleanse = phases.NextPercent == 0;
+                        if (p1FinalCleanse)
+                            boss.ThresholdReached = true;
+                        if (!isCoreMap && p1PendingTransitionState < 3 + p1Cleanses)
+                            p1PendingTransitionState = 3 + p1Cleanses;
+
+                        await RetireMonsters(runner, [corruptedId]);
+                        if (!isCoreMap && p1PendingTransitionState > p1TransitionState)
                         {
-                            p1TransitionState = 3 + p1Cleanses;
-                            await SetMonsterTransition(runner, bossId, boss, (byte)p1TransitionState,
-                                $"[Malachai] P1 Transitionable → {p1TransitionState} (cleanse {p1Cleanses})");
+                            int targetState = p1PendingTransitionState;
+                            await SetMonsterTransition(runner, bossId, boss, (byte)targetState,
+                                $"[Malachai] P1 Transitionable → {targetState} (cleanse {p1Cleanses})");
+                            p1TransitionState = targetState;
                         }
-                        if (phases.NextPercent == 0)
+                        if (p1FinalCleanse)
                         {
                             // QuestThreshold owns the shared gate, retirement and second form.
-                            boss.ThresholdReached = true;
                             await QuestThreshold(runner, bossId, boss);
                             await CleanupPhase1(runner);
                             return;
@@ -1371,9 +1394,12 @@ public static class MalachaiEncounter
 
         async Task AdvanceP2Transition(Player runner, uint bossId, SpawnedMonster boss, int state, string what)
         {
-            if (state <= p2TransitionState) return;
-            p2TransitionState = state;
-            await SetMonsterTransition(runner, bossId, boss, (byte)Math.Min(8, state), $"[Malachai] P2 Transitionable → {Math.Min(8, state)} ({what})");
+            if (state > p2PendingTransitionState)
+                p2PendingTransitionState = state;
+            int target = p2PendingTransitionState;
+            if (target <= p2TransitionState) return;
+            await SetMonsterTransition(runner, bossId, boss, (byte)Math.Min(8, target), $"[Malachai] P2 Transitionable → {Math.Min(8, target)} ({what})");
+            p2TransitionState = target;
         }
 
         async Task CommitPhase1Progression(Player runner)
@@ -1478,8 +1504,13 @@ public static class MalachaiEncounter
             }
             if (phases.Active) activeHeartIndex = phases.Completed;
 
+            if (p2PendingTransitionState > p2TransitionState)
+                await AdvanceP2Transition(runner, bossId, boss, p2PendingTransitionState, "pending retry");
+
             if (!p2Initialized || bossRebound)
             {
+                if (activeHeartIndex is >= 0 and < 3)
+                    heartExposed[activeHeartIndex] = false;
                 AdvancePhases(phases, p2HeartsCompleted);
                 p2HeartsCompleted = phases.Completed;
                 if (phases.Active) activeHeartIndex = phases.Completed;
@@ -1534,16 +1565,22 @@ public static class MalachaiEncounter
                     p2HeartSpawnFailedSince = double.NaN;
                     if (!runner.Area.Monsters.TryGetValue(hid, out var hm) || !Alive(hm))
                     {
-                        if (runner.Area.Monsters.TryGetValue(hid, out var deadHeart))
-                            await SetMonsterTransition(runner, hid, deadHeart, 3, $"[Malachai] BeastHeart{activeHeartIndex + 1} destroyed");
-                        if (activeHeartIndex >= 0)
-                            await AdvanceP2Transition(runner, bossId, boss, 5 + activeHeartIndex * 2, $"Heart {activeHeartIndex + 1} destroyed");
-                        heartIds[activeHeartIndex] = 0;
+                        int finishedIndex = activeHeartIndex;
+                        heartIds[finishedIndex] = 0;
+                        heartExposed[finishedIndex] = false;
+                        heartAddsSpawned[finishedIndex] = false;
                         activeHeartIndex = -1;
                         SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
                         phases.Finish();
                         p2HeartsCompleted = phases.Completed;
+                        if (runner.Area.Monsters.TryGetValue(hid, out var deadHeart))
+                            await SetMonsterTransition(runner, hid, deadHeart, 3, $"[Malachai] BeastHeart{finishedIndex + 1} destroyed");
+                        await AdvanceP2Transition(runner, bossId, boss, 5 + finishedIndex * 2, $"Heart {finishedIndex + 1} destroyed");
                         Console.WriteLine($"[gateway] Malachai P2: Heart {p2HeartsCompleted}/3 destroyed; Malachai vulnerable");
+                    }
+                    else if (!heartExposed[activeHeartIndex])
+                    {
+                        await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
                     }
                 }
             }
@@ -1551,8 +1588,9 @@ public static class MalachaiEncounter
             uint beforeHeal = boss.Life;
             if (BeginHeart(boss, phases, isCoreMap))
             {
-                await AdvanceP2Transition(runner, bossId, boss, 4 + phases.Completed * 2, $"Heart {phases.Completed + 1} exposed");
                 activeHeartIndex = phases.Completed;
+                heartExposed[activeHeartIndex] = false;
+                heartAddsSpawned[activeHeartIndex] = false;
                 p2HeartSpawnFailedSince = double.NaN;
                 SetInvulnerable(runner, bossId, boss, true, MalachaiInvulnBuff);
                 if (boss.Life != beforeHeal)
@@ -1632,14 +1670,18 @@ public static class MalachaiEncounter
         {
             uint hid = heartIds[index];
             if (hid == 0) return;
-            if (runner.Area.Monsters.TryGetValue(hid, out var hm) && Alive(hm))
-            {
-                hm.EntranceGrace = false;
-                SetInvulnerable(runner, hid, hm, false, MalachaiInvulnBuff);
-                await SetMonsterTransition(runner, hid, hm, 2, $"[Malachai] BeastHeart{index + 1} exposed");
-                await AdvanceP2Transition(runner, bossId, boss, 4 + index * 2, $"Heart {index + 1} exposed");
-                Console.WriteLine($"[gateway] Malachai P2: Heart {index + 1}/3 (0x{hid:x}) activated; Malachai shielded");
-            }
+            if (!runner.Area.Monsters.TryGetValue(hid, out var hm) || !Alive(hm))
+                return;
+
+            hm.EntranceGrace = false;
+            SetInvulnerable(runner, hid, hm, false, MalachaiInvulnBuff);
+            await SetMonsterTransition(runner, hid, hm, 2, $"[Malachai] BeastHeart{index + 1} exposed");
+            await AdvanceP2Transition(runner, bossId, boss, 4 + index * 2, $"Heart {index + 1} exposed");
+            heartExposed[index] = true;
+            Console.WriteLine($"[gateway] Malachai P2: Heart {index + 1}/3 (0x{hid:x}) activated; Malachai shielded");
+
+            if (heartAddsSpawned[index]) return;
+            heartAddsSpawned[index] = true;
             var rng = AreaRng(runner);
             int living = 0;
             foreach (uint id in p2Adds)
@@ -1864,6 +1906,8 @@ public static class MalachaiEncounter
             {
                 await RetireMonsters(runner, activeHearts);
                 Array.Clear(heartIds);
+                Array.Clear(heartExposed);
+                Array.Clear(heartAddsSpawned);
             }
             if (p2Adds.Count > 0)
             {

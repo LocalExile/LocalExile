@@ -412,13 +412,6 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (var (id, transition) in player.Layout.AreaTransitions)
-            {
-                if (IsCampaignScriptedTransition(CampaignTransitionType(transition))) continue;
-                if (TransitionFlag(player, transition) is not { } flag || !quest.Effective.Contains(flag)) continue;
-                state.OutputQueue.Add(new([], "quest area transition (current eligibility)", TargetId: id,
-                    Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
-            }
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)

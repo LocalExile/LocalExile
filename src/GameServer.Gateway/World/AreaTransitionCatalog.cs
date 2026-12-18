@@ -627,20 +627,18 @@ public static class AreaTransitionCatalog
         return -1;
     }
 
-    /// <summary>Transition types that the campaign server scripts with an explicit Transitionable state. Every other
-    /// standard AreaTransition type stays a plain AreaTransition (its own Transitionable defaults to state 1, which
-    /// disables many exits in the client), preserving the pre-existing usable exit behavior.</summary>
-    public static bool KeepsTransitionableType(string? type) => type is
-        "Metadata/QuestObjects/SouthBeachTownEntrance"
-        or "Metadata/QuestObjects/Act4/AscentTransition"
-        or "Metadata/QuestObjects/Act4/MineEntranceTransition"
-        or "Metadata/QuestObjects/Act4/RaptureTransition"
-        or "Metadata/QuestObjects/Act4/CoreTransition"
-        or "Metadata/QuestObjects/Act4/MalachaiDepthsReturn"
-        or "Metadata/QuestObjects/Act4/MalachaiDeathPortal"
-        or "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition"
-        or "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR"
-        or "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+    /// <summary>Optional game-module policy deciding whether a transition type keeps its own <c>Transitionable</c>
+    /// subtype instead of collapsing to a plain <c>AreaTransition</c>, and whether it uses a custom wire component
+    /// order. Installed by the Core game rules (<c>CampaignTransitions</c>) so campaign-specific type lists live outside
+    /// the Gateway catalog.</summary>
+    public static Func<string?, bool>? KeepsTransitionableHook;
+    public static Func<string?, bool>? AllowsCustomComponentOrderHook;
+
+    /// <summary>Transition types that game rules script with an explicit Transitionable state. Every other standard
+    /// AreaTransition type stays a plain AreaTransition (its own Transitionable defaults to state 1, which disables
+    /// many exits in the client), preserving the pre-existing usable exit behavior.</summary>
+    public static bool KeepsTransitionableType(string? type) =>
+        type is not null && (KeepsTransitionableHook?.Invoke(type) ?? false);
 
     /// <summary>Whether the type's wire read order carries a Transitionable component the client deserializes.</summary>
     public static bool HasTransitionable(string? type) =>
@@ -665,7 +663,7 @@ public static class AreaTransitionCatalog
         }
         bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
             && KeepsTransitionableType(type) && info.Components.Contains("Transitionable");
-        bool allowCustomOrder = allowTransitionable && type.Equals("Metadata/QuestObjects/Act4/MalachaiDeathPortal", StringComparison.OrdinalIgnoreCase);
+        bool allowCustomOrder = allowTransitionable && (AllowsCustomComponentOrderHook?.Invoke(type) ?? false);
         if (!AreaTransitionObject.CanSerialize(info.Components, allowTransitionable, allowCustomOrder))
         {
             var extra = info.Components.Where(c => c != "BaseEvents").Except(AreaTransitionObject.ComponentOrder).ToList();
