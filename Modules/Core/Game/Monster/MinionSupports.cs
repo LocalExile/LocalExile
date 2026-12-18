@@ -179,7 +179,7 @@ public static partial class Game
 
     static bool MinionEchoCurrent(Player player, GolemState.Golem fighter, GolemState.Action action)
     {
-        if (action.RepeatCriticalRoll is null) return true;
+        if (action.RepeatCriticalRoll is null || action.Original?.Attack.Spell == false) return true;
         if (action.Original is not { } original || !MinionEchoes.TryGetValue(original, out var echo)) return false;
         int Own(uint n) => GolemStat(fighter.Own, n);
         // Eligibility of the original effect is fixed for this load. The linked supports can change.
@@ -214,6 +214,12 @@ public static partial class Game
         {
             action.Original = original;
             action.RepeatsRemaining = MinionMeleeRepeats(player, fighter, original, Own);
+            if (action.RepeatsRemaining > 0)
+            {
+                var effects = fighter.Monster.Mods.Effects;
+                action.RepeatCriticalRoll = effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0
+                    ? AreaRng(player).Next(10_000) : 0;
+            }
             if (action.RepeatsRemaining > 0 && Own(Stat.RepeatTargetSelectionDistanceFromInitialTargetBias) > 0)
             {
                 action.RepeatInitialAim = action.Aim;
@@ -230,7 +236,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats = original.Stats;
         if (action.UseDamageMore != 1 && Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs is var stun)
             stats = new Dictionary<uint, int>(stats) { [stun] = Own(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) };
-        return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats);
+        return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats, action.RepeatCriticalRoll);
     }
 
     // Some spectres cast one effect and hit with another. Carry only the accepted repeat modifiers
