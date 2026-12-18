@@ -970,8 +970,6 @@ public static partial class Game
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
         RecordDetonationPublished(player, detonation);
-        player.Placed.Dirty = true;
-        player.Minions.StatRevision++;
     }
 
     static void HostileAreaHitsMinesLocked(Player player, double now, Func<PlacedSkills.Placed, DamagePacket?> damageAt)
