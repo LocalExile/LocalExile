@@ -1184,6 +1184,32 @@ public static partial class Game
             SpectreWarpLocked(player, g, action, now);
             return;
         }
+        // 6262 (the spectre's Empowering Howl) is a warcry with no attack; ReleaseSpectreRoleLocked's
+        // life-pay pass-through consumes ANY spectre ability without a spell branch, so a 6262 case
+        // must be handled here, before the role block below returns.
+        if (action.Ability.Effect == SpectreEmpoweringHowl && g.Definition.Kind == "Spectre")
+        {
+            var a0 = action.Ability; var at0 = g.Monster.Walk.Position(now);
+            int Own(uint key) => GolemStat(a0.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+            int fire = Own(Stat.EmpoweringCryPhysicalDamageAddedAsFireDamagePct);
+            if (fire > 0 && seconds > 0)
+            {
+                ushort row = BuffRows.Find("empowering_howl");
+                var stats = new Dictionary<uint, int> { [Stat.PhysicalDamagePctToAddAsFire] = fire };
+                AddMinionStatBuff(player, g, SpectreEmpoweringHowlSource, row, g.Id, stats, seconds);
+                if (player.PlayerLife > 0 && Dist(at0, player.Walk.Position(now)) <= EmpoweringHowlRadius)
+                    GainTimedBuff(player, new BuffSpec("empowering_howl", row, [(Stat.PhysicalDamagePctToAddAsFire, fire)]), seconds);
+                foreach (var fighter in UtilityFighters(player))
+                {
+                    if (fighter.Id == g.Id || fighter.Monster.Dead || fighter.Monster.Life <= 0) continue;
+                    if (!GolemCurrent(player, fighter)) continue;
+                    if (Dist(at0, fighter.Monster.Walk.Position(now)) > EmpoweringHowlRadius) continue;
+                    AddMinionStatBuff(player, fighter, SpectreEmpoweringHowlSource, row, g.Id, stats, seconds);
+                }
+            }
+            return;
+        }
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -1207,28 +1233,6 @@ public static partial class Game
                 {
                     [Stat.ChillEnemyWhenHitDurationMs] = Own(Stat.ChillEnemyWhenHitDurationMs),
                 }, seconds);
-            return;
-        }
-        if (a.Effect == SpectreEmpoweringHowl && g.Definition.Kind == "Spectre")
-        {
-            int Own(uint key) => GolemStat(a.Stats, key);
-            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
-            int fire = Own(Stat.EmpoweringCryPhysicalDamageAddedAsFireDamagePct);
-            if (fire > 0 && seconds > 0)
-            {
-                ushort row = BuffRows.Find("empowering_howl");
-                var stats = new Dictionary<uint, int> { [Stat.PhysicalDamagePctToAddAsFire] = fire };
-                AddMinionStatBuff(player, g, SpectreEmpoweringHowlSource, row, g.Id, stats, seconds);
-                if (player.PlayerLife > 0 && Dist(at, player.Walk.Position(now)) <= EmpoweringHowlRadius)
-                    GainTimedBuff(player, new BuffSpec("empowering_howl", row, [(Stat.PhysicalDamagePctToAddAsFire, fire)]), seconds);
-                foreach (var fighter in UtilityFighters(player))
-                {
-                    if (fighter.Id == g.Id || fighter.Monster.Dead || fighter.Monster.Life <= 0) continue;
-                    if (!GolemCurrent(player, fighter)) continue;
-                    if (Dist(at, fighter.Monster.Walk.Position(now)) > EmpoweringHowlRadius) continue;
-                    AddMinionStatBuff(player, fighter, SpectreEmpoweringHowlSource, row, g.Id, stats, seconds);
-                }
-            }
             return;
         }
         if (ReleaseAscendedSentinelAttack(player, g, action, at, now)) return;
