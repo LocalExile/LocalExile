@@ -1558,9 +1558,9 @@ public static partial class Game
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, !shot.Spell, at, resonance.Mods,
                 PenetrationAgainst(Player, contact.Target.Id, at, resonance.Penetration),
                 damageRoll.InvertsResistance(random, shot.SkillResistanceInversionChance),
-                random, trapOrMine: shot.FromTrapOrMine,
+                random, trapOrMine: shot.FromTrapOrMine, suppressed: suppressed,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
-                overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress, suppressed: suppressed);
+                overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
             if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
             if (monsterBlocked)
             {
