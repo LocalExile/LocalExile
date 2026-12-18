@@ -73,9 +73,13 @@ public static partial class Game
     static bool KiaraImmunityAt(Player player, double now) =>
         player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskKiarasDetermination, now);
 
-    static bool ManaRecoveryBlocked(Player player, double now) =>
+    static bool NonStatManaRecoveryBlocked(Player player, double now) =>
         player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalFlaskNoManaRecoveryDuringEffect, now)
         || SiphonBlocksManaRecovery(player);
+
+    static bool ManaRecoveryBlocked(Player player, double now, IReadOnlyDictionary<uint, int>? stats = null) =>
+        NonStatManaRecoveryBlocked(player, now)
+        || (stats ?? CharacterPlayerStats(player)).GetValueOrDefault(Stat.NoManaRecovery) != 0;
 
     static bool SiphonBlocksManaRecovery(Player player) =>
         !player.Immune && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)

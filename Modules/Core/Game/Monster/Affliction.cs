@@ -189,6 +189,7 @@ public static partial class Game
         var body = minion.Monster;
         var effects = body.Effects;
         double basis = body.MaxLife * (percent / 100d) * MindlessAggressionDamage(minion.Player)
+            * LoyalFewDamageDealt(player, minion.Player, now)
             * Math.Max(0, 1 + GolemStat(minion.Own, Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + GolemStat(minion.Own, Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
@@ -216,13 +217,16 @@ public static partial class Game
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
                 || Dist(at, target.Walk.Position(now)) > radius + LivingCollision.Size(target)) continue;
+            var rng = AreaRng(player);
             var mitigated = MitigateMonsterHit(target, damage, now, penetration,
                 cannotPenetrateOrIgnore: effects[Stat.CannotPenetrateOrIgnoreElementalResistances]);
             int hit = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (hit <= 0 || !CommitMinionFireDamage(player, id, target, hit, at, now, AfflictionEffect, minion)
+            var impale = MinionExplosionImpaleContact(minion, target, damage, now, rng);
+            if (hit <= 0 || !CommitMinionFireDamage(player, id, target, hit, at, now, AfflictionEffect, minion,
+                impale: impale, breakdown: mitigated)
                 || target.Dead || target.Life == 0) continue;
             target.Ailments.Inflict(mitigated, critical: false, AilmentThresholdOf(target), now, stat => MonsterHitAilmentStat(effects, stat),
-                stat => target.Effects[stat], AreaRng(player));
+                stat => target.Effects[stat], rng);
             ApplyMinionAilmentsLocked(player, minion, effect, minion.Own, id, target, critical: false, now, profile);
         }
     }

@@ -629,6 +629,15 @@ public static class ItemModStats
     public static bool IsLockedByCorruption(Item item, ModCatalog mods) =>
         item.Corrupted && !AllowsModificationWhileCorrupted(item, mods);
 
+    /// <summary>True when <paramref name="mod"/> is a Vestigial (<c>Divergent*</c>) implicit modifier.</summary>
+    public static bool IsVestigialImplicit(ModCatalog.Mod? mod) =>
+        mod is { Domain: 1, GenerationType: 3 } && mod.Id.StartsWith("Divergent", StringComparison.Ordinal);
+
+    /// <summary>Local maximum implicit modifier count granted by an item's modifiers
+    /// (<see cref="Stat.LocalItemImplicitModifierLimit"/>), or 0 when no override applies.</summary>
+    public static int ImplicitModifierLimit(Item item, ModCatalog mods) =>
+        LocalValue(item, mods, Stat.LocalItemImplicitModifierLimit);
+
     /// <summary>Two stat dictionaries added together (passives + items).</summary>
     public static Dictionary<uint, int> Plus(Dictionary<uint, int> a, Dictionary<uint, int> b)
     {

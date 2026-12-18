@@ -1,12 +1,16 @@
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 
 public static partial class Game
 {
     // The native weapon-trap action sweeps two opposite sectors every 100 ms and
     // keeps a shared 200 ms contact gate per target.
+    const int MercenaryBladeTrap = 12010;
     const double BladeTrapStepSeconds = .1;
     const double BladeTrapContactSeconds = .2;
+
+    sealed record BladeTrapMotion(double TurnsPerSecond, double Seconds, double Radius, int Speed, int Rotation);
 
     sealed record BladeTrapSpin(double TurnsPerSecond, double Seconds, double Radius,
         PlacedSkills.DamageSnapshot? First, PlacedSkills.DamageSnapshot? Second);
@@ -37,10 +41,77 @@ public static partial class Game
             first, off ?? first);
     }
 
+    static int BladeTrapHand((int X, int Y) delta, double angle, double sweep)
+    {
+        double ahead = (angle - Math.Atan2(delta.Y, delta.X)) % Math.Tau;
+        if (ahead < 0) ahead += Math.Tau;
+        if (ahead <= sweep || delta == (0, 0)) return 1;
+        return ahead >= Math.PI && ahead - Math.PI <= sweep ? 2 : 0;
+    }
+
+    static BladeTrapMotion MonsterBladeTrapMotion(SpawnedMonster source, IReadOnlyDictionary<uint, int> stats)
+    {
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
+        bool dualWield = source.Variety is { } variety && HasOffHandWeapon(variety);
+        int speed = Get(Stat.BaseWeaponTrapRotationSpeedPlusPct)
+            + (dualWield ? Get(Stat.WeaponTrapRotationSpeedPlusPctIfDualWielding) : 0);
+        int rotation = Get(Stat.BaseWeaponTrapTotalRotationPct)
+            + (dualWield ? Get(Stat.WeaponTrapTotalRotationPctIfDualWielding) : 0);
+        double rate = 2 * Math.Max(.01, 1 + speed / 100d);
+        return new(rate, rotation / (100d * rate),
+            SkillArea.Radius(stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false), speed, rotation);
+    }
+
+    static void StartMonsterBladeTrap(Player player, MonsterPlacedObjects.Trap trap, BladeTrapMotion motion, ushort sequence)
+    {
+        if (motion.Seconds <= 0 || motion.TurnsPerSecond <= 0 || motion.Radius <= 0) return;
+        System.Diagnostics.Debug.Assert(motion.Seconds > 0 && motion.Radius > 0);
+        using var mutation = ProjectileMutation(player);
+        var session = EncounterProjectiles(player);
+        var runtime = session.Runtime;
+        var area = player.Area;
+        var readyAfter = new Dictionary<uint, long>();
+        long start = runtime.Now, previous = start;
+        long end = start + ProjectileRuntime.Time(motion.Seconds);
+        long step = ProjectileRuntime.Time(BladeTrapStepSeconds);
+        long contact = ProjectileRuntime.Time(BladeTrapContactSeconds);
+        bool Current() => ReferenceEquals(player.Area, area)
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
+            && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+        runtime.Schedule(Math.Min(end, start + step), Sweep);
+
+        void Sweep()
+        {
+            if (!session.Active || !Current()) return;
+            long at = runtime.Now;
+            double radiansPerQuantum = motion.TurnsPerSecond * Math.Tau / ProjectileRuntime.QuantaPerSecond;
+            double angle = -Math.PI / 2 - (previous - start) * radiansPerQuantum;
+            double sweep = (at - previous) * radiansPerQuantum;
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
+            // shortcut: both arcs use the monster's skill packet until the monster attack data carries per-hand damage.
+            session.Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
+                trap.Monster, trap.Payload, trap.At, motion.Radius, sequence, current: Current,
+                coverage: point => BladeTrapHand((point.X - trap.At.X, point.Y - trap.At.Y), angle, sweep) != 0,
+                admitContact: AdmitContact))));
+            previous = at;
+            if (at < end) runtime.Schedule(Math.Min(end, at + step), Sweep);
+
+            bool AdmitContact(uint entity)
+            {
+                lock (readyAfter)
+                {
+                    if (readyAfter.GetValueOrDefault(entity) > at) return false;
+                    readyAfter[entity] = at + contact;
+                    return true;
+                }
+            }
+        }
+    }
+
     static void StartBladeTrap(Player player, PlacedSkills.Placed placed, BladeTrapSpin spin, bool currentSkill, double more)
     {
         if (spin.Seconds <= 0 || spin.TurnsPerSecond <= 0 || spin.Radius <= 0) return;
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var first = placed with { Offense = spin.First };
         var second = ReferenceEquals(spin.First, spin.Second) ? first : placed with { Offense = spin.Second };
         var firstTargets = new List<KeyValuePair<uint, SpawnedMonster>>();
@@ -75,10 +146,9 @@ public static partial class Game
                 var position = monster.Walk.Position(now);
                 var delta = (X: position.X - placed.At.X, Y: position.Y - placed.At.Y);
                 if (Dist(position, placed.At) > spin.Radius) continue;
-                double ahead = (angle - Math.Atan2(delta.Y, delta.X)) % Math.Tau;
-                if (ahead < 0) ahead += Math.Tau;
-                if (ahead <= sweep || delta == (0, 0)) firstTargets.Add(entry);
-                else if (ahead >= Math.PI && ahead - Math.PI <= sweep) secondTargets.Add(entry);
+                int hand = BladeTrapHand(delta, angle, sweep);
+                if (hand == 1) firstTargets.Add(entry);
+                else if (hand == 2) secondTargets.Add(entry);
                 else continue;
                 readyAfter[key] = at + hitInterval;
             }

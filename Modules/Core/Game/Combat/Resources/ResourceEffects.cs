@@ -523,7 +523,7 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now)
             * PanelStats.FinalRecoverySpeedMultiplier(stats.GetValueOrDefault, Stat.ManaRecoverySpeedPlusPctFinalFromMap) : 0;
-        if ((manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+        if ((manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : NonStatManaRecoveryBlocked(player, now))
             || stats.GetValueOrDefault(Stat.NoManaRecovery) != 0)
         {
             recoup = 0;

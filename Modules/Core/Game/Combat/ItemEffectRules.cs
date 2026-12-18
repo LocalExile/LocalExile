@@ -107,6 +107,22 @@ sealed partial class ItemEffectRules
         _ => [],
     };
 
+    internal bool AnyHitChargeStat(Func<uint, int> stats, Func<uint, int> skill) =>
+        AnyChargeStat(hitCharges, stats, skill);
+
+    internal bool AnyStunChargeStat(Func<uint, int> stats, Func<uint, int> skill) =>
+        AnyChargeStat(stunCharges, stats, skill);
+
+    static bool AnyChargeStat(ChargeGains.Rule[] rules, Func<uint, int> stats, Func<uint, int> skill)
+    {
+        for (int i = 0; i < rules.Length; i++)
+        {
+            uint stat = rules[i].Stat;
+            if (stats(stat) != 0 || skill(stat) != 0) return true;
+        }
+        return false;
+    }
+
     internal bool MatchesPlayer(ActorActiveRules existing, StatMap stats)
     {
         if (!ReferenceEquals(existing.Rules, this) || existing.Actor != Actor.Player) return false;
@@ -459,6 +475,9 @@ public static partial class Game
         return sources;
     }
 
+    internal static bool ItemMarksOnHitPossible(Player player) =>
+        ItemEffectRules.Enabled && MarksForHit(player, ItemEffectRules.For(player)).Length != 0;
+
     static void ItemMarksOnHitLocked(Player player, SpawnedMonster target, double now)
     {
         if (!ItemEffectRules.Enabled || target.Dead || target.Life == 0 || !target.Hostile
@@ -486,8 +505,11 @@ public static partial class Game
             {
                 player.Frames.Area?.Life.Resend(player);
                 if (player.ProjectileRuntime is { Active: true } session)
-                    session.Enqueue(() => SendSkillCost(player, life, "item mark cost"));
+                    EnqueueMarkSkillCost(player, life, session);
             }
         }
     }
+
+    static void EnqueueMarkSkillCost(Player player, uint life, ProjectileSession session) =>
+        session.Enqueue(() => SendSkillCost(player, life, "item mark cost"));
 }

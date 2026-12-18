@@ -516,7 +516,8 @@ public static partial class Game
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
                 int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
-                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
+                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now,
+                    out double unholyMultiplier, out double elementalMultiplier);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
@@ -534,14 +535,16 @@ public static partial class Game
                         skillStats: skillStats, meleeKill: true);
                     continue;
                 }
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                LeechOnHitTargetLocked(player, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(damage, arctic), leech, id, critical);
                 int directDamage = damage;
                 var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player),
                     critical ? criticalImpale : impale, more);
                 damage = impaleResult.Damage;
                 ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
+                var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
                     var priorStun = stun.OnStunDuration;
@@ -592,7 +595,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, now, AreaRng(player));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.
-                CrueltyOnHitLocked(player, skillId, damage, lifeBefore, m.MaxLife, skillStats, now);
+                CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skillStats, now);
 
                 GainValourFromMeleeLocked(player, m, hit.Life == 0, now, playerStats);
                 if (isStrikeTarget) hitOrigins.Add(ProjectileSession.Vector(mAt));
@@ -609,8 +612,10 @@ public static partial class Game
                     DevourOnKill(player, m, skillStats);
                     CaptureAttackKillEffectsLocked(m, playerStats);
                 }
+                var targetPoison = unholyMultiplier != 1 && (poison.Max > 0 || poison.CriticalMax > 0)
+                    ? poison.ScaleDamage(unholyMultiplier) : poison;
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
-                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
+                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: targetPoison, sourceSkill: skillId,
                     blind: blind,
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
@@ -624,6 +629,9 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                double igniteResonance = elementalMultiplier * unholyMultiplier;
+                if (igniteResonance != 1 && (hitIgnite.Max > 0 || hitIgnite.CriticalMax > 0))
+                    hitIgnite = hitIgnite.ScaleDamage(igniteResonance);
                 if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 hitIgnite = StunningMeleeIgnite(hitIgnite, stun);
@@ -633,9 +641,11 @@ public static partial class Game
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
+                var targetBleed = unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0)
+                    ? bleed.ScaleDamage(unholyMultiplier) : bleed;
+                if (m.Life > 0 && (physicalHit || CanAggravateBleed(targetBleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
-                    && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
+                    && BleedOnHitLocked(player, id, m, targetBleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
                         exerted: totalExertWarcries > 0, impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
@@ -675,7 +685,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, now, playerStats, skillStats);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }

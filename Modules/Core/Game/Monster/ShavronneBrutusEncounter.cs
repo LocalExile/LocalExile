@@ -25,7 +25,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
     static readonly int[] PhaseThresholds = [35];
     const int PossessedLifePercent = 75;
     enum Phase { Reassembled, ShavronneActive, Possessing, Possessed }
-    static readonly int[] ShavronneEffects = [Bolt, Pulse, Warp, Levitate, Books, Empower, TargetBooks, Barrage, Storm];
+    static readonly int[] ShavronneEffects = [Bolt, Pulse, Warp, Levitate, Books, Empower, TargetBooks, Barrage, Storm, Melee];
     static readonly int[] BrutusEffects = [492, 493, 6709, 6711, 6367, 6368, 6369];
 
     const string BubbleArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/ShavronneBubbl.ao";
@@ -108,7 +108,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         double releaseAt;
         double bubbleGoneAt;
         (int X, int Y) arenaCenter;
-        bool openingStaged, initialized, cleaned, stopped;
+        bool openingStaged, initialized, cleaned, stopped, sawShavronne, sawBrutus;
         Phase phase;
         double introEndsAt, possessionEndsAt, beamEndsAt;
         double nextShavChaseAt, nextTeleportAt, nextPulseAt, nextBarrageAt, nextBookAt, nextBookPulseAt, nextEmpowerAt;
@@ -159,12 +159,15 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             brutusId = brutusEntry.Key;
             var shav = shavEntry.Value;
             var brutus = brutusEntry.Value;
+            if (shav is not null) sawShavronne = true;
+            if (brutus is not null) sawBrutus = true;
 
             bool shavAlive = Alive(shav);
             bool brutusAlive = Alive(brutus);
             if (!shavAlive && !brutusAlive)
             {
-                if (!cleaned) await Cleanup(runner);
+                // Do not conclude the encounter before its actors have actually appeared.
+                if ((sawShavronne || sawBrutus) && !cleaned) await Cleanup(runner);
                 return;
             }
 
@@ -281,27 +284,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             }
 
             // Changing stance cancels the active clip, so wait for the full release.
-            if (brutusAlive && !initialized) await LeaveCradleStance(runner);
-            if (brutusAlive && !shavFights)
-                await StepTravel(runner, brutus!, now);
-            if (shavAlive) await StepSpells(runner, shav!, brutusAlive, now);
-            else if (beamId != 0 || spellEffects.Count != 0 || pending is not null || volley is not null)
-                await CancelSpells(runner);
-            bool empowered = brutusAlive && !shavFights && (phase == Phase.Possessed || now < beamEndsAt);
-            if (empowered && empoweredActor == 0)
-            {
-                // Use the client aura for presentation only. Damage belongs to the chosen skill.
-                empoweredActor = brutusId;
-                area.Buffs.Set(brutusId, new(EmpoweredBuff, brutusId, Values: [0, 0]));
-            }
-            else if (!empowered) ClearEmpowerment();
-            await StepBooks(runner, now);
-            await ResolveHits(runner, hits, effects, now, () => !stopped);
-
             var anchorPos = (shavFights ? shav! : brutus!).Walk.Position(now);
-            var target = NearestLivingTarget(runner, anchorPos, now, maxRange: 130, awakeId: shavFights ? shavId : brutusId);
-            if (target is null) return;
-
+            if (brutusAlive && !initialized) await LeaveCradleStance(runner);
             if (!initialized)
             {
                 initialized = true;
@@ -319,17 +303,35 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 nextLevSlamAt = now + 10.0;
                 Console.WriteLine($"[gateway] Shavronne & Brutus controller active (phase={phase})");
             }
+            if (brutusAlive && !shavFights)
+                await StepTravel(runner, brutus!, now);
+            if (shavAlive) await StepSpells(runner, shav!, brutusAlive, now);
+            else if (beamId != 0 || spellEffects.Count != 0 || pending is not null || volley is not null)
+                await CancelSpells(runner);
+            bool empowered = brutusAlive && !shavFights && (phase == Phase.Possessed || now < beamEndsAt);
+            if (empowered && empoweredActor == 0)
+            {
+                // Use the client aura for presentation only. Damage belongs to the chosen skill.
+                empoweredActor = brutusId;
+                area.Buffs.Set(brutusId, new(EmpoweredBuff, brutusId, Values: [0, 0]));
+            }
+            else if (!empowered) ClearEmpowerment();
+            await StepBooks(runner, now);
+            await ResolveHits(runner, hits, effects, now, () => !stopped);
 
+            if (shavAlive && shavFights) await EnsureBossBar(runner, shavId, shav!);
+            if (brutusAlive) await EnsureBossBar(runner, brutusId, brutus!);
+
+            var target = NearestLivingTarget(runner, anchorPos, now, maxRange: 130, awakeId: shavFights ? shavId : brutusId);
+            if (target is null) return;
 
             if (shavAlive)
             {
                 shav!.Aggro = true;
-                if (shavFights) await EnsureBossBar(runner, shavId, shav);
                 await StepShavronne(runner, shav, shavFights ? null : brutus, target, now);
             }
             if (brutusAlive)
             {
-                await EnsureBossBar(runner, brutusId, brutus!);
                 if (shavFights) return;
                 brutus!.Aggro = true;
                 brutus.Target = target;
@@ -379,7 +381,14 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             }
             if (releaseAt == 0)
             {
-                if (NearestLivingTarget(runner, foot, now, 90, brutusId) is null) return;
+                // Do not deadlock the opening if the player engages from farther than 90 cells; try both bosses and the
+                // arena middle at normal combat range before waiting.
+                var shavPos = shav.Walk.Position(now);
+                var contact = NearestLivingTarget(runner, foot, now, 130, brutusId)
+                    ?? NearestLivingTarget(runner, shavPos, now, 130, shavId)
+                    ?? NearestLivingTarget(runner, foot, now, 130)
+                    ?? (cachedMiddle is { } mid ? NearestLivingTarget(runner, mid, now, 130) : null);
+                if (contact is null) return;
                 await Output.SendWorldRecord(runner, shavId, InstanceProtocol.AnimationUpdate(shavId, 0, 13),
                     "[Shavronne] Channel by cradle");
                 releaseAt = now + CradleChannelSeconds;

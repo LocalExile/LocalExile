@@ -90,7 +90,11 @@ static partial class Game
             orb.FocusHeldSeconds = WinterOrbChannelledSeconds(orb, at);
             orb.FocusChannelStartedAt = double.NaN;
         }
-        player.ChannelSkill = skill;
+        if (player.ChannelSkill != skill)
+        {
+            player.ChannelSkill = skill;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
+        }
     }
 
     /// <summary>Focused Channelling's more damage on a volley of this orb, from the seconds channelled into it (held

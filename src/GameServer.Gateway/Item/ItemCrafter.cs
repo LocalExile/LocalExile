@@ -44,7 +44,8 @@ public static class ItemCrafter
     /// <summary>
     /// One JSON object per line: "class" (ItemClasses Id and name), "pool" (mod Ids), "mod" (every mod a pool or base
     /// names), "base" (with its pools: affixes, per influence, crafted, corruption and Eldritch implicits; a cluster
-    /// jewel also with its enchantments and its themes, <see cref="Cluster"/>), "desc" (the stat descriptions of those
+    /// jewel also with its enchantments and its themes, <see cref="Cluster"/>), "quality" (the quality types of
+    /// catalysts and chisels), "desc" (the stat descriptions of those
     /// mods' stats and of what the themes grant) and "word" (rare name words, lists 1 and 2). Affix pools are
     /// <see cref="ItemRolls.Pool(ItemCatalog.BaseType, int, ItemInfluence)"/> at item level 100: a tool hides what
     /// needs a higher item level by each mod's "level".
@@ -118,6 +119,7 @@ public static class ItemCrafter
                 ["implicits"] = new JsonArray([.. (t.Implicits ?? []).Select(m => { mods.TryAdd(m.Id, m); return JsonValue.Create(m.Id); })]),
             };
             foreach (var (key, value) in shared) line[key] = value?.DeepClone();
+            if (AlternateQuality.Of(t).Select(k => (JsonNode)k.Id).ToArray() is { Length: > 0 } qualities) line["qualityTypes"] = new JsonArray(qualities);
             if (t.Cluster is { } cluster)
             {
                 foreach (var mod in cluster.Sockets.Values.Prepend(cluster.Passives)) mods.TryAdd(mod.Id, mod);
@@ -142,6 +144,8 @@ public static class ItemCrafter
             {
                 foreach (var (selectable, resolved) in uniques.Selectable(definition))
                 {
+                    // Without a variant it would be one of the named entries again.
+                    if (resolved.CreationVariant is null && resolved.Variants is { Length: > 0 }) continue;
                     var templateRandom = new Random(0);
                     var resolvedForTemplate = uniques.ResolveVariant(resolved, templateRandom);
                     var template = uniques.Create(resolvedForTemplate, templateRandom);
@@ -182,6 +186,8 @@ public static class ItemCrafter
                             };
                             if (option.Weight != 1) optionLine["weight"] = option.Weight;
                             if (option.Label is not null) optionLine["label"] = option.Label;
+                            if (option.Excludes.Count > 0)
+                                optionLine["excludes"] = new JsonArray([.. option.Excludes.Select(id => JsonValue.Create(id))]);
                             options.Add(optionLine);
                         }
                         var rollLine = new JsonObject
@@ -191,6 +197,7 @@ public static class ItemCrafter
                         };
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
                         if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
+                        if (pool.Repeats) rollLine["repeats"] = true;
                         rollLine["options"] = options;
                         rollLines.Add(rollLine);
                     }
@@ -263,6 +270,8 @@ public static class ItemCrafter
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    int maximumQuality = CurrencyEffects.MaximumQualityOf(template, items.Mods);
+                    if (maximumQuality != CurrencyEffects.MaximumQuality) uniqueLine["maxQuality"] = maximumQuality;
                     uniqueLines.Add(uniqueLine);
                 }
             }
@@ -293,6 +302,18 @@ public static class ItemCrafter
                     ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max, ["scalable"] = s.Scalable,
                 })]),
             };
+        foreach (var kind in AlternateQuality.All)
+        {
+            var quality = new JsonObject { ["type"] = "quality", ["id"] = kind.Id, ["name"] = kind.Name };
+            if (kind.ItemRow is int row && items.Row(row) is { } currency) quality["item"] = currency.Name;
+            if (kind.Rule is { } rule)
+            {
+                quality["tags"] = new JsonArray([.. rule.Tags.Select(tag => JsonValue.Create(tag))]);
+                quality["raises"] = new JsonArray([.. new[] { (rule.Implicit, "implicit"), (rule.Prefix, "prefix"), (rule.Suffix, "suffix"),
+                    (rule.OtherExplicit, "explicit"), (rule.Enchant, "enchant") }.Where(r => r.Item1).Select(r => JsonValue.Create(r.Item2))]);
+            }
+            yield return quality;
+        }
         foreach (var b in baseLines) yield return b;
         foreach (var u in uniqueLines) yield return u;
         var described = new HashSet<StatDescriptions.Description>(ReferenceEqualityComparer.Instance);
@@ -507,6 +528,8 @@ public static class ItemCrafter
         public string? Unique { get; init; }
         /// <summary>Marks the created unique Foulborn (the unique must have a Foulborn version).</summary>
         public bool? Foulborn { get; init; }
+        /// <summary>The AlternateQualityTypes Id of <see cref="Quality"/>; null for ordinary quality.</summary>
+        public string? QualityType { get; init; }
     }
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
@@ -598,6 +621,14 @@ public static class ItemCrafter
                 FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
                 NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
             };
+        }
+        if (!string.IsNullOrWhiteSpace(spec.QualityType))
+        {
+            if (AlternateQuality.Of(type).FirstOrDefault(k => k.Id.Equals(spec.QualityType, StringComparison.OrdinalIgnoreCase)) is not { } kind)
+            { error = $"{type.Name} cannot have the quality type {spec.QualityType}"; return null; }
+            // Ixchel's Temptation reaches 200%.
+            byte amount = (byte)Math.Clamp(spec.Quality ?? 0, 0, byte.MaxValue);
+            item = item with { Quality = amount, AlternateQualityType = amount > 0 ? kind.Row : null };
         }
         foreach (string state in spec.States ?? [])
             if (On(item, state) is { } changed) item = changed;

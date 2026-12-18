@@ -61,6 +61,7 @@ public static partial class Game
         double now = AreaTime(player);
         if (now + seconds <= player.PhasingUntil) return;
         player.PhasingUntil = now + seconds;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         if (player.PlayerLife > 0) player.Area.Buffs.Set(player.Id, PhasingBuff(player, seconds));
         PresentStats(player);
     }

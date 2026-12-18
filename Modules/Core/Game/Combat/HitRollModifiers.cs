@@ -267,20 +267,25 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         if (!critical)
         {
-            if (lightningLuck.Rescale)
-                rolled = rolled.Select((type, range) =>
-                {
-                    if (type != DamageType.Lightning || range.IsZero) return range;
-                    int scaled = (int)Math.Clamp(Math.Round(range.Min * lightningLuck.Multiplier), 0, int.MaxValue);
-                    return new DamageRange(scaled, scaled);
-                });
+            if (lightningLuck.Rescale) rolled = RescaleLightning(rolled, lightningLuck.Multiplier);
             else if (lightningLuck.ZeroReplacement > 0 && rolled[DamageType.Lightning].IsZero)
-                rolled = rolled.Select((type, range) =>
-                    type == DamageType.Lightning ? new DamageRange(lightningLuck.ZeroReplacement, lightningLuck.ZeroReplacement) : range);
+                rolled = ReplaceZeroLightning(rolled, lightningLuck.ZeroReplacement);
         }
         if (criticalDoubleDamage == 0 && !NeedsNonCritLightningLuck) return rolled;
         return (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
     }
+
+    static DamagePacket RescaleLightning(DamagePacket rolled, double multiplier) =>
+        rolled.Select((type, range) =>
+        {
+            if (type != DamageType.Lightning || range.IsZero) return range;
+            int scaled = (int)Math.Clamp(Math.Round(range.Min * multiplier), 0, int.MaxValue);
+            return new DamageRange(scaled, scaled);
+        });
+
+    static DamagePacket ReplaceZeroLightning(DamagePacket rolled, int replacement) =>
+        rolled.Select((type, range) =>
+            type == DamageType.Lightning ? new DamageRange(replacement, replacement) : range);
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {

@@ -37,7 +37,7 @@ public static partial class Game
     /// <summary>Whether <paramref name="monster"/> carries Deadhand Talisman (<c>TalismanMonsterChaosDamageAmulet</c>).</summary>
     public static bool HasDeadhandTalisman(SpawnedMonster monster)
     {
-        if (Items.Mods.ById(DeadhandTalismanModId) is not { } mod) return false;
+        if (monster.Mods.Mods.Count == 0 || Items.Mods.ById(DeadhandTalismanModId) is not { } mod) return false;
         foreach (var applied in monster.Mods.Mods)
             if (applied.Hash == mod.Hash) return true;
         return false;

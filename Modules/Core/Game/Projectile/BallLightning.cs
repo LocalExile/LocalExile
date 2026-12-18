@@ -2,6 +2,7 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    internal const int MercenaryOrbitingBallTrap = 2458;
     internal const string PlayerBallLightningProjectile = "Metadata/Projectiles/BallLightningPlayer";
 
     internal static bool MovingBallLightning(string? effect) =>
@@ -12,6 +13,7 @@ public static partial class Game
         2471 => "Metadata/Projectiles/BallLightningTemplar",
         2489 => "Metadata/Projectiles/BallLightning",
         5229 => "Metadata/Projectiles/EyeBallLightning",
+        MercenaryOrbitingBallTrap => PlayerBallLightningProjectile,
         _ => null,
     };
 

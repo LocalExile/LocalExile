@@ -27,6 +27,7 @@ public static class AuraCatalog
         public int SecondaryMoreEffectPct { get; init; }
         public bool FixedManaReservation { get; init; }
         public bool FixedLifeReservation { get; init; }
+        public int AllyAuraAttackCastSpeedPct { get; init; }
     }
 
     // The source supplies the ground art; the received buff supplies the HUD icon and active-skill association.
@@ -132,7 +133,8 @@ public static class AuraCatalog
 
     public static bool IsStance(string effectId) => Family(effectId) is "BloodAndSand" or "FleshAndStone";
     public static bool IsAspect(string id) => Family(id) is "CatAspect" or "AspectOfTheAvian"
-        or "AspectOfTheSpider" or "AspectOfTheCrab";
+        or "AspectOfTheSpider" or "AspectOfTheCrab"
+        or "AspectOfTheBrineKing" or "AspectOfLunaris" or "AspectOfSolaris" or "AspectOfArakaali";
     public static bool Shared(string id) => Family(id) is "PurityOfElements" or "PurityOfFire" or "PurityOfIce"
         or "PurityOfLightning" or "Clarity" or "Vitality" or "Precision" or "Haste" or "Determination" or "Grace"
         or "Discipline" or "Anger" or "Hatred" or "Wrath" or "Zealotry" or "Malevolence" or "Envy";
@@ -323,10 +325,15 @@ public static class AuraCatalog
         Value(skills, stats, aura, Stat.FleshStoneBloodStanceEnemiesPhysicalDamageTakenWhenHitPlusPctFinalFromPlayerDistance,
             auraEffectPct + aura.SupportEffectPct);
 
-    /// <summary>Flesh and Stone's Sand Stance: the share of an enemy hit's damage the player does not take at distance 0.
+    /// <summary>Flesh and Stone's Sand Stance: the share of an enemy hit's damage the player does not take at distance 0,
+    /// scaled by <paramref name="auraEffectPct"/> (<c>BuffEffectOnSelfPlusPct</c>; generic aura effect does not apply).
     /// The hit executor scales it with the attacker's distance.</summary>
-    public static int FleshAndStoneDamageReduction(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats) =>
-        Value(skills, stats, aura, Stat.FleshStoneSandStanceDamageTakenPlusPctFinalFromDistanceFromEnemyHits, 0);
+    public static int FleshAndStoneDamageReduction(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats)
+    {
+        int value = EffectStats(aura, skills)
+            .FirstOrDefault(kv => kv.Item1 == Stat.FleshStoneSandStanceDamageTakenPlusPctFinalFromDistanceFromEnemyHits).Item2;
+        return (int)Math.Clamp((long)value * Math.Max(0L, 100L + auraEffectPct) / 100, int.MinValue, int.MaxValue);
+    }
 
     public static IReadOnlyList<Aura> Restore(IEnumerable<string> saved, IEnumerable<Aura> available, CharacterStats.Pools pools, bool inTown = false)
     {
@@ -361,39 +368,71 @@ public static class AuraCatalog
         => Math.Min((int)pools.Mana, RequiredMana(pools, auras));
 
     public static int RequiredMana(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Mana, pools.ManaReservationEfficiencyPct, auras.Where(a => !a.ReservesLife), false);
+        => RequiredCore(pools.Mana, pools.ManaReservationEfficiencyPct, auras, life: false, filter: true);
 
     public static int RequiredLife(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Life, pools.LifeReservationEfficiencyPct, auras.Where(UsesLife), true);
+        => RequiredCore(pools.Life, pools.LifeReservationEfficiencyPct, auras, life: true, filter: true);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras)
-        => Required(maximum, efficiencyPct, auras, false);
+        => RequiredCore(maximum, efficiencyPct, auras, life: false, filter: false);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
+        => RequiredCore(maximum, efficiencyPct, auras, life, filter: false);
+
+    /// <summary>Reserved by placed skills (traps, mines, totems): the same per-skill rounding as auras, without the
+    /// per-call LINQ iterators and Aura records a hit's resource check would otherwise build.</summary>
+    public static int RequiredPlaced(CharacterStats.Pools pools, IEnumerable<PlacedSkills.Placed> placed, bool life)
+    {
+        bool hasOverrides = Quantities.HasOverrides;
+        int efficiencyPct = life ? pools.LifeReservationEfficiencyPct : pools.ManaReservationEfficiencyPct;
+        double flat = 0, percent = 0;
+        foreach (var placement in placed)
+        {
+            if (placement.ReservesLife != life) continue;
+            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct, placement.Efficiency, false,
+                placement.Flat, placement.Percent);
+        }
+        return ReservationTotal(life ? pools.Life : pools.Mana, flat, percent, hasOverrides);
+    }
+
+    static int RequiredCore(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life, bool filter)
     {
         bool hasOverrides = Quantities.HasOverrides;
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
+            if (filter && (life ? !UsesLife(aura) : aura.ReservesLife)) continue;
             bool isFixed = life ? aura.FixedLifeReservation : aura.FixedManaReservation;
-            double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
-            if (hasOverrides)
-            {
-                efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
-                    [isFixed ? 1 : 0, efficiencyPct, aura.ReservationEfficiencyPct]);
-                if (!(efficiency > 0)) efficiency = 0.01;
-            }
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);
-            double flatTerm = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
-            if (hasOverrides)
-                flatTerm = Quantities.OfDouble("reservation_flat_after_efficiency", flatTerm, s_reservationFlatAfterEfficiencyInputs,
-                    [flatCost, efficiency]);
-            flat += flatTerm;
-            // PoB rounds each skill's reserved percent to two decimals before summing it.
-            percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
+            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct, aura.ReservationEfficiencyPct, isFixed,
+                flatCost, percentCost);
         }
+        return ReservationTotal(maximum, flat, percent, hasOverrides);
+    }
+
+    static void AddReservation(ref double flat, ref double percent, bool hasOverrides, int efficiencyPct,
+        int reservationEfficiencyPct, bool isFixed, int flatCost, int percentCost)
+    {
+        double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + reservationEfficiencyPct) / 100.0 + 1;
+        if (hasOverrides)
+        {
+            efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
+                [isFixed ? 1 : 0, efficiencyPct, reservationEfficiencyPct]);
+            if (!(efficiency > 0)) efficiency = 0.01;
+        }
+        double flatTerm = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+        if (hasOverrides)
+            flatTerm = Quantities.OfDouble("reservation_flat_after_efficiency", flatTerm, s_reservationFlatAfterEfficiencyInputs,
+                [flatCost, efficiency]);
+        flat += flatTerm;
+        // PoB rounds each skill's reserved percent to two decimals before summing it.
+        percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
+    }
+
+    static int ReservationTotal(uint maximum, double flat, double percent, bool hasOverrides)
+    {
         double reserved = flat + maximum * percent / 100.0;
         int code = (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
         return !hasOverrides ? code
@@ -415,7 +454,7 @@ public static class AuraCatalog
         int fireMax = 0, coldMax = 0, lightningMax = 0, chaosMax = 0;
         int accuracy = 0, criticalChance = 0, attackSpeed = 0, movementSpeed = 0;
         int armour = 0, evasion = 0, energyShield = 0, armourMore = 0, evasionMore = 0, spellCrit = 0;
-        int commanderSpeed = 0, commanderResistance = 0;
+        int commanderSpeed = 0, commanderResistance = 0, allyFlatSpeed = 0;
         foreach (var group in auras.GroupBy(StatFamily))
         {
             var aura = group.First();
@@ -426,6 +465,7 @@ public static class AuraCatalog
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(candidate, auraEffectPct));
                     commanderResistance = Math.Max(commanderResistance, candidate.CommanderElementalResistancePct);
+                    allyFlatSpeed = Math.Max(allyFlatSpeed, candidate.AllyAuraAttackCastSpeedPct);
                 }
             commanderSpeed += groupCommanderSpeed;
             switch (Family(aura.EffectId))
@@ -476,7 +516,7 @@ public static class AuraCatalog
         }
         // Commander of Darkness: each eligible aura family grants the caster's speed (scaled by that aura's effect,
         // rounded down per aura), and the resistance once for any aura affecting the recipient.
-        attackSpeed += commanderSpeed;
+        attackSpeed += commanderSpeed + allyFlatSpeed;
         fire += commanderResistance; cold += commanderResistance; lightning += commanderResistance;
         return new CharacterStats.Bonus(FireResistance: fire, ColdResistance: cold, LightningResistance: lightning,
             ChaosResistance: chaos, FireMaxResistance: fireMax, ColdMaxResistance: coldMax,
@@ -530,7 +570,7 @@ public static class AuraCatalog
         SkillCatalog skills, StatCatalog stats, int heraldEffectPct, Func<Aura, int>? extraEffect)
     {
         var result = new Dictionary<uint, int>();
-        int commanderCastSpeed = 0, commanderDamage = 0;
+        int commanderCastSpeed = 0, commanderDamage = 0, allyFlatSpeed = 0;
         foreach (var group in auras.GroupBy(StatFamily))
         {
             var family = new Dictionary<uint, int>();
@@ -551,6 +591,7 @@ public static class AuraCatalog
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(aura, auraEffectPct));
                     commanderDamage = Math.Max(commanderDamage, aura.CommanderDamagePct);
+                    allyFlatSpeed = Math.Max(allyFlatSpeed, aura.AllyAuraAttackCastSpeedPct);
                 }
                 switch (Family(aura.EffectId))
                 {
@@ -569,14 +610,17 @@ public static class AuraCatalog
                         if (Stat.HasAviansFlight is var flight) family[flight] = 1;
                         break;
                     case "PurityOfElements":
-                        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
+                        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock" })
                             if (stats.Key($"base_immune_to_{ailment}") is uint immune) family[immune] = 1;
+                        family[Stat.ImmuneToScorch] = 1;
+                        family[Stat.ImmuneToSap] = 1;
+                        family[Stat.CannotGainBrittle] = 1;
                         break;
                     case "ArcticArmour":
                         Add(Stat.BaseImmuneToFreeze);
                         break;
                     case "TemporalRift":
-                        Add(Stat.BaseCooldownSpeedPlusPct);
+                        Add(Stat.DebuffTimePassedPlusPct);
                         if (Stat.UnaffectedByTemporalChains is var temporal) family[temporal] = 1;
                         break;
                     case "SummonSkitterbots":
@@ -675,9 +719,10 @@ public static class AuraCatalog
             commanderCastSpeed += groupCommanderSpeed;
         }
         // Commander of Darkness: the speed per eligible aura family (as in Bonus) reaches cast speed here, and the
-        // damage once for any aura affecting the recipient, unscaled by aura effect.
-        if (commanderCastSpeed != 0)
-            result[Stat.CastSpeedPlusPct] = ActorScale.Add(Stat.CastSpeedPlusPct, result.GetValueOrDefault(Stat.CastSpeedPlusPct), commanderCastSpeed);
+        // damage (and Loyalty flat ally speed) once for any aura affecting the recipient, unscaled by aura effect.
+        int totalCastSpeed = ActorScale.Saturate((long)commanderCastSpeed + allyFlatSpeed);
+        if (totalCastSpeed != 0)
+            result[Stat.CastSpeedPlusPct] = ActorScale.Add(Stat.CastSpeedPlusPct, result.GetValueOrDefault(Stat.CastSpeedPlusPct), totalCastSpeed);
         if (commanderDamage != 0)
             result[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, result.GetValueOrDefault(Stat.DamagePlusPct), commanderDamage);
         return result.Select(kv => (kv.Key, kv.Value));
@@ -738,7 +783,7 @@ public static class AuraCatalog
     /// be multiplied by aura effect.</summary>
     public static bool IsNonScalingBuffStat(uint stat) => stat is
         Stat.BaseImmuneToIgnite or Stat.BaseImmuneToFreeze or Stat.BaseImmuneToChill or Stat.BaseImmuneToShock
-        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.UnaffectedByTemporalChains
+        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.CannotGainBrittle or Stat.UnaffectedByTemporalChains
         or Stat.InSandStance or Stat.InBloodStance;
 
     /// <summary>Scales an aura stat value by <paramref name="auraEffectPct"/>, matching <see cref="Value"/> rounding

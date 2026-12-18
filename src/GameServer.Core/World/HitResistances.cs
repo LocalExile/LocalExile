@@ -39,6 +39,9 @@ public static class HitResistances
         public bool InvertChaosOnAttack { get; init; }
         public ResistanceSelection ChaosSelection { get; init; }
         public bool ElementalUsesLowestResistance { get; init; }
+        public bool PreventsFirePenetration { get; init; }
+        public bool PreventsColdPenetration { get; init; }
+        public bool PreventsLightningPenetration { get; init; }
 
         /// <summary>Additional elemental resistance penetration applied only to a critical strike.</summary>
         public int CriticalPenetration { get; init; }
@@ -106,6 +109,7 @@ public static class HitResistances
         if (elemental && mods.CannotPenetrateOrIgnore != 0) return target with { Penetration = 0 };
         if (Ignored(type, strike, mods)) return new(0);
         if (!elemental) return target;
+        if (Prevents(type, mods)) return target with { Penetration = 0 };
         int pen = target.Penetration + StrikePenetration(strike, mods);
         if (CoreQuantities.HasOverrides)
             pen = (int)Math.Clamp(CoreQuantities.Of("hit_resistance_effective_pen", pen, EffectivePenInputs,
@@ -119,18 +123,37 @@ public static class HitResistances
     public static string? Describe(DamageType type, DamageModel.ResistanceValue target, in Strike strike, in Mods mods)
     {
         if (strike.OverTime) return null;
-        string name = DamageTypes.Name(type).ToLowerInvariant();
         int capped = DamageModel.Capped(target.Value, target.Maximum);
         if (DamageTypes.IsElemental(type) && mods.CannotPenetrateOrIgnore != 0)
         {
             bool ignored = Ignored(type, strike, mods), held = StrikePenetration(strike, mods) != 0;
-            return ignored || held ? $"{name} {capped} (cannot penetrate or ignore)" : null;
+            return ignored || held ? $"{NameOf(type)} {capped} (cannot penetrate or ignore)" : null;
         }
-        if (Ignored(type, strike, mods)) return $"{name} {capped} ignored";
+        if (Ignored(type, strike, mods)) return $"{NameOf(type)} {capped} ignored";
         if (!DamageTypes.IsElemental(type)) return null;
+        if (Prevents(type, mods))
+        {
+            bool held = target.Penetration != 0 || StrikePenetration(strike, mods) != 0;
+            return held ? $"{NameOf(type)} {capped} (cannot be penetrated)" : null;
+        }
         int pen = target.Penetration + StrikePenetration(strike, mods);
-        return pen != 0 ? $"{name} {capped}→{capped - pen} (pen {pen})" : null;
+        return pen != 0 ? $"{NameOf(type)} {capped}→{capped - pen} (pen {pen})" : null;
     }
+
+    static bool Prevents(DamageType type, in Mods mods) => type switch
+    {
+        DamageType.Fire => mods.PreventsFirePenetration,
+        DamageType.Cold => mods.PreventsColdPenetration,
+        DamageType.Lightning => mods.PreventsLightningPenetration,
+        _ => false,
+    };
+
+    static string NameOf(DamageType type) => type switch
+    {
+        DamageType.Physical => "physical", DamageType.Fire => "fire", DamageType.Cold => "cold",
+        DamageType.Lightning => "lightning", DamageType.Chaos => "chaos",
+        _ => DamageTypes.Name(type).ToLowerInvariant(),
+    };
 
     static int StrikePenetration(in Strike strike, in Mods mods) =>
         strike.Critical ? mods.CriticalPenetration : mods.NonCriticalPenetration;

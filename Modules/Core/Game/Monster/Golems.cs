@@ -661,7 +661,9 @@ public static partial class Game
         bool shown = golem.Monster.Dead || golem.Monster.Life == 0;
         ClearMinionAfflictionLocked(player, golem);
         ClearGuardianDeathsOathLocked(player, golem);
+        ClearGuardianBootEffectsLocked(golem);
         SyncGuardianTyrantResistance(player, golem, 0, now);
+        ClearAllyEquipmentEnemyAuras(player, golem.Id);
         ClearSharedMinionAuras(player, golem.Id);
         ClearMinionFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);

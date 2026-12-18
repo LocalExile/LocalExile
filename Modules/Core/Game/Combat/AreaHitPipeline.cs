@@ -7,14 +7,16 @@ public static partial class Game
     static async Task ExecuteAreaSkillHitAsync(SkillCastContext context)
     {
         var state = new AreaHitExecutionState(context);
+        state.SharedCastStats = !context.Player.Frames.Running;
+        using var sharedCastStats = state.SharedCastStats ? new PlayerStatScope(context.Player) : default;
         IDisposable? conduitCast = null;
         try
         {
             // Stage 1: Admission, pre-contact plan, UseOverlay resolution & windup delay
-            if (!await PrepareAreaHitPlanAsync(state, hold => conduitCast = hold)) return;
+            if (!await PrepareAreaHitPlanAsync(state, hold => conduitCast = hold)) { return; }
 
             // Stage 2: Contact geometry, delegated skill schedules & target selection
-            if (!SelectAreaHitTargetsLocked(state)) return;
+            if (!SelectAreaHitTargetsLocked(state)) { return; }
 
             // Trarthus already dispatches one breakable hit for the entire volley at contact.
             if (CampaignChests.HasBreakables(state.Player)
@@ -136,9 +138,10 @@ public static partial class Game
             && currentGem.Host == state.AdmittedGem.Host && ReferenceEquals(currentGem.SourceGem, state.AdmittedGem.SourceGem));
         state.CriticalTrigger = state.Spell || !state.LinkedSource ? null : CaptureCriticalTriggerSource(player, skillId);
         state.MeleeKillTrigger = state.Spell || !state.LinkedSource ? null : CaptureMeleeKillTriggerSource(player, skillId);
-        if (overlay.RetainedAttack is null && overlay.InfernalBlast is null)
-            state.Sacrifice ??= new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: context.TriggeredCurrent is not null);
         state.SkillStats = state.AdmittedGem.Stats;
+        if (overlay.RetainedAttack is null && overlay.InfernalBlast is null && state.Sacrifice is null)
+            state.Sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem,
+                triggered: context.TriggeredCurrent is not null, captured: currentGem);
         state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
         state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
             && player.Area.Monsters.ContainsKey(mirageActor.Id);
@@ -521,7 +524,7 @@ public static partial class Game
             {
                 SchedulePerforateLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.RadiusMore * state.ChargeRadius,
-                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
+                    state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
                 return false;
             }
             if (state.StormPeriod is double interval && context.StrikeIndex == 0)
@@ -535,13 +538,13 @@ public static partial class Game
             if (state.Swordstorm && overlay.RetainedAttack is null)
             {
                 ScheduleSwordstormLocked(player, gem, state.AdmittedGem, state.Weapon, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == GlacialShieldSwipeAction && overlay.RetainedAttack is null)
             {
                 ScheduleGlacialShieldSwipeLocked(player, gem, state.AdmittedGem, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == EviscerateAction && overlay.RetainedAttack is null)
@@ -549,7 +552,7 @@ public static partial class Game
                 int width = (int)Math.Round(SkillSecondaryRadius(player, state.AreaStats, spell: false, gem.Effect)
                     * state.RadiusMore * state.ChargeRadius);
                 ScheduleEviscerateLocked(player, gem, state.AdmittedGem, state.Weapon, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, width, state.DamageMore, state.Ruthless);
+                    now, state.Radius, width, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == ShieldOfLightAction && overlay.RetainedAttack is null)
@@ -557,13 +560,13 @@ public static partial class Game
                 int allyRadius = (int)Math.Round(SkillSecondaryRadius(player, state.AreaStats, spell: false, gem.Effect)
                     * state.RadiusMore * state.ChargeRadius);
                 ScheduleShieldOfLightLocked(player, gem, state.AdmittedGem, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, allyRadius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, allyRadius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.AreaAction == HolyHammersAction)
             {
                 ScheduleHolyHammersLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
-                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.Radius, state.DamageMore,
+                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.Radius, state.DamageMore * state.HitAndAilmentMore,
                     state.Ruthless, state.CryExerted == true, now, state.RallyingDamage, state.SeismicExerted);
                 return false;
             }
@@ -618,7 +621,8 @@ public static partial class Game
             }
             else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
-                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore, state.DamageMore,
+                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore,
+                    state.DamageMore * state.HitAndAilmentMore,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, areaStats: state.AreaStats);
             if (!state.Spell && context.StrikeIndex == 0 && overlay.ScheduledSession is null && context.TriggeredCurrent is null)
             {
@@ -717,29 +721,72 @@ public static partial class Game
                 double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
                 return Math.Sqrt(px * px + py * py);
             }
-            IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
-                (overlay.ContactTargets is null
-                    ? (shapeUsesNearby ? player.Area.MonstersNear(c, state.Radius) : player.Area.Monsters)
-                    : overlay.ContactTargets.Select(id => new KeyValuePair<uint, SpawnedMonster>(id, player.Area.Monsters.GetValueOrDefault(id)!))
-                        .Where(entry => entry.Value is not null))
-                .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, state.From, c) : Dist(e.At, c)))
-                .Where(e => e.Key != overlay.ExcludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
-                    && (!state.Melee || MonsterFlight.IsMeleeReachable(e.Value))
-                    && (overlay.SingleStrikeTarget is null || e.Key == overlay.SingleStrikeTarget)
-                    && (e.Distance <= reachLimit + (state.CrushingFist ? LivingCollision.Size(e.Value) : 0)
-                        || overlay.ContactTargets is not null || shieldWaves is not null
-                        || state.Lacerate is not null || state.Cleave is not null || state.ReaveArc is not null)
-                    && (!state.CrushingFist || !e.Value.WorldHidden && MeleeArcSight(player, c, e.At))
-                    && (state.Lacerate is null || !e.Value.WorldHidden && state.Lacerate.Waves.Covers(state.Lacerate.Phase, e.At, LivingCollision.Size(e.Value))
-                        && MeleeArcSight(player, state.From, e.At))
-                    && (state.Cleave is not { } arc || !e.Value.WorldHidden
-                        && arc.Covers(e.At, e.Distance, LivingCollision.Size(e.Value)) && MeleeArcSight(player, c, e.At))
-                    && (state.ReaveArc is not { } sweep || !e.Value.WorldHidden && sweep.Covers(e.At, LivingCollision.Size(e.Value))
-                        && MeleeArcSight(player, reaveFrom, e.At))
-                    && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, e.Key) : overlay.Once?.Contains(e.Key) != true)
-                    && (!state.Wave || GroundSlamWave.Covers(state.WaveDir, state.From, e.At, state.WaveHalfAngle, state.WaveLength))
-                    && (overlay.TargetFilter is null || overlay.TargetFilter(e.Key, e.At)));
+            var contactTargets = overlay.ContactTargets;
+            var onceTargets = overlay.Once;
+            var targetFilter = overlay.TargetFilter;
+            uint excludeMonster = overlay.ExcludeMonster;
+            uint? singleTarget = overlay.SingleStrikeTarget;
+            bool crushFist = state.CrushingFist;
+            var lacerateShape = state.Lacerate;
+            var cleaveShape = state.Cleave;
+            var reaveShape = state.ReaveArc;
+            bool waveShape = state.Wave;
+            bool shieldWaveShape = shieldWaves is not null;
+            bool skipReach = contactTargets is not null || shieldWaveShape || lacerateShape is not null
+                || cleaveShape is not null || reaveShape is not null;
+            var waveDir = state.WaveDir;
+            var waveFrom = state.From;
+            double waveHalfAngle = state.WaveHalfAngle, waveLength = state.WaveLength;
+            bool skipPrior = context.StrikeIndex > 0;
+            void CollectTargetsAt((int X, int Y) c, List<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> into,
+                uint skipKey = 0, uint onlyKey = 0)
+            {
+                void Consider(uint key, SpawnedMonster value)
+                {
+                    if (value is null) return;
+                    var at = value.Walk.Position(now);
+                    double distance = flameDashSegment
+                        ? PointToSegmentDistance(at, state.From, c) : Dist(at, c);
+                    if (key == excludeMonster || !value.Hostile || value.Dead || value.Life == 0 || value.OwnerId is not null) return;
+                    if (state.Melee && !MonsterFlight.IsMeleeReachable(value)) return;
+                    if (singleTarget is uint only && key != only) return;
+                    int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
+                        ? LivingCollision.Size(value) : 0;
+                    if (!(distance <= reachLimit + (crushFist ? size : 0) || skipReach)) return;
+                    if (crushFist && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
+                    if (lacerateShape is not null
+                        && (value.WorldHidden || !lacerateShape.Waves.Covers(lacerateShape.Phase, at, size)
+                            || !MeleeArcSight(player, state.From, at))) return;
+                    if (cleaveShape is { } arc
+                        && (value.WorldHidden || !arc.Covers(at, distance, size) || !MeleeArcSight(player, c, at))) return;
+                    if (reaveShape is { } sweep
+                        && (value.WorldHidden || !sweep.Covers(at, size) || !MeleeArcSight(player, reaveFrom, at))) return;
+                    if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, key) : onceTargets?.Contains(key) == true) return;
+                    if (waveShape && !GroundSlamWave.Covers(waveDir, waveFrom, at, waveHalfAngle, waveLength)) return;
+                    if (targetFilter is not null && !targetFilter(key, at)) return;
+                    if (onlyKey != 0 && key != onlyKey) return;
+                    if (skipKey != 0 && key == skipKey) return;
+                    into.Add((key, value, at, distance));
+                }
+                if (contactTargets is not null)
+                {
+                    for (int i = 0; i < contactTargets.Count; i++)
+                    {
+                        uint id = contactTargets[i];
+                        Consider(id, player.Area.Monsters.GetValueOrDefault(id)!);
+                    }
+                }
+                else if (shapeUsesNearby)
+                {
+                    foreach (var entry in player.Area.MonstersNear(c, state.Radius))
+                        Consider(entry.Key, entry.Value);
+                }
+                else
+                {
+                    foreach (var entry in player.Area.Monsters)
+                        Consider(entry.Key, entry.Value);
+                }
+            }
 
             bool meleeSingleStrike = state.Melee && overlay.SingleStrikeTarget is null && overlay.ContactTargets is null
                 && overlay.TargetFilter is null && overlay.Boneshatter?.Pulse != true && overlay.InfernalBlast is null && overlay.Hammer is null
@@ -769,8 +816,9 @@ public static partial class Game
                 int extraReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) - WeaponFor(player).Range;
                 uint primary = context.Repeat > 0 && overlay.RepeatTargets is not null && state.TargetId == 0
                     ? 0 : LightningStrikeTarget(player, player.Walk.Position(now), state.To, state.TargetId, now, extraReach);
-                found = primary != 0 && player.Area.Monsters.TryGetValue(primary, out var struckTarget)
-                    ? TargetsAt(struckTarget.Walk.Position(now)).Where(e => e.Key == primary).ToList() : [];
+                found = [];
+                if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var struckTarget))
+                    CollectTargetsAt(struckTarget.Walk.Position(now), found, onlyKey: primary);
             }
             else if (state.KatabasisStrike)
             {
@@ -778,10 +826,27 @@ public static partial class Game
                 if (requested != 0 && player.Area.Monsters.TryGetValue(requested, out var selected))
                     state.Centre = selected.Walk.Position(now);
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
-                found = requested == 0 && context.Repeat > 0 && overlay.RepeatTargets is not null ? [] : TargetsAt(state.Centre)
-                    .Where(entry => (requested == 0 || entry.Key == requested) && !entry.Value.WorldHidden
-                        && SwingInReach(player, entry.Value, state.From, entry.At, strikeReach))
-                    .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).Take(1).ToList();
+                found = [];
+                if (!(requested == 0 && context.Repeat > 0 && overlay.RepeatTargets is not null))
+                {
+                    var nearby = new List<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)>();
+                    CollectTargetsAt(state.Centre, nearby);
+                    (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) best = default;
+                    bool hasBest = false;
+                    for (int i = 0; i < nearby.Count; i++)
+                    {
+                        var entry = nearby[i];
+                        if ((requested != 0 && entry.Key != requested) || entry.Value.WorldHidden
+                            || !SwingInReach(player, entry.Value, state.From, entry.At, strikeReach)) continue;
+                        if (!hasBest || entry.Distance < best.Distance
+                            || (entry.Distance == best.Distance && entry.Key < best.Key))
+                        {
+                            best = entry;
+                            hasBest = true;
+                        }
+                    }
+                    if (hasBest) found.Add(best);
+                }
             }
             else if (state.FlickerStrike && overlay.SingleStrikeTarget is null)
             {
@@ -803,11 +868,30 @@ public static partial class Game
                 else if (requested != 0 && context.Repeat == 0)
                     found = [];
                 else
-                    found = player.Area.Monsters
-                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                        .Where(e => Eligible(e.Key, e.Value, e.At))
-                        .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, state.Centre)))
-                        .OrderBy(e => e.Distance).ThenBy(e => e.Key).Take(1).ToList();
+                {
+                    found = [];
+                    (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) best = default;
+                    bool hasBest = false;
+                    foreach (var entry in player.Area.Monsters)
+                    {
+                        uint id = entry.Key;
+                        var monster = entry.Value;
+                        if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
+                            || monster.OwnerId is not null || monster.WorldHidden
+                            || !MonsterFlight.IsMeleeReachable(monster)) continue;
+                        if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
+                        var pos = monster.Walk.Position(now);
+                        if (!SwingInReach(player, monster, state.From, pos, strikeReach)) continue;
+                        if (targetFilter is not null && !targetFilter(id, pos)) continue;
+                        double distance = Dist(pos, state.Centre);
+                        if (!hasBest || distance < best.Distance || (distance == best.Distance && id < best.Key))
+                        {
+                            best = (id, monster, pos, distance);
+                            hasBest = true;
+                        }
+                    }
+                    if (hasBest) found.Add(best);
+                }
             }
             else if (meleeSingleStrike)
             {
@@ -836,24 +920,38 @@ public static partial class Game
                         double tLen = Math.Sqrt(tx * tx + ty * ty);
                         return tLen == 0 || aimDx * tx + aimDy * ty >= aimLen * tLen * 0.5;
                     }
-                    primary = player.Area.Monsters
-                        .Where(e => EligibleStrike(e.Key, e.Value))
-                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                        .Where(e => SwingInReach(player, e.Value, state.From, e.At, strikeReach) && InStrikeArc(e.At)
-                            && (overlay.TargetFilter is null || overlay.TargetFilter(e.Key, e.At)))
-                        .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, state.To)))
-                        .OrderBy(e => e.Distance).ThenBy(e => e.Key)
-                        .FirstOrDefault();
+                    foreach (var entry in player.Area.Monsters)
+                    {
+                        uint id = entry.Key;
+                        var monster = entry.Value;
+                        if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
+                            || monster.OwnerId is not null || monster.WorldHidden
+                            || !MonsterFlight.IsMeleeReachable(monster)) continue;
+                        if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
+                        var pos = monster.Walk.Position(now);
+                        if (!SwingInReach(player, monster, state.From, pos, strikeReach) || !InStrikeArc(pos)) continue;
+                        if (targetFilter is not null && !targetFilter(id, pos)) continue;
+                        double distance = Dist(pos, state.To);
+                        if (primary.Value is null || distance < primary.Distance
+                            || (distance == primary.Distance && id < primary.Key))
+                            primary = (id, monster, pos, distance);
+                    }
                 }
                 found = primary.Value is not null ? [primary] : [];
                 if (primary.Value is not null) state.Centre = primary.At;
             }
             else
             {
-                var candidates = centres is null ? TargetsAt(state.Centre) : centres.SelectMany(TargetsAt);
-                found = state.Sunder is not null || state.IceCrash is not null || state.Tectonic is not null ? []
-                    : state.ShieldUse is null ? candidates.ToList() : candidates.Where(target =>
-                        state.ShieldUse.Includes(target.Key, target.At, LivingCollision.Size(target.Value))).ToList();
+                found = [];
+                if (state.Sunder is null && state.IceCrash is null && state.Tectonic is null)
+                {
+                    if (centres is null) CollectTargetsAt(state.Centre, found);
+                    else
+                        for (int i = 0; i < centres.Count; i++)
+                            CollectTargetsAt(centres[i], found);
+                    if (state.ShieldUse is { } shieldUse)
+                        found.RemoveAll(target => !shieldUse.Includes(target.Key, target.At, LivingCollision.Size(target.Value)));
+                }
                 if (state.ElementalHit)
                 {
                     state.Element = SelectElementalHitElement(player, skillId, state.AdmittedGem, context.Sequence, context.Repeat);
@@ -880,16 +978,36 @@ public static partial class Game
             }
             if (state.Hexblast)
             {
-                var primary = state.TargetId != 0 ? found.Find(entry => entry.Key == state.TargetId)
-                    : found.OrderByDescending(entry => HexblastHex(entry.Value, now) is not null)
-                        .ThenBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
+                (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) primary = default;
+                if (state.TargetId != 0)
+                {
+                    for (int i = 0; i < found.Count; i++)
+                        if (found[i].Key == state.TargetId) { primary = found[i]; break; }
+                }
+                else
+                {
+                    bool hasBest = false, bestHex = false;
+                    for (int i = 0; i < found.Count; i++)
+                    {
+                        var entry = found[i];
+                        bool hasHex = HexblastHex(entry.Value, now) is not null;
+                        if (!hasBest || (hasHex && !bestHex)
+                            || (hasHex == bestHex && (entry.Distance < primary.Distance
+                                || (entry.Distance == primary.Distance && entry.Key < primary.Key))))
+                        {
+                            primary = entry;
+                            hasBest = true;
+                            bestHex = hasHex;
+                        }
+                    }
+                }
                 found.Clear();
                 if (primary.Value is not null)
                 {
                     found.Add(primary);
                     state.Centre = primary.At;
                     if (HexblastHex(primary.Value, now) is not null)
-                        found.AddRange(TargetsAt(primary.At).Where(entry => entry.Key != primary.Key));
+                        CollectTargetsAt(primary.At, found, skipKey: primary.Key);
                 }
             }
             if (overlay.Once is not null) foreach (var f in found) overlay.Once.Add(f.Key);
@@ -909,11 +1027,14 @@ public static partial class Game
             {
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
-                    now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
+                    now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore * state.HitAndAilmentMore,
                     state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea,
                     slam: state.OwnSlam ? state.AdmittedGem : null, hand: state.Hand, weapon: state.Weapon, offCritical: state.OffCritical);
             }
-            state.Targets = [.. found.Select(f => (f.Key, f.Value))];
+            state.Targets.Clear();
+            state.Targets.EnsureCapacity(state.Targets.Count + found.Count);
+            for (int i = 0; i < found.Count; i++)
+                state.Targets.Add((found[i].Key, found[i].Value));
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
             {
                 var pushStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
@@ -929,33 +1050,49 @@ public static partial class Game
                 hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll,
                     overlay.TargetFilter, nova || winterOrb ? state.DamageMore * state.HitAndAilmentMore : 1, overlay.ExtraShockChance);
 
-            state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
-            foreach (uint id in state.Spirit)
+            HashSet<uint>? struck = null;
+            HashSet<uint> StruckSet()
             {
-                if (player.Area.Monsters.TryGetValue(id, out var s))
+                if (struck is not null) return struck;
+                struck = new HashSet<uint>(state.Targets.Count + state.Spirit.Count);
+                for (int i = 0; i < state.Targets.Count; i++) struck.Add(state.Targets[i].Id);
+                state.Struck = struck;
+                return struck;
+            }
+            if (state.Spirit.Count > 0)
+            {
+                var struckSet = StruckSet();
+                foreach (uint id in state.Spirit)
                 {
-                    if (!s.Dead && s.Life > 0 && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
-                        && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false })
-                        && state.Struck.Add(id))
-                        state.Targets.Add((id, s));
+                    if (struckSet.Contains(id)) continue;
+                    if (player.Area.Monsters.TryGetValue(id, out var s))
+                    {
+                        if (!s.Dead && s.Life > 0 && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
+                            && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false })
+                            && struckSet.Add(id))
+                            state.Targets.Add((id, s));
+                    }
+                    else if (struckSet.Add(id) && state.OwnerContact && overlay.AdditionalStrikeTargets is null
+                        && player.ProjectileRuntime is { Active: true } spiritRuntime)
+                        spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
+                            state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
+                            criticalOverride: state.ShatteringCritical,
+                            freezeDamageMore: state.GlacialFreezeMore,
+                            more: state.PhaseDamageMore * state.HitAndAilmentMore * overlay.HitMore);
                 }
-                else if (state.Struck.Add(id) && state.OwnerContact && overlay.AdditionalStrikeTargets is null
-                    && player.ProjectileRuntime is { Active: true } spiritRuntime)
-                    spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
-                        state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
-                        criticalOverride: state.ShatteringCritical,
-                        freezeDamageMore: state.GlacialFreezeMore,
-                        more: state.PhaseDamageMore * state.HitAndAilmentMore * overlay.HitMore);
             }
             if (state.Echo?.Centre is { } at)
-                state.Targets.AddRange(player.Area.MonstersNear(at, state.Radius)
-                    .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0
-                        && (!state.Melee || MonsterFlight.IsMeleeReachable(e.Value))
-                        && Dist(e.Value.Walk.Position(now), at) <= state.Radius && state.Struck.Add(e.Key))
-                    .Select(e => (e.Key, e.Value)));
+            {
+                var struckSet = StruckSet();
+                foreach (var entry in player.Area.MonstersNear(at, state.Radius))
+                    if (entry.Value.Hostile && !entry.Value.Dead && entry.Value.Life > 0
+                        && (!state.Melee || MonsterFlight.IsMeleeReachable(entry.Value))
+                        && Dist(entry.Value.Walk.Position(now), at) <= state.Radius && struckSet.Add(entry.Key))
+                        state.Targets.Add((entry.Key, entry.Value));
+            }
             if (state.ElementalHit)
             {
-                state.ElementalHitStruck = state.Struck;
+                state.ElementalHitStruck = StruckSet();
                 state.ElementalHitContacts = state.Targets.Count;
             }
             if (state.Melee && overlay.Hammer is null && overlay.AllowMeleeSplash && overlay.Boneshatter?.Pulse != true
@@ -1006,6 +1143,7 @@ public static partial class Game
         var overlay = state.Overlay;
         var contacts = state.FissureContacts!;
         contacts.Clear();
+        var struck = state.Struck ??= new HashSet<uint>();
         while (state.FissureFront < state.FissureLength)
         {
             double speed = GroundSlamWave.CellsPerSecond;
@@ -1025,7 +1163,7 @@ public static partial class Game
                 foreach (var (id, monster) in player.Area.MonstersNear((midpoint.X, midpoint.Y), state.Radius + (next - start) / 2))
                 {
                     if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
-                        || monster.WorldHidden || state.Struck.Contains(id) || (state.Melee && !MonsterFlight.IsMeleeReachable(monster))
+                        || monster.WorldHidden || struck.Contains(id) || (state.Melee && !MonsterFlight.IsMeleeReachable(monster))
                         || (overlay.SingleStrikeTarget is not null && id != overlay.SingleStrikeTarget)
                         || (state.Context.StrikeIndex > 0
                             ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) == true))
@@ -1038,7 +1176,7 @@ public static partial class Game
                 contacts.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Id.CompareTo(b.Id));
                 foreach (var (id, monster, _) in contacts)
                 {
-                    state.Struck.Add(id);
+                    struck.Add(id);
                     overlay.Once?.Add(id);
                     state.Targets.Add((id, monster));
                 }

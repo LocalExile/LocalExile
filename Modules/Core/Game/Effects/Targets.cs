@@ -200,6 +200,10 @@ public static partial class Game
             foreach (var minion in LivingMinions(ally))
                 if (radius <= 0 || Dist(origin, minion.Monster.Walk.Position(allyTime)) <= radius)
                     result.Add((ally, minion));
+            if (ally.Companion is { } comp && !comp.Monster.Dead && comp.Monster.Life > 0
+                && ReferenceEquals(ally.Area.Monsters.GetValueOrDefault(comp.EntityId), comp.Monster)
+                && (radius <= 0 || Dist(origin, comp.Monster.Walk.Position(allyTime)) <= radius))
+                result.Add((ally, new(comp.EntityId, comp.Monster, "Mercenary", "Mercenary", null)));
         }
         return result;
     }

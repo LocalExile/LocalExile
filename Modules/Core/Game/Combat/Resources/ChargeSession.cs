@@ -43,6 +43,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     readonly double[] holdPresentationUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     int pendingLife;
     int pendingSelfColdDamage;
+    bool pendingSelfShockOnMaximumPower;
     bool enduranceChargeLost;
     int appliedBowArrows;
 
@@ -179,10 +180,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         LastHitAt = double.NegativeInfinity;
         bool hadHeldBrine = State.Brine.Held > 0;
         bool any = State.Clear();
+        if (any && Owner is { } owner) Game.SkillDynamic.MarkChanged(owner,
+            (1UL << (int)Game.SkillDynamicKey.ChargeEndurance) | (1UL << (int)Game.SkillDynamicKey.ChargeFrenzy)
+            | (1UL << (int)Game.SkillDynamicKey.ChargePower));
         Array.Clear(expected);
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
+        pendingSelfShockOnMaximumPower = false;
         enduranceChargeLost = false;
         bool hadBowArrows = BowArrows != 0;
         BowArrows = 0;
@@ -216,6 +221,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         int cold = pendingSelfColdDamage;
         pendingSelfColdDamage = 0;
         return cold;
+    }
+
+    /// <summary>Whether reaching maximum Power Charges queued a 4 s self-shock (Malachai's Loop) since the last call.</summary>
+    public bool TakeSelfShockOnMaximumPower()
+    {
+        bool shocked = pendingSelfShockOnMaximumPower;
+        pendingSelfShockOnMaximumPower = false;
+        return shocked;
     }
 
     /// <summary>The additional arrows the next bow attack fires: the Frenzy Charges lost on reaching the maximum
@@ -449,7 +462,12 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         foreach (var type in Charges.Types)
         {
             int count = Effective(type);
-            if (count != applied[(int)type]) { applied[(int)type] = count; changed = true; }
+            if (count != applied[(int)type])
+            {
+                applied[(int)type] = count;
+                changed = true;
+                if (Owner is { } owner) Game.MarkChargeDynamicChanged(owner, type);
+            }
         }
         return new(changed, log);
     }
@@ -545,6 +563,11 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             {
                 pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);
                 log.Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
+            }
+            if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ShockOnMaximumPower) != 0)
+            {
+                pendingSelfShockOnMaximumPower = true;
+                log.Add("shocked_for_4_seconds_on_reaching_maximum_power_charges: Shocked for 4 s on reaching maximum Power Charges");
             }
             foreach (var trigger in ChargeTriggers.OnMaximum(gain.Type, Observed)) Apply(trigger, now, rng, log);
             if (gain.Type == ChargeType.Frenzy && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) != 0)

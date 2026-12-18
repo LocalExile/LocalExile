@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.World;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -146,6 +147,15 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (monster.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
         player.SoulEater.TryHitSoul(AreaTime(player));
+    }
+
+    internal static void SoulEaterOnKill(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        int chance = stats.GetValueOrDefault(Stat.GainSoulEaterFor20SecondsOnKillPctChance);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        player.SoulEater.GrantNearbyUntil(now + 20);
+        ConfigureSoulEater(player, stats);
     }
 
     internal static void SoulEaterWeaponKill(Player player, SpawnedMonster monster, IReadOnlyDictionary<uint, int>? weaponLocal, double now)

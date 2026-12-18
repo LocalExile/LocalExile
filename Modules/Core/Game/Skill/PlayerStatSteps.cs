@@ -72,8 +72,11 @@ public static partial class Game
         public double BaselineLifePerSecond;
         public double BaselineEnergyShieldFromLifePerSecond;
         public (long Flat, long Percent) TimedLifeRegeneration;
-        /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
-        public IReadOnlyDictionary<uint, int>? Sources;
+        /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them,
+        /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
+        internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock, int TattooRevision);
+        internal SourcesSnapshot? SourcesState;
+        public IReadOnlyDictionary<uint, int>? Sources => Volatile.Read(ref SourcesState)?.Sources;
     }
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
@@ -91,8 +94,30 @@ public static partial class Game
         {
             List<ushort> nodes;
             nodes = [.. player.Character.Passives];
-            var sources = CharacterStatSources(player, nodes).Stats;
-            outputs.Sources = sources;
+            IReadOnlyDictionary<uint, int> sources;
+            // Seqlock validation: a provider changed while the sources were built cannot publish those sources under
+            // the newer revision/clock. Retry a few times, then leave the cache invalid so CurrentFrameStatSources
+            // rebuilds and mark Sources for the next Stats phase.
+            for (int attempt = 0; ; attempt++)
+            {
+                long beforeClock = SourceRevisionClock.Value;
+                long beforeRevision = PlayerSourceInputRevision(player);
+                int beforeTattoo = player.Character.TattooRevision;
+                sources = CharacterStatSources(player, nodes).Stats;
+                if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
+                    && player.Character.TattooRevision == beforeTattoo)
+                {
+                    Volatile.Write(ref outputs.SourcesState,
+                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo));
+                    break;
+                }
+                if (attempt >= 2)
+                {
+                    Volatile.Write(ref outputs.SourcesState, null);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    break;
+                }
+            }
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)
@@ -124,6 +149,14 @@ public static partial class Game
                 if (might > 0) StatsChangeIn(might);
             }
             AddDivinationBuffStats(player, stats, now);
+            if (GetIn(stats, Stat.ImmuneToStatusAilments) != 0)
+            {
+                stats[Stat.ImmuneToElementalAilments] = 1;
+                stats[Stat.ImmuneToScorch] = 1;
+                stats[Stat.ImmuneToSap] = 1;
+                stats[Stat.CannotGainBrittle] = 1;
+                AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
+            }
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
@@ -441,13 +474,13 @@ public static partial class Game
             KeepOnlyAdditionalTyrantAuraStats(player, auras);
             KeepOnlyAdditionalTyrantMinionAuraStats(player, minionAuras);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            int loneMessengerBuff = LoneMessengerHeraldBuffMorePct(stats);
             bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
-            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
+            if (loneMessengerBuff != 0 || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
                 personalAuras = personalAuras.Select(a =>
                 {
                     if (!a.IsHerald) return a;
-                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int more = loneMessengerBuff != 0 && a.MoreEffectPct == 0 ? loneMessengerBuff : a.MoreEffectPct;
                     int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
                     return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
                         : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
@@ -467,14 +500,22 @@ public static partial class Game
                 AddTo(stats, k, v);
             if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
                 AddTo(stats, Stat.NumberOfActiveHeralds, heralds != 0 ? heralds : ActiveHeraldCount(auras));
-            // Commander of Darkness ("You and nearby Allies deal 30% increased Damage"): applies to the caster even
-            // with zero active auras, deduplicated against any Commander damage already counted by AuraCatalog.
+            // Commander of Darkness ("You and nearby Allies deal 30% increased Damage") and Loyalty ("You and nearby
+            // Allies have 30% increased Attack and Cast Speed"): apply to the caster even with zero active auras,
+            // deduplicated against any value already counted by AuraCatalog.
             int ownCommanderDamage = Math.Max(0, GetIn(stats, Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras));
             if (ownCommanderDamage > 0)
             {
                 int auraCommanderDamage = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
                     .Select(a => a.CommanderDamagePct).DefaultIfEmpty(0).Max();
                 if (ownCommanderDamage > auraCommanderDamage) AddTo(stats, Stat.DamagePlusPct, ownCommanderDamage - auraCommanderDamage);
+            }
+            int ownAllySpeed = Math.Max(0, GetIn(stats, Stat.AttackAndCastSpeedPlusPctForYouAndAlliesAffectedByYourAuras));
+            if (ownAllySpeed > 0)
+            {
+                int auraAllySpeed = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
+                    .Select(a => a.AllyAuraAttackCastSpeedPct).DefaultIfEmpty(0).Max();
+                if (ownAllySpeed > auraAllySpeed) AddTo(stats, Stat.CastSpeedPlusPct, ownAllySpeed - auraAllySpeed);
             }
             // "Auras from your Skills grant #% increased Damage to you and Allies": once per aura family affecting
             // the player, deduplicated against any stronger external copy already counted by AuraCatalog.RawStats.

@@ -498,12 +498,15 @@ public static class MalachaiEncounter
         byte lastP1Level;
         (int X, int Y) lastP1Pos;
         double nextRuneAt, nextTriBombAt, nextTeleportSlamAt, nextAddAt;
+        double p1PietySpawnFailedSince = double.NaN, p1AllySpawnFailedSince = double.NaN;
 
         bool p2Initialized, p2Cleaned;
         uint p2BossId, syncedP2BossId;
         int p2HeartsCompleted;
         int activeHeartIndex = -1;
+        double p2HeartSpawnFailedSince = double.NaN;
         bool stopped;
+        const double PhaseSpawnWatchdogSeconds = 5.0;
 
         public Fight(GameArea area, string areaId, uint seed, ServerLevels.Level? existingLevel = null)
         {
@@ -965,7 +968,6 @@ public static class MalachaiEncounter
             }
 
             var target = FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null) return Task.CompletedTask;
             return StepPhase1ActiveAsync(runner, bossId, boss, pos, now, target);
         }
 
@@ -974,22 +976,13 @@ public static class MalachaiEncounter
             if (isCoreMap)
                 await EnsurePietyAlly(runner, bossId, boss.Level, pos);
 
-            target ??= FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null) return;
-
-            if (!p1Initialized)
-            {
-                p1Initialized = true;
-                nextRuneAt = now + 5;
-                nextTriBombAt = now + 9;
-                nextTeleportSlamAt = now + 13;
-                nextAddAt = now + 11;
-            }
-
+            // Phase cleanup and spawn watchdogs run before the target gate: kiting, death or sleep must not freeze
+            // an active Piety scan/heart interval or leave Malachai invulnerable.
             if (!isCoreMap && boss.LifePhases is { } phases)
             {
                 if (phases.Active)
                 {
+                    p1AllySpawnFailedSince = double.NaN;
                     if (p1PietyAllyId != 0)
                     {
                         runner.Area.Buffs.Clear(p1PietyAllyId, PietyAllyBeamBuff, p1PietyAllyId);
@@ -999,16 +992,51 @@ public static class MalachaiEncounter
                     }
                     if (p1PietyCorruptedId == 0)
                     {
+                        foreach (var pair in area.Monsters)
+                        {
+                            if (pair.Value.Variety?.Id == PietyCorrupted && Alive(pair.Value))
+                            {
+                                p1PietyCorruptedId = pair.Key;
+                                p1Adds.Add(p1PietyCorruptedId);
+                                p1PietySpawnFailedSince = double.NaN;
+                                break;
+                            }
+                        }
+                    }
+                    if (p1PietyCorruptedId == 0)
+                    {
                         var spot = pietyPlacement ?? RingSpot(runner, pos, 0.5, 16);
                         p1PietyCorruptedId = await SpawnAdd(runner, PietyCorrupted, boss.Level, spot, bossId, p1Adds,
                             rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !p1Cleaned);
+                        if (p1PietyCorruptedId != 0)
+                            p1PietySpawnFailedSince = double.NaN;
+                        else
+                        {
+                            if (double.IsNaN(p1PietySpawnFailedSince)) p1PietySpawnFailedSince = now;
+                            else if (now - p1PietySpawnFailedSince >= PhaseSpawnWatchdogSeconds)
+                            {
+                                p1PietySpawnFailedSince = double.NaN;
+                                phases.Finish();
+                                p1Cleanses = phases.Completed;
+                                Console.WriteLine($"[gateway] Malachai P1: corrupted Piety spawn failed; phase {p1Cleanses} skipped");
+                                if (phases.NextPercent == 0)
+                                {
+                                    boss.ThresholdReached = true;
+                                    await QuestThreshold(runner, bossId, boss);
+                                    await CleanupPhase1(runner);
+                                    return;
+                                }
+                            }
+                        }
                     }
-                    else if (!area.Monsters.TryGetValue(p1PietyCorruptedId, out var cp)
-                        || !Alive(cp) || (ulong)cp.Life * 5 <= cp.MaxLife)
+                    if (p1PietyCorruptedId != 0
+                        && (!area.Monsters.TryGetValue(p1PietyCorruptedId, out var cp)
+                            || !Alive(cp) || (ulong)cp.Life * 5 <= cp.MaxLife))
                     {
                         await RetireMonsters(runner, [p1PietyCorruptedId]);
                         p1Adds.Remove(p1PietyCorruptedId);
                         p1PietyCorruptedId = 0;
+                        p1PietySpawnFailedSince = double.NaN;
                         phases.Finish();
                         p1Cleanses = phases.Completed;
                         if (phases.NextPercent == 0)
@@ -1024,13 +1052,42 @@ public static class MalachaiEncounter
                 if (!phases.Active)
                 {
                     await EnsurePietyAlly(runner, bossId, boss.Level, pos);
-                    if (p1ShieldApplied && p1PietyAllyId != 0)
+                    if (p1ShieldApplied)
                     {
-                        phases.DamageTakenPercent = 100;
-                        SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
-                        p1ShieldApplied = false;
+                        if (p1PietyAllyId != 0)
+                        {
+                            phases.DamageTakenPercent = 100;
+                            SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
+                            p1ShieldApplied = false;
+                            p1AllySpawnFailedSince = double.NaN;
+                        }
+                        else
+                        {
+                            if (double.IsNaN(p1AllySpawnFailedSince)) p1AllySpawnFailedSince = now;
+                            else if (now - p1AllySpawnFailedSince >= PhaseSpawnWatchdogSeconds)
+                            {
+                                p1AllySpawnFailedSince = double.NaN;
+                                phases.DamageTakenPercent = 100;
+                                SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
+                                p1ShieldApplied = false;
+                                Console.WriteLine($"[gateway] Malachai P1: Piety ally spawn failed; shield cleared");
+                            }
+                        }
                     }
+                    else p1AllySpawnFailedSince = double.NaN;
                 }
+            }
+
+            target ??= FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
+            if (target is null) return;
+
+            if (!p1Initialized)
+            {
+                p1Initialized = true;
+                nextRuneAt = now + 5;
+                nextTriBombAt = now + 9;
+                nextTeleportSlamAt = now + 13;
+                nextAddAt = now + 11;
             }
 
             if (now >= nextRuneAt)
@@ -1112,6 +1169,8 @@ public static class MalachaiEncounter
             p1Adds.Clear();
             p1PietyCorruptedId = 0;
             p1PietyAllyId = 0;
+            p1PietySpawnFailedSince = double.NaN;
+            p1AllySpawnFailedSince = double.NaN;
             await ClearRunes(runner);
             bursts.RemoveAll(b => b.SourceId == p1BossId);
             Console.WriteLine("[gateway] Malachai P1: retreated into the Black Core");
@@ -1124,6 +1183,16 @@ public static class MalachaiEncounter
             syncedP2BossId = bossId;
             var phases = boss.LifePhases ??= Phases(areaId, MalachaiP2) ?? new([75, 50, 25]);
             var pos = boss.Walk.Position(now);
+
+            // Re-sync from the persisted gate after a reload/re-entry: an active heart phase must keep its
+            // completed count and active index so a missing heart cannot leave the boss immune forever.
+            if (p2HeartsCompleted < phases.Completed) p2HeartsCompleted = phases.Completed;
+            else if (p2HeartsCompleted > phases.Completed)
+            {
+                AdvancePhases(phases, p2HeartsCompleted);
+                p2HeartsCompleted = phases.Completed;
+            }
+            if (phases.Active) activeHeartIndex = phases.Completed;
 
             if (!p2Initialized || bossRebound)
             {
@@ -1158,30 +1227,44 @@ public static class MalachaiEncounter
                 uint hid = heartIds[activeHeartIndex];
                 if (hid == 0)
                 {
+                    if (double.IsNaN(p2HeartSpawnFailedSince)) p2HeartSpawnFailedSince = now;
+                    if (now - p2HeartSpawnFailedSince >= PhaseSpawnWatchdogSeconds)
+                    {
+                        p2HeartSpawnFailedSince = double.NaN;
+                        activeHeartIndex = -1;
+                        SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
+                        phases.Finish();
+                        p2HeartsCompleted = phases.Completed;
+                        Console.WriteLine($"[gateway] Malachai P2: BeastHeart spawn failed; phase {p2HeartsCompleted}/3 skipped; Malachai vulnerable");
+                        return;
+                    }
                     await EnsureRemainingHearts(runner, bossId, boss, pos);
                     await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
+                    if (heartIds[activeHeartIndex] != 0) p2HeartSpawnFailedSince = double.NaN;
                     return;
                 }
-                if (!runner.Area.Monsters.TryGetValue(hid, out var hm) || !Alive(hm))
+                else
                 {
-                    if (runner.Area.Monsters.TryGetValue(hid, out var deadHeart))
-                        await SetMonsterTransition(runner, hid, deadHeart, 3, $"[Malachai] BeastHeart{activeHeartIndex + 1} destroyed");
-                    heartIds[activeHeartIndex] = 0;
-                    activeHeartIndex = -1;
-                    SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
-                    phases.Finish();
-                    p2HeartsCompleted = phases.Completed;
-                    Console.WriteLine($"[gateway] Malachai P2: Heart {p2HeartsCompleted}/3 destroyed; Malachai vulnerable");
+                    p2HeartSpawnFailedSince = double.NaN;
+                    if (!runner.Area.Monsters.TryGetValue(hid, out var hm) || !Alive(hm))
+                    {
+                        if (runner.Area.Monsters.TryGetValue(hid, out var deadHeart))
+                            await SetMonsterTransition(runner, hid, deadHeart, 3, $"[Malachai] BeastHeart{activeHeartIndex + 1} destroyed");
+                        heartIds[activeHeartIndex] = 0;
+                        activeHeartIndex = -1;
+                        SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
+                        phases.Finish();
+                        p2HeartsCompleted = phases.Completed;
+                        Console.WriteLine($"[gateway] Malachai P2: Heart {p2HeartsCompleted}/3 destroyed; Malachai vulnerable");
+                    }
                 }
             }
-
-            var target = FindNearestTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null) return;
 
             uint beforeHeal = boss.Life;
             if (BeginHeart(boss, phases, isCoreMap))
             {
                 activeHeartIndex = phases.Completed;
+                p2HeartSpawnFailedSince = double.NaN;
                 SetInvulnerable(runner, bossId, boss, true, MalachaiInvulnBuff);
                 if (boss.Life != beforeHeal)
                     await SendWorldRecord(runner, bossId, InstanceProtocol.LifeUpdate(bossId, boss.Life),
@@ -1189,6 +1272,9 @@ public static class MalachaiEncounter
                 await EnsureRemainingHearts(runner, bossId, boss, pos);
                 await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
             }
+
+            var target = FindNearestTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            if (target is null) return;
 
             if (now >= nextRuneAt)
             {
@@ -1222,6 +1308,20 @@ public static class MalachaiEncounter
             {
                 if (heartIds[i] != 0 && runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing))
                     continue;
+                uint adopted = 0;
+                foreach (var pair in runner.Area.Monsters)
+                {
+                    if (pair.Value.Variety?.Id == BeastHearts[i] && Alive(pair.Value) && Array.IndexOf(heartIds, pair.Key) < 0)
+                    {
+                        adopted = pair.Key;
+                        break;
+                    }
+                }
+                if (adopted != 0)
+                {
+                    heartIds[i] = adopted;
+                    continue;
+                }
                 var spot = heartPlacements[i] ?? RingSpot(runner, center, i * (Math.Tau / 3.0), 32);
                 uint hid = await SpawnAdd(runner, BeastHearts[i], boss.Level, spot, bossId,
                     entranceGrace: true, rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !p2Cleaned);
@@ -1451,6 +1551,8 @@ public static class MalachaiEncounter
         async Task CleanupPhase2(Player runner)
         {
             p2Cleaned = true;
+            p2HeartSpawnFailedSince = double.NaN;
+            activeHeartIndex = -1;
             if (p2BossId != 0 && runner.Area.Monsters.TryGetValue(p2BossId, out var b))
                 SetInvulnerable(runner, p2BossId, b, false, MalachaiInvulnBuff);
             await RetireMonsters(runner, heartIds.Where(id => id != 0));

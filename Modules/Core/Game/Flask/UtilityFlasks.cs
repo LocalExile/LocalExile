@@ -444,12 +444,16 @@ public static partial class Game
         RefreshRighteousFireProfileLocked(player);
         using (new PlayerStatScope(player, fresh: true))
         {
+            if (player.AuraStatsDirty && player.Auras.Count > 0)
+                RestampOwnAurasLocked(player, CharacterStatSources(player).Stats);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeedAt(AreaTime(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
             var stats = CharacterPlayerStats(player);
             int Get(uint key) => stats.GetValueOrDefault(key);
+            bool wasPhasing = player.Phasing;
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
+            if (wasPhasing != player.Phasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
             SyncFlaskSelfShockLocked(player, AreaTime(player), Get);
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
             SyncFlaskPetrificationLocked(player, AreaTime(player));
@@ -488,7 +492,7 @@ public static partial class Game
         AdvanceUniqueUtilityFlaskEffectsLocked(player, now, dead, out bool uniqueRecompute);
         uniqueRecompute |= vaalResetRecompute;
         if (ended.Count == 0 && !geniusEnded && !uniqueRecompute) return;
-        if (ended.Count == 0 && !geniusEnded && uniqueRecompute)
+        if (uniqueRecompute)
             RecomputePoolsAndSpeed(player);
         var state = Automation(player);
         foreach (var effect in ended)

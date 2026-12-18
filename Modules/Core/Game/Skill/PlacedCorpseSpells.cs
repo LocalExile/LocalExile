@@ -221,13 +221,14 @@ public static partial class Game
                 with { OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
 
+            var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
             foreach (var (id, monster) in Player.Area.MonstersNear(at, radius).ToArray())
             {
                 if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
                     || MonsterAsleep(Player, id) || Dist(monster.Walk.Position(now), at) > radius
                     || !MonsterPresent(Player, id, monster)) continue;
                 var added = PoachersAddedPhysical(monster, now).Scale(addedEffectiveness);
-                var contact = added.IsZero ? hit : ResolveHit(packet.Add(DamageType.Physical, added));
+                var contact = added.IsZero ? hit : ResolveHit(packet.Add(poacherType, added));
                 if (contact.IsZero) continue;
                 bool critical = scavenging && CanCritTarget(monster, caster, now)
                     && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),

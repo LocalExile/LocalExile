@@ -84,10 +84,7 @@ public static partial class Game
             () => use with
             {
                 Origin = origin, Aim = aim, Profile = profile,
-                Payload = shot with
-                {
-                    Hit = shot.Hit.Scale(more), AreaHit = shot.AreaHit?.Scale(more)
-                }
+                Payload = shot.ScaleHitAndAilmentDamage(more),
             },
             released: () =>
             {

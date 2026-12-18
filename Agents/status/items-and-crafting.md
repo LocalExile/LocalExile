@@ -83,8 +83,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
-  divination buffs, degrading-speed flasks, Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks'
-  own buff icons, and crit-taken / unusable-flask charge rules); Oriath explosion parity remains open.
+  divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
+  Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
+  unusable-flask charge rules); Oriath explosion parity remains open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and
@@ -121,11 +122,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Conditional item operators and qualified source lifetimes (#504). Docs: [13](../docs/protocol/13-items.md).
   Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks
   and chaos damage for off-hand attacks.
-- Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit and ground immunities included.
+- Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit, ground immunities and nearby-enemy helmet
+  auras (Player, Mercenary and Animate Guardian) included.
   Item-local Assassin's Mark levels enter the wearer's accepted-hit trigger path.
-  Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.
-  Not read yet: nearby-enemy auras, reflect, Unholy Might, Conflux, damage against ailing enemies,
-  damage over time with attacks and the weapon-local ailment stats.
+  Not checked live: ground immunities, bleeding removal on warcry, nearby-enemy helmet auras, Assassin's Mark.
+  Not read yet: reflect, Unholy Might, Conflux, damage against ailing enemies, damage over time with attacks and
+  the weapon-local ailment stats.
 - Item modifier effect and affix-cap implicits, plus tagged explicit-modifier magnitude scaling (live client check
   pending for tagged scalers). Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
@@ -139,19 +141,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   awaiting real-client verification.
 - Sacred Orb rerolls: fresh checks of the merged branch, and Ward's character calculations.
   Docs: [13](../docs/protocol/13-items.md), "Sacred Orb".
-- Left/right ring slot stats (#1965): Shavronne's Revelation (and its mutated armour/evasion rolls), Anticipation and
-  Shockwave rings apply only their worn slot's stats (Ring1 left, Ring2 right; not in the third ring slot; a
-  Kalandra's Touch gives its own slot's stats of the ring it reflects). Kalandra ring implicits and spell fork/chain
-  ring-slot stats are still unread.
+- Left/right ring slot stats (#1965): all 35 ring-slot stats (Shavronne's Revelation, Anticipation, Shockwave,
+  Kalandra ring implicits, spell fork/chain) apply per slot (Ring1/Ring2, not Ring3); Kalandra's Touch reflects both
+  slot stats and opposite-ring item-granted skills (`WornGrantedSkills`).
   Docs: [13](../docs/protocol/13-items.md), "Left and right ring slot stats".
 - Special defence rules and local requirement percentages. Docs: [13](../docs/protocol/13-items.md) §2-§2d.
 - Yriel and Beacon creation variants use world-data modifier bundles; their gameplay remains partial.
 - Unique items, Mageblood, Headhunter and Replica Headhunter, Bino's Kitchen Knife, The Squire, abyss jewels,
   Paradoxica's double damage (main hand only), Yoke of Suffering's damage taken per ailment type its wearer inflicted
-  (no scorch, brittle or sap), Forbidden Shako's random supports, Death's Oath (Death Aura, walls block it; on-kill
-  degeneration), The Sundered Will's chaos aura effect (Blasphemy hexes too) and hexes' no reservation as an aura
-  (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana), Pearl of
-  Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
+  (including scorch, brittle and sap), Forbidden Shako's random supports, Death's Oath (Death Aura, walls block it;
+  on-kill degeneration), The Sundered Will's chaos aura effect (Blasphemy hexes too) and hexes' no reservation as an
+  aura (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana),
+  Pearl of Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills; distinct Ring3 socket offset);
+  most uniques' own mechanics are missing.
   Bino's spreads the strongest poison and regenerates nearby players and allied monsters. Client checks are pending.
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps and
   watchstones; `/item` creates any Heist contract with its data. Impossible Escape is built in code, not by `/item`:
@@ -208,12 +210,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   regular one).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
-  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
-  replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link, a bricked unique keeping its art), maps/MapKeys
-  (map implicit, 8-mod, reroll with a 50% tier gain and T16 to a rare Vaal Temple ~2.25%, unique maps), jewels
-  (standard, Abyss, Cluster, corrupted-only
-  uniques) and flasks (-10% to +10% quality); unidentified items and tinctures are refused, and Hinekora's Lock
-  previews match commits.
+  through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, `Can be modified while
+  Corrupted` repeat corruptions and Mirror/Imprint/Lock support, `local_item_implicit_modifier_limit` up to 5 implicits
+  with rare-brick trim, `{vestigial}` implicit preservation, metamod-respecting 6-affix rare bricks with 1/36 max-link,
+  a bricked unique keeping its art), maps/MapKeys (map implicit, 8-mod, reroll with a 50% tier gain and T16 to a rare
+  Vaal Temple ~2.25%, unique maps), jewels (standard, Abyss, Cluster, corrupted-only uniques) and flasks (-10% to +10%
+  quality); unidentified items and tinctures are refused, and Hinekora's Lock previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
 - **Corruption Altar in The Vaal Ruins** (live 2026-12-05): once per character, an item corrupted by Vaal Orb rules
   through the altar's window; the altar turns off after. The Temple's double corruption and gem corruption have their
@@ -336,8 +338,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   souls in matching Atlas maps (verified live 2026-12-11); right-clicking a soul unlocks its upgrade, also before An
   End to Hunger, and a repeat soul turns it off and on again (verified live). Sin's hand-in is not checked live.
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
-- Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
-  Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).
+- Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience, 3.29 Eyes of the Greatwolf,
+  Cinderswallow Urn, Rotmother's Mutiny), Nebulis 3-Synthesis implicits, retail transform-only Vestigial `0x11D1` gating
+  and `Can be modified while Corrupted` crafting work offline (live check pending).
 - Foulborn uniques (not checked live): each Foulborn mod replaces its own original (363 pairs), Ancient Orbs give an
   ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
   Docs: [13](../docs/protocol/13-items.md) §2e.

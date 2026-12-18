@@ -10,6 +10,7 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
     public ImpaleStats.Settings? ImpaleSettings { get; init; }
     public AttackAccuracyProfile? AccuracyProfile { get; init; }
     public SkillCriticalRoll? CriticalRoll { get; init; }
+    public bool CriticalStable { get; init; }
     public LeechSources Leech { get; init; } = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty);
     public static OrdinaryRangedShot Capture(SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> character,
         IEnumerable<(uint, int)> skillConversion, StatCatalog catalog, int accuracy, int criticalChance,
@@ -36,6 +37,7 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
         var impale = capturedImpale ?? Game.WeaponImpaleSettings(character, catalog, attack: true, own, weapon);
         return new(hit, accuracy, criticalChance, Game.CriticalHitMultiplier(criticalMultiplier, character, own), impale.Chance)
         { ImpaleSettings = impale,
+            CriticalStable = CriticalStrikePolicy.IsUnexciting(character, own),
             Leech = LeechSources.From(name => (int)Math.Clamp((long)Get(name) + Own(name), int.MinValue, int.MaxValue),
                 attack: true, name => weapon.LocalSources?.GetValueOrDefault(name) ?? 0),
             AccuracyProfile = new AttackAccuracyProfile(accuracy,
@@ -60,8 +62,8 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
     {
         var rolled = Hit.Roll(random);
         int chance = cannotCrit ? 0 : CriticalChance;
-        bool critical = (CriticalRoll?.Check(chance, criticalRandom ?? random)
-            ?? CriticalStrikePolicy.Roll(chance, criticalRandom ?? random, extraCriticalRolls))
+        bool critical = (CriticalRoll?.Check(chance, criticalRandom ?? random, CriticalStable)
+            ?? CriticalStrikePolicy.Roll(chance, criticalRandom ?? random, extraCriticalRolls, CriticalStable))
             && EvasionEntropy.ConfirmsCritical(hitChance, accuracyRandom ?? random);
         int damage = mitigate?.Invoke(rolled, critical) ?? (int)Math.Round(rolled.MinTotal);
         if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier ?? CriticalMultiplier);

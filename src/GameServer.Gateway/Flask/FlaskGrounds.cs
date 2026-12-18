@@ -200,8 +200,10 @@ public static class FlaskGrounds
         readonly List<Ground> _grounds = [];
         readonly Dictionary<uint, ushort> _blinded = [];
         readonly Dictionary<uint, (ushort Buff, double LastCovered, bool Malediction)> _profane = [];
+        volatile bool _hasProfane;
         readonly Lock _lock = new();
         ushort? _consecrated;
+        volatile bool _hasConsecrated;
         bool _ticking;
         int _stationaryRadius, _lingerMs;
         double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity, _lastChaoticMight = double.NegativeInfinity,
@@ -590,7 +592,11 @@ public static class FlaskGrounds
             lock (_lock)
             {
                 if (!alive)
-                    return _profane.Remove(monster, out var gone) ? (gone.Buff, false) : null;
+                {
+                    bool removed = _profane.Remove(monster, out var gone);
+                    _hasProfane = _profane.Count > 0;
+                    return removed ? (gone.Buff, false) : null;
+                }
                 if (inside)
                 {
                     if (_profane.TryGetValue(monster, out var kept))
@@ -603,6 +609,7 @@ public static class FlaskGrounds
                 {
                     if (now < lingering.LastCovered + _profaneLingerSeconds) return null;
                     _profane.Remove(monster);
+                    _hasProfane = _profane.Count > 0;
                     return (lingering.Buff, false);
                 }
                 else return null;
@@ -612,9 +619,13 @@ public static class FlaskGrounds
             {
                 if (_profane.ContainsKey(monster)) return null;
                 _profane[monster] = (buff, now, malediction);
+                _hasProfane = true;
                 return (buff, true);
             }
         }
+
+        /// <summary>Whether any monster currently has a profane ground entry (fast unlocked check).</summary>
+        public bool HasProfane => _hasProfane;
 
         /// <summary>Whether the monster is on the player's profane ground, or still within its linger.</summary>
         public bool Profane(uint monster)
@@ -674,6 +685,7 @@ public static class FlaskGrounds
                 {
                     ushort old = _consecrated!.Value;
                     _consecrated = null;
+                    _hasConsecrated = false;
                     return (old, false);
                 }
             }
@@ -682,6 +694,7 @@ public static class FlaskGrounds
             {
                 if (_consecrated is not null) return null;
                 _consecrated = buff;
+                _hasConsecrated = true;
                 return (buff, true);
             }
         }
@@ -717,7 +730,7 @@ public static class FlaskGrounds
         /// <summary>Whether the player currently carries the ground_consecration effect maintained by the ticker.</summary>
         public bool Consecrated
         {
-            get { lock (_lock) return _consecrated is not null; }
+            get => _hasConsecrated;
         }
     }
 }

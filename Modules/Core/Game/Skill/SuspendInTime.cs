@@ -15,14 +15,15 @@ public static partial class Game
         var worn = AllWornGrantedSkillsOf(player).Where(g => g.EffectId == SuspendInTimeEffect && !IsInactive(player, g.Host))
             .OrderByDescending(g => g.Level).FirstOrDefault();
         if (worn.Host != 0) return new(worn.Effect, worn.Level, worn.Host, 0);
-        var passive = PassiveSkillGrants(player, [.. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)])
+        var passive = PassiveSkillGrants(player, EffectivePassiveGrantNodes(player))
             .FirstOrDefault(g => g.EffectId == SuspendInTimeEffect);
         return passive.Node != 0 ? new(passive.Effect, passive.Level, 0, passive.Node) : null;
     }
 
     sealed record SuspendedAreaSpell(SupportedGem Source, SupportedHitInputs HitInputs,
         int CriticalChance, int? CriticalVsBlind, GroundCritical? CriticalVsGround, int CriticalMultiplier,
-        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null);
+        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null,
+        bool CriticalStable = false);
 
     public sealed partial class ProjectileSession
     {
@@ -58,7 +59,8 @@ public static partial class Game
             {
                 ActualCaster = caster,
                 CriticalTrigger = null,
-                CriticalRoll = new(CriticalExtraRollsFor(Player, caster, shot.SkillStats)),
+                CriticalRoll = new(CriticalExtraRollsFor(Player, caster, shot.SkillStats),
+                    CriticalStrikePolicy.IsUnexciting(caster, shot.SkillStats)),
                 FirstHit = null,
                 ForbiddenRite = shot.ForbiddenRite is { } rite ? rite with { Backlash = 0 } : null,
                 Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
@@ -107,7 +109,7 @@ public static partial class Game
             {
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
-                var critical = new SkillCriticalRoll(snapshot.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(snapshot.CriticalExtraRolls, snapshot.CriticalStable);
                 Task Land((int X, int Y) to) => AreaSkillHitForUse(null, Player, gem.Id, gem, from, to, immediate: true,
                     sequence: 0xffff, damageMore: damageMore, criticalRoll: critical, radiusOverride: radius,
                     triggeredCurrent: Current, discharge: discharge, scheduledSession: this,
@@ -129,7 +131,8 @@ public static partial class Game
                 SupportedCriticalChanceVsBlinded(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalChanceVsGround(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalMultiplier(Player, skill), CriticalExtraRollsFor(Player, inputs.Caster, spell.Stats),
-                ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster));
+                ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster),
+                CriticalStable: CriticalStrikePolicy.IsUnexciting(inputs.Caster, spell.Stats));
         }
 
         static SupportedHitInputs WithSuspendedChaos(SupportedHitInputs inputs, int addedChaos)
@@ -160,7 +163,7 @@ public static partial class Game
                 if (first == 0) return 0;
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
-                var rolled = new SkillCriticalRoll(snapshot.CriticalExtraRolls);
+                var rolled = new SkillCriticalRoll(snapshot.CriticalExtraRolls, snapshot.CriticalStable);
                 var saved = snapshot with { Actor = id };
                 var contacts = new List<Task>();
                 ArcChainTargets(Player, first, origin, now, range, chains, oscillate, (victim, remaining, from) =>

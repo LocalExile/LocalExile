@@ -264,9 +264,6 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
-            int surgeMore = Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
-            if (surgeMore != 0 && ArcaneSurgeActive(player, now))
-                dps *= Math.Max(0, 1 + surgeMore / 100d);
             var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
             var origin = player.Walk.Position(now);
             var direction = channel.DirectionFrom(origin);
@@ -295,9 +292,15 @@ public static partial class Game
     static double BlightDamage(Func<uint, int> own, IReadOnlyDictionary<uint, int> caster, double seconds, double more)
     {
         int Get(uint key) => own(key) + caster.GetValueOrDefault(key);
-        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
-        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
+            increased += DamageStats.SpellIncrease(Get);
+            more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Chaos);
+            if (caster.GetValueOrDefault(Stat.HasArcaneSurge) != 0)
+                more *= Math.Max(0, 1 + own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+        }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         foreach (uint stat in ChaosAreaDotSupportMore)

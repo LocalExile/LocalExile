@@ -9,6 +9,13 @@ public static partial class Game
 {
     internal static bool NativeProjectileTotem(Player player, int effect) =>
         GatewayProjectileSkillProfiles.IsHolyFlameTotem(SkillsFor(player).EffectId(effect));
+    internal const string HolyFlameTotemProjectile = "Metadata/Projectiles/TotemHolyFireSpray";
+    internal const int MercenaryHolyFlameTotem = 2348;
+
+    static int HolyFlameTotemGroundRadius(Func<uint, int> get) =>
+        SkillArea.Radius(16, key => get(key)
+            + (key == SkillArea.Increase ? get(Stat.HolyFlameTotemConsecratedGroundAreaPlusPct) : 0), spell: true);
+
     sealed class TotemChannel
     {
         public bool Active;

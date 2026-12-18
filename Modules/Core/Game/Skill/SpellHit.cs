@@ -15,7 +15,7 @@ public static class SpellHit
         // Added damage does not create a hit for a beam, aura or another spell without extracted hit damage.
         if (plan.Kind != SkillHitKind.Spell || !plan.CanHit) return DamagePacket.Empty;
         int Get(uint key) => own.TryGetValue(key, out int value) ? value : player.GetValueOrDefault(key);
-        var spellBase = plan.SpellBaseWith(Get).Add(DamageType.Physical, addedPhysical.Scale(addedEffectiveness));
+        var spellBase = Game.AddRetyped(plan.SpellBaseWith(Get), DamageType.Physical, addedPhysical.Scale(addedEffectiveness), Get);
         var hit = SpellDamage.Packet(spellBase, Get, addedEffectiveness, conversion);
         return new SkillDamageContext(plan.Kind, player).Hit(hit);
     }

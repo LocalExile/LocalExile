@@ -17,7 +17,13 @@ public static partial class Game
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
     public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges)> CarriedCharges = new();
 
-    public static ChargeSession ChargesOf(Player player) => ChargeSessions.GetValue(player, _ => new ChargeSession(player.PlayerChargeState,
+    public static ChargeSession ChargesOf(Player player)
+    {
+        if (ChargeSessions.TryGetValue(player, out var session)) return session;
+        return ChargeSessions.GetValue(player, static p => CreateChargeSession(p));
+    }
+
+    static ChargeSession CreateChargeSession(Player player) => new(player.PlayerChargeState,
         (type, at) => player.RecentEvents.Record(type switch
         {
             ChargeType.Frenzy => StatConditions.GainedFrenzyCharge,
@@ -34,7 +40,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Onslaught);
                 PresentStats(player);
             }
-        });
+        };
 
     const int ConduitRadius = 120;
 
@@ -66,7 +72,8 @@ public static partial class Game
 
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+        IReadOnlyDictionary<uint, int>? skillStats = null, Func<uint, int>? skillLookup = null,
+        bool skipHitEvent = false, bool skipNearbyCharges = false)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -74,7 +81,8 @@ public static partial class Game
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
         Func<uint, int>? skill = null;
-        if (skillStats is { Count: > 0 })
+        if (skillLookup is not null) skill = skillLookup;
+        else if (skillStats is { Count: > 0 })
         {
             var own = skillStats;
             skill = key => own.GetValueOrDefault(key);
@@ -89,32 +97,36 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             }, skills);
         }
-        double now = ProjectileWorldTime(player);
+        double now = double.NaN;
+        double Now() => double.IsNaN(now) ? now = ProjectileWorldTime(player) : now;
         if (skill is not null && (m.Dead || m.Life == 0))
         {
             KillingSkills.GetOrCreateValue(m).Stats = skill;
             if (player.PlayerLife > 0 && m.Hostile && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && RandomRolls.Chance(skill(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct), 100, AreaRng(player)))
-                player.SoulEater.GrantNearbyUntil(now + 20);
+                player.SoulEater.GrantNearbyUntil(Now() + 20);
         }
-        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
-        var facts = ChargeHitFacts(player, m, now);
-        RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
-            skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
+        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, Now());
+        if (!skipHitEvent)
         {
-            Monster = m,
-            NoArmour = facts.NoArmour,
-            CriticalUse = criticalUse,
-            NoEvasion = facts.NoEvasion,
-            Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
-            Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
-            Cursed = m.HasCurses && m.Curses.HasActive(now),
-            Taunted = m.TauntedUntil > now,
-        });
-        CurseCharges(player, m, death: false, now);
-        PlayerGrantsNearbyChargesLocked(player, kill: false, now);
+            var facts = ChargeHitFacts(player, m, Now());
+            RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
+                skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
+                SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
+            {
+                Monster = m,
+                NoArmour = facts.NoArmour,
+                CriticalUse = criticalUse,
+                NoEvasion = facts.NoEvasion,
+                Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
+                Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Now()) > 0,
+                Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Now()) > 0,
+                Cursed = m.HasCurses && m.Curses.HasActive(Now()),
+                Taunted = m.TauntedUntil > Now(),
+            });
+        }
+        if (m.HasCurses) CurseCharges(player, m, death: false, Now());
+        if (!skipNearbyCharges) PlayerGrantsNearbyChargesLocked(player, kill: false, Now());
     }
 
     // The player died (PlayerDied): every gained charge goes now, not at the ticker's next step, which a pause holds back.
@@ -141,12 +153,51 @@ public static partial class Game
     public static int StandardChargeCount(Player player, ChargeType type)
     {
         var session = ChargesOf(player);
+        int count = StandardChargeCountValue(session, type);
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, count));
+        return count;
+    }
+
+    static int StandardChargeCountValue(ChargeSession session, ChargeType type)
+    {
         var limits = session.Limits(type);
         // The two stats read directly: a method group here made a delegate on every call (twice per hit per target).
         if (limits.Maximum >= 0 && (session.ObservedStat(ChargeScaling.CountAsMaximumStat(type)) != 0
             || session.ObservedStat(ChargeScaling.AllCountAsMaximum) != 0))
             return limits.Maximum;
         return session.Converted(type) ? 0 : session.Effective(type);
+    }
+
+    static SkillDynamicKey ChargeDynamicKey(ChargeType type) => type switch
+    {
+        ChargeType.Endurance => SkillDynamicKey.ChargeEndurance,
+        ChargeType.Frenzy => SkillDynamicKey.ChargeFrenzy,
+        _ => SkillDynamicKey.ChargePower,
+    };
+
+    internal static void MarkChargeDynamicChanged(Player player, ChargeType type) =>
+        SkillDynamic.MarkChanged(player, ChargeDynamicKey(type));
+
+    static long ChargeDynamicValue(ChargeSession session, ChargeType type, int standard) =>
+        ((long)session.State.Held(type) & 0x1FFFFFL)
+        | (((long)session.Effective(type) & 0x1FFFFFL) << 21)
+        | (((long)standard & 0x1FFFFFL) << 42);
+
+    internal static long ChargeSnapshotValue(Player player, ChargeType type)
+    {
+        var session = ChargesOf(player);
+        return ChargeDynamicValue(session, type, StandardChargeCountValue(session, type));
+    }
+
+    // Effective charge count for a skill calculation that reads it directly rather than through the standard count.
+    internal static int EffectiveChargeCount(Player player, ChargeType type)
+    {
+        var session = ChargesOf(player);
+        int count = session.Effective(type);
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, StandardChargeCountValue(session, type)));
+        return count;
     }
 
     // Expands per-charge stats residing on a skill/support gem (such as Ice Bite's cold damage and quality per Frenzy Charge),
@@ -158,6 +209,9 @@ public static partial class Game
         using var leagueScope = new GameEvents.ItemLeagueScope(player);
         if (!ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
         var session = ChargesOf(player);
+        if (SkillDynamic.Tracker is not null)
+            foreach (var type in Charges.Types)
+                SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, StandardChargeCountValue(session, type)));
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
         int MaxOf(ChargeType type) => ChargeMaxima.Of(type, PlayerStat);
         int HeldOf(ChargeType type) =>
@@ -232,11 +286,20 @@ public static partial class Game
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
-        if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
+        if (player.PlayerLife > 0)
         {
-            int duration = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
-                MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
-            if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+            var stats = PlayerStatValues(player);
+            if (monster.Rarity == MonsterRarity.Rare)
+            {
+                int duration = Math.Max(stats.GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+                    MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
+                if (duration > 0)
+                {
+                    player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+                    ConfigureSoulEater(player, stats);
+                }
+            }
+            SoulEaterOnKill(player, stats, now);
         }
     }
 
@@ -412,9 +475,11 @@ public static partial class Game
             }
             return reused;
         }
-        foreach (var (stat, value) in finalAdded.Select(kv => (Stat: kv.Key, kv.Value))
-            .Concat(ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t], t => minimumConverted[t])))
-            if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
+        foreach (var (stat, value) in finalAdded)
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
+        foreach (var (stat, value) in ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t],
+            t => minimumConverted[t], countsAsMaxMask == 0 ? null : CountsAsMax))
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
         return stats;
     }
 
@@ -822,6 +887,13 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeSelfShockOnMaximumPower() && player.PlayerLife > 0)
+        {
+            var shockStats = CharacterPlayerStats(player);
+            int ShockGet(uint key) => shockStats.GetValueOrDefault(key);
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, 4, now, ShockGet, AreaRng(player)), shockStats);
+        }
         if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 

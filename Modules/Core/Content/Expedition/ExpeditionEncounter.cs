@@ -2217,6 +2217,9 @@ public sealed class ExpeditionEncounter : IDisposable
                 artifacts[hash] = checked(artifacts[hash] * 2);
         }
 
+        // An excavated chest's loot goes through GameEvents.ChestDrops (kind "chest", the chest's type id), as other
+        // containers' does.
+        if (chestType is { Length: > 0 }) GameEvents.RunChestDrops(player, "chest", chestType, rolled);
         return [.. ItemDrops.Stacked(rolled).Select(d => d.Item)];
     }
 

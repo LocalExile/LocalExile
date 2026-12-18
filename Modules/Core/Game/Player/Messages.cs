@@ -766,8 +766,11 @@ public static partial class Game
             }
             else if (InstanceProtocol.IsLockstepRequest(id))
             {
-                // The client chose lockstep (07 §6): it is served as it asks.
-                OnLockstepRequest(player, id, bytes);
+                // The client chose lockstep (07 §6): it is served as it asks. Only accepted requests are timed, after
+                // the handler decides whether they were ignored/rejected.
+                bool accepted = ApplyLockstepRequest(player, id, bytes);
+                if (accepted && ConnectionPerformance.TraceLockstep)
+                    player.Connection.Performance.LockstepRequest(readAt, id);
                 if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
                     await AimLockstepChannel(player);
             }
@@ -1583,8 +1586,7 @@ public static partial class Game
                 ? RollsFor(player).Reflect(target.Item, random).Kept : null;
         Item? raw;
         var currencyEvent = target.Item.Mirrored ? GameEvents.MirroredCurrencyUse : GameEvents.CurrencyUse;
-        if (!target.Item.Vestigial
-            && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+        if (currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
             && currencyEvent.Any)
         {
             var currencyContext = new CurrencyUseContext(player, currency.Item, target.Item, random, preview: true);

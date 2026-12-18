@@ -6,6 +6,9 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const string TornadoTriggeredEffect = "TornadoTriggered";
+    internal const int MercenaryElementalTornado = 12127, TornadoRadius = 23;
+
+    sealed record TornadoEnemy(uint Id, SpawnedMonster Monster, ProjectileSession Session);
     static bool TornadoEffect(string? effect) => effect is "Tornado" or "TornadoAltX" or "TornadoAltY" or TornadoTriggeredEffect;
 
     static void TriggerWeaponTornado(Player player, int effect, (int X, int Y) aim, double now)
@@ -81,6 +84,8 @@ public static partial class Game
         public Func<bool> Current { get; } = current;
         public Action<(int X, int Y), int> Hit { get; } = hit;
         public ProjectileActor Actor = null!;
+        public GameArea Area = null!;
+        public TornadoEnemy? Hostile { get; init; }
 
         public ProjectileVector Position(long now) => now >= MoveEnd ? Destination
             : At + (Destination - At) * Math.Clamp((now - MoveStart) / (double)(MoveEnd - MoveStart), 0, 1);
@@ -101,9 +106,22 @@ public static partial class Game
         var cell = monster.Walk.Position(now);
         var position = new ProjectileVector(cell.X, cell.Y);
         foreach (var tornado in active.Values)
-            if (tick < tornado.EndsAt && (tornado.Position(tick) - position).Length <= tornado.Radius)
+            if (tornado.Hostile is null && tick < tornado.EndsAt && (tornado.Position(tick) - position).Length <= tornado.Radius)
                 return (int)Math.Round(30 * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d));
         return 0;
+    }
+
+    static (uint Caster, int Pct) MercenaryTornadoHinder(GameArea area, Player target, double now)
+    {
+        if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0) return default;
+        long tick = ProjectileRuntime.Time(now);
+        var position = ProjectileSession.Vector(target.Walk.Position(now));
+        foreach (var tornado in active.Values)
+            if (tornado.Hostile is { } hostile && tick < tornado.EndsAt && tornado.Current()
+                && hostile.Monster.CanFight(target) && (tornado.Position(tick) - position).Length <= tornado.Radius)
+                return (hostile.Id, (int)Math.Round(-30 * Math.Max(0,
+                    1 + PlayerStat(target, Stat.HinderEffectOnSelfPlusPct) / 100d)));
+        return default;
     }
 
     static HinderModifiers TornadoHinderModifiers(GameArea area, SpawnedMonster monster, double now)
@@ -128,7 +146,6 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         const string TornadoBody = "Metadata/Monsters/Tornado/Tornado";
-        const int TornadoRadius = 23;
         static readonly long TornadoStep = ProjectileRuntime.Time(.1);
         readonly Dictionary<uint, TornadoOrb> tornadoes = [];
         readonly HashSet<uint> endingTornadoes = [];
@@ -167,10 +184,66 @@ public static partial class Game
                 ProjectileRuntime.Time(interval / 1000d), radius,
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
                 Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, HinderModifiers.Of(caster, own), current, hit);
+            SpawnTornado(tornado, ownerId, level);
+        }
+
+        internal void ReleaseMercenaryTornado(uint id, SpawnedMonster source, MonsterAttack attack, ushort sequence,
+            (int X, int Y) from, (int X, int Y) aim)
+        {
+            if (Monsters.Find(TornadoBody) is not { Supported: true, StateMachine: not null } variety) return;
+            var own = GolemData.Skill(SkillsFor(Player), MercenaryElementalTornado, source.Level).Stats;
+            int Own(uint stat) => own.GetValueOrDefault(stat);
+            var effects = source.Effects;
+            int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + effects[stat]);
+            int limit = Own(Stat.NumberOfTornadosAllowed);
+            int interval = Own(Stat.TornadoBaseDamageIntervalMs);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => effects[key], Own);
+            if (limit <= 0 || interval <= 0 || duration <= 0) return;
+
+            var area = Player.Area;
+            var active = AreaTornadoes.GetOrCreateValue(area);
+            var previous = active.Values.Where(t => ReferenceEquals(t.Hostile?.Monster, source))
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).ToArray();
+            for (int i = 0; i <= previous.Length - limit; i++)
+                previous[i].Hostile!.Session.RemoveTornado(previous[i], replaced: true);
+
+            var element = AreaRng(Player).Next(3) switch { 0 => DamageType.Fire, 1 => DamageType.Cold, _ => DamageType.Lightning };
+            var payload = attack with
+            {
+                Use = null,
+                Projectile = null,
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element,
+                    Own(Stat.ElementalStrikePhysicalDamagePctToConvert))),
+            };
+            var direction = from == aim ? new ProjectileVector(1, 0) : (Vector(aim) - Vector(from)).Unit;
+            long now = Runtime.Now;
+            var tornado = new TornadoOrb(Player.TakeObjectId(), (id, true), variety, Vector(from), direction,
+                now, now, now + ProjectileRuntime.Time(duration), ProjectileRuntime.Time(interval / 1000d),
+                SkillArea.Radius(TornadoRadius, Get, spell: true),
+                variety.MovementSpeed * Math.Max(.01, 1 + Get(Stat.TornadoMovementSpeedPlusPct) / 100d),
+                0, 0, element, default, Current, Hit)
+            { Hostile = new(id, source, this) };
+            SpawnTornado(tornado, id, source.Level);
+
+            bool Current() => Active && ReferenceEquals(Player.Area, area)
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(id), source)
+                && source is { Hostile: true, Dead: false, Life: > 0 };
+            void Hit((int X, int Y) point, int radius)
+            {
+                var peers = AreaPlayers(Player).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
+                    payload, point, radius, sequence, current: Current))));
+            }
+        }
+
+        void SpawnTornado(TornadoOrb tornado, uint ownerId, int level)
+        {
+            tornado.Area = Player.Area;
+            var variety = tornado.Variety;
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
                 { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);
-            AreaTornadoes.GetOrCreateValue(Player.Area).Add(tornado.Id, tornado);
+            AreaTornadoes.GetOrCreateValue(tornado.Area).Add(tornado.Id, tornado);
             Player.TrackProjectileObject(tornado.Id);
             byte actorLevel = (byte)Math.Clamp(level, 1, 100);
             _ = RegisterMonsterType(Player, (ushort)variety.Row, actorLevel, "Tornado object type");
@@ -185,7 +258,7 @@ public static partial class Game
                     InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, actorLevel)), body.Blob());
             }, wake: true);
             if (ServerTrace.Projectiles)
-                Console.WriteLine($"[tornado-create] actor={tornado.Id:x} initial={primary:F3} secondary={secondary:F3} element={element} radius={tornado.Radius} limit={limit}");
+                Console.WriteLine($"[tornado-create] actor={tornado.Id:x} element={tornado.Element} radius={tornado.Radius}");
             AdvanceTornado(tornado);
         }
 
@@ -230,14 +303,25 @@ public static partial class Game
             {
                 move = default;
                 double best = orb.Variety.AggroRange;
-                foreach (var (_, monster) in Player.Area.MonstersNear(centre, best))
+                if (orb.Hostile is { } hostile)
                 {
-                    if (monster is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
-                        || ArenaHazards.Untargetable(Player, monster)) continue;
-                    var target = Vector(monster.Walk.Position(seconds));
+                    foreach (var peer in AreaPlayers(Player))
+                        if (ReferenceEquals(peer.Area, orb.Area) && !peer.Closed && !peer.LeavingArea
+                            && peer.PlayerLife > 0 && peer.Connection.PlayerSent && !InGracePeriod(peer)
+                            && hostile.Monster.CanFight(peer))
+                            Chase(Vector(peer.Walk.Position(seconds)));
+                }
+                else
+                    foreach (var (_, monster) in Player.Area.MonstersNear(centre, best))
+                        if (monster is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
+                            && !ArenaHazards.Untargetable(Player, monster))
+                            Chase(Vector(monster.Walk.Position(seconds)));
+
+                void Chase(ProjectileVector target)
+                {
                     var direction = target - position;
                     double distance = direction.Length;
-                    if (distance >= best || TraceTerrain(position, target) is not null) continue;
+                    if (distance >= best || TraceTerrain(position, target) is not null) return;
                     best = distance;
                     move = direction.Unit * Math.Min(distance, orb.Speed * step);
                 }
@@ -332,7 +416,7 @@ public static partial class Game
         void RemoveTornado(TornadoOrb orb, bool replaced = false, bool retire = false)
         {
             if (!tornadoes.Remove(orb.Id)) return;
-            if (AreaTornadoes.TryGetValue(Player.Area, out var active)) active.Remove(orb.Id);
+            if (AreaTornadoes.TryGetValue(orb.Area, out var active)) active.Remove(orb.Id);
             if (retire) { RetireSkillEffectObject(orb.Id); return; }
             endingTornadoes.Add(orb.Id);
             if (ServerTrace.Projectiles)

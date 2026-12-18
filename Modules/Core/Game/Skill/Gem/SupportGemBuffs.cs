@@ -126,14 +126,16 @@ public static partial class Game
             || Get(InspirationElementalMore) != 0)) gain = 100;
         if (gain > 0)
         {
-            ExpireInspirationLocked(player.SupportGems, now);
+            ExpireInspirationLocked(player, now);
             player.SupportGems.InspirationSpent += cost;
             int lose = Get(Stat.LoseAllRighteousChargesOnManaUseThreshold);
             if (lose > 0 && player.SupportGems.InspirationSpent >= lose)
             {
                 player.SupportGems.InspirationSpent = 0;
-                if (player.SupportGems.InspirationCharges != 0) player.SupportGems.PendingStats = true;
+                int hadCharges = player.SupportGems.InspirationCharges;
+                if (hadCharges != 0) player.SupportGems.PendingStats = true;
                 player.SupportGems.InspirationCharges = 0;
+                if (hadCharges != 0) SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
                 PresentStats(player);
             }
             else
@@ -147,7 +149,11 @@ public static partial class Game
                     player.SupportGems.InspirationCharges = Math.Min(InspirationMaxCharges,
                         player.SupportGems.InspirationCharges + 1);
                 }
-                if (player.SupportGems.InspirationCharges != before) player.SupportGems.PendingStats = true;
+                if (player.SupportGems.InspirationCharges != before)
+                {
+                    player.SupportGems.PendingStats = true;
+                    SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
+                }
                 if (player.SupportGems.InspirationRefresh || player.SupportGems.PendingStats) PresentStats(player);
             }
             if (player.RighteousFire is { ConditionalSupportMore.PerInspiration: not 0 } rf)
@@ -169,6 +175,13 @@ public static partial class Game
         AddMomentumStats(player, stats);
         AddTraumaStats(player, stats);
         double now = AreaTime(player);
+        ExpireInspirationLocked(player, now);
+        if (player.SupportGems.InspirationCharges is > 0 and var inspirationCharges)
+        {
+            stats[Stat.CurrentRighteousCharges] = inspirationCharges;
+            if (player.SupportGems.InspirationUntil > now)
+                StatsChangeIn(player.SupportGems.InspirationUntil - now);
+        }
         var timedSurge = player.SupportGems.ArcaneSurgeAt(now);
         bool timed = timedSurge.Until > now;
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.CategoriesAt(now).Mana;
@@ -258,12 +271,14 @@ public static partial class Game
             GainArcaneSurgeLocked(player, now);
     }
 
-    static void ExpireInspirationLocked(SupportGemState state, double now)
+    static void ExpireInspirationLocked(Player player, double now)
     {
+        var state = player.SupportGems;
         if (state.InspirationCharges > 0 && now >= state.InspirationUntil)
         {
             state.InspirationCharges = 0;
             state.PendingStats = true;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
         }
     }
 
@@ -326,7 +341,7 @@ public static partial class Game
         }
 
         // Inspiration charges last ten seconds (longer with the support's quality) and all of them expire together.
-        ExpireInspirationLocked(state, now);
+        ExpireInspirationLocked(player, now);
         int charges = state.InspirationCharges;
         if (state.PresentedInspiration != 0 && charges == 0)
         {

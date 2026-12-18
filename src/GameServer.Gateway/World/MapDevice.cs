@@ -385,11 +385,18 @@ public sealed class MapDevice
             why = "Place a valid Memory Line or select an active Memory Line.";
             return null;
         }
-        if (maps.Count == 0 && _runs.Match([.. slots.Select(s => s.BaseRow)]) is { } earlyRecipe
-            && !string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
-            && AreaOfWorld(earlyRecipe) is { } earlyArea)
-            return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
-                slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
+        if (maps.Count == 0 && _runs.Match([.. slots.Select(s => s.BaseRow)]) is { } earlyRecipe)
+        {
+            if (earlyRecipe.MapModifierFragment)
+            {
+                why = "Place a map with this fragment, or complete its fragment set.";
+                return null;
+            }
+            if (!string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
+                && AreaOfWorld(earlyRecipe) is { } earlyArea)
+                return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
+                    slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
+        }
         if (slots.FirstOrDefault(s => !AcceptsClass(s.Class) && !s.IsMap && s.Class.Length > 0 && !AcceptsItem(s.TypeHash, s.Class, player)) is { Class: not null } wrong)
         {
             why = $"{wrong.Name} cannot be used in the Map Device: only maps and map fragments can.";

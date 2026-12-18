@@ -53,7 +53,7 @@ public static class OrbOfDominance
     public static Item? Apply(ItemCatalog catalog, Item item, Random random)
     {
         if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)
-            || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial
+            || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
             || !item.Components.Contains("Mods")) return null;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type || !type.Components.Contains("Mods")
             || type.Class is not ("Helmet" or "Body Armour" or "Gloves" or "Boots")) return null;

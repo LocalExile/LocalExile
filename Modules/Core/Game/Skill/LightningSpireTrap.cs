@@ -4,6 +4,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int MercenaryLightningSpireTrapEffect = 9461;
     const ushort LightningSpireSequence = ushort.MaxValue;
 
     sealed record LightningSpireStrikes(int Count, int IntervalMs, int Radius, double Seconds, int Variation);
@@ -18,7 +19,7 @@ public static partial class Game
         int interval = get(Stat.LightningTowerTrapBaseIntervalDurationMs);
         if (interval <= 0 || get(Stat.ModifiersToTrapThrowSpeedApplyToLightningSpireTrapFrequency) == 0)
             return interval;
-        int increase = PlacedThrowIncrease(get, false, ChargesOf(player).Effective(ChargeType.Frenzy),
+        int increase = PlacedThrowIncrease(get, false, StandardChargeCount(player, ChargeType.Frenzy),
             PlacedWeaponThrowSpeed(player, get, false) + get(Stat.LightningTowerTrapThrowingSpeedPlusPct));
         // Only increases and reductions to throwing speed apply, without action speed or more throwing-speed multipliers.
         return (int)Math.Clamp(interval / Math.Max(.01, 1 + increase / 100d), 1, int.MaxValue);
@@ -43,47 +44,89 @@ public static partial class Game
     static void StartLightningSpireTrap(Player player, PlacedSkills.Placed placed, LightningSpireStrikes strikes,
         bool currentSkill, bool spellDamage, double more)
     {
+        var critical = currentSkill ? CaptureSkillCriticalRoll(player, placed.Skill) : null;
+        var targets = new List<KeyValuePair<uint, SpawnedMonster>>();
+        ScheduleLightningSpireStrikes(player, placed.Id, placed.At, strikes,
+            () => player.PlayerLife > 0 && GemSourceLifetimeCurrentLocked(player, placed.Skill, placed.Effect, placed.Source), (point, now) =>
+            {
+                if (strikes.Radius <= 0) return;
+                targets.Clear();
+                targets.AddRange(player.Area.MonstersNear(point, strikes.Radius));
+                PlacedAreaDamageLocked(player, placed, point, strikes.Radius, now, more, currentSkill, spellDamage,
+                    spatialSpell: true, sharedCritical: critical, selected: targets);
+            }, refreshPlayerStats: true);
+    }
+
+    static LightningSpireStrikes MonsterLightningSpirePattern(Player player, SpawnedMonster source, IReadOnlyDictionary<uint, int> own)
+    {
+        int Own(uint key) => own.GetValueOrDefault(key);
+        int Throw(uint key) => ActorScale.Add(key, Own(key), source.Effects[key]);
+        int count = Math.Max(0, Own(Stat.LightningTowerTrapNumberOfBeams) + Throw(Stat.LightningTowerTrapAdditionalNumberOfBeams));
+        int interval = Own(Stat.LightningTowerTrapBaseIntervalDurationMs);
+        if (interval > 0 && Own(Stat.ModifiersToTrapThrowSpeedApplyToLightningSpireTrapFrequency) != 0)
+        {
+            int increase = PlacedThrowIncrease(Throw, false, 0, Throw(Stat.LightningTowerTrapThrowingSpeedPlusPct));
+            interval = (int)Math.Clamp(interval / Math.Max(.01, 1 + increase / 100d), 1, int.MaxValue);
+        }
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => source.Effects[key], Own);
+        double scale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
+        int radius = (int)Math.Round(SkillArea.Radius(12, Own, spell: true) * scale);
+        return new(count, interval, radius, duration, SkillsFor(player).BehaviourVariation(MercenaryLightningSpireTrapEffect));
+    }
+
+    static void StartMonsterLightningSpireTrap(Player player, MonsterPlacedObjects.Trap trap, LightningSpireStrikes strikes,
+        ushort sequence)
+    {
+        using var mutation = ProjectileMutation(player);
+        var session = EncounterProjectiles(player);
+        var area = player.Area;
+        bool Current() => ReferenceEquals(player.Area, area)
+            && area.Monsters.GetValueOrDefault(trap.Owner) == trap.Monster
+            && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+        System.Diagnostics.Debug.Assert(strikes.Count > 0 && strikes.IntervalMs > 0 && strikes.Radius > 0);
+        ScheduleLightningSpireStrikes(player, trap.Id, trap.At, strikes, Current, (point, _) =>
+        {
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
+            session.Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
+                trap.Monster, trap.Payload, point, strikes.Radius, sequence, current: Current))));
+        }, refreshPlayerStats: false);
+    }
+
+    static void ScheduleLightningSpireStrikes(Player player, uint id, (int X, int Y) centre, LightningSpireStrikes strikes,
+        Func<bool> current, Action<(int X, int Y), double> hit, bool refreshPlayerStats)
+    {
         if (strikes.Seconds <= 0 || strikes.IntervalMs <= 0 || strikes.Count <= 0) return;
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var runtime = session.Runtime;
         long start = runtime.Now;
         long end = start + ProjectileRuntime.Time(strikes.Seconds);
         byte actionFrame = 0;
         var terrain = player.Layout;
-        var critical = currentSkill ? CaptureSkillCriticalRoll(player, placed.Skill) : null;
-        var targets = new List<KeyValuePair<uint, SpawnedMonster>>();
         if (ServerTrace.Skills)
-            Console.WriteLine($"[gateway] lightning spire 0x{placed.Id:x} interval-ms={strikes.IntervalMs} "
+            Console.WriteLine($"[gateway] lightning spire 0x{id:x} interval-ms={strikes.IntervalMs} "
                 + $"beams={strikes.Count} duration={strikes.Seconds:0.###}");
         runtime.Schedule(start, Strike);
 
         void Strike()
         {
-            if (!session.Active || player.PlayerLife == 0
-                || !GemSourceLifetimeCurrentLocked(player, placed.Skill, placed.Effect, placed.Source)) return;
+            if (!session.Active || !current()) return;
             long at = runtime.Now;
             double now = at / (double)ProjectileRuntime.QuantaPerSecond;
-            using var stats = new PlayerStatScope(player, fresh: true);
+            using PlayerStatScope stats = refreshPlayerStats ? new PlayerStatScope(player, fresh: true) : default;
             // The detached action starts at detail 2 and advances its hit frame even when terrain rejects a strike.
-            var random = new AnimationVariantSelector.NativeRandom([LightningSpireSequence, 2, 0, placed.Id, actionFrame]);
+            var random = new AnimationVariantSelector.NativeRandom([LightningSpireSequence, 2, 0, id, actionFrame]);
             for (int i = 0; i < strikes.Count; i++, actionFrame++)
             {
                 for (int attempt = 0; attempt < 49; attempt++)
                 {
                     float angle = random.Range(0, 1) * MathF.Tau;
                     float distance = MathF.Sqrt(random.Range(0, 441)) + 3;
-                    var point = (X: placed.At.X + (int)(MathF.Sin(angle) * distance),
-                        Y: placed.At.Y - (int)(MathF.Cos(angle) * distance));
-                    if (!terrain.WalkableFor(point.X, point.Y, 0) || !MeleeArcSight(player, placed.At, point)) continue;
-                    if (strikes.Radius > 0)
-                    {
-                        targets.Clear();
-                        targets.AddRange(player.Area.MonstersNear(point, strikes.Radius));
-                        PlacedAreaDamageLocked(player, placed, point, strikes.Radius, now, more, currentSkill, spellDamage,
-                            spatialSpell: true, sharedCritical: critical, selected: targets);
-                    }
+                    var point = (X: centre.X + (int)(MathF.Sin(angle) * distance),
+                        Y: centre.Y - (int)(MathF.Cos(angle) * distance));
+                    if (!terrain.WalkableFor(point.X, point.Y, 0) || !MeleeArcSight(player, centre, point)) continue;
+                    hit(point, now);
                     if (ServerTrace.Skills)
-                        Console.WriteLine($"[gateway] lightning spire 0x{placed.Id:x} frame={actionFrame} "
+                        Console.WriteLine($"[gateway] lightning spire 0x{id:x} frame={actionFrame} "
                             + $"centre={point.X},{point.Y} radius={strikes.Radius} "
                             + $"offset-ms={(at - start) * 1000d / ProjectileRuntime.QuantaPerSecond:0.###}");
                     break;

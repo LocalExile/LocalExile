@@ -53,5 +53,6 @@ public static partial class Game
         if (suspended.Any(a => StanceCatalog.IsStance(a.EffectId)))
             ReconcileStanceSelectionLocked(player, persist: false);
         SuspendPetrifiedBloodIfUnavailable(player);
+        SuspendManaCraftedAspectsLocked(player);
     }
 }
