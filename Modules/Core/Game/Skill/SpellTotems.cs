@@ -233,6 +233,7 @@ public static partial class Game
             channel.PendingRelease = false;
             channel.IncinerateTarget = null;
             channel.IncineratePulses = 0;
+            if (ScorchingRayAreas.TryGetValue(player.Area, out var rays)) rays.TotemBeams.Remove(totem);
             bytes.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, channel.Sequence));
             if (channel.StageStat != 0)
                 bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]));
@@ -252,6 +253,8 @@ public static partial class Game
             channel.Active = true;
             channel.Sequence = ++totem.Sequence;
             channel.StartedAt = now;
+            channel.IncineratePulses = 0;
+            channel.IncinerateTarget = null;
             channel.Pulses = 0;
             channel.StartingStages = 0;
             channel.Aim = aim;
@@ -558,7 +561,7 @@ public static partial class Game
             bool affliction = IsAfflictionEffect(effect);
             bool cremation = CremationEffect(effect);
             bool fallingStorm = IsFallingStorm(player, gem.Effect);
-            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect) || IsStormBurst(effect);
+            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect) || IsStormBurst(effect) || IsScorchingRay(effect);
             if (effect == WitheringStepEffect)
                 range = Math.Min(range, SkillRadius(player, WitheringStepBaseRadius, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             bool righteousFire = IsRighteousFireTotem(effect);

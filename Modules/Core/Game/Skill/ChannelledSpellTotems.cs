@@ -61,7 +61,7 @@ public static partial class Game
         }
         if (IsScorchingRay(effectId))
         {
-            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now);
+            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now, totem: totem);
             return;
         }
         if (IsStormBurst(effectId))
@@ -135,7 +135,7 @@ public static partial class Game
 
     public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
-        double sourceDamageMore = 1)
+        double sourceDamageMore = 1, TotemState.Totem? totem = null)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -163,34 +163,21 @@ public static partial class Game
         int maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
         double extraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
-        var (sin, cos) = Math.SinCos(angle);
-        var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
-        var source = new RaySource(player, sourceId);
-
-        foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
+        if (totem is null || !area.TotemBeams.TryGetValue(totem, out var beam))
         {
-            if (target is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, OwnerId: null, WorldHidden: false }
-                || ArenaHazards.Untargetable(player, target) || target.Effects[Stat.BaseCannotBeDamaged] != 0) continue;
-            var at = target.Walk.Position(now);
-            double dx = at.X - origin.X, dy = at.Y - origin.Y;
-            double along = dx * cos + dy * sin;
-            if (along < 0 || along > length || Math.Abs(dx * sin - dy * cos) > RayHalfWidth) continue;
-            if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, at, sight, 1)) continue;
-
-            area.Targets[id] = target;
-            var burn = ScorchingRayBurns.GetValue(target, _ => new(now));
-            burn.Accrue(target, now);
-            if (!burn.Marks.TryGetValue(source, out var mark))
-                burn.Marks[source] = mark = new();
-            if (mark.Until <= now) mark.Stages = 0;
-            mark.Stages = Math.Min(maximum, mark.Stages + 1);
-            if (mark.Stages == maximum && exposure < 0 && target.Effects[Stat.ImmuneToExposure] == 0)
-                Expose(target, 0, exposure, now);
-            mark.Dps = dps * (1 + (mark.Stages - 1) * extraStage);
-            mark.Until = now + duration / Math.Max(.25, target.RecipientDebuffRate);
-            PresentScorchingRay(player.Area, id, burn, now);
+            beam = new(player, angle);
+            if (totem is not null) area.TotemBeams[totem] = beam;
         }
+        beam.Angle = angle;
+        beam.Pulse++;
+        beam.Length = length;
+        beam.Dps = dps;
+        beam.Duration = duration;
+        beam.Maximum = maximum;
+        beam.ExtraStage = extraStage;
+        beam.Exposure = exposure;
+        AdvanceRayContacts(area, beam, new(player, sourceId), origin, now, paidPulse: true);
     }
 
     static void TickFlameblastTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
