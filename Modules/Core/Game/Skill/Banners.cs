@@ -380,6 +380,7 @@ public static partial class Game
                     ? Stat.DreadBannerAuraEffectPlusPct : 0;
                 double auraEffectPct = (double)Combined(Stat.NonCurseAuraEffectPlusPct)
                     + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
+                    + (Combined(Stat.NumberOfActiveLinks) > 0 ? Combined(Stat.NonCurseAuraEffectPlusPctWhileLinked) : 0)
                     + (bannerEffect == 0 ? 0 : Combined(bannerEffect));
                 double perValourPct = Own(Stat.BannerBuffEffectPlusPctFinalPerResource);
                 double effect = Math.Max(0, 1 + auraEffectPct / 100) * Math.Max(0, 1 + valour * perValourPct / 100);
