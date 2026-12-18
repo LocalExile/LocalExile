@@ -16,6 +16,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Liantra empowers Bazur in Tower, enabling his stronger melee attack, hook and levitating slam.
 - The Master of the Blade channels and releases Blade Flurry in Strand.
 - Shavronne summons a spectral Brutus slam in Cells.
+- Garukhan's and Shavronne's roaming tornadoes move at the speed the client tables give their skill
 - Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
 - Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.

@@ -66,6 +66,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const int ShavBrutusSlam = 8514;         // ShavronneGhostBrutusSlam
     const int ShavStormBurst = 6583;         // ShavronneStormBurst
     const int ShavBallLightning = 8515;      // ShavronneBallLightning
+    const int ShavronneTornadoEffect = 8446;   // ShavronneTornado
     const int ShavMelee = 406;               // Melee (bound onto the actor; not in ShavronneSoul's base list)
     static readonly int[] ShavronneEffects =
         [ShavTeleport, ShavMinions, ShavBrutusSlam, ShavStormBurst, ShavBallLightning, ShavMelee];
@@ -213,6 +214,16 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             await StepDoedre(runner, now);
             await StepMaligaro(runner, now);
             await StepShavronne(runner, now);
+        }
+
+        async Task<double> TornadoSpeed(Player runner, byte level)
+        {
+            var actor = ActionActor(runner);
+            var catalog = global::Game.SkillsFor(actor);
+            var stats = global::Game.GolemData.Skill(catalog, RottingCoreSoulsEncounter.ShavronneTornadoEffect, level).Stats;
+            double pct = stats.GetValueOrDefault(Stat.TornadoMovementVelocityPlusPct, 0);
+            double baseSpeed = global::Game.Monsters.Find("Metadata/Monsters/Tornado/Tornado")?.MovementSpeed ?? 0;
+            return baseSpeed * Math.Max(.01, 1 + pct / 100d);
         }
 
         // ---- 1. Doedre, Darksoul ----
@@ -580,7 +591,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 double d = Math.Sqrt(dx * dx + dy * dy);
                 if (d > 2.0)
                 {
-                    double stepDist = Math.Min(d, 4.5);
+                    double stepDist = Math.Min(d, await TornadoSpeed(runner, boss.Level) * 0.5);
                     tornadoX += dx / d * stepDist;
                     tornadoY += dy / d * stepDist;
                 }
