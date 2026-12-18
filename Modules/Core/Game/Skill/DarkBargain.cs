@@ -48,7 +48,8 @@ public static partial class Game
         double now, uint life, uint maxLife, int extraChains = 0)
     {
         int percent = Math.Max(0, skillStats.GetValueOrDefault(global::Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage));
-        int chains = Math.Max(0, skillStats.GetValueOrDefault(global::Stat.NumberOfChains)) + extraChains;
+        int chains = FinalChainCount((long)skillStats.GetValueOrDefault(global::Stat.NumberOfChains) + extraChains,
+            skillStats.GetValueOrDefault(global::Stat.SupportChainCountPlusPctFinal));
         var skeletons = player.Summons.Fighters.Values
             .Where(g => g.Definition.Kind is ("Skeleton" or "VaalSkeleton") && GolemCurrent(player, g)
                 && !g.Monster.Dead && g.Monster.Life > 0)
@@ -120,7 +121,6 @@ public static partial class Game
         int Stat(uint k) => skillStats.GetValueOrDefault(k);
         int percent = Math.Max(0, Stat(global::Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage));
         var beidat = CastingBeidatSpell(player, skillId);
-        int chains = Math.Max(0, Stat(global::Stat.NumberOfChains)) + (beidat?.Chains ?? 0);
         List<((int X, int Y) At, int Sacrificed, uint Skeleton)> blasts;
         bool self;
         int epoch = player.ProjectileEpoch;
@@ -142,7 +142,7 @@ public static partial class Game
         int radius = SkillRadius(player, areaStats, true, gem.Effect);
         string ao = self ? DarkBargainPlayerAo : DarkBargainSkeletonAo;
         Console.WriteLine($"[gateway] {player.Connection.Remote} dark bargain: {(self ? "own life" : $"{blasts.Count} skeleton(s)")}, "
-            + $"sacrificed [{string.Join(", ", blasts.Select(b => b.Sacrificed))}] ({percent}%), chains {chains}, radius {radius}, more x{more:0.##}");
+            + $"sacrificed [{string.Join(", ", blasts.Select(b => b.Sacrificed))}] ({percent}%), radius {radius}, more x{more:0.##}");
         // The art is drawn at MiscAnimated __col4 world units at scale 1 (SkeletalChainsExplodePlayer 200,
         // SkeletalChainsExplode 120): scale it to the blast's radius.
         float scale = (float)(radius * (250.0 / 23) / (Art.ArtRadius(ao) ?? (self ? 200 : 120)));
