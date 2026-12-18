@@ -230,7 +230,8 @@ public static partial class Game
             ExplodeAfflictionLocked(player, minion, affliction!.ExplosionPct, at, now);
             return true;
         }
-        double radius = MinionFireRadius(minion, 22);
+        double radius = MinionFireRadius(minion, 22)
+            * SkillArea.RadiusMultiplier(monster.Effects[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
         double basis = monster.MaxLife * (percent / 100d);
         double loyalFewMore = LoyalFewDamageDealt(player, minion.Player, now);
         double raw = MinionFireDamage(minion, basis, damageOverTime: false)
