@@ -921,7 +921,7 @@ public sealed partial class MercenaryModule
             worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
             effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
         var actionEffects = effects.Where(effect => effect != MonsterSkills.MercenaryFireSlam).ToArray();
-        var weapon = MercenaryEquipment.DuelWeapon(SkillsFor(player), equipment) is { } hand
+        var weapon = MercenaryEquipment.DuelWeapon(SkillsFor(player), equipment, level) is { } hand
             ? new BossKits.AttackWeapon(hand.LocalDamage, hand.AttackMs, hand.BaseCritPermyriad, hand.Range, hand.IsMelee) : null;
         var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers, keepUnshaped: false, weapon: weapon);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
