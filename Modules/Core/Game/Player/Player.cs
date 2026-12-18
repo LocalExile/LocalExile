@@ -2311,8 +2311,18 @@ public static partial class Game
                     if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }
                     if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask;
-                    using (RecoverySourceScope.Enter("regen"))
+                    using (RecoverySourceScope.Suppress())
                         afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
+                    if (nonFlaskLife > 0)
+                    {
+                        // Parts that the rules above zeroed are left out, so they cannot be reported as recovered or wasted.
+                        bool cannotRecover = RecoveryStat(Stat.CannotRecoverLife) != 0;
+                        double lifeRegen = vaalPact || cannotRecover ? 0 : regeneration;
+                        double lifeRecoupPart = vaalPact || cannotRecover ? 0 : recoupLife;
+                        double lifeLeech = cannotRecover ? 0 : leeched.Life;
+                        RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask, player.PlayerUnreservedLife, 0,
+                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)]);
+                    }
                     double oneShotLife = fortificationExpiryLife + corpseRecovery + masteryRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
                     bool recoveryCoversDot = !dissolutionActive && !HardcoreProgressBlocked(player)
@@ -2407,7 +2417,8 @@ public static partial class Game
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
                         earnedMana, manaBefore, manaCap, ref manaCarry, manaSpent: manaSpent + agnosticSacrifice,
-                        manaIntegratedBySource: true, bladefallMana: bladefallMana, lifeRecoveryCover: ailmentCover);
+                        manaIntegratedBySource: true, bladefallMana: bladefallMana, lifeRecoveryCover: ailmentCover,
+                        manaRegen: manaRecovery, manaLeech: leeched.Mana, manaFlask: mana);
                     manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
                     if (player.BladefallTrarthus is { } draining && (draining.OutOfMana || draining.OutOfLife))
