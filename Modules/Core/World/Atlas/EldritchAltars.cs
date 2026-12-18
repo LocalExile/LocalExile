@@ -651,34 +651,43 @@ public static class EldritchAltars
             : ctx.Boss == PrimordialBoss.Tangle ? PrimordialAltarObject.TanglePath : PrimordialAltarObject.CleansingFirePath;
 
         SpawnedAltar altar;
-        lock (ctx.Gate)
+        while (true)
         {
-            // Both options reserve their downsides so two unactivated altars cannot offer the same penalty.
-            var offeredDownsides = new HashSet<int>();
-            foreach (var existing in ctx.Altars.Values)
+            HashSet<int> offeredDownsides = [];
+            bool allowBossTarget;
+            int registered;
+            lock (ctx.Gate)
             {
-                foreach (var mod in existing.Choice1.Downsides) offeredDownsides.Add(mod.Def.ModRow);
-                foreach (var mod in existing.Choice2.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                registered = ctx.Altars.Count;
+                foreach (var existing in ctx.Altars.Values)
+                {
+                    foreach (var mod in existing.Choice1.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                    foreach (var mod in existing.Choice2.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                }
+                allowBossTarget = !ctx.MapBossDead && player.Layout.Id != "MapWorldsJungleValley";
             }
 
-            // Jungle Valley places the Queen in the population plan, but its altars have no map-boss options.
-            bool allowBossTarget = !ctx.MapBossDead && player.Layout.Id != "MapWorldsJungleValley";
             var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget, areaStats, rng, offeredDownsides);
             if (rolled is null) return null;
-
-            uint entityId = player.TakeObjectId();
-            altar = new SpawnedAltar
+            lock (ctx.Gate)
             {
-                EntityId = entityId,
-                Boss = ctx.Boss,
-                MetadataPath = path,
-                X = cell.X,
-                Y = cell.Y,
-                Choice1 = rolled.Value.Choice1,
-                Choice2 = rolled.Value.Choice2,
-            };
-            ctx.Altars[entityId] = altar;
-            ctx.AltarsSpawned++;
+                // Registrations are append-only. Reroll if another offer reserved a downside.
+                if (ctx.Altars.Count != registered || allowBossTarget && ctx.MapBossDead) continue;
+                uint entityId = player.TakeObjectId();
+                altar = new SpawnedAltar
+                {
+                    EntityId = entityId,
+                    Boss = ctx.Boss,
+                    MetadataPath = path,
+                    X = cell.X,
+                    Y = cell.Y,
+                    Choice1 = rolled.Value.Choice1,
+                    Choice2 = rolled.Value.Choice2,
+                };
+                ctx.Altars[entityId] = altar;
+                ctx.AltarsSpawned++;
+                break;
+            }
         }
 
         byte[] createPacket = InstanceEntities.CreateObject(

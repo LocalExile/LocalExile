@@ -691,7 +691,7 @@ public static class EldritchInfluence
         if (!global::Game.IsRecreatedArea(player)) MapBossesDead.AddOrUpdate(run, run);
 
         var ctx = GetOrCreateContext(player, boss, run.Area.Tier);
-        ctx.MapBossDead = true;
+        lock (ctx.Gate) ctx.MapBossDead = true;
         int tier = run.Area.Tier;
         var at = (monster.X, monster.Y);
 
