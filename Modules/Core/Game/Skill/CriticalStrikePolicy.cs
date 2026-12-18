@@ -71,7 +71,7 @@ public static class CriticalStrikePolicy
         if (bifurcate) chance = 1 - (1 - chance) * (1 - chance);
         double code = landed * ((1 - chance) * normal + critical *
             (chance * Math.Max(0, multiplier) + twice * Math.Max(0, multiplier - 100d)) / 100d);
-        return !Quantities.HasOverrides ? code
+        return !Quantities.HasOverrides || (unexciting && extraRolls != 0) ? code
             : Math.Max(0, Quantities.OfDouble("crit_damage_factor", code, DamageFactorInputs, [chancePerMyriad, multiplier, extraRolls, hitChance]));
     }
 
@@ -87,7 +87,7 @@ public static class CriticalStrikePolicy
         double chance = LuckyChance(chancePerMyriad, extraRolls, stable);
         if (bifurcate) chance = 1 - (1 - chance) * (1 - chance);
         int code = (int)Math.Round(chance * 10_000);
-        return !Quantities.HasOverrides ? code
+        return !Quantities.HasOverrides || (stable && extraRolls != 0) ? code
             : (int)Math.Clamp(Quantities.OfDouble("crit_effective_chance", code, ChanceBifurcateInputs,
                 [chancePerMyriad, extraRolls, bifurcate ? 1 : 0]), 0, 10_000);
     }
@@ -101,7 +101,7 @@ public static class CriticalStrikePolicy
     {
         double chance = LuckyChance(chancePerMyriad, extraRolls, stable);
         int code = !bifurcate ? 0 : (int)Math.Round(chance * chance * 10_000);
-        return !Quantities.HasOverrides ? code
+        return !Quantities.HasOverrides || (stable && extraRolls != 0) ? code
             : (int)Math.Clamp(Quantities.OfDouble("crit_double_critical_chance", code, ChanceBifurcateInputs,
                 [chancePerMyriad, extraRolls, bifurcate ? 1 : 0]), 0, 10_000);
     }

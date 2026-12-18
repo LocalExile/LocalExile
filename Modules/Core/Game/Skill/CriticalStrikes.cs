@@ -160,7 +160,7 @@ public static partial class Game
     }
 
     internal readonly record struct SweepCritical(bool Spell, bool FinalSpellRepeat, bool NeverSpellExceptFinalRepeat,
-        bool AlwaysSpellFinalRepeat, bool Prohibited, bool AlwaysCritical, int Limit, bool Bifurcates);
+        bool AlwaysSpellFinalRepeat, bool Prohibited, bool AlwaysCritical, int Limit, bool Bifurcates, bool Stable = false);
 
     internal static SweepCritical CaptureSweepCritical(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own, bool spell, bool finalSpellRepeat)
@@ -176,7 +176,8 @@ public static partial class Game
             CriticalProhibitedBy(playerStats, attack: !spell, own),
             AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0),
             CriticalChanceLimit(playerStats, own),
-            spell && BifurcatesSpellCritical(playerStats, own));
+            spell && BifurcatesSpellCritical(playerStats, own),
+            CriticalStrikePolicy.IsUnexciting(playerStats, own));
     }
 
     // The per-hit critical roll for an area sweep: the player/skill constants were captured once; the cached skill
@@ -197,9 +198,9 @@ public static partial class Game
         if (chance <= 0) return false;
         chance = Math.Min(chance, p.Limit);
         var random = player.CriticalRandom;
-        bool first = skillRoll.Check(chance, random);
+        bool first = skillRoll.Check(chance, random, p.Stable);
         if (!p.Bifurcates) return first;
-        bool second = skillRoll.CheckSecond(chance, random);
+        bool second = skillRoll.CheckSecond(chance, random, p.Stable);
         twice = first && second;
         return first || second;
     }

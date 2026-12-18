@@ -792,9 +792,10 @@ public static partial class Game
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
         {
-            suppressed = suppressionChance > 0 && DamageModel.Suppresses((int)Math.Min(suppressionChance, 100), random,
-                lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0, unlucky: false,
-                stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
+            suppressed = suppressionChance >= 100
+                || suppressionChance > 0 && DamageModel.Suppresses((int)suppressionChance, random,
+                    lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0, unlucky: false,
+                    stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
             if (suppressed)
             {
                 prevented = AllySuppressionEffect(effects, suppressedRecently);

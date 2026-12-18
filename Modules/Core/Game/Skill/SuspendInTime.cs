@@ -22,7 +22,8 @@ public static partial class Game
 
     sealed record SuspendedAreaSpell(SupportedGem Source, SupportedHitInputs HitInputs,
         int CriticalChance, int? CriticalVsBlind, GroundCritical? CriticalVsGround, int CriticalMultiplier,
-        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null);
+        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null,
+        bool CriticalStable = false);
 
     public sealed partial class ProjectileSession
     {
@@ -108,7 +109,7 @@ public static partial class Game
             {
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
-                var critical = new SkillCriticalRoll(snapshot.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(snapshot.CriticalExtraRolls, snapshot.CriticalStable);
                 Task Land((int X, int Y) to) => AreaSkillHitForUse(null, Player, gem.Id, gem, from, to, immediate: true,
                     sequence: 0xffff, damageMore: damageMore, criticalRoll: critical, radiusOverride: radius,
                     triggeredCurrent: Current, discharge: discharge, scheduledSession: this,
@@ -130,7 +131,8 @@ public static partial class Game
                 SupportedCriticalChanceVsBlinded(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalChanceVsGround(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalMultiplier(Player, skill), CriticalExtraRollsFor(Player, inputs.Caster, spell.Stats),
-                ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster));
+                ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster),
+                CriticalStable: CriticalStrikePolicy.IsUnexciting(inputs.Caster, spell.Stats));
         }
 
         static SupportedHitInputs WithSuspendedChaos(SupportedHitInputs inputs, int addedChaos)
@@ -161,7 +163,7 @@ public static partial class Game
                 if (first == 0) return 0;
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
-                var rolled = new SkillCriticalRoll(snapshot.CriticalExtraRolls);
+                var rolled = new SkillCriticalRoll(snapshot.CriticalExtraRolls, snapshot.CriticalStable);
                 var saved = snapshot with { Actor = id };
                 var contacts = new List<Task>();
                 ArcChainTargets(Player, first, origin, now, range, chains, oscillate, (victim, remaining, from) =>
