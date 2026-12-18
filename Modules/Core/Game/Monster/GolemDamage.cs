@@ -750,10 +750,10 @@ public static partial class Game
         {
             var ailments = ElementalHitAilmentsOn(m, now);
             var skillStats = NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, source.Level);
-            attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
             if (!area && attack.AreaRadius <= 0)
                 ReleaseMercenaryElementalHit(player, attacker, source, attack, g.Id, m.Walk.Position(now),
                     MonsterActionSequence, skillStats, ailments);
+            attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
         }
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m, hitChance,
