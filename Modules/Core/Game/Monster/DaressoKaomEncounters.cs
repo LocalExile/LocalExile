@@ -72,6 +72,7 @@ public static class DaressoKaomEncounters
 
     // Verified from game-files.zip .ot definitions:
     // PitGate.ot: state 1 = open, state 2 = closed (on_transition closes, on_untransition opens).
+    // PitGateTransition.ot: state 1 = hidden/untargetable, state 2 = the clickable "Arena" portal outside the gate.
     // ColosseumDoubleDoors*.ot: state 1 = closed, state 2 = open.
     const byte PitGateLockedState = 2, PitGateUnlockedState = 1, PitGateFinalLockedState = 0x82;
     const byte ColosseumDoorLockedState = 1, ColosseumDoorUnlockedState = 2;
@@ -121,7 +122,7 @@ public static class DaressoKaomEncounters
 
     static string ArenaPropSceneKey(string type, int x, int y) => $"DaressoKaomProp/{type}:{x},{y}";
 
-    static async Task<uint> SpawnArenaQuestObject(Player runner, string type, GlyphQuest.Placement at, byte state)
+    static async Task<uint> SpawnArenaQuestObject(Player runner, string type, GlyphQuest.Placement at, byte state, byte interactionFlags = 0)
     {
         if (QuestObjectTypes.Find(type) is not { } info || !QuestObject.CanSerialize(info.Components)) return 0;
         string key = ArenaPropSceneKey(type, at.X, at.Y);
@@ -135,7 +136,10 @@ public static class DaressoKaomEncounters
         }
         string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model : at.Model);
         uint id = runner.Instance.World.TakeObjectId();
-        var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state);
+        var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state)
+        {
+            InteractionFlags = interactionFlags,
+        };
         var blob = obj.Blob();
         if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
             $"0x02bb {type.Split('/')[^1]} 0x{id:x} state={state} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
@@ -494,6 +498,42 @@ public static class DaressoKaomEncounters
         finally { pits.Gate.Release(); }
     }
 
+    /// <summary>A pit's clickable Arena portal: clicking it walks to the portal and fades into the active pit.</summary>
+    public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (player.Layout.Id != DaressosDream || player.Instance is not { } instance || use.TargetId == 0
+            || !Pits.TryGetValue(instance, out var pits)) return false;
+        PitEnclosure owner;
+        (int X, int Y) at;
+        await pits.Gate.WaitAsync();
+        try
+        {
+            if (!pits.TryPortal(use.TargetId, out owner, out at)) return false;
+            if (!pits.PortalActive(use.TargetId, owner) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Instance, instance)) return true;
+        }
+        finally { pits.Gate.Release(); }
+
+        int reach = Math.Max(6, QuestObjectTypes.Find(PitGateTransitionType)?.Size ?? 0);
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, reach, out var walk)) return true;
+        var (action, now, here, stop, arrive) = walk;
+        if (!use.Started)
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags,
+                    targetObjectId: use.TargetId), null, still: () => PlayerActionCurrent(player, action));
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        if (!PlayerActionCurrent(player, action)) return true;
+        await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+            still: () => PlayerActionCurrent(player, action));
+        bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Instance, instance) && owner.Wave is > 0 and <= PitWaves;
+        if (!Current() || !PlayerWalk.InReach(stop, (at.X, at.Y), reach, player.Layout.Walkable)) return true;
+        var landing = WalkableNear(player, owner.Center);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Daresso's Dream pit portal 0x{use.TargetId:x}: {owner.Center} -> ({landing.X}, {landing.Y})");
+        await FadeTeleportPlayer(player, landing, $"Daresso's Dream arena portal 0x{use.TargetId:x}", Current);
+        return true;
+    }
+
     sealed class PitEnclosure((int X, int Y) center, List<(int X, int Y)> spawners, List<GlyphQuest.Placement> gatePlacements)
     {
         public readonly (int X, int Y) Center = center;
@@ -535,6 +575,25 @@ public static class DaressoKaomEncounters
 
         public IEnumerable<ArenaGate> AllGates => enclosures.SelectMany(e => e.Gates);
 
+        public bool TryPortal(uint id, out PitEnclosure owner, out (int X, int Y) At)
+        {
+            foreach (var e in enclosures)
+                for (int i = 0; i < e.TransitionObjects.Count; i++)
+                    if (e.TransitionObjects[i].Id == id && i < e.TransitionPlacements.Count)
+                    {
+                        owner = e;
+                        At = (e.TransitionPlacements[i].X, e.TransitionPlacements[i].Y);
+                        return true;
+                    }
+            owner = null!;
+            At = default;
+            return false;
+        }
+
+        public bool PortalActive(uint id, PitEnclosure owner) =>
+            owner.Wave is > 0 and <= PitWaves
+            && owner.TransitionObjectLocked.TryGetValue(id, out bool locked) && locked;
+
         public DreamPits(uint seed)
         {
             var placements = LoadAreaPlacements(DaressosDream, seed);
@@ -561,9 +620,11 @@ public static class DaressoKaomEncounters
                 var center = ((int)Math.Round(cluster.Average(p => p.X)), (int)Math.Round(cluster.Average(p => p.Y)));
                 enclosures.Add(new(center, cluster, []));
             }
-            // Each gate closes the pit whose floor it borders.
+            // Each gate closes the pit whose floor it borders; larger arena rooms put their gates well beyond the
+            // corner cages, so use the same pit-link distance as the cage clustering. The Arena portal beside a gate
+            // belongs to the same pit.
             foreach (var g in gates)
-                if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= 45)
+                if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= PitLink)
                     nearest.GatePlacements.Add(g);
             foreach (var sg in spawnerGatePlacements)
                 if (enclosures.OrderBy(e => e.Distance((sg.X, sg.Y))).FirstOrDefault() is { } nearest && nearest.Distance((sg.X, sg.Y)) <= 45)
@@ -572,7 +633,7 @@ public static class DaressoKaomEncounters
                     nearest.ScriptObjects.Add((0, "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawnerGate"));
                 }
             foreach (var gt in placements.Of(PitGateTransitionType))
-                if (enclosures.OrderBy(e => e.Distance((gt.X, gt.Y))).FirstOrDefault() is { } nearest && nearest.Distance((gt.X, gt.Y)) <= 45)
+                if (enclosures.OrderBy(e => e.Distance((gt.X, gt.Y))).FirstOrDefault() is { } nearest && nearest.Distance((gt.X, gt.Y)) <= PitLink)
                 {
                     nearest.TransitionPlacements.Add(gt);
                     nearest.TransitionObjects.Add((0, PitGateTransitionType));
@@ -587,7 +648,7 @@ public static class DaressoKaomEncounters
                     }
             if (TraceEnabled)
                 foreach (var e in enclosures)
-                    Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
+                    Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), {e.TransitionPlacements.Count} portal(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
         }
 
         /// <summary>Whether a pit gate near this point is closed (its way through, PitGateTransition, stays shut).</summary>
@@ -610,8 +671,8 @@ public static class DaressoKaomEncounters
                 if (oid == 0) continue;
                 if (pit.TransitionObjectLocked.TryGetValue(oid, out bool currentLocked) && currentLocked == locked)
                     continue;
-                if (await SetArenaQuestObject(runner, oid, otype, locked ? (byte)1 : (byte)2,
-                    locked ? "pit gate transition closed" : "pit gate transition open"))
+                if (await SetArenaQuestObject(runner, oid, otype, locked ? (byte)2 : (byte)1,
+                    locked ? "pit gate transition shown" : "pit gate transition hidden"))
                     pit.TransitionObjectLocked[oid] = locked;
                 else
                     allDelivered = false;
@@ -657,11 +718,12 @@ public static class DaressoKaomEncounters
                     for (int i = 0; i < pit.TransitionPlacements.Count; i++)
                     {
                         var tp = pit.TransitionPlacements[i];
-                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, pitStartsLocked ? (byte)1 : (byte)2);
+                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, PitGateUnlockedState,
+                            interactionFlags: 1);
                         if (oid != 0)
                         {
                             pit.TransitionObjects[i] = (oid, PitGateTransitionType);
-                            pit.TransitionObjectLocked[oid] = pitStartsLocked;
+                            pit.TransitionObjectLocked[oid] = false;
                         }
                     }
                     pit.GatesLocked = pitStartsLocked;
