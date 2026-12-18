@@ -284,7 +284,7 @@ public static class RitualFavours
         var revealRank = new Dictionary<Item, int>(ReferenceEqualityComparer.Instance);
         foreach (var reward in placed.Where(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item))
                      .OrderBy(p => p.OrigCost))
-            revealRank.Add(reward.Item, revealRank.Count);
+            revealRank.TryAdd(reward.Item, revealRank.Count);
 
         foreach (var p in placed)
         {
