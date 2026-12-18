@@ -612,6 +612,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (LD-4249, fixing LD-4240's branch on PR 2465).
   A hostile mercenary's Battlemage's Cry (effect 11985) likewise empowers its own hostile allies within the cry's radius.
   Code: `Modules/Core/Game/Monster/MonsterSkills.cs`, `Modules/Core/Game/Monster/MonsterTemporaryOffence.cs`.
+- 6262 buffs spectre, owner and owner's minions within 60 units (7.5 s). Code: GolemCombat.cs.
 - Player hits on monsters: each one records the time on the monster (`PlayerHitAt`), and the player's death clears it.
   `enemy_life_regeneration_rate_+%_for_4_seconds_on_hit` (Devout of Ryslatha) scales a monster's regeneration for 4 s
   after a hit.
