@@ -5339,9 +5339,12 @@ public static partial class Game
 
     // Cancellation belongs to the hit boundary; the native animation is a projection of that committed interval.
     static int HitRecoveryStat(IReadOnlyDictionary<uint, int> stats, uint key) =>
-        key == Stat.AvoidStunPct
-            ? ActorScale.Saturate((long)stats.GetValueOrDefault(key) + stats.GetValueOrDefault(Stat.BaseAvoidStunPct))
-            : stats.GetValueOrDefault(key);
+        key switch
+        {
+            Stat.AvoidStunPct => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + stats.GetValueOrDefault(Stat.BaseAvoidStunPct)),
+            Stat.BaseAvoidStunPct => 0, // Already included above, even when opposing modifiers cancel.
+            _ => stats.GetValueOrDefault(key),
+        };
 
     public static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now) =>
         CommitPlayerHitRecoveryLocked(player, damage, now, attacker: 0);
