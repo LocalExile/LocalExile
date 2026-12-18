@@ -575,7 +575,7 @@ public static partial class Game
                         double reach = MirageWarriorReach(player, w, weapon, picked.Monster);
                         double dist = Dist(here, picked.At);
                         bool canWarp = dist > reach && SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ConsecratedPath"
-                            && MirageConsecratedPath(player, w, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
+                            && MirageConsecratedPath(player, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
                         bool canCharge = SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ShieldCharge"
                             && ShieldWeapon(player, w.LinkedSkillId) is not null
                             && MeleeArcSight(player, here, picked.At);
@@ -763,7 +763,7 @@ public static partial class Game
         return new(waves, reversed: actor.IntegerId == (int)CharacterClass.Templar, now, attackSeconds, animation);
     }
 
-    static ConsecratedPathUse MirageConsecratedPath(Player player, MirageWarrior warrior, SupportedGem gem,
+    static ConsecratedPathUse MirageConsecratedPath(Player player, SupportedGem gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, double now)
     {
         int radius = SkillRadius(player, gem.Stats, spell: false, gem.Effect);
@@ -955,7 +955,7 @@ public static partial class Game
             ConsecratedPathUse? holyPath = null;
             if (SkillsFor(player).EffectId(gem.Effect) == "ConsecratedPath")
             {
-                holyPath = MirageConsecratedPath(player, w, admittedGem, warriorPos, aim, targetId, now);
+                holyPath = MirageConsecratedPath(player, admittedGem, warriorPos, aim, targetId, now);
                 if (holyPath.Value.Landing != warriorPos)
                 {
                     warriorPos = holyPath.Value.Landing;
@@ -1229,29 +1229,28 @@ public static partial class Game
                     ? MeleeSplash.Settings(SkillAreaStats(player, skillStats, gem.Effect, playerStats).GetValueOrDefault)
                     : null;
 
+                IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At)> WaveTargets(int reach) =>
+                    player.Area.MonstersNear(centre, reach)
+                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                        .Select(e => (e.Key, e.Value, e.Value.Walk.Position(now)));
+
                 List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> victims;
                 if (slash is not null)
                 {
-                    victims = [.. player.Area.MonstersNear(centre, slash.Waves.Radius)
-                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
-                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                    victims = [.. WaveTargets(slash.Waves.Radius)
                         .Where(e => slash.Waves.Covers(slash.Phase, e.At, LivingCollision.Size(e.Value))
                             && MeleeArcSight(player, warriorPos, e.At))];
                 }
                 else if (shieldCrush is not null)
                 {
                     int reach = shieldCrush.Phase == 1 ? shieldCrush.Waves.CentreRadius : shieldCrush.Waves.SideRadius;
-                    victims = [.. player.Area.MonstersNear(centre, reach)
-                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
-                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                    victims = [.. WaveTargets(reach)
                         .Where(e => MeleeArcSight(player, warriorPos, e.At)
                             && shieldCrush.Includes(e.Key, e.At, LivingCollision.Size(e.Value)))];
                 }
                 else if (cleave is not null || reave is not null)
                 {
-                    victims = [.. player.Area.MonstersNear(centre, cleave?.Radius ?? reave!.Value.Radius)
-                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
-                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                    victims = [.. WaveTargets(cleave?.Radius ?? reave!.Value.Radius)
                         .Where(e => (cleave is { } arc
                             ? arc.Covers(e.At, Dist(centre, e.At), LivingCollision.Size(e.Value))
                             : reave!.Value.Covers(e.At, LivingCollision.Size(e.Value)))
