@@ -68,7 +68,7 @@ public static partial class Game
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
         public Func<long, ProjectileVector>? AttachedPosition { get; init; }
-        readonly List<(uint OwnerId, IReadOnlyDictionary<uint, int> Stats, ProjectileOffense Shot, ExplosiveFuseSpec Spec)> hitSources = [];
+        readonly List<(uint OwnerId, IReadOnlyDictionary<uint, int> Stats, ProjectileOffense Shot, ExplosiveFuseSpec Spec, WeaponProfile Weapons)> hitSources = [];
         public double BleedMin, BleedMax, BleedCritMin, BleedCritMax;
         public int Count { get; private set; }
         int detonated;
@@ -90,7 +90,7 @@ public static partial class Game
                     [Stat.AlwaysCritWhileHoldingFishingRod] = 0,
                     [Stat.AlwaysCrit] = HoldingFishingRod(owner) ? 1 : stats.GetValueOrDefault(Stat.AlwaysCrit),
                 };
-            hitSources.Add((owner.Id, stats, shot, fuse));
+            hitSources.Add((owner.Id, stats, shot, fuse, WeaponProfileFor(owner)));
             BleedMin += damage.Bleed.Min * more;
             BleedMax += damage.Bleed.Max * more;
             BleedCritMin += damage.Bleed.CriticalMin * more;
@@ -103,7 +103,7 @@ public static partial class Game
             {
                 MonsterIgnites.DamageRanges regular = default, vines = default;
                 bool hasVines = false;
-                foreach (var (_, _, shot, fuse) in hitSources)
+                foreach (var (_, _, shot, fuse, _) in hitSources)
                 {
                     var ranges = fuse.Damage.Poison.RangesFor(condition).Scale(shot.AilmentProfileMore, shot.AilmentProfileMore);
                     regular = Sum(regular, ranges.Regular);
@@ -159,13 +159,13 @@ public static partial class Game
             bool burning = BurningTarget(Session.Player, target, at);
             // The contributor can leave before the first arrow's timer fires.
             var viewer = Session.Player;
-            foreach (var (ownerId, stats, shot, fuse) in hitSources)
+            foreach (var (ownerId, stats, shot, fuse, weapons) in hitSources)
             {
                 var weapon = shot.WeaponAttack ? shot.WeaponLocal : null;
                 int chance = CriticalChanceOn(viewer, target, targetId, shot.CriticalChance,
                     shot.VsBlindedCriticalChance, shot.VsGroundCriticalChance, applyTargetStateFactors: false, now: at);
                 chance = TargetStateCriticalChance(viewer, target, chance, stats, shot.SkillStats, shot.Spell,
-                    includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false, sourceId: ownerId);
+                    includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false, sourceId: ownerId, sourceWeapons: weapons);
                 bool twice = false;
                 bool fuseCrit = CanCritTarget(target, stats, at)
                     && RollCriticalStrike(viewer, WeaponCriticalChanceOverride(chance, weapon), out twice,

@@ -338,7 +338,7 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0, uint? sourceId = null)
+        long extraIncreased = 0, uint? sourceId = null, WeaponProfile? sourceWeapons = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -361,7 +361,7 @@ public static partial class Game
             return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
-        var weapons = WeaponProfileFor(player, activeSet: true);
+        var weapons = sourceWeapons ?? WeaponProfileFor(player, activeSet: true);
         long baseInc = spell
             ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
                 + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
