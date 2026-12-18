@@ -781,15 +781,19 @@ public static partial class Game
         double advance = Math.Max(0, now - dash.At) * warrior.Monster.Walk.Speed * ChargedDashMovement(gem.Stats);
         path.Advance(dash.Aim, advance, player.Layout, player.Barrier);
         dash.At = now;
-        if (path.Distance > previous) dash.Stages++;
+        if (!release && path.Distance > previous) dash.Stages++;
         if (!release && (dash.PaidSteps++ & 1) != 0) return;
 
         if (release)
         {
-            var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(warrior.Monster)));
-            warrior.Monster.Walk.Teleport(landing.X, landing.Y, now);
-            session.World(warrior.Id, [.. InstanceProtocol.ChannelFinished(warrior.Id, dash.Sequence),
-                .. InstanceProtocol.Teleport(warrior.Id, landing.X, landing.Y)]);
+            var finished = InstanceProtocol.ChannelFinished(warrior.Id, dash.Sequence);
+            if (SkillsFor(player).IsMovement(gem.Effect))
+            {
+                var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(warrior.Monster)));
+                warrior.Monster.Walk.Teleport(landing.X, landing.Y, now);
+                session.World(warrior.Id, [.. finished, .. InstanceProtocol.Teleport(warrior.Id, landing.X, landing.Y)]);
+            }
+            else session.World(warrior.Id, finished);
         }
 
         var wave = CaptureChargedDashWave(dash);
