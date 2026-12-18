@@ -617,7 +617,8 @@ public static partial class Game
         long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell, blockedRecently);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
-                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
+                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0,
+                stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
         if (blocked)
         {
             g.BlockedAt = now;
@@ -765,7 +766,8 @@ public static partial class Game
             + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
-            * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
+            * CompanionshipDamageTaken(player, g, now) * LoyalFewDamageTaken(player, currentPlayer, now)
+            * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         if (area)
         {
             increasedTaken += effects[Stat.AreaDamageTakenFromHitsPlusPct];
@@ -790,8 +792,10 @@ public static partial class Game
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
         {
-            suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random,
-                extraRolls: effects[Stat.SpellSuppressionChanceIsLucky] != 0 ? 1 : 0);
+            suppressed = suppressionChance >= 100
+                || suppressionChance > 0 && DamageModel.Suppresses((int)suppressionChance, random,
+                    lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0, unlucky: false,
+                    stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
             if (suppressed)
             {
                 prevented = AllySuppressionEffect(effects, suppressedRecently);

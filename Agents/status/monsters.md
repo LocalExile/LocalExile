@@ -296,7 +296,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Lightless Hollow skull task lets the map owner place four distinct Eyes and consumes them once to spawn Zorath.
   After the kill the pit skull exchanges four Historic jewels for one Reclaimed Malevolence (not checked live).
   Historic Abyss jewels and Reclaimed Malevolence apply their alternate-tree substitutions to allocated passives;
-  Searching Reclaimed Malevolence's range applies; unmodelled keystone and notable markers keep the original.
+  all four Abyss keystones and all four Reclaimed Malevolence ascendancy notables have consumers (not checked live).
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,

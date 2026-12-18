@@ -1507,6 +1507,7 @@ public static partial class Game
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
             * (1 + GolemStat(g.Auras, RadiantDamage) / 100d)
             * MindlessAggressionDamage(ownerStats)
+            * LoyalFewDamageDealt(player, ownerStats, now)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
             * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)

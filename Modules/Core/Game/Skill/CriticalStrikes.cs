@@ -160,7 +160,7 @@ public static partial class Game
     }
 
     internal readonly record struct SweepCritical(bool Spell, bool FinalSpellRepeat, bool NeverSpellExceptFinalRepeat,
-        bool AlwaysSpellFinalRepeat, bool Prohibited, bool AlwaysCritical, int Limit, bool Bifurcates);
+        bool AlwaysSpellFinalRepeat, bool Prohibited, bool AlwaysCritical, int Limit, bool Bifurcates, bool Stable = false);
 
     internal static SweepCritical CaptureSweepCritical(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own, bool spell, bool finalSpellRepeat)
@@ -176,7 +176,8 @@ public static partial class Game
             CriticalProhibitedBy(playerStats, attack: !spell, own),
             AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0),
             CriticalChanceLimit(playerStats, own),
-            spell && BifurcatesSpellCritical(playerStats, own));
+            spell && BifurcatesSpellCritical(playerStats, own),
+            CriticalStrikePolicy.IsUnexciting(playerStats, own));
     }
 
     // The per-hit critical roll for an area sweep: the player/skill constants were captured once; the cached skill
@@ -197,9 +198,9 @@ public static partial class Game
         if (chance <= 0) return false;
         chance = Math.Min(chance, p.Limit);
         var random = player.CriticalRandom;
-        bool first = skillRoll.Check(chance, random);
+        bool first = skillRoll.Check(chance, random, p.Stable);
         if (!p.Bifurcates) return first;
-        bool second = skillRoll.CheckSecond(chance, random);
+        bool second = skillRoll.CheckSecond(chance, random, p.Stable);
         twice = first && second;
         return first || second;
     }
@@ -266,9 +267,10 @@ public static partial class Game
         chance = Math.Min(chance, CriticalChanceLimit(playerStats, own));
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
-        bool first = skillRoll?.Check(chance, random) ?? CriticalStrikePolicy.Roll(chance, random, luck);
+        bool stable = CriticalStrikePolicy.IsUnexciting(playerStats, own);
+        bool first = skillRoll?.Check(chance, random, stable) ?? CriticalStrikePolicy.Roll(chance, random, luck, stable);
         if (!spell || !BifurcatesSpellCritical(playerStats, own)) return first;
-        bool second = skillRoll?.CheckSecond(chance, random) ?? CriticalStrikePolicy.Roll(chance, random, luck);
+        bool second = skillRoll?.CheckSecond(chance, random, stable) ?? CriticalStrikePolicy.Roll(chance, random, luck, stable);
         twice = first && second;
         return first || second;
     }
@@ -286,14 +288,15 @@ public static partial class Game
         bool always = forced || skillRoll?.Forced == true || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
+        bool stable = CriticalStrikePolicy.IsUnexciting(playerStats, own);
         int limit = CriticalChanceLimit(playerStats, own);
         mainChance = Math.Min(mainChance, limit);
         offChance = Math.Min(offChance, limit);
         bool mainCrit = always || mainChance > 0
-            && (skillRoll?.Check(mainChance, random) ?? CriticalStrikePolicy.Roll(mainChance, random, luck));
+            && (skillRoll?.Check(mainChance, random, stable) ?? CriticalStrikePolicy.Roll(mainChance, random, luck, stable));
         confirmed.Main = mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom);
         bool offCrit = always || offChance > 0
-            && (skillRoll?.CheckSecond(offChance, random) ?? CriticalStrikePolicy.Roll(offChance, random, luck));
+            && (skillRoll?.CheckSecond(offChance, random, stable) ?? CriticalStrikePolicy.Roll(offChance, random, luck, stable));
         confirmed.Off = offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
         return confirmed.Main || confirmed.Off;
     }
@@ -313,7 +316,8 @@ public static partial class Game
         var own = skillId == SkillCatalog.FirstSkillId
             ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
             : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own)) { Forced = forced };
+        var stats = CharacterPlayerStats(player);
+        return new(CriticalExtraRollsFor(player, stats, own), CriticalStrikePolicy.IsUnexciting(stats, own)) { Forced = forced };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike

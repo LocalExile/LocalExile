@@ -980,6 +980,10 @@ public static partial class Game
         if (conditionalSkillEfficiency != 0)
             write(Stat.BaseSkillCostEfficiencyPlusPct,
                 ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
+        // Sanguine Bargain (Reclaimed Malevolence): "Attack Skills cost Life instead of Mana". Set before cost scaling
+        // so Life cost efficiency and final Life cost multipliers apply instead of Mana ones.
+        if ((scope & SkillCostScope.Attack) != 0 && read(Stat.ReclaimedMalevolenceNotableAbyssMurderous) != 0)
+            write(Stat.SkillCostLifeInsteadOfMana, 1);
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             // Split payments and Focused Channelling recalculate from these merged inputs.
@@ -1702,9 +1706,10 @@ public static partial class Game
     {
         int pct = mergedStats.GetValueOrDefault(modifier);
         if (pct <= 0) return 0;
-        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true);
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true, quoteOnly: true);
         if (lifeCost <= 0) return 0;
-        uint maxUnreservedLife = LifeCap(player);
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
         // Paying a life cost cannot reduce life to 0, so the maximum payable life cost is maxUnreservedLife - 1.
         if ((uint)lifeCost >= maxUnreservedLife) return 0;
         int code = (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
@@ -1718,6 +1723,21 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0 ? 150
             : stats.GetValueOrDefault(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? 100 : 0);
 
+    // Sanguine Bargain (Reclaimed Malevolence): "Attacks gain 1% more damage for each 2% of your Maximum Life they cost
+    // if Life Cost is not higher than the maximum you could spend".
+    static double SanguineBargainMore(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
+        IReadOnlyDictionary<uint, int> mergedStats, bool attack)
+    {
+        if (!attack || mergedStats.GetValueOrDefault(Stat.ReclaimedMalevolenceNotableAbyssMurderous) == 0) return 1;
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _,
+            allowDead: true, quoteOnly: true);
+        uint maxLife = player.PlayerMaxLife;
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
+        if (lifeCost <= 0 || maxLife == 0 || (uint)lifeCost >= maxUnreservedLife) return 1;
+        return 1 + (50L * lifeCost / maxLife) / 100d;
+    }
+
     // Whether the skill's cost includes Life: a Life cost, or a Mana cost paid as Life (Blood Magic, Lifetap, a Life share,
     // Petrified Blood). A cost paid with Energy Shield instead costs no Life.
     static bool SkillCostsLife(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats, bool attack)
@@ -1725,7 +1745,7 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0) return false;
         if (stats.GetValueOrDefault(Stat.LifeCost) > 0) return true;
         if (stats.GetValueOrDefault(Stat.ManaCost) is var manaCost && manaCost <= 0) return false;
-        return Lifetap.ConvertsCostToLife(gem.Stats, stats)
+        return Lifetap.ConvertsCostToLife(gem.Stats, stats, attack)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
                 && !CriticalOnLowLife(player, stats)
@@ -2132,7 +2152,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (double)frenzyMore * Get(Stat.CurrentFrenzyCharges) / 100));
         // Manaforged Arrows: "Supported Skills deal 1% more Damage with Hits and Ailments per 1 Mana Cost".
         if (Get(Stat.SupportManaforgedArrowsDamagePlusPctFinalPerManaSpent) is int manaforgedPerMana and not 0
-            && !Lifetap.ConvertsCostToLife(gem.Stats, stats)
+            && !Lifetap.ConvertsCostToLife(gem.Stats, stats, attack)
             && !NoManaCostFor(player, Get(Stat.NoManaCost)))
         {
             int manaCost = Math.Max(0, Get(Stat.ManaCost));
@@ -2144,6 +2164,8 @@ public static partial class Game
             if (manaCost > 0)
                 raw = raw.Scale(Math.Max(0, 1 + (double)manaforgedPerMana * manaCost / 100.0));
         }
+        if (SanguineBargainMore(player, gem.Effect, ownCostStats, stats, attack) is var sanguineMore && sanguineMore != 1)
+            raw = raw.Scale(sanguineMore);
         if (IsDischarge(skills.EffectId(gem.Effect)) && Get(Stat.DischargeDamagePlusPctFinal) is int dischargeMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + dischargeMore / 100d));
         if (skills.EffectId(gem.Effect) is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
@@ -2232,8 +2254,8 @@ public static partial class Game
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         DamageRange addedPhysical, long additionalIncreased = 0, TargetContact contact = default)
     {
-        var raw = addedPhysical.IsZero ? inputs.Raw : inputs.Raw.Add(DamageType.Physical,
-            addedPhysical.Scale(inputs.AddedDamageEffectiveness));
+        var raw = addedPhysical.IsZero ? inputs.Raw : AddRetyped(inputs.Raw, DamageType.Physical,
+            addedPhysical.Scale(inputs.AddedDamageEffectiveness), inputs.Get);
         int HitStat(uint key) => TargetHitStat(key, inputs.Get(key), contact);
         var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, HitStat), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
             melee: inputs.Melee, area: inputs.Area, projectile: inputs.Projectile,

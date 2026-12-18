@@ -947,7 +947,7 @@ public sealed class MonsterModCatalog
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
         Stat.RemovePctOfCurrentManaOnHit, Stat.RemovePctOfCurrentEnergyShieldOnHit,
-        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
+        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
@@ -1115,6 +1115,32 @@ public sealed class MonsterModCatalog
     {
         var table = rarity switch { MonsterRarity.Magic => _lifeTables.Magic, MonsterRarity.Rare => _lifeTables.Rare, _ => [] };
         return table.Length == 0 ? 0 : table[Math.Clamp(level, 1, table.Length) - 1];
+    }
+
+    /// <summary>
+    /// Rolls <paramref name="count"/> distinct-family affixes from the rare monster affix pool for
+    /// <paramref name="variety"/> at <paramref name="level"/>, without adding rare innate scaling or a rare name.
+    /// Used for effects like Farrul's Will ("Raised Beast Spectres have 3 random Modifiers each Area").
+    /// </summary>
+    public IReadOnlyList<ItemMod> RollAffixes(MonsterCatalog.Variety variety, int level, int count, Random rng)
+    {
+        if (count <= 0) return [];
+        var tags = TagsOf(variety, MonsterRarity.Rare, alone: false);
+        var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
+        int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
+        int prefixCap = Math.Max(maxPrefix, cap);
+        int suffixCap = Math.Max(maxSuffix, cap);
+        var pool = Pool(tags, level, RollUnsupported);
+        var chosen = new List<ModCatalog.Mod>(cap);
+        while (chosen.Count < cap)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? prefixCap : suffixCap)
+                && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+        return [.. chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng))];
     }
 
     /// <summary>

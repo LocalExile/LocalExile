@@ -22,7 +22,7 @@ public static partial class Game
     /// <summary>The Life a hit's taken damage recoups: the general percentage of all of it plus the per-type ones,
     /// raised by the Life recovery rate; cannot_recover_life stops it.</summary>
     public static double LifeRecoupOf(Func<uint, int> get, DamagePacket taken) =>
-        LifeRecovery.NonLeechBlocked(get) ? 0 : UnscaledLifeRecoup(get, taken, 0) * RecoupRate(get, shield: false);
+        LifeRecovery.NonLeechBlocked(get) ? 0 : UnscaledLifeRecoup(get, taken, 0) * RecoupRate(get, shield: false) * RecoupRecoveryFactor(get);
 
     static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, long additionalPct)
     {
@@ -57,7 +57,11 @@ public static partial class Game
     /// <summary>The Energy Shield a hit's taken damage recoups natively (triple-pool recoup, elemental ES recoup,
     /// Absorption Charges, and suppressed spell ES recoup), raised by Energy Shield recovery rate.</summary>
     public static double EnergyShieldRecoupOf(Func<uint, int> get, DamagePacket taken, bool suppressed = false) =>
-        ShieldRecoupBlocked(get) ? 0 : UnscaledShieldRecoup(get, taken, suppressed) * RecoupRate(get, shield: true);
+        ShieldRecoupBlocked(get) ? 0 : UnscaledShieldRecoup(get, taken, suppressed) * RecoupRate(get, shield: true) * RecoupRecoveryFactor(get);
+
+    // Reconstructed Essence: "50% less recovery from Recoup". Applies only to Recoup, not timed non-recoup recoveries.
+    static double RecoupRecoveryFactor(Func<uint, int> get) =>
+        get(Stat.KeystoneAbyssHypnotic) != 0 ? .5 : 1;
 
     static double RecoupRate(Func<uint, int> get, bool shield) => Math.Max(0,
         1 + get(shield ? Stat.EnergyShieldRecoveryRatePlusPct : Stat.LifeRecoveryRatePlusPct) / 100d);
@@ -68,23 +72,36 @@ public static partial class Game
     static void AddShieldRecoupLocked(Player player, Func<uint, int> get, double now, double amount)
     {
         if (amount <= 0 || ShieldRecoupBlocked(get)) return;
-        ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true), ShieldRecoupSeconds(get));
+        ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true) * RecoupRecoveryFactor(get), ShieldRecoupSeconds(get));
     }
 
     static void AddLifeRecoupLocked(Player player, Func<uint, int> get, double now, double amount, double mirrorAmount = -1)
     {
         if (amount <= 0) return;
+        bool reconstructed = get(Stat.KeystoneAbyssHypnotic) != 0;
+        double recoupFactor = reconstructed ? .5 : 1;
         bool shieldInstead = get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0;
+        double mirrored = mirrorAmount >= 0 ? mirrorAmount : amount;
         if (shieldInstead)
         {
             if (!ShieldRecoupBlocked(get))
-                ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true), LifeRecoupSeconds(get));
-            return;
+                ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true) * recoupFactor, LifeRecoupSeconds(get));
         }
-        if (!LifeRecovery.NonLeechBlocked(get))
-            player.LifeRecoup.Add(now, amount * RecoupRate(get, shield: false), LifeRecoupSeconds(get));
-        if (get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
-            AddShieldRecoupLocked(player, get, now, mirrorAmount >= 0 ? mirrorAmount : amount);
+        else
+        {
+            if (!LifeRecovery.NonLeechBlocked(get))
+                player.LifeRecoup.Add(now, amount * RecoupRate(get, shield: false) * recoupFactor, LifeRecoupSeconds(get));
+            if (get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
+                AddShieldRecoupLocked(player, get, now, mirrored);
+        }
+        // Reconstructed Essence: "Life Recoup also recovers Mana" (client 0x14253e270 reads life recoup regardless of ES redirect;
+        // excludes triple-pool recoup already handled natively).
+        if (reconstructed && mirrored > 0 && get(Stat.NoManaRecovery) == 0 && !NonStatManaRecoveryBlocked(player, now))
+        {
+            var resources = ResourceEffectsOf(player);
+            if (ResourceEffectsCurrent(player, resources))
+                resources.Mana.RecoverOver(now, (decimal)mirrored, LifeRecoupSeconds(get), ManaRecoupRate(get) * recoupFactor);
+        }
     }
 
     // Armour and Energy Shield Mastery: "Recover 5% of Energy Shield over 1 second when you take Physical Damage from
