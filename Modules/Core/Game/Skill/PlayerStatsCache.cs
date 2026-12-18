@@ -33,7 +33,8 @@ public static partial class Game
         // OutsideRuns is thread-local. Gem providers must see any changes made by league or mod code since the sum.
         if (forGems && (IndependentGemSources || snapshot.OutsideRuns != GameEventOwners.OutsideRuns
             || snapshot.Thread != Environment.CurrentManagedThreadId)) return null;
-        if (snapshot.TattooRevision != player.Character.TattooRevision || snapshot.Level != player.Pools.Level) return null;
+        if (snapshot.TattooRevision != player.Character.TattooRevision || snapshot.Level != player.Pools.Level
+            || !ReferenceEquals(snapshot.Clusters, player.Character.ClusterPassives)) return null;
         long clock = SourceRevisionClock.Value;
         if (snapshot.Clock != clock)
         {

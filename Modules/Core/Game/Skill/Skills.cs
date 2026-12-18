@@ -393,10 +393,11 @@ public static partial class Game
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
     }
 
-    readonly record struct GemEligibility(int Passives, int Tattoos, int Level, int Stance, int Auras)
+    readonly record struct GemEligibility(int Passives, HashSet<ushort> Clusters, int Tattoos, int Level,
+        string Stance, int StanceRevision, int Auras)
     {
-        public static GemEligibility Of(Player player) => new(player.PassiveRevision, player.Character.TattooRevision,
-            player.Pools.Level, player.StanceRevision, player.Auras.Count);
+        public static GemEligibility Of(Player player) => new(player.PassiveRevision, player.Character.ClusterPassives,
+            player.Character.TattooRevision, player.Pools.Level, player.Stance, player.StanceRevision, player.Auras.Count);
     }
 
     /// <summary>The PlayerSkills build running on this flow: what it computed once and reuses instead of recomputing.</summary>

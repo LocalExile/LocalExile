@@ -2052,13 +2052,14 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public Action? AuraStatsDirtied;
     /// <summary>The stance the next Flesh and Stone activation starts in ("Blood" or "Sand"): the skill alternates on each
     /// use, and the stance flips when the aura starts (Game.ToggleAura), not when it ends.</summary>
-    public string Stance
-    {
-        get;
-        set { field = value; StanceRevision++; }
-    } = "Blood";
+    public string Stance = "Blood";
     // A new stance owner can select the same stance as its predecessor.
     public int StanceRevision { get; private set; }
+    public void SelectStance(string stance)
+    {
+        Stance = stance;
+        StanceRevision++;
+    }
     // When each skill with a cooldown (GrantedEffects row) may be used again, in Clock seconds. Owned by the area's frame.
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.

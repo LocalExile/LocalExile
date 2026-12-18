@@ -163,9 +163,9 @@ public static partial class Game
         // client cannot resolve.
         // A jewel socketed in another cluster jewel counts only while its parent's socket node is allocated, so the
         // budget is measured against the saved ids.
-        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
+        player.Character.SetClusterPassives([.. save?.ClusterPassives ?? []]);
         int clusterBudget = ClusterNodeBudget(player);
-        player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
+        player.Character.SetClusterPassives(clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : []);
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
         TrimPassives(player, level);
         // Only the passives the socketed cluster jewels still have, as far as they have room (listing ids for a slot
@@ -177,7 +177,7 @@ public static partial class Game
         {
             HashSet<ushort> kept = [.. saved.Where(id => ClusterNodeExists(player, id)).Take(ClusterNodeBudget(player))];
             if (!kept.SetEquals(saved)) CharacterSaves.SetClusterPassives(CharacterName(player), kept);
-            player.Character.ClusterPassives = kept;
+            player.Character.SetClusterPassives(kept);
         }
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
@@ -3916,7 +3916,7 @@ public static partial class Game
                     if (refusal is not null) changed = false;
                     else
                     {
-                        player.Character.ClusterPassives = next;
+                        player.Character.SetClusterPassives(next);
                         if (refundsLeft != player.Character.RefundPoints)
                         {
                             player.Character.RefundPoints = refundsLeft;
@@ -4331,7 +4331,7 @@ public static partial class Game
                 player.Character.Passives = now;
                 player.Character.MainAscendancy = ascendancyNow;
                 player.Character.DescendancyNodes = descendancyNext;
-                if (clusterRefunded.Count > 0) player.Character.ClusterPassives = clusterNext;
+                if (clusterRefunded.Count > 0) player.Character.SetClusterPassives(clusterNext);
                 AscendancyPolicies.SelectionChanged(player);
                 player.Character.MasteryEffects = effectsNow;
                 player.Character.RefundPoints = refundsNow;

@@ -75,7 +75,8 @@ public static partial class Game
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them,
         /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
         internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
-            int TattooRevision, int Level, PlayerInventories Items, long ItemChanges, long GemContent, int Thread, long OutsideRuns);
+            int TattooRevision, HashSet<ushort> Clusters, int Level, PlayerInventories Items, long ItemChanges,
+            long GemContent, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
         internal IReadOnlyDictionary<uint, int>? PlainSources;
         public IReadOnlyDictionary<uint, int>? Sources => PlainSources ?? Volatile.Read(ref SourcesState)?.Sources;
@@ -91,6 +92,7 @@ public static partial class Game
             long beforeClock = SourceRevisionClock.Value;
             long beforeRevision = PlayerSourceInputRevision(player);
             int beforeTattoo = player.Character.TattooRevision, passives = player.PassiveRevision;
+            var clusters = player.Character.ClusterPassives;
             int level = player.Pools.Level;
             var items = ItemsOfUnread(player);
             long itemChanges = items.Changes, gemContent = items.GemContent;
@@ -100,7 +102,7 @@ public static partial class Game
                 && player.Character.TattooRevision == beforeTattoo && player.PassiveRevision == passives)
             {
                 Volatile.Write(ref outputs.SourcesState,
-                    new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, level,
+                    new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, clusters, level,
                         items, itemChanges, gemContent, Environment.CurrentManagedThreadId, outsideRuns));
                 return sources;
             }
