@@ -312,7 +312,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
 - Map Delirium Mirror monsters take one Touch kind, Vengeful Blast, Grip, Bones, Stalker and Pack/Gang, Spatial
-  Distortion, Banishing Flame, Crushing Terror and Cascading Storm; not checked live
+  Distortion, Banishing Flame, Crushing Terror, Cascading Storm and Vengeful Chase; not checked live
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).

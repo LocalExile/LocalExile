@@ -467,6 +467,13 @@ target (GeometryTrigger 151). `AfflictionSkillDaemonMonsterLightningBolt` casts 
 GeometryTrigger 156, 6 strikes of the first skill (`AfflictionLightningStrike`, 11 cells, EffectDrivenSkill 29) in 800
 ms over 60 cells, read as the line of Vengeful Bones: 133 ms and 10 cells apart, each a 0x1ce on its cell.
 
+Vengeful Chase (Mods row 22743, the light is visual 1309) was in one of six official recordings (map_T9_magic_01), there
+on 10 of 320 Normal and 3 of 74 Magic monsters; the server has it in one encounter of six with those shares. A carrier
+that dies in the fog leaves `AfflictionSummonVolatileOnDeathDaemon` at its cell, which names it as its parent. One frame
+later the daemon uses its one skill (`AfflictionDaemonSummonVolatile`, a 0x1ce) and one chasing `AfflictionVolatile`
+core is there, 3 cells west and 1 south of the daemon (the nearest walkable cell), with the daemon as its parent. The
+daemon goes 29 frames after the use. In the recording every daemon brought exactly one core.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
