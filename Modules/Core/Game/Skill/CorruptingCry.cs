@@ -4,7 +4,7 @@ public static partial class Game
 {
     internal readonly record struct CorruptingCryBlood(ushort Skill, int Stacks, double Dps, double Duration, KillLootSupport Loot);
 
-    static void ReleaseCorruptingCryLocked(Player player, ushort skill, int effect, string effectId,
+    static CorruptingCryBlood? ReleaseCorruptingCryLocked(Player player, ushort skill, int effect, string effectId,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> playerStats,
         (int X, int Y) centre, int radius, double now)
     {
@@ -15,7 +15,7 @@ public static partial class Game
         if (baseDuration <= 0)
         {
             cry.CorruptingCries?.Remove(effectId);
-            return;
+            return null;
         }
         double dps = CorruptedBloodDps(player, playerStats, own,
             Own(Stat.SupportCorruptingCryCorruptedBloodBasePhysicalDamageToDealPerMinute), now);
@@ -24,7 +24,7 @@ public static partial class Game
         if (dps <= 0 || duration <= 0)
         {
             cry.CorruptingCries?.Remove(effectId);
-            return;
+            return null;
         }
 
         var loot = KillLootSupport.Read(own);
@@ -37,10 +37,13 @@ public static partial class Game
         }
 
         int exertedStacks = Own(Stat.SupportCorruptingCryExertedAttackAppliesXStacksOfCorruptedBloodOnFirstHit);
+        var firstHit = new CorruptingCryBlood(skill, exertedStacks, dps, duration, loot);
+        if (exertedStacks > 0 && IsGeneralsCryEffect(effectId)) return firstHit;
         if (exertedStacks > 0 && CorruptingCryExerts(cry, effectId, strike: true, slam: true))
-            (cry.CorruptingCries ??= new(StringComparer.Ordinal))[effectId] = new(skill, exertedStacks, dps, duration, loot);
+            (cry.CorruptingCries ??= new(StringComparer.Ordinal))[effectId] = firstHit;
         else
             cry.CorruptingCries?.Remove(effectId);
+        return null;
     }
 
     static bool CorruptingCryExerts(CryRuntime cry, string effect, bool strike, bool slam) => effect switch

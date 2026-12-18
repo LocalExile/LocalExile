@@ -71,13 +71,10 @@ public static class GatewayProjectileModifiers
         if (get(Stat.VirtualMaximumFrenzyCharges) is > 0 and var maximumFrenzy
             && get(Stat.CurrentFrenzyCharges) >= maximumFrenzy)
             chains += get(Stat.NumOfAdditionalChainsAtMaxFrenzyCharges);
-        // "Supported Skills Chain X% more times" (Greater Chain): a more multiplier on the whole count. PoB keeps the
-        // resulting fraction instead of rounding up, so a single chain no longer gains one from a fractional result.
         int chainMore = get(Stat.SupportChainCountPlusPctFinal);
         bool convertsProjectilesToGroundChains = p.CountConsumer == ProjectileCountConsumer.GroundChains;
-        if (!convertsProjectilesToGroundChains && chains > 0 && chainMore > 0)
-            chains = (int)(chains * (1 + chainMore / 100.0));
         if (chainInputConsumed) chains = 0;
+        int ScaledChains(long count) => Game.FinalChainCount(count, chainMore);
         bool forks = get(Stat.ProjectilesFork) != 0 || get(Stat.VirtualProjectilesFork) != 0
             || (attack ? get(Stat.AttackProjectilesFork) != 0 : get(Stat.ProjectilesFromSpellsFork) != 0)
             || arrowSkill && (get(Stat.ArrowsFork) != 0 || get(Stat.VirtualArrowsFork) != 0);
@@ -92,7 +89,7 @@ public static class GatewayProjectileModifiers
             && get(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0;
         if (vaalLightningArrow)
             zigZags = Math.Clamp(ActorScale.Saturate((long)get(Stat.VaalLightningArrowNumberOfRedirects)
-                + (redirectsReplaceContinuations ? Math.Max(0L, (long)chains) + Math.Max(0L, (long)theoreticalForks) : 0)), 0, 64);
+                + (redirectsReplaceContinuations ? (long)ScaledChains(chains) + Math.Max(0L, (long)theoreticalForks) : 0)), 0, 64);
         bool barbedTips = get(Stat.KeystoneBarbedTips) != 0;
         var modifiers = new ProjectileModifiers
         {
@@ -165,7 +162,16 @@ public static class GatewayProjectileModifiers
             PierceAllOnReturn = target.PierceAllOnReturn || get(Stat.ReturningProjectilesAlwaysPierce) != 0,
             ReturnSpeedMultiplier = target.ReturnSpeedMultiplier * Math.Max(.01, 1 + get(Stat.ReturnedProjectileSpeedPlusPct) / 100d)
         };
-        p = ContinuationControls(ProjectileParameters.Resolve(p with
+        ProjectileProfile ResolveStage(ProjectileProfile stage, ProjectileModifiers inputs)
+        {
+            if (chainInputConsumed || chainMore == 0) return ProjectileParameters.Resolve(stage, inputs);
+            if (stage.CountConsumer == ProjectileCountConsumer.GroundChains)
+                return ProjectileParameters.Resolve(stage, inputs);
+            var resolved = ProjectileParameters.Resolve(stage, inputs);
+            return resolved with { Chain = ScaledChains((long)stage.Chain + inputs.Chain) };
+        }
+
+        p = ContinuationControls(ResolveStage(p with
         {
             ZigZags = Math.Max(p.ZigZags, zigZags),
             AngleByAimDistanceDegrees = get(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct),
@@ -180,10 +186,10 @@ public static class GatewayProjectileModifiers
             modifiers = modifiers with { ExtraProjectiles = 0 };
         if (p.EndEmission is { } endEmission)
             p = p with { EndEmission = endEmission with
-                { Child = ContinuationControls(ProjectileParameters.Resolve(endEmission.Child, modifiers)) } };
+                { Child = ContinuationControls(ResolveStage(endEmission.Child, modifiers)) } };
         if (p.TravelEmission is { } travelEmission)
             p = p with { TravelEmission = travelEmission with
-                { Child = ContinuationControls(ProjectileParameters.Resolve(travelEmission.Child, modifiers)) } };
+                { Child = ContinuationControls(ResolveStage(travelEmission.Child, modifiers)) } };
         int locusCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
             ? get(Stat.NumberOfProjectilesPlusPctFinalFromLocusMineSupport) : 0;
         int skillCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0

@@ -749,13 +749,13 @@ public static partial class Game
         (int X, int Y) playerAt, (int X, int Y) aim, SkillCriticalRoll criticalRoll, ushort sequence,
         uint repeatsLeft, double releaseDelay, double repeatMore, IReadOnlyList<ProjectileVector> hitOrigins,
         Random random, bool fifthAttack, bool cryExerted, int otherWarcryExertions,
-        int? rallyingDamage, bool ancestralExerted, AttackHand? weaponHand = null)
+        int? rallyingDamage, bool ancestralExerted, AttackHand? weaponHand = null, ProjectileUse? prepared = null)
     {
         if (hitOrigins.Count == 0) return 0;
         ProjectileUse baseUse;
         try
         {
-            baseUse = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: weaponHand, sequence: sequence,
+            baseUse = prepared ?? CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: weaponHand, sequence: sequence,
                 repeatsLeft: repeatsLeft, releaseDelay: releaseDelay, cryExerted: cryExerted,
                 otherWarcryExertions: otherWarcryExertions, rallyingDamage: rallyingDamage, ancestralExerted: ancestralExerted);
         }
@@ -776,7 +776,7 @@ public static partial class Game
         {
             int fifthExtra = Math.Max(0, Merged(Stat.MoltenStrikeEvery5thAttackFireXAdditionalProjectiles));
             int fifthMorePct = Merged(Stat.MoltenStrikeEvery5thAttackProjectilesDamagePlusPctFinal);
-            totalCount += fifthExtra;
+            if (Merged(Stat.MaximumNumberOfProjectilesToFireIs1) == 0) totalCount += fifthExtra;
             if (fifthMorePct != 0) damageScale *= Math.Max(0, 1 + fifthMorePct / 100.0);
         }
         if (damageScale != 1)

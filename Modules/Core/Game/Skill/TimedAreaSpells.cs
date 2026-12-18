@@ -136,7 +136,9 @@ public static partial class Game
                 {
                     ArmGalvanicField(gem.Id, source, Current, (centre, radius, victim, multiplier) =>
                         Hit(centre, radius, ProjectileWorldTime(Player), stageMore: multiplier,
-                            targetFilter: (id, _) => id == victim));
+                            targetFilter: (id, _) => id == victim),
+                        (victim, multiplier) => HydrosphereSkillHit(victim, gem.Id, source, spell: true,
+                            critical, area: true, more: more * multiplier * beidatMore));
                     return;
                 }
                 if (TornadoEffect(effect))
@@ -168,7 +170,8 @@ public static partial class Game
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
                         task.GetAwaiter().GetResult();
-                    });
+                    }, companion: null, hitHydrosphere: victim => HydrosphereSkillHit(victim, gem.Id, source, spell: true, criticalRoll: null,
+                        area: true, more: more * beidatMore));
                     return;
                 }
                 if (BladefallEffect(effect))
