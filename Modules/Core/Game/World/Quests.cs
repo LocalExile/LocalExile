@@ -214,7 +214,8 @@ public static partial class Game
         if (TransitionShown(player, id, transition))
         {
             records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)));
-            if (AreaTransitionCreateAwake(transition))
+            // A scripted open exit already carries the wake bit in its create.
+            if (!transition.Wake && AreaTransitionCreateAwake(transition))
                 records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
         else

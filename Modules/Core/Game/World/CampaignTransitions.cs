@@ -301,6 +301,16 @@ public static partial class Game
                     sent = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
                         $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
             }
+            // An exit created asleep can animate its doors on a component update but has no
+            // clickable destination label until it enters the client's wake zone.
+            bool awake = AreaTransitionCreateAwake(updated);
+            if (sent && awake != AreaTransitionCreateAwake(entry.Transition))
+            {
+                byte[] wake = awake ? InstanceProtocol.EnterWakeZone(id) : InstanceProtocol.LeaveWakeZone(id);
+                string log = $"area transition 0x{id:x} {(awake ? "enters" : "leaves")} wake zone ({why})";
+                if (QuestKillCommitOutput is not null) await SendWorldRecord(player, id, wake, log);
+                else sent = await SendWorldRecord(player, id, () => wake, log);
+            }
             delivered = sent;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
