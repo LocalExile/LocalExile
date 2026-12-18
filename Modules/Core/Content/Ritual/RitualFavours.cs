@@ -275,21 +275,16 @@ public static class RitualFavours
 
         // Assign strictly ascending ItemIds (1..N) and smooth retail reveal thresholds across completed altars:
         // tier-1 (~40%) is revealed at 0/N, remaining offers split evenly across altars 1..(N-1) (100% at 3/4 for 4 altars).
-        // Reveal order is shuffled so item size never biases which items start revealed vs hidden.
+        // Rank by original cost independently of the grid packing order.
         int totalAltars = Math.Max(1, state.Altars.Count);
         double revealFrac = Math.Clamp(K("revealed_after_first_altar_fraction", 0.40), 0.15, 0.70);
         int finalRevealAltar = Math.Max(1, totalAltars - 1);
         var offers = new List<Offer>(placed.Count);
         uint nextId = 1;
-        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item));
-        int[] revealRanks = new int[nonDeferredTotal];
-        for (int i = 0; i < nonDeferredTotal; i++) revealRanks[i] = i;
-        for (int i = nonDeferredTotal - 1; i > 0; i--)
-        {
-            int swap = rng.Next(i + 1);
-            (revealRanks[i], revealRanks[swap]) = (revealRanks[swap], revealRanks[i]);
-        }
-        int nonDeferredIndex = 0;
+        var revealRank = new Dictionary<Item, int>(ReferenceEqualityComparer.Instance);
+        foreach (var reward in placed.Where(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item))
+                     .OrderBy(p => p.OrigCost))
+            revealRank.Add(reward.Item, revealRank.Count);
 
         foreach (var p in placed)
         {
@@ -303,7 +298,7 @@ public static class RitualFavours
                 revealAt = 0;
             else
             {
-                double frac = (double)revealRanks[nonDeferredIndex++] / Math.Max(1, nonDeferredTotal);
+                double frac = (double)revealRank[p.Item] / revealRank.Count;
                 revealAt = frac < revealFrac
                     ? 0
                     : Math.Clamp(1 + (int)((frac - revealFrac) / (1.0 - revealFrac) * finalRevealAltar), 1, finalRevealAltar);
