@@ -5946,6 +5946,7 @@ public static partial class Game
             }
             QueueEquipmentKillTriggersLocked(player, m, at);
         }
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (playerKill)
         {
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
@@ -5991,7 +5992,7 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient);
+        ShareKill(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
         if (gravebindRecipient is null)
             await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage

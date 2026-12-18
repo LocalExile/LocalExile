@@ -249,6 +249,7 @@ public static partial class Game
                 foreach (var effect in effects) session.World(player.Id, effect);
         }
         if (personalKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);
         if (shattered)
@@ -279,7 +280,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares, now, gravebindRecipient);
+        ShareKill(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);

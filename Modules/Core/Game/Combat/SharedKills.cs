@@ -39,10 +39,13 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null)
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null,
+        bool? sharedWorldMonster = null)
     {
         var instance = host.Instance;
-        if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
+        // ShatterCorpseLocked removes the monster from MonsterOrigins before ShareKill runs; callers that may shatter
+        // capture this first so a shattered kill still pays the party.
+        if (!(sharedWorldMonster ?? instance.World.MonsterOrigins.ContainsKey(id))) return; // a player's minion or ally
         if (host.Summons.Fighters.Count != 0)
             using (ProjectileMutation(host, advance: false))
                 foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))
