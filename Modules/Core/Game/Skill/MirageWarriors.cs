@@ -1123,7 +1123,16 @@ public static partial class Game
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(weapon.Range + 2, 8);
-                var centre = slash?.Waves.Origin ?? holyPath?.Impact ?? (isArea
+                string? effect = SkillsFor(player).EffectId(gem.Effect);
+                CleaveArc? cleave = effect == "Cleave"
+                    ? new(warriorPos, warriorPos == aim ? (0d, -1d) : GroundSlamWave.Direction(warriorPos, aim),
+                        CleaveRadius(player, gem.Effect, skillStats, warriorPos, now))
+                    : null;
+                ReaveArc? reave = effect == "Reave"
+                    ? ReaveArea(warriorPos, aim, SkillArea.Radius(22,
+                        SkillAreaStats(player, skillStats, gem.Effect).GetValueOrDefault, spell: false), rotation: 0, repeat: 0)
+                    : null;
+                var centre = slash?.Waves.Origin ?? cleave?.Origin ?? reave?.Origin ?? holyPath?.Impact ?? (isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), warriorPos, aim, radius + weapon.Range)
                     : aim);
                 if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
@@ -1146,6 +1155,16 @@ public static partial class Game
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                         .Where(e => slash.Waves.Covers(slash.Phase, e.At, LivingCollision.Size(e.Value))
                             && MeleeArcSight(player, warriorPos, e.At))];
+                }
+                else if (cleave is not null || reave is not null)
+                {
+                    victims = [.. player.Area.MonstersNear(centre, cleave?.Radius ?? reave!.Value.Radius)
+                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                        .Where(e => (cleave is { } arc
+                            ? arc.Covers(e.At, Dist(centre, e.At), LivingCollision.Size(e.Value))
+                            : reave!.Value.Covers(e.At, LivingCollision.Size(e.Value)))
+                            && MeleeArcSight(player, centre, e.At))];
                 }
                 else if (isArea)
                 {

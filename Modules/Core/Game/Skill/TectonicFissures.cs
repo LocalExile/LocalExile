@@ -195,27 +195,27 @@ public static partial class Game
         {
             double previous = elapsed;
             elapsed = Math.Min(elapsed + TickSeconds, duration);
-        foreach (var path in paths)
-        {
-            if (path.Starts > elapsed || path.Ends < previous || path.ScanWidth <= 0) continue;
-            float beginning = path.DistanceAt(previous) - path.SectionLength / 2;
-            float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
-            float halfWidth = path.ScanWidth / 2f;
-            var query = path.Origin + (beginning + end) / 2 * path.Direction;
-            int search = (int)Math.Ceiling((end - beginning) / 2 + halfWidth);
-            foreach (var (id, monster) in player.Area.MonstersNear(((int)query.X, (int)query.Y), search))
+            foreach (var path in paths)
             {
-                if (id == excluded || (onlyTarget is uint target && id != target)
-                    || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
-                    || attempted.Contains(id) || once?.Contains(id) == true) continue;
-                var at = monster.Walk.Position(now);
-                if (!TectonicFissures.Covers(path, previous, elapsed, at, LivingCollision.Size(monster))
-                    || filter?.Invoke(id, at) == false) continue;
-                attempted.Add(id);
-                once?.Add(id);
-                targets.Add((id, monster));
+                if (path.Starts > elapsed || path.Ends < previous || path.ScanWidth <= 0) continue;
+                float beginning = path.DistanceAt(previous) - path.SectionLength / 2;
+                float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
+                float halfWidth = path.ScanWidth / 2f;
+                var query = path.Origin + (beginning + end) / 2 * path.Direction;
+                int search = (int)Math.Ceiling((end - beginning) / 2 + halfWidth);
+                foreach (var (id, monster) in player.Area.MonstersNear(((int)query.X, (int)query.Y), search))
+                {
+                    if (id == excluded || (onlyTarget is uint target && id != target)
+                        || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                        || attempted.Contains(id) || once?.Contains(id) == true) continue;
+                    var at = monster.Walk.Position(now);
+                    if (!TectonicFissures.Covers(path, previous, elapsed, at, LivingCollision.Size(monster))
+                        || filter?.Invoke(id, at) == false) continue;
+                    attempted.Add(id);
+                    once?.Add(id);
+                    targets.Add((id, monster));
+                }
             }
-        }
         }
 
         internal async Task<bool> AppendContacts(List<(uint Id, SpawnedMonster M)> targets)
