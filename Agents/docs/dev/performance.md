@@ -79,6 +79,7 @@ One scenario per process (catalogues load once per process). Results go to stdou
 | `stats` | tight loop of `CharacterPlayerStats` for `Game_PERF_SECONDS` seconds: time and exact allocation per call |
 | `skills` | one player's skill list (`PlayerSkills`) in two stages of `Game_PERF_SECONDS` (default 10): `rebuild` drops the list before each call (a full build), `life` moves the current life by one between calls (a degeneration or regeneration tick); time, allocation and the share of calls that built the list again. Meant for a saved build (`Game_PERF_SAVES` + `Game_PERF_CHARACTER`): 2026-12-05, a level 100 Slayer with 25+ gems: a build 18 ms and 9.9 MB; a life tick built it every time (15.6 ms, 9.9 MB), after the life-state key 1.3 ms and 0.8 MB with 0.02% builds |
 | `fight` | a character the scenario builds itself, with over 20 skills (a six-linked Smite with Unholy Trinity, auras, Vaal and movement gems), in 400 frames of a fight on a fixed clock where a stat changes in most frames: the Stats phase's time and allocation per frame, how often the skill list was built again, the whole skill lists and stat updates sent and their size, then the list's own build. Every count repeats exactly between runs. Needs no saved character |
+| `killburst` | 24 Lockstep frames per pack with five auras, Automation, Choir of the Storm and an empty Standard Delve grant. Lightning Strike pierces 120 survivors or shatters 40 frozen targets and Herald of Ice kills 16 more. Reports timer, system and Stats timings, peak frame time, allocation, source calls during the burst and overall, stat-build CPU and full vs incremental skill lists. |
 | `lockstep` | a real lockstep player under the area-frame driver in two phases: (a) an idle player in a Simple Robe with a level 20 Incinerate channel and (b) the many-skill, frequent-stat-change character of `fight` (gear, Smite/Unholy Trinity, a stat source flipping every 37 frames). Fixed 60-frame request script on the 33 ms grid: `0x18e` move click, a fresh `0x18e` click one frame after a held Move start, and ground skill; `0x18f` interaction use and an in-place default attack on a far target; `0x192` held Move updates at the client's ~72 ms cadence and channel aim; `0x195` releases; a queued Move (`extra=3`) during the attack swing; and `0x1b` ticks every 3 frames. Reports per-class request→`0x1ab`/`0x1ad`/`0x1ae` and tick→`0x1c` p50/p90/p95/p99/max, `0x1c` serverDelay and same-frame fraction, held-Move echo cadence, frame interval (including p99.9), every measured frame's input/step/write/total budget (kept outside the 256-frame ring while recording), per-frame messages/bytes, echo record-to-frame-end, input-queue/handler maxima, allocations/CPU over the active request window (drain recorded separately), and entry/first-frame peaks separately. `Game_PERF_SECONDS` (default 8, rounded to 60-frame periods) sets each phase's frames, `Game_PERF_WARMUP` (default 2) the warm-up, `Game_PERF_LOCKSTEP_PROBE=1` prints the slowest area systems to stderr. Loopback wire, no mods; timings use `Program.Outgoing` from `Written` before encryption/socket write, so they are server-side read-to-record-assembly, excluding client transport and socket write completion. Per-frame messages/bytes include the occasional `0x194` probe now that it rides the frame write |
 | `statflips` | one player's stat builds (`CharacterPlayerStats`) in two stages that flip one input at a time: poison stacks on and off while standing still, then moving on and off while never poisoned. Each stage reports the sources sum's cache misses per build, the miss reasons, and the time and allocation per build on a flip build against a steady one. `Game_PERF_CYCLES=N` sets the flip cycles per stage (default 10); `Game_PERF_CHARACTER` runs it on a saved character's gear (which must carry no conditional stats); `Game_PERF_STATFLIPS_STAGE=poison|moving|both` picks the stages (default both) |
 | `poolflips` | one player's stat builds (`CharacterPlayerStats`) in a Simple Robe for `Game_PERF_SECONDS` (default 10) per stage: `steady`, `pools` (maximum life, mana and energy shield ±1 between calls) and `attributes` (strength, dexterity and intelligence ±1), as a buff applied after the sources cache moves them; time per call and the share of calls that rebuilt the sources sum. 2026-12-07 (#1959): 100 % rebuilt on every flip, 0 % after the key compared only the maximum pools a condition read |
@@ -384,6 +385,28 @@ What changed:
 - **Follow-ups.** Area-entry `0x7d` population/join handlers and `levelgen` (51-474 ms and 386 ms in the live log) are in
   files outside this change; the lockstep scenario records them separately so their cost does not hide steady-state
   request latency. The stats refresh pulses are covered by the section above (fight frame p99 8.7-13.1 ms).
+
+## Post-kill Lockstep latency
+
+`killburst` on 2026-12-18, Release, same host. Before is `70c9b309e0` with the scenario added.
+After shows the range of two runs. Each cell lists survivors / shatters.
+
+| Measure | Before | After |
+|---|---:|---:|
+| Mid-frame `CharacterStatSources` calls | 2,040 / 911 | 3 / 3-7 |
+| Total source calls in 24 frames | 2,743 / 1,616 | 89 / 96-100 |
+| Timers max (ms) | 361.1 / 169.8 | 28.3-29.5 / 24.4-26.9 |
+| Stats max (ms) | 21.5 / 27.4 | 21.6-24.0 / 13.1-13.3 |
+| Frame max (ms) | 371.2 / 183.6 | 41.7-41.9 / 38.4-41.4 |
+| Allocated (million bytes) | 288.6 / 195.0 | 48.5 / 56.1-56.2 |
+| Stat-build CPU estimate | 3.86% / 4.59% | 1.97-2.10% / 2.19-2.40% |
+
+Both packs went from ten full skill builds to six full and four incremental.
+Combat reads share the published frame until Stats runs again, with equipment and socket changes checked on each use.
+When shatters ran on a different thread from the Sources step, Vaal soul refresh made four extra source calls.
+Gem levels recheck their inputs after a thread change because the provider counter is thread-local.
+Automation committed both self-buff cooldowns without sending an instant action for either.
+Peak frames still exceeded the 33 ms budget. The CPU estimate divides stat-build time by elapsed time in the scenario.
 
 ## Where the remaining cost is
 
