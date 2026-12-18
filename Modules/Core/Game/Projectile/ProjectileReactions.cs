@@ -310,8 +310,9 @@ public static partial class Game
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
             SporeguardOnKillLocked(player, position, now);
-            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, killSkill))
-                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, killSkill));
+            var explosionSkill = creditedByGravebind ? null : killSkill;
+            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, explosionSkill))
+                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, explosionSkill));
         }
         else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)

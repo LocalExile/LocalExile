@@ -72,8 +72,10 @@ public static partial class Game
         return state;
     }
 
-    static bool CanUseBanner(Player player, ushort skill) => Banners.TryGetValue(player, out var state)
-        && (state.Active is { } active ? active.Skill == skill : state.Valour >= 1 && CanPaySkillCost(player, skill));
+    static bool CanUseBanner(Player player, ushort skill, bool triggered = false) => Banners.TryGetValue(player, out var state)
+        && (state.Active is { } active ? !triggered && active.Skill == skill
+            : state.Valour >= 1 && (triggered && SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.NoCost) != 0
+                || CanPaySkillCost(player, skill)));
 
     static bool BannerReaches(Player recipient, PlacedBanner banner, double now) =>
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
@@ -125,17 +127,32 @@ public static partial class Game
             .First();
     }
 
-    static int BannerAllyRegeneration(Player owner, GolemState.Golem ally, double now)
+    static void AddAllyBannerAuraStats(Player player, (int X, int Y) at, double now, Dictionary<uint, int> values,
+        List<(ushort Row, uint Source, ushort SkillId)>? icons = null, GolemState.Golem? minion = null)
     {
-        if (owner.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed)
-            || ally.Monster is not { } monster) return 0;
-        var at = monster.Walk.Position(now);
-        return placed.Values.Where(b => now < b.Until && !b.Owner.Pools.BuffAurasDoNotReachAllies
-                && (b.LinksOnly ? ReferenceEquals(owner, b.Owner) && ActiveMinionLink(owner, ally, now) is not null
-                    : Dist(at, b.At) <= b.Radius))
-            .GroupBy(b => b.Row)
-            .Sum(group => StrongestBanner(group.Select(b => (b, b.Until))).Banner.Stats
-                .GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct));
+        if (player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed) || placed.Count == 0)
+            return;
+        foreach (var group in placed.Values
+            .Where(b => now < b.Until && !b.Owner.Pools.BuffAurasDoNotReachAllies
+                && (b.LinksOnly ? minion?.Monster is not null && ReferenceEquals(player, b.Owner)
+                    && ActiveMinionLink(player, minion, now) is not null : Dist(at, b.At) <= b.Radius)
+                && !(SkillsFor(b.Owner).IsAura(b.Gem.Effect)
+                    && CharacterPlayerStats(b.Owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0))
+            .GroupBy(b => b.Row))
+        {
+            var (strongest, _) = StrongestBanner(group.Select(b => (b, b.Until)));
+            foreach (var (id, value) in strongest.Stats)
+                values[id] = ActorScale.Add(id, values.GetValueOrDefault(id), value);
+            icons?.Add((strongest.Row, strongest.Object, 0));
+        }
+    }
+
+    static void MarkBannerAllyAurasChanged(Player owner)
+    {
+        owner.Minions.StatRevision++;
+        if (owner.Instance is { } instance)
+            foreach (var ally in instance.PlayersExcept(owner.Id))
+                ally.Minions.StatRevision++;
     }
 
     static void BannerRecipientChanged(Player recipient, PlacedBanner banner)
@@ -264,6 +281,7 @@ public static partial class Game
             BannerRecipientChanged(recipient, banner);
         }
         banner.Recipients.Clear();
+        MarkBannerAllyAurasChanged(player);
         player.UntrackProjectileObject(banner.Object);
         if (player.LeavingArea || player.Closed) return;
         if (retiring) player.RetiredCombatObjects.Add(banner.Object);
@@ -359,13 +377,15 @@ public static partial class Game
         if (candidates.Count > 0) candidates[AreaRng(player).Next(candidates.Count)]();
     }
 
-    static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current)
+    static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current,
+        bool triggered = false)
     {
         uint mana = 0, life = 0;
         bool activated = false;
         using (ProjectileMutation(player, advance: false))
         {
-            if (!current() || player.Paused || player.Instance is null || InTown(player) || !CanUseBanner(player, skill)
+            if (!current() || player.Paused || player.Instance is null || InTown(player)
+                || !CanUseBanner(player, skill, triggered)
                 || !Banners.TryGetValue(player, out var state)) return (false, false);
             if (state.Active is { } previous)
                 EndBannerLocked(player, state, previous);
@@ -383,15 +403,16 @@ public static partial class Game
                 double now = AreaTime(player), valour = Math.Floor(state.Valour);
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                     id => stats.GetValueOrDefault(id), Own, DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Banner);
-                if (duration <= 0 || !PayMana(player, skill, out mana, out life)) return (false, false);
+                if (duration <= 0 || !PayMana(player, skill, out mana, out life, 100, triggered: triggered)) return (false, false);
                 activated = true;
                 var areaStats = new Dictionary<uint, int>(gem.Stats);
                 areaStats[SkillArea.BaseIncreased] = ActorScale.Add(SkillArea.BaseIncreased,
                     areaStats.GetValueOrDefault(SkillArea.BaseIncreased), Combined(Stat.BannerAreaOfEffectPlusPct));
                 double areaFactor = Math.Max(0, 1 + valour * Own(Stat.BannerAreaOfEffectPlusPctFinalPerResource) / 100);
                 int radius = Math.Max(1, (int)Math.Round(SkillRadius(player, areaStats, spell: true, gem.Effect) * Math.Sqrt(areaFactor)));
-                uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct : row == DreadBannerAuraRow
-                    ? Stat.DreadBannerAuraEffectPlusPct : 0;
+                uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct
+                    : row == DreadBannerAuraRow ? Stat.DreadBannerAuraEffectPlusPct
+                    : row == DefianceBannerAuraRow ? Stat.DefianceBannerAuraEffectPlusPct : 0;
                 double auraEffectPct = (double)Combined(Stat.NonCurseAuraEffectPlusPct)
                     + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
                     + (Combined(Stat.NumberOfActiveLinks) > 0 ? Combined(Stat.NonCurseAuraEffectPlusPctWhileLinked) : 0)
@@ -453,6 +474,7 @@ public static partial class Game
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);
                 StepBannerAuraLocked(player, banner, now);
+                MarkBannerAllyAurasChanged(player);
                 AddBannerEnemyZone(player, banner, Combined);
                 ApplyBannerPlacementRecovery(player, Combined, valour, now);
             }

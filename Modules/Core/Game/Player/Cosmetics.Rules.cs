@@ -235,7 +235,7 @@ public static partial class Game
     public static List<(byte Row, byte Socket, uint Gem, byte SlotType)> SkillCosmeticPlaces(Player player) =>
         PlayerInventories.For(CharacterName(player), ItemsFor(player)).SocketedGemPlaces()
             .Where(g => ItemsFor(player).GemEffects(g.Gem).Any()).DistinctBy(g => g.Gem.TypeHash)
-            .SelectMany(g => (ItemsFor(player).ByHash(g.Gem.TypeHash) is { } t && ItemsFor(player).Gem(t) is { MtxSlotTypes.Count: > 0 } gem ? gem.MtxSlotTypes : [0])
+            .SelectMany(g => CosmeticEffects.SkillSlotTypes(ItemsFor(player).ByHash(g.Gem.TypeHash) is { } t ? ItemsFor(player).Gem(t) : null)
                 .Select(slotType => (g.Row, (byte)g.Socket, Gem: g.Gem.TypeHash, SlotType: (byte)slotType)))
             .Take(byte.MaxValue).ToList();
 
@@ -256,7 +256,7 @@ public static partial class Game
                 var record = GameEvents.OwnedCosmetics.Any
                     ? (owned ??= new(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned))).Resolve(w)
                     : Mtx.Resolve(w);
-                if (record is not null)
+                if (record is not null && ItemsFor(player).ByHash(place.Gem) is { } gem && MtxEffects.FitsSkill(record.MtxTypeHash, gem, place.SlotType))
                     slot = slot with { RecordId = record.Id, MtxTypeHash = record.MtxTypeHash };
             }
             slots.Add(slot);

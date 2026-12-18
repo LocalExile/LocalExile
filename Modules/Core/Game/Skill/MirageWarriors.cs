@@ -42,6 +42,7 @@ public static partial class Game
         public ushort LinkedSkillId;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) LinkedEffect;
         public SupportedGem LinkedGem = null!;
+        public int ArtVariation;
         public double DamageFactor;
         public double SpawnedAt;
         public double ExpiresAt;
@@ -233,18 +234,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} General's Cry: no usable corpses within {radius} cells");
                 return 0;
             }
-            if (PlayerStat(Stat.WarcriesHaveInfinitePower) != 0)
-                power = InfiniteWarcryPower;
-            else
-            {
-                int enemyPower = player.Area.Monsters.Values
-                    .Where(m => m.Hostile && !m.Dead && m.Life > 0 && Dist(m.Walk.Position(now), at) <= radius)
-                    .Sum(m => WarcryPower(m.Rarity));
-                int corpsePower = nearbyCorpses.Sum(e => e.Monster.CreatedAsCorpse ? 1 : WarcryPower(e.Monster.Rarity));
-                uint minPowerKey = Stat.Of("warcry_minimum_power");
-                int minPower = Math.Max(PlayerStat(minPowerKey), Own(minPowerKey));
-                power = Math.Max(enemyPower + corpsePower, minPower);
-            }
+            power = WarcryPowerAt(player, at, radius, now, "GeneralsCry", playerStats, nearbyAllies: 0, own: cryGem.Stats);
             // At least 1 Mirage Warrior when a corpse is available; +perFive per 5 Power, capped by maxWarriors and corpses.
             int wanted = Math.Clamp(Math.Max(1, power / 5 * perFive), 1, maxWarriors);
             spawnPoints = nearbyCorpses.Take(wanted).Select(e => e.At).ToList();
@@ -275,7 +265,7 @@ public static partial class Game
             var spawnAt = spawnPoints[i];
             if (!player.Layout.WalkableFor(spawnAt.X, spawnAt.Y, 0)) spawnAt = at;
             var (linkedId, linkedGem, linkedEffect) = linked[i % linked.Count];
-            var actorSkill = BuildMirageWarriorSkill(player, linkedId, linkedGem);
+            var actorSkill = BuildMirageWarriorSkill(player, linkedId, linkedGem, out int artVariation);
             MirageWarrior? warrior = null;
             uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
                 spawnAt.X, spawnAt.Y, friendly: true, log: false, scripted: true, nonBlocking: true,
@@ -296,6 +286,7 @@ public static partial class Game
                         LinkedSkillId = linkedId,
                         LinkedEffect = linkedEffect,
                         LinkedGem = linkedGem,
+                        ArtVariation = artVariation,
                         DamageFactor = damageFactor,
                         SpawnedAt = now,
                         ExpiresAt = now + duration,
@@ -319,11 +310,18 @@ public static partial class Game
         return spawned;
     }
 
-    static GrantedSkill? BuildMirageWarriorSkill(Player player, ushort linkedId, SupportedGem linkedGem)
+    static GrantedSkill? BuildMirageWarriorSkill(Player player, ushort linkedId, SupportedGem linkedGem, out int projectileArt)
     {
         var merged = SupportedStats(player, linkedId);
-        return SkillsFor(player).FindByRow(linkedId, linkedGem.Effect, linkedGem.Level,
-            [.. merged.Select(kv => (kv.Key, kv.Value))]);
+        var catalog = SkillsFor(player);
+        uint artKey = Stat.SkillArtVariation;
+        int rawArt = merged.GetValueOrDefault(artKey);
+        projectileArt = SentSkillStat(player, linkedId, artKey, linkedGem.Effect)
+            ?? SkillArtBase.Variation(catalog, linkedGem.Effect, WornSkillArt(player, linkedGem.SourceGem?.TypeHash ?? 0), rawArt);
+        int actorArt = SkillArtBase.ProxyVariation(catalog, linkedGem.Effect, projectileArt, rawArt);
+        var stats = merged.Select(kv => (kv.Key, kv.Value));
+        if (actorArt != rawArt) stats = stats.Where(kv => kv.Key != artKey).Append((artKey, actorArt));
+        return catalog.FindByRow(linkedId, linkedGem.Effect, linkedGem.Level, [.. stats]);
     }
 
     static MirageWarriorState MirageWarriorStateOfLocked(Player player)
@@ -453,7 +451,7 @@ public static partial class Game
                 await SendWorldRemoval(player, oldId, $"0x02bd {label} 0x{oldId:x} replaced");
 
             var spawnAt = player.Layout.WalkableFor(req.At.X, req.At.Y, 0) ? req.At : player.Walk.Position(now);
-            var actorSkill = BuildMirageWarriorSkill(player, req.AttackSkillId, req.AttackGem);
+            var actorSkill = BuildMirageWarriorSkill(player, req.AttackSkillId, req.AttackGem, out int artVariation);
             var linkedEffect = effects.TryGetValue(req.AttackSkillId, out var eff)
                 ? eff : (req.AttackSkillId, req.AttackGem.Effect, SkillsFor(player).EffectId(req.AttackGem.Effect) ?? "Attack",
                     req.AttackGem.Level, req.AttackGem.Quality, req.AttackGem.SourceGem?.TypeHash ?? 0u);
@@ -477,6 +475,7 @@ public static partial class Game
                         LinkedSkillId = req.AttackSkillId,
                         LinkedEffect = linkedEffect,
                         LinkedGem = req.AttackGem,
+                        ArtVariation = artVariation,
                         DamageFactor = damageFactor,
                         SpawnedAt = spawnNow,
                         ExpiresAt = spawnNow + duration,
@@ -1443,8 +1442,7 @@ public static partial class Game
                         : (SplitWeaponResistance?)null;
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, mainPen),
-                        targetRoll.InvertsResistance(AreaRng(player),
-                            skillStats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
+                        targetRoll.InvertsResistance(AreaRng(player)),
                     AreaRng(player), weaponResistance: weaponResistance,
                         additionalElementalTakenPct: WitheredElementalHitTaken(m, w.Id, now, playerStats));
                     if (critical && !splitDualStrike) damage = DamageModel.CriticalDamage(damage, multiplier);
@@ -1575,8 +1573,8 @@ public static partial class Game
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
                 && (!moltenStrike || moltenContacts.Count > 0) && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: warriorPos,
-                    capturedSkill: wildStrikeFollowup);
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, from: warriorPos,
+                    capturedSkill: wildStrikeFollowup, capturedArtVariation: w.ArtVariation);
                 var shot = (ProjectileOffense)use.Payload!;
                 ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
                     ? session.ActorKey(meleeExcludedId, exM) : null;

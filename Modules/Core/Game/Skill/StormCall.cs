@@ -31,12 +31,9 @@ public static partial class Game
         Stat.SupportRemoteMine2DamagePlusPctFinal,
     ];
 
-    static (string? Loop, string? Impact, int Variation) StormCallArt(Player player, uint gem)
-    {
-        int variation = SkillArtVariation(player, gem);
-        var (loop, impact) = StormCallArt(variation);
-        return (loop, impact, variation);
-    }
+    static int StormCallVariation(Player player, ushort skillId, int effect, uint gem, IReadOnlyDictionary<uint, int> stats) =>
+        SentSkillStat(player, skillId, Stat.SkillArtVariation, effect)
+        ?? SkillArtBase.Variation(SkillsFor(player), effect, WornSkillArt(player, gem), stats.GetValueOrDefault(Stat.SkillArtVariation));
 
     // The skin's marker and impact art (MiscAnimatedArtVariations), the base skin's where the skin has none.
     static (string? Loop, string? Impact) StormCallArt(int variation) =>
@@ -78,7 +75,7 @@ public static partial class Game
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
-        double DotMore, double BeidatMore, MasterDistillerCast? Distiller = null, bool AllowDead = false,
+        double DotMore, double BeidatMore, string? Impact, MasterDistillerCast? Distiller = null, bool AllowDead = false,
         SpawnedMonster? BrandedTarget = null, bool ExtraUnnerveOnHit = false);
     internal sealed record PlacedStormCallUse(PlacedAreaHit Placement, Func<bool> Current, string? Loop, string? Impact);
 
@@ -89,13 +86,14 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return;
+        int variation = StormCallVariation(player, skillId, gem.Effect, gem.Gem, SupportedSkill(player, skillId).Stats);
         bool TokenCurrent() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         double delay;
         delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,
-            suspendExtraAreas: suspendExtraAreas);
+            suspendExtraAreas: suspendExtraAreas, capturedArt: variation);
     }
 
     static async Task TriggerStormCall(Player player, ushort skillId,
@@ -105,19 +103,21 @@ public static partial class Game
     {
         if (!current()) return;
         var from = origin ?? player.Walk.Position(AreaTime(player));
-        var areas = SpellCascadeAreas(player, gem.Effect, SupportedSkill(player, skillId).Stats, from, aim);
-        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead, brandedTarget: brandedTarget,
-            extraUnnerveOnHit: extraUnnerveOnHit);
+        var stats = SupportedSkill(player, skillId).Stats;
+        var areas = SpellCascadeAreas(player, gem.Effect, stats, from, aim);
+        int variation = StormCallVariation(player, skillId, gem.Effect, gem.Gem, stats);
+        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead,
+            brandedTarget: brandedTarget, extraUnnerveOnHit: extraUnnerveOnHit, capturedArt: variation);
         foreach (var area in areas)
-            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead, brandedTarget: brandedTarget,
-                extraUnnerveOnHit: extraUnnerveOnHit);
+            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead,
+                brandedTarget: brandedTarget, extraUnnerveOnHit: extraUnnerveOnHit, capturedArt: variation);
     }
 
     static async Task PlaceStormCallMarker(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at, int repeat,
         SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current,
-        bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SpawnedMonster? brandedTarget = null,
-        bool extraUnnerveOnHit = false)
+        bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
+        SpawnedMonster? brandedTarget = null, bool extraUnnerveOnHit = false, int? capturedArt = null)
     {
         if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current()) return;
         var spell = SupportedSkill(player, skillId);
@@ -127,7 +127,8 @@ public static partial class Game
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         int radius = SkillRadius(player, own, spell: true, gem.Effect);
-        var (loop, impact, variation) = StormCallArt(player, gem.Gem);
+        int variation = capturedArt ?? StormCallVariation(player, skillId, gem.Effect, gem.Gem, own);
+        var (loop, impact) = StormCallArt(variation);
         if (!current() || !sacrifice.Current) return;
         double now = AreaTime(player);
         var intensity = CastingIntensity(player, skillId);
@@ -137,7 +138,7 @@ public static partial class Game
         if (sacrifice.Triggered)
             dotMore *= TriggerbotsDamageFactor(playerStats.GetValueOrDefault);
         var use = new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, dotMore,
-            CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead, brandedTarget, extraUnnerveOnHit);
+            CastingBeidatSpell(player, skillId)?.More ?? 1, impact, distiller, allowDead, brandedTarget, extraUnnerveOnHit);
         var marker = new StormCallMarkers.Marker(player.TakeObjectId(), skillId, at, now + duration, repeat,
             player.ProjectileEpoch, addedChaos, use);
         var markers = player.StormCall;
@@ -148,7 +149,7 @@ public static partial class Game
             using var mutation = ProjectileMutation(player, advance: false);
             if (current() && sacrifice.Current)
                 ProjectilesFor(player).SuspendStormCall(gem, spell, player.Walk.Position(now), at, suspendExtraAreas,
-                    addedChaos, duration, radius, loop, impact, use.DamageMore, use.DotMore, use.BeidatMore);
+                    addedChaos, duration, radius, loop, impact, use.DamageMore, use.DotMore, use.BeidatMore, variation);
         }
         intensity?.Complete();
         Console.WriteLine($"[gateway] {player.Connection.Remote} storm call marker 0x{marker.Object:x} at ({at.X}, {at.Y}), repeat {repeat}, "
@@ -239,8 +240,7 @@ public static partial class Game
         int radius = SkillRadius(player, repeatArea == 0 ? stats : new Dictionary<uint, int>(stats)
             { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)stats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) },
             spell: true, gem.Effect);
-        var (_, impact, _) = StormCallArt(player, gem.Gem);
-        if (impact is not null)
+        if (use.Impact is { } impact)
         {
             uint effect;
             effect = player.TakeObjectId();
@@ -287,7 +287,7 @@ public static partial class Game
                 caster.GetValueOrDefault, own.GetValueOrDefault);
             if (duration <= 0) return;
             long due = Runtime.Now + ProjectileRuntime.Time(duration);
-            var (loop, impact, _) = StormCallArt(Player, gem.Gem);
+            var (loop, impact) = StormCallArt(StormCallVariation(Player, totem.SkillId, gem.Effect, gem.Gem, own));
             var use = new TotemStormCallUse(CaptureSkillCriticalRoll(Player, gem.Id), sequence, loop, impact);
             if (!totemStormCalls.TryGetValue(totem, out var markers))
                 totemStormCalls.Add(totem, markers = new());
@@ -365,7 +365,7 @@ public static partial class Game
         internal void SuspendStormCall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
             (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas,
             int addedChaos, double duration, int radius, string? loop, string? impact,
-            double damageMore, double dotMore, double beidatMore)
+            double damageMore, double dotMore, double beidatMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos) is not { } snapshot)
@@ -400,7 +400,7 @@ public static partial class Game
                         PlaceStormCallBlood(at, radius, spell.Stats, saved.HitInputs.Caster,
                             damageMore * dotMore * suspension.More);
                 }
-            });
+            }, art: suspendedArt);
         }
 
         internal void SchedulePlacedStormCall(
@@ -414,7 +414,7 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                 key => caster.GetValueOrDefault(key), Own);
             long due = Runtime.Now + ProjectileRuntime.Time(duration);
-            var (loop, impact, _) = StormCallArt(Player, gem.Gem);
+            var (loop, impact) = StormCallArt(StormCallVariation(Player, gem.Id, gem.Effect, gem.Gem, stats));
             var use = new PlacedStormCallUse(placement, current, loop, impact);
             var origin = placement.Device.At;
             var markers = Player.StormCall;

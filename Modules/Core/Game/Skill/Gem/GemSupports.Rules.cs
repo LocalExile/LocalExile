@@ -723,7 +723,7 @@ public static partial class Game
     }
 
     internal static PlayerSkillSource? SupportCompanionSourceLocked(Player player, SupportedGem parent,
-        GemSupports.Applied support, string effectId, string? hungryLoopSupport = null)
+        GemSupports.Applied support, string effectId, string hungryLoopSupport)
     {
         uint host = parent.WornGrant?.Host ?? parent.Host;
         int socket = support.Gem.Socket;
@@ -740,8 +740,7 @@ public static partial class Game
             && skills.EffectId(source.Effect) == effectId
             && (source.Identity.Socket == socket
                 || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
-                || hungryLoopSupport is not null && source.WornGrant?.ModId == hungryLoopSupport
-                    && source.Level == support.Gem.Level));
+                || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
     }
 
     static bool HasModStat(Player player, Item item, uint stat)

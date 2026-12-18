@@ -1034,7 +1034,7 @@ public static partial class Game
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHitWithTaken(m, rolled, critical,
                 attack: !state.Spell, at, resonanceMods, PenetrationAgainst(player, id, at, resonancePen),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
-                    || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
+                    || damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player),
                 trapOrMine: false,
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental, spell: null,
@@ -1459,7 +1459,7 @@ public static partial class Game
                         if (state.WarcryTriggers is not null) ExertedMeleeHitLocked(player, state.WarcryTriggers, m.Walk.Position(at), at);
                     }
                     if (state.ShockwaveSupport)
-                        TriggerShockwaveLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at);
+                        TriggerShockwaveLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at, id);
                     if (pyreTarget)
                         TriggerPyreLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at);
                     if (snap.GoreShockwave is { } gore)
