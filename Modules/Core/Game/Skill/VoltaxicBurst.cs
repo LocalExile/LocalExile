@@ -106,15 +106,14 @@ public static partial class Game
     }
 
     public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
-        long nowQuanta, bool syncClient, out int stacksAtExplosion) =>
-        TryConsumeVoltaxicBurstCast(player, actorId, skillId, effect, castId, nowQuanta, syncClient, out stacksAtExplosion,
+        long nowQuanta, bool syncClient, out int remainingStacks) =>
+        TryConsumeVoltaxicBurstCast(player, actorId, skillId, effect, castId, nowQuanta, syncClient, out remainingStacks,
             nativeSkill: false);
 
     public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
-        long nowQuanta, bool syncClient, out int stacksAtExplosion, bool nativeSkill)
+        long nowQuanta, bool syncClient, out int remainingStacks, bool nativeSkill)
     {
-        stacksAtExplosion = 0;
-        int remainingStacks;
+        remainingStacks = 0;
         if (!VoltaxicBursts.TryGetValue(player, out var state)) return false;
         long lastExpiry;
         lock (state.Gate)
@@ -123,7 +122,6 @@ public static partial class Game
             if (!state.Actors.TryGetValue(actorId, out var actor) || !actor.CastIds.Remove(castId))
                 return false;
             remainingStacks = actor.CastIds.Count;
-            stacksAtExplosion = remainingStacks + 1;
             lastExpiry = actor.LastExpiry;
             if (remainingStacks == 0) state.Actors.Remove(actorId);
         }
@@ -248,7 +246,7 @@ public static partial class Game
             Runtime.Schedule(due, () =>
             {
                 if (!TryConsumeVoltaxicBurstCast(Player, Player.Id, gem.Id, gem.Effect, castId, Runtime.Now,
-                        syncClient: true, out int stacksAtExplosion))
+                        syncClient: true, out int remainingStacks))
                     return;
                 if (!Active || !current()) return;
                 var liveCaster = CharacterPlayerStats(Player);
@@ -263,9 +261,10 @@ public static partial class Game
                     areaStats = new Dictionary<uint, int>(areaStats)
                     { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, areaStats, liveCaster);
+                int stacksAtExplosion = remainingStacks + 1;
                 double stackMore = VoltaxicBurstStackMore(stacksAtExplosion, liveSource.Stats);
                 if (triggeredOrigin is { } origin && !VoltaxicBurstTargetsCursor(liveCaster)) centre = origin;
-                if (stacksAtExplosion > 0 && liveSource.Quality > 0)
+                if (liveSource.Quality > 0)
                     stackMore = VoltaxicBurstStackMore(Player, stacksAtExplosion, liveSource.Effect, liveSource.Quality, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
@@ -297,9 +296,9 @@ public static partial class Game
             Runtime.Schedule(due, () =>
             {
                 if (!TryConsumeVoltaxicBurstCast(Player, id, attack.SkillId, MercenaryVoltaxicBurstEffect, cast,
-                        Runtime.Now, syncClient: true, out int stacksAtExplosion, nativeSkill: true) || !Current()) return;
+                        Runtime.Now, syncClient: true, out int remainingStacks, nativeSkill: true) || !Current()) return;
                 var centre = source.Walk.Position(ProjectileWorldTime(Player));
-                var explosion = attack with { Damage = attack.Damage.Scale(VoltaxicBurstStackMore(stacksAtExplosion, own)) };
+                var explosion = attack with { Damage = attack.Damage.Scale(VoltaxicBurstStackMore(remainingStacks + 1, own)) };
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 var peers = AreaPlayers(Player).ToArray();
                 Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
@@ -321,7 +320,7 @@ public static partial class Game
             Runtime.Schedule(due, () =>
             {
                 if (!TryConsumeVoltaxicBurstCast(Player, totem.Id, gem.Id, gem.Effect, castId, Runtime.Now,
-                        syncClient: true, out int stacksAtExplosion))
+                        syncClient: true, out int remainingStacks))
                     return;
                 // A finished cast still bursts from the totem's last position after the body dies.
                 if (!Active || !ReferenceEquals(lifetime, CombatLifetime)
@@ -330,7 +329,7 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, spell.Stats, caster);
-                double stackMore = VoltaxicBurstStackMore(Player, stacksAtExplosion, spell.Effect, spell.Quality, spell.Stats);
+                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks + 1, spell.Effect, spell.Quality, spell.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
                 double corpseMore = Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
@@ -354,14 +353,14 @@ public static partial class Game
             Runtime.Schedule(due, () =>
             {
                 if (!TryConsumeVoltaxicBurstCast(Player, placed.Id, placed.Skill, placed.Effect, castId, Runtime.Now,
-                        syncClient: false, out int stacksAtExplosion))
+                        syncClient: false, out int remainingStacks))
                     return;
                 if (!Active || !current()) return;
                 var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : placed.At;
                 int radius = VoltaxicBurstRadius(Player, placed.Effect, placed.Own, caster);
                 var gem = SupportedSkill(Player, placed.Skill);
-                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, stacksAtExplosion,
+                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, remainingStacks + 1,
                     placed.Effect, gem.Quality, placed.Own);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);

@@ -9081,13 +9081,13 @@ public sealed partial class MercenaryModule
         session.Runtime.Schedule(due, () =>
         {
             if (!TryConsumeVoltaxicBurstCast(player, comp.EntityId, attack.SkillId, effect, cast, session.Runtime.Now,
-                syncClient: true, out int stacks) || !Current()) return;
+                syncClient: true, out int remainingStacks) || !Current()) return;
             double when = ProjectileWorldTime(player);
             var centre = actor.Walk.Position(when);
             int radius = VoltaxicBurstRadius(player, effect, own, actor.Effects.Stats, playerCaster: false);
             session.RainArt(ProjectileSession.Vector(centre), VoltaxicBurstAo, VoltaxicBurstArtSeconds, radius);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, centre, radius, when, pending.UseOffHand,
-                damageScale: VoltaxicBurstStackMore(stacks, own), sequence: pending.Sequence, lineOfSight: true,
+                damageScale: VoltaxicBurstStackMore(remainingStacks + 1, own), sequence: pending.Sequence, lineOfSight: true,
                 onHit: id => MarkVoltaxicBurstHit(player, id, pending.ScaledAttack.SkillId, effect, own, [], when, radius, playerOwned: false, companionBlast: CorpseBlast));
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
