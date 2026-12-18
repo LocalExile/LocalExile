@@ -483,6 +483,13 @@ skill, within 5 cells of the daemon (base radius 10, `firestorm_base_area_of_eff
 The skill carries `firestorm_use_server_effects`: the server sets off each fall. The daemon goes 12 frames after the
 last fall.
 
+Vengeful Soul (Mods row 22732) is in none of the official recordings either; the server has it in one encounter of
+five, there with the share of Banishing Flame, and gives it the cold light (visual 1308), since half of its mortar's
+damage is cold. A carrier that dies in the fog leaves `AfflictionSoulMortarDaemon` at its cell, which 6 frames later
+lobs one `AfflictionSoulMortar` (ActiveSkills `monster_mortar`, spread 8, 40% less area) at the nearest player
+through the monsters' own mortar path, which owns the cast, the flight and the landing. The daemon goes 3 seconds
+after the end of the cast; with no player in the area it lobs nothing.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
