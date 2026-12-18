@@ -861,16 +861,19 @@ public static partial class Game
                 contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(distance, state.Radius,
                     state.SkillStat(global::Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
             }
+            var proximityOrigin = state.MirageProxy && overlay.RetainedAttack?.ProxyActor is { } proxy
+                ? player.Area.Monsters.GetValueOrDefault(proxy.Id)?.Walk.Position(hitAt) ?? proxy.At
+                : ((int X, int Y)?)null;
             if (splitDualStrike)
             {
                 double scale = profileMore * overlay.HitMore * overlay.SpellMore * state.ChargeAttackMore
                     * (overlay.RetainedAttack?.HitMore ?? 1);
-                mainContact = WithMeleeProximityLocked(player, playerStats, skillStats, m, mainContact.Scale(scale), hitAt);
-                offContact = WithMeleeProximityLocked(player, playerStats, skillStats, m, offContact.Scale(scale), hitAt);
+                mainContact = WithMeleeProximityLocked(player, playerStats, skillStats, m, mainContact.Scale(scale), hitAt, proximityOrigin);
+                offContact = WithMeleeProximityLocked(player, playerStats, skillStats, m, offContact.Scale(scale), hitAt, proximityOrigin);
                 contactHit = mainContact.Add(offContact);
             }
             else if (snap.IsMeleeSkill)
-                contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
+                contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt, proximityOrigin);
 
             var effectiveAccuracy = state.Spell || sunderShockwave || splitDualStrike ? default
                 : AccuracyAgainst(player, id, at,

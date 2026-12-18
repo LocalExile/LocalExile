@@ -1321,7 +1321,8 @@ public static partial class Game
                     var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
                         && ReferenceEquals(offHitInputs, offInputs)
                         ? hitPacket : WeaponHit(hitInputs, offHitInputs, addedPhysical);
-                    if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
+                    double proximityMore = meleeStrike ? MeleeProximityMore(playerStats, skillStats, Dist(warriorPos, targetAt)) : 1;
+                    if (damageMore * proximityMore != 1) contactHit = contactHit.Scale(damageMore * proximityMore);
                     if (holyPath is not null)
                         contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(Dist(warriorPos, targetAt), radius,
                             SkillStat(Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
@@ -1392,7 +1393,7 @@ public static partial class Game
                     DamagePacket beforeCritical;
                     if (splitDualStrike)
                     {
-                        double scale = factor * damageMore * dualMore;
+                        double scale = factor * damageMore * dualMore * proximityMore;
                         var mainPacket = mainHit
                             ? SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(scale * mainMore)
                             : DamagePacket.Empty;
