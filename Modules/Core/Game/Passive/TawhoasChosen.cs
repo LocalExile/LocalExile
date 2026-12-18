@@ -598,9 +598,11 @@ public static partial class Game
                     area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
+                int contactCount = victims.Count;
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
+                    bool direct = i < contactCount && !splashMore.ContainsKey(id);
                     if (m.Dead || m.Life == 0 || !MonsterFlight.IsMeleeReachable(m)) continue;
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
@@ -665,7 +667,7 @@ public static partial class Game
                     SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
-                        if (i == 0 && effect == "InfernalBlow")
+                        if (direct && effect == "InfernalBlow")
                         {
                             var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
                                 factor, factor, "charge explosion") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
@@ -693,8 +695,8 @@ public static partial class Game
                                 attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
                     }
-                    if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
-                    directContact |= !m.Invulnerable && !splashMore.ContainsKey(id);
+                    if (direct && meleeExcludedId == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    directContact |= direct && !m.Invulnerable;
                     if (!splashMore.ContainsKey(id) && !m.Invulnerable && IsFrostBladesOfKatabasis(gem.Effect))
                         PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, skillStats, playerStats, targetAt);
                     if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
@@ -702,7 +704,7 @@ public static partial class Game
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
-                    if (i != 0 || !elementalHit || m.Invulnerable) continue;
+                    if (!direct || !elementalHit || m.Invulnerable) continue;
                     int burstRadius = elementalRadiusBonus
                         ? ElementalHitRadius(elementalRadius, element, priorAilments) : elementalRadius;
                     int reach = Math.Max(burstRadius, splash?.Radius ?? 0);
