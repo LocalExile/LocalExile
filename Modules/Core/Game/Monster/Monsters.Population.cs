@@ -459,6 +459,8 @@ public static partial class Game
             MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
                 (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
+            MapStatMonsters.AddTricksters(spawns, mapMods, player.Seed,
+                (x, y) => layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
             MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed,
                 (x, y, clearance) => layout.WalkableFor(x, y, clearance) && !layout.InFeatureArea(x, y));
         }

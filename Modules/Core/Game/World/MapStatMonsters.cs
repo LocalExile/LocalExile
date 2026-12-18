@@ -25,6 +25,8 @@ public static class MapStatMonsters
     static IReadOnlyList<Inhabitants> extraPacks = [];
     static IReadOnlyList<PackCatalog.Pack> t17Packs = [];
     static IReadOnlyList<int> atlasBosses = [];
+    internal const string TricksterSource = "MapStatMonster/Trickster";
+    internal const string TricksterMod = "MonsterModFleeing";
     internal const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
     static readonly int[] StandaloneSynthesisGuardians = [7583, 7587, 7591, 7595];
     /// <summary>MonsterPacks 3146 <c>UberMapModLabyrinthTotems</c> (boss-only, no entries) names six pop-up totems; one totem per pack.</summary>
@@ -180,6 +182,32 @@ public static class MapStatMonsters
         var arrivals = AreaPopulation.AtPacks(requests, walkable, rows.Contains, rng.Next(),
             occupied: spawns.Select(s => (s.X, s.Y)));
         spawns.AddRange(arrivals.Select(s => s with { PackId = groups[s.PackId - 1].PackId }));
+    }
+
+    public static void AddTricksters(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed,
+        Func<int, int, bool> walkable)
+    {
+        if (mods?.Get(Stat.MapContainsXAdditionalTricksters) is not (> 0 and var count)) return;
+        var groups = spawns.Where(s => s.PackId > 0 && s.Rarity != MonsterRarity.Unique
+            && s.AdditionalSource is null && Supported(s.Variety)
+            && Monsters.Find(s.Variety.ToString()) is { MovementSpeed: > 0 })
+            .DistinctBy(s => s.PackId).ToArray();
+        if (groups.Length == 0) return;
+        var random = new Random(unchecked((int)seed ^ 0x54524943));
+        random.Shuffle(groups);
+        var requests = new (PackCatalog.Pack Pack, int X, int Y, MonsterRarity Rarity)[count];
+        for (int i = 0; i < count; i++)
+        {
+            var anchor = groups[i % groups.Length];
+            (int, int)[] entry = [(anchor.Variety, 1)];
+            var pack = new PackCatalog.Pack(-1, TricksterSource, 1, 1, 0, 0, [], entry,
+                new Dictionary<int, int>()) { FixedEntries = entry };
+            requests[i] = (pack, anchor.X, anchor.Y, MonsterRarity.Rare);
+        }
+        int offset = spawns.Max(s => s.PackId);
+        var arrivals = AreaPopulation.AtPacks(requests, walkable, Supported, random.Next(),
+            occupied: spawns.Select(s => (s.X, s.Y)));
+        spawns.AddRange(arrivals.Select(s => s with { PackId = offset + s.PackId, AdditionalSource = TricksterSource }));
     }
 
     public static void AddSynthesisBoss(List<AreaPopulation.Spawn> spawns, IReadOnlyList<int> areaBosses,

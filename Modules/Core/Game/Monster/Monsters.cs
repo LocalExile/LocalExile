@@ -1941,7 +1941,10 @@ public static partial class Game
         }
         var pantheon = MapPantheonMods(player, admitted, level);
         var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
-        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
+        var tricksterMod = MonsterModRolls.Mods.ById(MapStatMonsters.TricksterMod);
+        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => s.AdditionalSource == MapStatMonsters.TricksterSource && tricksterMod is not null
+            ? RollRareWithForced(player, Monsters.Find(s.Variety.ToString())!, level, AreaRng(player), tricksterMod)
+            : mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
@@ -2031,6 +2034,7 @@ public static partial class Game
         public readonly List<(uint Id, SpawnedMonster Monster)> BossBars = [];
         public readonly List<PlayerMinions.Attack> MinionSwings = [];
         public List<(uint Owner, (int X, int Y) At, double Seconds)>? ArcticTrails;
+        internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) From, (int X, int Y) Aim)>? TricksterWalls;
         // What changed on the monsters' chill, freeze and shock (MonsterAilmentChangesLocked), sent before the orders.
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
         internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, string Log)>? Knockbacks;
@@ -4268,7 +4272,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    PlaceMercenaryFrostWall(player, id, m, a, beamOrigin, areaAim, seq);
+                    PlaceMonsterFrostWall(player, id, m, a, MercenaryFrostWall, beamOrigin, areaAim, seq);
             return false;
         }
         if (a.Effect == MercenaryFlameWallEffect)
