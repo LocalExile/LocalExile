@@ -32,7 +32,7 @@ public static partial class Game
     const double MirageWarriorAggroRange = 80;
     const double MirageWarriorChannelLimit = 0.6;
 
-    enum MirageWarriorPhase { Seeking, Attacking, Done }
+    enum MirageWarriorPhase { Seeking, Attacking, Releasing, Done }
 
     sealed class MirageWarrior
     {
@@ -62,6 +62,7 @@ public static partial class Game
         public AttackHand Hand;
         public bool Channelled;
         public double ChannelInterval;
+        public BladeFlurryChannel? Flurry;
         public bool Repeating;
         public object? Cry;
         public bool VaalDouble;
@@ -493,6 +494,7 @@ public static partial class Game
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet, string? Log)> actions = [];
         List<(MirageWarrior Warrior, bool FollowUp)> toStrike = [];
+        List<MirageWarrior> toReleaseFlurry = [];
         bool retireAll = false;
 
         {
@@ -583,6 +585,10 @@ public static partial class Game
                                 double interval = Math.Max(0.1, SupportedChannelSeconds(player, w.LinkedSkillId) ?? attackSeconds);
                                 w.ChannelInterval = interval;
                                 w.AttackCritical = null;
+                                w.Flurry = IsBladeFlurry(player, skill.Effect)
+                                    ? new(skill, w.LinkedSkillId, 0, 0, player.ProjectileEpoch, 0, 0xffff, picked.At,
+                                        BladeFlurryMaxStages(skill.Stats, CharacterPlayerStats(player)), false, player.Area, null)
+                                    : null;
                                 w.ContactAt = now + Math.Min(0.1, interval * 0.5);
                                 w.FinishAt = Math.Min(w.ExpiresAt, now + MirageWarriorChannelLimit);
                             }
@@ -622,9 +628,19 @@ public static partial class Game
                             }
                             if (now >= w.FinishAt)
                             {
-                                w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
                                 w.ContactStarted = false;
-                                actions.Add((w.Id, InstanceProtocol.ActionEnded(w.Id), null));
+                                if (w.Flurry is { Stages: > 0 } flurry)
+                                {
+                                    w.Phase = MirageWarriorPhase.Releasing;
+                                    w.FinishAt = now + .13 + flurry.Stages * .025;
+                                    toReleaseFlurry.Add(w);
+                                    actions.Add((w.Id, InstanceProtocol.ChannelFinished(w.Id, 0xffff), null));
+                                }
+                                else
+                                {
+                                    w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
+                                    actions.Add((w.Id, InstanceProtocol.ActionEnded(w.Id), null));
+                                }
                             }
                         }
                         else
@@ -644,6 +660,11 @@ public static partial class Game
                             }
                         }
                     }
+                    else if (w.Phase == MirageWarriorPhase.Releasing && now >= w.FinishAt)
+                    {
+                        w.Flurry = null;
+                        w.Phase = w.Repeating ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
+                    }
                 }
                 if (replaced) state.Warriors.RemoveAll(w => w.Replaced);
             }
@@ -661,6 +682,8 @@ public static partial class Game
 
         foreach (var (warrior, followUp) in toStrike)
             await ExecuteMirageWarriorHit(player, warrior, followUp);
+        foreach (var warrior in toReleaseFlurry)
+            await ExecuteMirageWarriorHit(player, warrior, followUp: false, releaseFlurry: true);
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage warrior 0x{id:x} vanishes");
@@ -726,7 +749,7 @@ public static partial class Game
     /// factor, handling melee strikes, area/slam/channelling melee skills, and melee-with-projectile attacks
     /// (e.g. Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure).
     /// </summary>
-    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w, bool followUp)
+    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w, bool followUp, bool releaseFlurry = false)
     {
         ushort skillId = w.LinkedSkillId;
         var gem = w.LinkedEffect;
@@ -802,6 +825,41 @@ public static partial class Game
                     ? statWarcries : w.ExertingWarcries;
             double factor = exertingWarcries <= 0 ? w.DamageFactor
                 : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
+            if (w.Flurry is { } flurry)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                if (targetMonster is not null && !releaseFlurry) flurry.Aim = aim;
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "Blade Flurry")
+                    with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                bool Current() => session.Active && player.PlayerLife > 0 && !w.Replaced && !player.Closed && !player.LeavingArea;
+                void Hit()
+                {
+                    var pending = AreaSkillHitForUse(RuthlessUse.None, player, skillId, gem, warriorPos, flurry.Aim,
+                        immediate: true, sequence: flurry.Sequence, criticalRoll: criticalRoll, triggeredCurrent: Current,
+                        scheduledSession: session, flurryRelease: flurry, retainedAttack: attack, allowMeleeSplash: false);
+                    if (!pending.IsCompleted) throw new InvalidOperationException("A scheduled Blade Flurry hit must not yield.");
+                    pending.GetAwaiter().GetResult();
+                }
+
+                if (releaseFlurry)
+                {
+                    for (int hit = 0; hit < flurry.Stages; hit++)
+                    {
+                        int remaining = flurry.Stages - hit;
+                        session.ScheduleContact(ProjectileRuntime.Time(now + .08 + hit * .025), Current, () =>
+                        {
+                            flurry.ReleaseRemaining = remaining;
+                            Hit();
+                        });
+                    }
+                }
+                else
+                {
+                    flurry.Stages = Math.Min(flurry.Maximum, flurry.Stages + 1);
+                    Hit();
+                }
+                return;
+            }
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);

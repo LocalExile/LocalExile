@@ -596,7 +596,9 @@ public static partial class Game
             }
             if (flurry is not null)
             {
-                if (!BladeFlurryContact(player, flurry, state.AreaStats, now, overlay.FlurryRelease is not null, out state.Centre, out state.Radius))
+                bool releasing = state.MirageProxy ? flurry.ReleaseRemaining > 0 : overlay.FlurryRelease is not null;
+                if (!BladeFlurryContact(player, flurry, state.AreaStats, now, releasing, out state.Centre, out state.Radius,
+                    state.ProxyActor))
                     return false;
                 state.FlurryBonus = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Maximum);
                 state.HitAndAilmentMore *= state.FlurryBonus.Damage;
