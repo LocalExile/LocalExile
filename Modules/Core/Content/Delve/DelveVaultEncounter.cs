@@ -210,11 +210,14 @@ public sealed partial class DelveModule
         }
         if (ids.Count == 0) return false;
         while (valid() && player.PlayerLife > 0
-            && ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0))
+            && (ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))
+                || trip.DestinationMonsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))))
             await AreaDelay(player, 0.2);
         if (!valid() || player.PlayerLife == 0) return false;
         if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;
-        if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null))
+        const uint introAzuriteTotal = 15 * 2;
+        if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id
+            ? m.Finish(attempt.Plan.Id) with { PendingIntroAzurite = m.PendingIntroAzurite + introAzuriteTotal } : null))
         {
             state.Journey = null;
             _attempts.TryRemove(attempt.Plan.Id, out _);
@@ -283,6 +286,6 @@ public sealed partial class DelveModule
         }
         uint remaining = (uint)(count - spawned) * value;
         if (remaining > 0)
-            ChangeEquipment(WorldOf(modPlayer).AccountData, p => p with { Azurite = p.Azurite + remaining });
+            await ReconcilePendingIntroAzurite(modPlayer, remaining, notifyClient: true);
     }
 }

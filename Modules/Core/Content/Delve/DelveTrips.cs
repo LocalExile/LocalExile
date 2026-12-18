@@ -332,7 +332,12 @@ public sealed partial class DelveModule
                 {
                     if (lastLampAt < trip.Length - .001) await PlaceLamp(trip.Length);
                     await spawnWork;
-                    await SpawnEncounters(spawnQueue);
+                    if (spawnQueue.Count > 0)
+                    {
+                        var remainingEncounters = spawnQueue.ToArray();
+                        spawnQueue.Clear();
+                        await SpawnEncounters(remainingEncounters);
+                    }
                     await global::Game.SendWorldRecord(player, state.Crawler,
                         InstanceProtocol.StopMovement(state.Crawler, stop: true, InstanceProtocol.WorldOrderKey(state.Crawler), 0x2000),
                         "0x01bb Delve Crawler arrived", valid);
@@ -341,9 +346,6 @@ public sealed partial class DelveModule
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);
                     if (introAzurite)
                     {
-                        if (lastLampAt < trip.Length - .001) await PlaceLamp(trip.Length);
-                        await spawnWork;
-                        await SpawnEncounters(spawnQueue);
                         if (ClientHasQuestFlag(player, DelveInProgressFlag))
                             await SetQuestFlags(player, [DelveInProgressFlag], on: false);
                         if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
@@ -586,8 +588,10 @@ public sealed partial class DelveModule
         if (collected.Count == 0) return;
         uint totalAdded = 0;
         foreach (var (_, value, _, _) in collected) totalAdded += value;
+        var account = WorldOf(modPlayer).AccountData;
+        DebitPendingIntroAzurite(account, totalAdded);
         uint finalBalance = 0;
-        ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
+        ChangeEquipment(account, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
         uint runningBalance = finalBalance - totalAdded;
         foreach (var (shardId, value, speed, flight) in collected)
         {

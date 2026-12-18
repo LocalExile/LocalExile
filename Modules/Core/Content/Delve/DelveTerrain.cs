@@ -95,7 +95,10 @@ static class DelveTerrain
             var key = (wire.BlockX, wire.BlockY);
             blocks[key] = blocks.GetValueOrDefault(key) | (1UL << (wire.CellY * 8 + wire.CellX));
         }
-        return [.. blocks.Select(b => new InstanceDelve.TerrainChartBlock((short)b.Key.X, (short)b.Key.Y, b.Value))];
+        var current = mine.Current.Wire;
+        return [.. blocks
+            .OrderBy(b => Math.Abs((long)b.Key.X - current.BlockX) + Math.Abs((long)b.Key.Y - current.BlockY))
+            .Select(b => new InstanceDelve.TerrainChartBlock((short)b.Key.X, (short)b.Key.Y, b.Value))];
     }
 
     /// <summary>The forced initial 5x5 window: cell (2,0) MineEntrance and (2,1) Azurite1_Q connected south/north.</summary>

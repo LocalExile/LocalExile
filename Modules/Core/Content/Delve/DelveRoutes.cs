@@ -98,6 +98,10 @@ public sealed partial class DelveModule
                 await CreditRemainingAzuriteShards(player, leavingState, notifyClient: false);
                 lock (leavingState.ActiveFlares) leavingState.ActiveFlares.Clear();
             }
+            else
+            {
+                await ReconcilePendingIntroAzurite(player, maxCredit: null, notifyClient: false);
+            }
             foreach (var attempt in _attempts.Values.Where(a => ReferenceEquals(a.Player, player)))
             {
                 lock (attempt.Departures) if (attempt.Departures.Contains(PlayerOf(player))) continue;
@@ -128,6 +132,10 @@ public sealed partial class DelveModule
             if (modPlayer.AreaId != "Delve_Main") return;
             if (_states.TryGetValue(modPlayer, out var areaState))
             {
+                bool hasLiveShards;
+                lock (areaState.AzuriteShards) hasLiveShards = areaState.AzuriteShards.Count > 0 || areaState.CollectingAzuriteShards.Count > 0;
+                if (!hasLiveShards && MineOf(modPlayer).PendingIntroAzurite > 0)
+                    await ReconcilePendingIntroAzurite(modPlayer, maxCredit: null, notifyClient: true);
                 await SyncMinerMine(player, areaState);
                 await SyncExclamation(modPlayer, areaState);
             }
@@ -283,21 +291,49 @@ public sealed partial class DelveModule
             inFlight = state.CollectingAzuriteShards.Count > 0 ? [.. state.CollectingAzuriteShards.Select(static s => s.Id)] : [];
             state.CollectingAzuriteShards.Clear();
         }
-        if (leftover.Length == 0 && inFlight.Length == 0) return;
         uint totalAdded = 0;
         foreach (var shard in leftover) totalAdded += shard.Value;
+        uint pendingDebited = DebitPendingIntroAzurite(WorldOf(modPlayer).AccountData, maxDebit: null);
+        uint effectiveAdded = Math.Max(totalAdded, pendingDebited);
+        if (leftover.Length == 0 && inFlight.Length == 0 && effectiveAdded == 0) return;
         var player = PlayerOf(modPlayer);
         uint finalBalance = Equipment(WorldOf(modPlayer).AccountData).Azurite;
-        if (totalAdded > 0)
-            ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
+        if (effectiveAdded > 0)
+            ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + effectiveAdded; return p with { Azurite = finalBalance }; });
         if (!player.Closed)
         {
             foreach (uint id in inFlight) await RemoveSceneObject(modPlayer, id);
             foreach (var shard in leftover) await RemoveSceneObject(modPlayer, shard.Id);
         }
-        if (notifyClient && !player.Closed && !player.LeavingArea && totalAdded > 0)
+        if (notifyClient && !player.Closed && !player.LeavingArea && effectiveAdded > 0)
             await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
-                $"0x0227 Delve auto-credited {leftover.Length} remaining azurite shard(s) (+{totalAdded}) -> {finalBalance}");
+                $"0x0227 Delve auto-credited {leftover.Length} remaining azurite shard(s) (+{effectiveAdded}) -> {finalBalance}");
+        await SyncNikoAzuriteFlag(modPlayer);
+    }
+
+    static uint DebitPendingIntroAzurite(ISavedData account, uint? maxDebit)
+    {
+        uint debited = 0;
+        DelveMine.Change(account, m =>
+        {
+            if (m.PendingIntroAzurite == 0) return null;
+            debited = maxDebit is { } cap ? Math.Min(m.PendingIntroAzurite, cap) : m.PendingIntroAzurite;
+            return debited == 0 ? null : m with { PendingIntroAzurite = m.PendingIntroAzurite - debited };
+        });
+        return debited;
+    }
+
+    static async Task ReconcilePendingIntroAzurite(IPlayer modPlayer, uint? maxCredit, bool notifyClient)
+    {
+        var account = WorldOf(modPlayer).AccountData;
+        uint credited = DebitPendingIntroAzurite(account, maxCredit);
+        if (credited == 0) return;
+        uint finalBalance = Equipment(account).Azurite;
+        ChangeEquipment(account, p => { finalBalance = p.Azurite + credited; return p with { Azurite = finalBalance }; });
+        var player = PlayerOf(modPlayer);
+        if (notifyClient && !player.Closed && !player.LeavingArea)
+            await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
+                $"0x0227 Delve reconciled pending intro azurite (+{credited}) -> {finalBalance}");
         await SyncNikoAzuriteFlag(modPlayer);
     }
 }

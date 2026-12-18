@@ -9,7 +9,7 @@ namespace GameServer.Modules.Delve;
 sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOnlyList<DelveMine.Point> Opened, DelveMine.Plan? Pending = null,
     IReadOnlyList<DelveMine.Edge>? Links = null, IReadOnlyList<uint>? SeenTerrain = null,
     IReadOnlyList<string>? SeenRoutes = null, DelveMine.Plan? LastScene = null, IReadOnlyList<uint>? SceneSeeds = null,
-    int NikoDepth = 0)
+    int NikoDepth = 0, uint PendingIntroAzurite = 0)
 {
     static readonly string[] DelvePackMultiplierInputs = ["depth"];
 

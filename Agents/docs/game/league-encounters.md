@@ -271,10 +271,10 @@ an estimate because BestiaryEncounters supplies no rarity weights.
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
 keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
-from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with every recipe of the game mode
-unlocked (0x220); the Blood Altar
-(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
-then the lowest-level non-red fillers [ESTIMATE: filler order].
+from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with species-gated recipes unlocked
+via 0x220; the Blood Altar
+(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts selected by manual override or recipe-ingredient match scoring
+(preferring lowest-level matching beasts for each slot).
 Itemising is the book's Ctrl + click (C→S 0x221) and is free; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the

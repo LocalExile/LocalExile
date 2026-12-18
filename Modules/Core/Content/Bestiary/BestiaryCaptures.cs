@@ -14,7 +14,8 @@ public static class BestiaryCaptures
 
     public sealed record Beast(ulong Id, string Capture, int CapturableRow, ushort Variety, byte Level,
         bool Red, MonsterRarity Rarity, IReadOnlyList<ItemMod> Mods, IReadOnlyList<uint> NameWords);
-    sealed record Store(ulong NextId, List<Beast> Beasts);
+    public sealed record Reservation(Guid RitualId, IReadOnlyList<Beast> Beasts);
+    sealed record Store(ulong NextId, List<Beast> Beasts, List<Reservation>? Reservations = null);
 
     static Store Read(string? text) => string.IsNullOrWhiteSpace(text) ? new(1, []) : JsonSerializer.Deserialize<Store>(text) ?? new(1, []);
 
@@ -66,7 +67,7 @@ public static class BestiaryCaptures
                 removed.AddRange(store.Beasts.GetRange(0, drop));
                 store.Beasts.RemoveRange(0, drop);
             }
-            return JsonSerializer.Serialize(new Store(next, store.Beasts));
+            return JsonSerializer.Serialize(store with { NextId = next });
         });
         evicted = removed;
         return added is null ? [] : [added];
@@ -80,6 +81,78 @@ public static class BestiaryCaptures
         store.Beasts.RemoveAll(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true);
         return JsonSerializer.Serialize(store);
     });
+
+    /// <summary>Atomically debits the non-spared beasts and records a durable per-account/league reservation keyed by
+    /// <paramref name="ritualId"/> so failed spawns, disconnects, or reloads can refund only the paying owner.</summary>
+    public static bool ReserveConsume(ISavedData account, Guid ritualId, IReadOnlyCollection<ulong> ids,
+        IReadOnlySet<ulong>? spared = null) => account.Change(StorageKey, text =>
+    {
+        var store = Read(text);
+        if (!ids.All(id => store.Beasts.Any(b => b.Id == id))) return null;
+        var spent = store.Beasts.Where(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true).ToList();
+        store.Beasts.RemoveAll(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true);
+        var reservations = store.Reservations is { Count: > 0 } existing ? new List<Reservation>(existing) : [];
+        if (spent.Count > 0) reservations.Add(new(ritualId, spent));
+        return JsonSerializer.Serialize(store with { Reservations = reservations.Count > 0 ? reservations : null });
+    });
+
+    /// <summary>Clears a committed ritual reservation without refunding its beasts.</summary>
+    public static bool ClearReservation(ISavedData account, Guid ritualId) => account.Change(StorageKey, text =>
+    {
+        var store = Read(text);
+        if (store.Reservations is not { Count: > 0 } existing) return null;
+        var remaining = existing.Where(r => r.RitualId != ritualId).ToList();
+        if (remaining.Count == existing.Count) return null;
+        return JsonSerializer.Serialize(store with { Reservations = remaining.Count > 0 ? remaining : null });
+    });
+
+    /// <summary>Idempotently refunds one ritual reservation to the paying owner without evicting existing captures.</summary>
+    public static IReadOnlyList<Beast> RefundReservation(ISavedData account, Guid ritualId)
+    {
+        List<Beast> restored = [];
+        account.Change(StorageKey, text =>
+        {
+            var store = Read(text);
+            if (store.Reservations is not { Count: > 0 } existing) return null;
+            int idx = existing.FindIndex(r => r.RitualId == ritualId);
+            if (idx < 0) return null;
+            ulong next = store.NextId;
+            foreach (var beast in existing[idx].Beasts)
+            {
+                var copy = beast with { Id = next++, Capture = $"{beast.Capture}/refund/{next}" };
+                restored.Add(copy);
+                store.Beasts.Add(copy);
+            }
+            var remaining = new List<Reservation>(existing);
+            remaining.RemoveAt(idx);
+            return JsonSerializer.Serialize(store with { NextId = next, Reservations = remaining.Count > 0 ? remaining : null });
+        });
+        return restored;
+    }
+
+    /// <summary>Idempotently refunds all orphaned ritual reservations belonging to this account/league without evicting
+    /// existing captures.</summary>
+    public static IReadOnlyList<Beast> RefundAllReservations(ISavedData account)
+    {
+        List<Beast> restored = [];
+        account.Change(StorageKey, text =>
+        {
+            var store = Read(text);
+            if (store.Reservations is not { Count: > 0 } existing) return null;
+            ulong next = store.NextId;
+            foreach (var reservation in existing)
+            {
+                foreach (var beast in reservation.Beasts)
+                {
+                    var copy = beast with { Id = next++, Capture = $"{beast.Capture}/refund/{next}" };
+                    restored.Add(copy);
+                    store.Beasts.Add(copy);
+                }
+            }
+            return JsonSerializer.Serialize(store with { NextId = next, Reservations = null });
+        });
+        return restored;
+    }
 
     public static IReadOnlyList<Beast> Credit(ISavedData account, string capture, BestiaryTables.CaptureDefinition definition,
         SpawnedMonster monster, bool red, int copies) =>
@@ -108,7 +181,7 @@ public static class BestiaryCaptures
                 removed.AddRange(store.Beasts.GetRange(0, drop));
                 store.Beasts.RemoveRange(0, drop);
             }
-            return JsonSerializer.Serialize(new Store(next, store.Beasts));
+            return JsonSerializer.Serialize(store with { NextId = next });
         });
         evicted = removed;
         return added;

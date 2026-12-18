@@ -140,6 +140,10 @@ public sealed partial class DelveModule
         var stash = objects.FirstOrDefault(o => o.Type == "Metadata/MiscellaneousObjects/Stash");
         if (stash is { } s && player.StashObject == 0 && Environment.GetEnvironmentVariable("Game_STASH") != "0")
             await global::Game.SpawnStash(player, s.X, s.Y, s.Rotation, guild: false, hideout: false);
+        var guildStash = objects.FirstOrDefault(o => o.Type == "Metadata/MiscellaneousObjects/GuildStash");
+        if (guildStash is { } gs && player.GuildStashObject == 0 && !player.Character.Ssf
+            && Environment.GetEnvironmentVariable("Game_STASH") != "0")
+            await global::Game.SpawnStash(player, gs.X, gs.Y, gs.Rotation, guild: true, hideout: false);
         if (state.HubViewer == 0)
         {
             var viewer = objects.FirstOrDefault(o => o.Type == DelveMapViewerObject.MetadataPath);
@@ -207,14 +211,16 @@ public sealed partial class DelveModule
     static bool IsNodeCellCompleted(DelveMine mine, byte[]? terrain, int x, int y)
     {
         if (terrain is null) return false;
+        static bool InCell(int px, int py, (int X, int Y) origin) =>
+            px >= origin.X && px < origin.X + 25 * 23 && py >= origin.Y && py < origin.Y + 25 * 23;
         if (mine.Pending is { } pending
             && DelveTerrain.CellOrigin(terrain, pending.To) is { } pendingOrigin
-            && DelveRailRoute.Distance((x, y), pendingOrigin) <= 250)
+            && InCell(x, y, pendingOrigin))
             return false;
         foreach (var opened in mine.Opened)
         {
             if (DelveTerrain.CellOrigin(terrain, opened) is { } origin
-                && DelveRailRoute.Distance((x, y), origin) <= 250)
+                && InCell(x, y, origin))
                 return true;
         }
         return false;
