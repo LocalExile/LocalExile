@@ -29,7 +29,7 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public GrantedSkill? TrapPayload { get; init; }
         public double OuterDeviceDamageMore { get; init; } = 1;
-        public int OwnerMineManaEfficiencyAtPlacement { get; init; }
+        public long OwnerMineManaEfficiencyAtPlacement { get; init; }
         public long OwnerMineManaEfficiencyChange;
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;

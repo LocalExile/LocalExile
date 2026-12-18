@@ -862,7 +862,7 @@ public static partial class Game
                             LandAt = land, PlacedAt = now, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
                             TrapPayload = admission.Mine && IsSiphoningTrap(effectId) ? proxy : null,
-                            OwnerMineManaEfficiencyAtPlacement = playerStats.GetValueOrDefault(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines),
+                            OwnerMineManaEfficiencyAtPlacement = MineManaEfficiency(playerStats),
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                             VaalDamageMore = vaalUse?.PactDamageMore ?? 1,
@@ -1043,10 +1043,10 @@ public static partial class Game
     static void RefreshPlacedManaReservation(Player player)
     {
         if (player.Placed.All.Count == 0) return;
-        int current = StatSourceValues(player).GetValueOrDefault(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines);
+        long current = MineManaEfficiency(StatSourceValues(player));
         foreach (var placement in player.Placed.All.Values)
             if (placement.Mine && !placement.ReservesLife)
-                placement.OwnerMineManaEfficiencyChange = (long)current - placement.OwnerMineManaEfficiencyAtPlacement;
+                placement.OwnerMineManaEfficiencyChange = current - placement.OwnerMineManaEfficiencyAtPlacement;
     }
 
     static void PlacedResourcesLocked(Player player)
