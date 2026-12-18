@@ -1781,7 +1781,9 @@ public static partial class Game
                     () => session.ReleaseStormOrb(player.Id, placed.Effect, placed.Skill, placed.Own, placed.At, Current,
                         (centre, reach, ids, struck) => PlacedAreaDamageLocked(player, placed, centre, reach,
                             ProjectileWorldTime(player), releaseMore, currentSkill: true, spellDamage: true, onHit: struck,
-                            selected: ids.Select(id => KeyValuePair.Create(id, player.Area.Monsters[id])).ToArray())));
+                            selected: ids.Select(id => KeyValuePair.Create(id, player.Area.Monsters[id])).ToArray()),
+                        companion: null, hitHydrosphere: victim => session.HydrosphereSkillHit(victim, placed.Skill,
+                            placedGem, spell: true, criticalRoll: null, area: true, more: releaseMore)));
             else if (staticOrb)
                 session.SchedulePlacedStaticBall(new(placed, releaseMore), Current);
             else if (bladefall)

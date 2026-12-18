@@ -362,7 +362,7 @@ public static partial class Game
                     .Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, sight ?? at, target.At))
                     .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id);
 
-            var primarySight = orb.HitHydrosphere is not null ? Player.Walk.Position(now) : orb.At;
+            var primarySight = orb.Caster == Player.Id ? Player.Walk.Position(now) : orb.At;
             var primary = Targets(orb.At, orb.Radius, primarySight).FirstOrDefault();
             bool waterSphere = false;
             if (orb.HitHydrosphere is { } hitHydrosphere && ReadyHydrosphere() is { } sphere
