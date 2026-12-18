@@ -678,6 +678,7 @@ public static class EldritchAltars
                 Choice2 = rolled.Value.Choice2,
             };
             ctx.Altars[entityId] = altar;
+            ctx.AltarsSpawned++;
         }
 
         byte[] createPacket = InstanceEntities.CreateObject(
