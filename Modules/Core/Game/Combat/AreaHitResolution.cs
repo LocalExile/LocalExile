@@ -1377,7 +1377,11 @@ public static partial class Game
                 applied = staged with { StageStarts = false };
             }
             if (state.MirageProxy && applied is not null && !isSplashVictim)
+            {
                 ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
+                if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
+                    HallowOnMeleeHit(player, m, skillStats, at, playerStats);
+            }
             if (state.OwnerContact && applied is not null)
             {
                 if (!state.Spell && (overlay.Melee ?? snap.IsMeleeSkill))
