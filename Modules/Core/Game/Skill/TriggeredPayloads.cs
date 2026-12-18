@@ -504,10 +504,14 @@ public static partial class Game
     {
         var sacrifice = new SacrificeUse(ctx.Player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
-        return () => ctx.Session.ScheduleSpatialSpell(ctx.Skill,
-            ctx.BrandOrigin ?? ctx.Player.Walk.Position(AreaTime(ctx.Player)), ctx.Aim, 0,
-            ctx.Current, sacrifice, critical, brandedTarget: ctx.BrandedTarget, targetId: ctx.PreferredTarget,
-            allowDead: ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit, triggeredOrigin: ctx.BrandOrigin);
+        return () =>
+        {
+            var origin = ctx.BrandOrigin ?? ctx.Player.Walk.Position(AreaTime(ctx.Player));
+            foreach (var area in SpellCascadeAreas(ctx.Player, ctx.Skill.Effect, ctx.Gem.Stats, origin, ctx.Aim).Prepend(ctx.Aim))
+                ctx.Session.ScheduleSpatialSpell(ctx.Skill, origin, area, 0, ctx.Current, sacrifice, critical,
+                    brandedTarget: ctx.BrandedTarget, targetId: area == ctx.Aim ? ctx.PreferredTarget : 0,
+                    allowDead: ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit, triggeredOrigin: ctx.BrandOrigin);
+        };
     }
 
     static Action? PrepareDarkBargainRoute(TriggerPayloadContext ctx)
