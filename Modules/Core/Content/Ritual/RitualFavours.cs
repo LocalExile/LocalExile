@@ -216,7 +216,8 @@ public static class RitualFavours
 
         int level = Math.Clamp(state.Level, 1, 100);
         var equipBases = theme == RewardTheme.Mixed
-            ? catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
+            ? catalog.All.Where(b => ItemDrops.Droppable(b) && RitualCrownAllowed(b.Id, level)
+                && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
                 && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
                     || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList()
             : [];
@@ -432,10 +433,11 @@ public static class RitualFavours
         {
             if (RollOmen(drops, catalog, level, rng) is { } omen) return (omen, Band(rng, "omen_price", 1400, 4600));
         }
-        if (roll < (int)K("roll_armour_pct", 60) && level >= 68 && RitualTables.RitualArmours.Count > 0)
+        if (roll < (int)K("roll_armour_pct", 60) && level >= 68)
         {
-            string id = RitualTables.RitualArmours[rng.Next(RitualTables.RitualArmours.Count)];
-            if (catalog.Find(id) is { Supported: true } rt)
+            var eligibleArmours = RitualTables.RitualArmours.Where(id => RitualCrownAllowed(id, level))
+                .Select(catalog.Find).Where(baseType => baseType is { Supported: true }).ToArray();
+            if (eligibleArmours.Length > 0 && eligibleArmours[rng.Next(eligibleArmours.Length)] is { } rt)
             {
                 var rare = rolls.Alchemy(ItemCatalog.Create(rt) with { ItemLevel = (byte)level }, rng) ?? ItemCatalog.Create(rt);
                 return (rare, Band(rng, "armour_price", 1600, 4200));
@@ -500,6 +502,13 @@ public static class RitualFavours
             return (omen, Band(rng, "omen_price", 1400, 4600));
         return RollDivCardOrScarab(drops, level, rng) ?? RollCurrency(catalog, state, level, rng, bonusStack: opulent);
     }
+
+    static bool RitualCrownAllowed(string id, int level) => id switch
+    {
+        "Metadata/Items/Armours/Helmets/HelmetDexIntRitual1" => level < 68,
+        "Metadata/Items/Armours/Helmets/HelmetDexIntRitual3" => level >= 83,
+        _ => true,
+    };
 
     static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng,
         bool bonusStack, bool currencyOnly = false)
