@@ -274,7 +274,7 @@ from `BestiaryCaptures.WireId`, with each beast's mods that the client data know
 unlocked (0x220); the Blood Altar
 (0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
 then the lowest-level non-red fillers [ESTIMATE: filler order].
-Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
+Itemising is the book's Ctrl + click (C→S 0x221) and is free; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
 party capture share chance are local approximations. The official
