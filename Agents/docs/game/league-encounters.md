@@ -476,8 +476,9 @@ Vengeful Chase (Mods row 22743, the light is visual 1309) was in one of six offi
 on 10 of 320 Normal and 3 of 74 Magic monsters; the server has it in one encounter of six with those shares. A carrier
 that dies in the fog leaves `AfflictionSummonVolatileOnDeathDaemon` at its cell, which names it as its parent. One frame
 later the daemon uses its one skill (`AfflictionDaemonSummonVolatile`, a 0x1ce) and one chasing `AfflictionVolatile`
-core is there, 3 cells west and 1 south of the daemon (the nearest walkable cell), with the daemon as its parent. The
-daemon goes 29 frames after the use. In the recording every daemon brought exactly one core.
+core is there with the daemon as its parent. The server tries 3 cells west and 1 south, then the closest walkable
+alternative within 1 to 4 cells of the death, then the death cell itself. The daemon goes 29 frames after the use.
+In the recording every daemon brought exactly one core.
 
 Vengeful Skyfire (Mods row 22747) is in none of the official recordings; the server has it in one encounter of five,
 there with the share of Banishing Flame, and gives it the light of Vengeful Blast (visual 1306). A carrier that dies in

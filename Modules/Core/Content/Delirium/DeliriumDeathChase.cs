@@ -28,10 +28,34 @@ static class DeliriumDeathChase
         if (daemon.Viewer(player) is not { } viewer) return;
         var (id, at) = (daemon.Id, daemon.At);
         double start = AreaTime(viewer);
-        var cell = CampaignBossHelpers.WalkableNear(viewer, (at.X + CoreOffset.X, at.Y + CoreOffset.Y));
+        if (CoreCell(viewer.Layout, at) is not { } cell) return;
         await SendWorldRecord(viewer, id, InstanceProtocol.InstantAction(id, SkillId, cell.X, cell.Y,
             sequence: daemon.Monster.NextSequence(), triggered: true), $"0x01ce Vengeful Chase 0x{id:x}");
         await DeliriumVolatiles.SpawnVolatileCoreAt(viewer, state, cell.X, cell.Y, level, start, summoner: id);
         await daemon.Until(player, start + EndAfter);
+    }
+
+    // AreaLayout.Near starts six cells away. Keep the core beside the death even at a wall.
+    static (int X, int Y)? CoreCell(AreaLayout layout, (int X, int Y) at)
+    {
+        const int Reach = 4;
+        int x = at.X + CoreOffset.X, y = at.Y + CoreOffset.Y;
+        if (layout.WalkableFor(x, y, 0)) return (x, y);
+
+        (int X, int Y)? best = null;
+        int least = int.MaxValue;
+        for (int dy = -Reach; dy <= Reach; dy++)
+            for (int dx = -Reach; dx <= Reach; dx++)
+            {
+                int distance = dx * dx + dy * dy;
+                if (distance == 0 || distance > Reach * Reach) continue;
+                int ex = dx - CoreOffset.X, ey = dy - CoreOffset.Y;
+                int error = ex * ex + ey * ey;
+                if (error >= least || !layout.WalkableFor(at.X + dx, at.Y + dy, 0)) continue;
+                best = (at.X + dx, at.Y + dy);
+                least = error;
+                if (least == 1) return best;
+            }
+        return best ?? (layout.WalkableFor(at.X, at.Y, 0) ? at : null);
     }
 }
