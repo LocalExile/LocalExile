@@ -218,7 +218,8 @@ public static partial class Game
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceTypedDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own), proxy: true, totem: totem);
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: true, totem: totem,
+                coldKind: ColdGroundKind.Vortex);
         }
 
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -267,7 +268,7 @@ public static partial class Game
                     sacrifice: sacrifice, triggeredCurrent: current, brandedTarget: brandedTarget,
                     extraUnnerveOnHit: extraUnnerveOnHit));
                 PlaceTypedDamageGround(Vector(centre), effectiveDotRadius, duration, DamageType.Cold, dps * damageMore * more * dotMore,
-                    Runtime.Now, chillStats: area, loot: KillLootSupport.Read(own));
+                    Runtime.Now, chillStats: area, loot: KillLootSupport.Read(own), coldKind: ColdGroundKind.Vortex);
             }
         }
 
