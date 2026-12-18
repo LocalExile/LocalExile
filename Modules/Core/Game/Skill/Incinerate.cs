@@ -220,7 +220,9 @@ public static partial class Game
         int length = IncinerateLength(player, spell, maximum, caster: caster);
         var target = PickSpellTotemTarget(player, totem, Math.Min(range, length), now, preferSight: true);
         var wave = IncinerateReleaseProfile(SkillsFor(player).EffectId(spell.Effect), own);
-        if (target.Monster is null || existing is { Active: true, IncinerateTarget.Dead: true })
+        if (target.Monster is null || existing is { Active: true, IncinerateTarget: { } retained }
+            && (retained.Dead || retained.Life == 0
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(retained.ObjectId), retained)))
         {
             if (existing is { Active: true })
             {
