@@ -157,6 +157,10 @@ public static partial class Game
 
     /// <summary>The object's stats: one life, no mana, and which kind it is (Trap.ot's is_trap_object), with the
     /// flight it was thrown for.</summary>
+    static double TrapProtectionDeadline(double now, Func<uint, int> get) =>
+        get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
+            : now + Math.Max(2000, get(Stat.TrapsInvulnerableForDurationMs)) / 1000d;
+
     public static List<(uint, int)> PlacedObjectStats(bool mine, double flight)
     {
         var stats = new List<(uint, int)>();
@@ -854,8 +858,7 @@ public static partial class Game
                             damage, new Dictionary<uint, int>(gem.Stats), reserve?.Flat ?? 0, reserve?.Percent ?? 0,
                             context.Life, context.Efficiency)
                         {
-                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
-                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
+                            TrapProtectedUntil = TrapProtectionDeadline(now, Get),
                             LandAt = land, PlacedAt = now, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
                             TrapPayload = admission.Mine && IsSiphoningTrap(effectId) ? proxy : null,
@@ -1449,8 +1452,7 @@ public static partial class Game
             var placement = new PlacedSkills.Placed(id, mine.Skill, mine.Effect, point, false, land, until,
                 mine.Damage, mine.Own, 0, 0, false, 0)
             {
-                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
-                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
+                TrapProtectedUntil = TrapProtectionDeadline(now, Get),
                 LandAt = land, PlacedAt = now, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
                 Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
                 VaalPreventionSeconds = mine.VaalPreventionSeconds, VaalTemptationPerMinute = mine.VaalTemptationPerMinute,

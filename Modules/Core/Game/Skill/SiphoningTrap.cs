@@ -26,6 +26,8 @@ public static partial class Game
         var trap = WithPlacedDistiller(mine, new PlacedSkills.Placed(id, mine.Skill, mine.Effect, at, false, land,
             land + PlacedDurationSeconds(false, Get), mine.Damage, mine.Own, 0, 0, false, 0)
         {
+            TrapProtectedUntil = TrapProtectionDeadline(now, Get),
+            EnemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0,
             LandAt = land, PlacedAt = now, Landed = false, Offense = mine.Offense, Source = mine.Source,
             TriggerRadius = TrapTriggerRadius(Get), TrapRepeatChance = Get(Stat.TrapPctChanceToTriggerTwice),
             EffectDurationSeconds = mine.EffectDurationSeconds, OuterDeviceDamageMore = more,
@@ -36,7 +38,9 @@ public static partial class Game
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
         player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
-        var trapObject = new TrapMineObject(mine.At.X, mine.At.Y, false, [proxy], PlacedObjectStats(false, flight));
+        var stats = PlacedObjectStats(false, flight);
+        AddPlacedInvulnerableStats(caster, false, stats);
+        var trapObject = new TrapMineObject(mine.At.X, mine.At.Y, false, [proxy], stats);
         bytes.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(PlacedObjectPath(false, Get)), trapObject.Blob()));
         bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         foreach (var record in PlacedThrowRecords(player, id, mine.At, at, flight)) bytes.Presentation(id, record);
