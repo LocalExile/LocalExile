@@ -170,7 +170,7 @@ public static partial class Game
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
                         task.GetAwaiter().GetResult();
-                    }, hitHydrosphere: victim => HydrosphereSkillHit(victim, gem.Id, source, spell: true, criticalRoll: null,
+                    }, companion: null, hitHydrosphere: victim => HydrosphereSkillHit(victim, gem.Id, source, spell: true, criticalRoll: null,
                         area: true, more: more * beidatMore));
                     return;
                 }

@@ -1155,7 +1155,11 @@ public static partial class Game
         HallowOnMeleeHit(player, m, skill, now, null);
 
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int>? playerStats, uint? actor = null)
+        IReadOnlyDictionary<uint, int>? playerStats) =>
+        HallowOnMeleeHit(player, m, skill, now, playerStats, actor: null);
+
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats, uint? actor)
     {
         playerStats ??= CharacterPlayerStats(player);
         bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;

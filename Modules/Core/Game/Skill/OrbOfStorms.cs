@@ -271,7 +271,12 @@ public static partial class Game
 
         public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
-            SpawnedMonster? companion = null, Func<uint, bool>? hitHydrosphere = null)
+            SpawnedMonster? companion = null) =>
+            ReleaseStormOrb(caster, effect, skill, own, at, current, hit, companion, hitHydrosphere: null);
+
+        public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
+            SpawnedMonster? companion, Func<uint, bool>? hitHydrosphere)
         {
             int Own(uint key) => own.GetValueOrDefault(key);
             int budget = Own(Stat.OrbOfStormsMaximumNumberOfHits);
