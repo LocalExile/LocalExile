@@ -72,13 +72,16 @@ public static partial class Game
         return null;
     }
 
-    internal static DamagePacket RetypeTargetAdded(DamagePacket added, Func<uint, int> get)
+    internal static DamagePacket RetypeTargetAdded(DamagePacket added, Func<uint, int> get) =>
+        added.IsZero ? added : RetypeTargetAdded(added, AddedDamageTarget(get));
+
+    internal static DamagePacket RetypeTargetAdded(DamagePacket added, DamageType? target)
     {
-        if (added.IsZero || AddedDamageTarget(get) is not { } target) return added;
+        if (added.IsZero || target is not { } replacement) return added;
         var total = default(DamageRange);
         foreach (var type in ReplacedAddedTypes)
             total = total.Add(added[type]);
-        return DamagePacket.Of(target, total.Min, total.Max);
+        return DamagePacket.Of(replacement, total.Min, total.Max);
     }
 
     internal static DamagePacket AddRetyped(DamagePacket raw, DamageType type, DamageRange range, Func<uint, int> get) =>

@@ -311,12 +311,13 @@ public static partial class Game
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
+        var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
-            var rawBasis = added.IsZero ? basis : basis.Add(DamageType.Physical, added.Normalized.NonNegative);
+            var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
                 baseCriticalChance, now);
@@ -692,6 +693,7 @@ public static partial class Game
         uint effect;
         bool showArt;
         bool removeCorpse;
+        var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
@@ -709,7 +711,7 @@ public static partial class Game
                     : hitRolls.WithPerHitChances(packet, rng);
                 else
                 {
-                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
+                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(poacherType, added), Get,
                         conversion, spell: false, area: true, secondary: true);
                     contact = !rollLightning && packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
                         ? packet.Add(addedPacket.Roll(rng))

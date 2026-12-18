@@ -728,11 +728,12 @@ public static partial class Game
                 ? (long)playerStats.GetValueOrDefault(damageKey) + own.GetValueOrDefault(damageKey) : 0;
             int staffSpell = Merged(Stat.SpellStaffDamagePlusPct) is int staff and not 0
                 && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0;
+            var poacherType = AddedDamageTarget(Merged) ?? DamageType.Physical;
             AreaSkillDamageProfile Profile(long increased, int webs = 0, DamageRange addedPhysical = default)
             {
                 increased += SpiderDamageIncrease(Merged, webs);
                 var woven = SpiderRawDamage(raw, Merged, webs, effectiveness);
-                var hit = context.Hit(PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, addedPhysical.Scale(effectiveness)),
+                var hit = context.Hit(PlayerHitDamage.Resolve(woven.Add(poacherType, addedPhysical.Scale(effectiveness)),
                     Merged, conversion, spell: true,
                     area: Merged(Stat.IsAreaDamage) != 0, supportModifiers: supportModifiers, skillTypes: types,
                     additionalIncreased: increased + staffSpell));

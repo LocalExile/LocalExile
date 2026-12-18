@@ -337,7 +337,7 @@ public static partial class Game
         };
         var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            1.0, AddedDamageTarget(Get));
+            1.0, targetEffects.HasAddedBase ? AddedDamageTarget(Get) : null);
         var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);

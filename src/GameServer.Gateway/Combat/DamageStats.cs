@@ -364,7 +364,17 @@ public static class DamageStats
 
     public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
     {
+        // Only global_*_added_* ranges enter here (never Elemental Hit's own added stats).
         var retyper = addedDamageRetype?.Invoke(get);
+        if (retyper is null)
+        {
+            foreach (var type in Types)
+            {
+                var range = GlobalAdded(Slug(type), get);
+                if (!range.IsZero) hit = hit.Add(type, range);
+            }
+            return hit;
+        }
         var added = DamagePacket.Empty;
         foreach (var type in Types)
         {
@@ -372,8 +382,8 @@ public static class DamageStats
             if (!range.IsZero) added = added.Add(type, range);
         }
         if (added.IsZero) return hit;
-        if (retyper is not null) added = retyper(added, spell: true, effectiveness: 1);
-        return hit.Add(added);
+        added = retyper(added, spell: true, effectiveness: 1);
+        return hit.IsZero ? added : hit.Add(added);
     }
 
     /// <summary>Re-types the added-damage packet of one hit (its ranges, whether it is a spell hit, the effectiveness they
