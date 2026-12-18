@@ -55,10 +55,9 @@ public static partial class Game
                     null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
                     cooldownAt: now)
                 || ticket?.TryExecute(player, gem.Effect) != true) return;
-            ticket.CommitNativeUse(player, source.Id, synchronizeProgress: true);
+            CommitItemTrigger(player, source.Id, ticket);
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Void Gaze cost"));
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
         else
         {
@@ -80,7 +79,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Void Gaze triggered on skill use"));
+        PublishItemTrigger(player, session, action, "0x01ce Void Gaze triggered on skill use");
     }
 
     internal static int ApplyVoidGazeLocked(Player player, ushort skillId, (int X, int Y) centre, int radius,

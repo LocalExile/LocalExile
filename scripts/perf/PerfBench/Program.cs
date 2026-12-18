@@ -986,18 +986,20 @@ static class PerfBench
     }
 
     // PlayerSingleUseCooldowns has a network-order envelope and a little-endian Actor payload.
-    static void ObserveCooldowns(ReadOnlySpan<byte> packet, uint player, HashSet<ushort> children, ushort frozen,
+    static bool ObserveCooldowns(ReadOnlySpan<byte> packet, uint player, HashSet<ushort> children, ushort frozen, ushort bolt,
         HashSet<ushort> received)
     {
         if (packet.Length < 23 || BinaryPrimitives.ReadUInt32BigEndian(packet[2..]) != player
             || packet[14] != PlayerObject.ActorComponentIndex || packet[15] is not (0x40 or 0xc0)
-            || packet[16] != 0 || packet[17] != 0 || packet[18] != 0) return;
+            || packet[16] != 0 || packet[17] != 0 || packet[18] != 0) return false;
+        bool boltSpent = false;
         int count = BinaryPrimitives.ReadInt32LittleEndian(packet[19..]);
         var entries = packet[23..];
         for (int i = 0; i < count; i++)
         {
             ushort skill = BinaryPrimitives.ReadUInt16LittleEndian(entries);
             int spent = BinaryPrimitives.ReadInt32LittleEndian(entries[2..]);
+            if (skill == bolt && spent > 0) boltSpent = true;
             if (children.Contains(skill) && spent == 1 && BinaryPrimitives.ReadSingleLittleEndian(entries[6..]) > 0
                 && BinaryPrimitives.ReadSingleLittleEndian(entries[10..]) > 0
                 && (skill == frozen ? BinaryPrimitives.ReadSingleLittleEndian(entries[14..]) == 0
@@ -1006,6 +1008,7 @@ static class PerfBench
                 received.Add(skill);
             entries = entries[(6 + 16 * spent)..];
         }
+        return boltSpent;
     }
 
     static async Task KillburstPhase(bool kill, bool warm)
@@ -1098,6 +1101,8 @@ static class PerfBench
         ushort frozen = effects.Single(g => g.Name == "Withering Step").Id;
         var cooldowns = new HashSet<ushort>();
         bool strict = Environment.GetEnvironmentVariable("Game_PERF_STRICT") == "1";
+        int delimiter = 0, lastBolt = -1, boltCooldowns = 0;
+        bool preSpent = false;
         int bolts = 0, automationActions = 0, hits = 0, heraldHits = 0, shattered = 0;
         // Keep Lightning Bolt damaging but nonlethal. Only the pierced line and Herald can kill.
         using var damage = GameEvents.OutgoingDamage.Add("Game", (player, _, _, rolled) =>
@@ -1127,12 +1132,18 @@ static class PerfBench
         {
             Program.Outgoing = (player, packet) =>
             {
-                if (player != p || packet.Length < 14) return;
+                if (player != p || packet.Length < 2) return;
                 ushort message = BinaryPrimitives.ReadUInt16BigEndian(packet);
-                if (message == InstanceEntities.ComponentUpdateId) ObserveCooldowns(packet, p.Id, children, frozen, cooldowns);
-                if (message != InstanceProtocol.InstantActionId) return;
+                if (message == InstanceProtocol.FrameEndId) delimiter++;
+                if (message == InstanceEntities.ComponentUpdateId
+                    && ObserveCooldowns(packet, p.Id, children, frozen, bolt.Id, cooldowns))
+                {
+                    preSpent |= lastBolt < 0 || delimiter <= lastBolt;
+                    boltCooldowns = bolts;
+                }
+                if (message != InstanceProtocol.InstantActionId || packet.Length < 14) return;
                 ushort id = BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(12));
-                if (id == bolt.Id) bolts++;
+                if (id == bolt.Id) { bolts++; lastBolt = delimiter; }
                 if (children.Contains(id)) automationActions++;
             };
             p.Frames.Attach(p, inbox, reading);
@@ -1252,6 +1263,16 @@ static class PerfBench
                         $"{shattered} shattered, {heraldHits} herald hits, {gemGain} gem XP, {bolts} bolts, " +
                         $"{automated} automated, {automationActions} Automation actions, {cooldowns.Count} cooldowns, " +
                         $"{power} power charges, {p.Auras.Count} auras, {burstMarks} burst dynamic marks");
+                // Check a second admission outside the timed window. Older baselines pre-spent the first use.
+                if (strict && warm && !kill)
+                {
+                    if (boltCooldowns != 1) throw new InvalidOperationException("missing first Choir cooldown");
+                    Game.TriggerItemElementalOnHitLocked(p, monsters[0], true, true, Game.AreaTime(p), false);
+                    for (int i = 0; i < 6; i++) await WaitFrame();
+                    if (bolts != 2) throw new InvalidOperationException("missing repeated Choir action");
+                }
+                if (strict && (preSpent || boltCooldowns != bolts))
+                    throw new InvalidOperationException($"Choir ordering: {bolts} actions, {boltCooldowns} refreshed, pre-spent={preSpent}");
                 if (warm) return;
 
                 void Report(string name, double value, string unit = "") => Record("killburst", phase + " " + name, value, unit);
@@ -1272,7 +1293,8 @@ static class PerfBench
                 Report("dynamic marks", dynamicChanges);
                 Report("Automation casts during setup", automated);
                 Report("Automation instant actions", automationActions);
-                Report("Automation cooldowns received", cooldowns.Count);
+                Report("Automation cooldowns observed", cooldowns.Count);
+                Report("Choir cooldown after delimiter", !preSpent && boltCooldowns == bolts ? 1 : 0);
                 Report("burst dynamic marks", burstMarks);
                 Report("burst Sources pending", pending ? 1 : 0);
                 Report("burst CharacterStatSources calls", burstCalls);

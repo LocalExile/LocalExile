@@ -416,17 +416,16 @@ public static partial class Game
                 cooldownAt: at)
             || ticket?.TryExecute(player, gem.Effect) != true) return;
 
-        ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+        CommitItemTrigger(player, spell.Skill, ticket);
         ApplyIntimidatingCryLocked(player, gem.Stats, CharacterPlayerStats(player), at, applyMovementBuff: true, skillId: spell.Skill);
 
         var pos = player.Walk.Position(at);
         var action = InstanceProtocol.InstantAction(player.Id, spell.Skill, pos.X, pos.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce item on-hit Intimidating Cry"));
+        PublishItemTrigger(player, session, action, "0x01ce item on-hit Intimidating Cry");
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "item on-hit Intimidating Cry cost"));
-        session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
 
     static GemSupports.Applied? BowKillSupport(SupportedGem gem) =>

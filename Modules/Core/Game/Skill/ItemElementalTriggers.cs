@@ -282,7 +282,7 @@ public static partial class Game
             if (chance <= 0 || chance >= 100 && ItemHitCoolingDown(player, source.Id, basis, now)) continue;
             if (GemSkillInstanceDisabled(player, basis.Effect, source.Id, triggered: true) is not null
                 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-            var gem = SupportedSkill(player, source.Id);
+            var gem = ProjectSupportedSkill(player, source.Id, basis);
             bool fired = effectId switch
             {
                 FireBurstOnHitEffect or LightningBoltEffect => ExecuteItemSpellBurstLocked(player, source.Id, gem,
@@ -402,6 +402,39 @@ public static partial class Game
         });
     }
 
+    static bool TryItemTriggerCooldown(Player player, ushort skillId, SupportedGem gem, double now)
+    {
+        if (CooldownForSkill(player, skillId) is not { } cooldown) return true;
+        if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
+        CommitItemTrigger(player, skillId, ticket);
+        return true;
+    }
+
+    static void CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
+    {
+        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return;
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        // Other publishers (including stat deltas) must also wait for this action's delimiter.
+        ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
+        AfterSeconds(player, 0, () =>
+        {
+            if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+        });
+    }
+
+    static void PublishItemTrigger(Player player, ProjectileSession session, byte[] action, string log)
+    {
+        if (player.Connection.LockstepClient && InAreaFrame(player))
+            _ = SendWorldRecord(player, player.Id, action, log);
+        else
+        {
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+    }
+
     static bool ExecuteItemSpellBurstLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         (int X, int Y) centre, double now, int extraFireFlat, int baseRadius,
         int extraPhysicalMin = 0, int extraPhysicalMax = 0,
@@ -413,17 +446,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -575,7 +598,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 
@@ -586,17 +609,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -683,7 +696,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 
@@ -695,17 +708,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, source.Id);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, source.Id, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, source.Id, gem, now)) return false;
 
         var critical = CaptureSkillCriticalRoll(player, source.Id);
         ReleaseArrowRain(session, source.Id, source, hitAt, critical, 0, capturedSkill: gem);
@@ -713,7 +716,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, source.Id, hitAt.X, hitAt.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {TriggeredStarfallEffect} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {TriggeredStarfallEffect} triggered");
         return true;
     }
 
@@ -724,17 +727,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
@@ -748,7 +741,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 

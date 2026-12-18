@@ -2577,9 +2577,7 @@ public static partial class Game
         if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
         // IceDash executes at the delimiter. A 0x02bc decoded in this frame would pre-spend the queued use.
         long frame = player.Connection.ServerFrame;
-        blink.State?.DeferNativeRefreshUntil(frame + 1);
-        foreach (var (state, _, _) in blink.SharedUses)
-            state.DeferNativeRefreshUntil(frame + 1);
+        blink.DeferNativeRefreshUntil(frame + 1);
         if (blink.State is { NeedsNativeRefresh: false })
             PendingBlinks.AddOrUpdate(player, new(frame, blink));
         AfterSeconds(player, 0, () =>
