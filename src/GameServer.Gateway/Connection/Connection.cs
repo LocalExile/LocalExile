@@ -70,29 +70,50 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate) return areaPublishedObjects?.Contains(id) == true;
     }
 
+    /// <summary>Suppresses subsequent world updates and the eventual removal for an area object whose create was
+    /// skipped on join (for example because its required parent entity is absent on this client).</summary>
+    internal void SuppressAreaObject(uint id)
+    {
+        lock (areaPublishedGate)
+        {
+            areaPublishedObjects?.Remove(id);
+            (hiddenObjects ??= []).Add(id);
+        }
+    }
+
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Hide)
         {
-            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
-            return (hiddenObjects ??= []).Add(record.Entity);
+            lock (areaPublishedGate)
+            {
+                areaPublishedObjects?.Remove(record.Entity);
+                return (hiddenObjects ??= []).Add(record.Entity);
+            }
         }
         if (record.Kind == AreaDelta.Kind.Create)
         {
-            hiddenObjects?.Remove(record.Entity);
-            lock (areaPublishedGate) (areaPublishedObjects ??= []).Add(record.Entity);
+            lock (areaPublishedGate)
+            {
+                hiddenObjects?.Remove(record.Entity);
+                (areaPublishedObjects ??= []).Add(record.Entity);
+            }
             return true;
         }
         if (record.Kind == AreaDelta.Kind.Remove)
         {
-            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
-            if (hiddenObjects is { Count: > 0 } && hiddenObjects.Remove(record.Entity))
-                return false;
+            lock (areaPublishedGate)
+            {
+                areaPublishedObjects?.Remove(record.Entity);
+                if (hiddenObjects is { Count: > 0 } && hiddenObjects.Remove(record.Entity))
+                    return false;
+            }
             return true;
         }
-        return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
+        lock (areaPublishedGate)
+            return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
     }
 
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.

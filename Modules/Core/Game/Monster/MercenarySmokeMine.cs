@@ -37,6 +37,7 @@ public static partial class Game
                 land + PlacedDurationSeconds(true, WithCaster), stats);
             MercenarySmokeMines.GetOrCreateValue(area)[born] = mine;
             var bytes = new WorldRecordBuilder(player, admission);
+            area.Objects.RequireParent(born, id);
             bytes.Create(born, InstanceEntities.CreateObject(born, InstanceEntities.ObjectTypeHash(PlacedObjectPath(true, WithCaster)),
                 new TrapMineObject(origin.X, origin.Y, true, [skill], PlacedObjectStats(true, flight), Team: 1).Blob()));
             bytes.Presentation(born, InstanceProtocol.EnterWakeZone(born));
