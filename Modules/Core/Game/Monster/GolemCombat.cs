@@ -71,6 +71,11 @@ public static partial class Game
             or "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/SynthesisGolemHigh")
         || ActiveMinionLink(player, g, now) is not null;
 
+    static PlayerWalk NewOwnedMinionWalk(Player player, GolemState.Golem g, (int X, int Y) at, double speed) =>
+        g.Definition.Kind == "RagingSpirit"
+            ? player.NewFlyingMonsterWalk(g.Id, at.X, at.Y, speed, LivingCollision.Size(g.Monster))
+            : player.NewMonsterWalk(g.Id, at.X, at.Y, speed, LivingCollision.Size(g.Monster), false);
+
     // Sample between changes. Two overlapping poisons count as one ailment but grant two stacks of shield regeneration.
     static (double LifeFraction, double Shield) MinionAilmentRegeneration(SpawnedMonster m, double from, double now)
     {
@@ -391,7 +396,7 @@ public static partial class Game
         {
             ResetMinionStuck(g);
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
-            m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
+            m.Walk = NewOwnedMinionWalk(player, g, at, walkSpeed);
             m.ActionGeneration++; m.LastTarget = null;
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(g.Id, g.Monster, at, "golem follows owner"));
             return;
@@ -1022,7 +1027,7 @@ public static partial class Game
         if (now - stuck.StuckSince < delay) return;
         int size = Math.Max(0, LivingCollision.Size(g.Monster));
         var at = NextToPlayer(player, size, g.Id);
-        g.Monster.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walk.Speed, size, false);
+        g.Monster.Walk = NewOwnedMinionWalk(player, g, at, walk.Speed);
         g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
         stuck.LastProgressPos = at;
         stuck.StuckSince = double.NaN;
@@ -1074,7 +1079,8 @@ public static partial class Game
         if (now < g.NextMove || g.Monster.LastTarget is { } old && Dist(old, to) < 5 && now < g.Monster.Walk.ArrivesAt) return;
         int size = Math.Max(0, LivingCollision.Size(g.Monster));
         bool CanStand((int X, int Y) cell) => !player.Barrier.Contains(cell)
-            && player.Layout.WalkableFor(cell.X, cell.Y, size);
+            && (g.Definition.Kind == "RagingSpirit" ? g.Monster.Walk.Floor(cell.X, cell.Y)
+                : player.Layout.WalkableFor(cell.X, cell.Y, size));
         if (!CanStand(to))
         {
             var nearTo = player.Layout.Near(to);

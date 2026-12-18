@@ -1197,6 +1197,8 @@ public static partial class Game
                 var retainedAura = replacement is null ? null
                     : player.Minions.All.FirstOrDefault(minion => minion.Id == replacement.Old.Id)?.OwnerAura;
                 fighter.Id = id; fighter.Monster = monster;
+                if (definition.Family == "RagingSpirit")
+                    monster.Walk = NewOwnedMinionWalk(player, fighter, monster.Walk.Position(committed), monster.Walk.Speed);
                 monster.DamageImmune = damageImmune;
                 if (replacement is not null)
                     TransferIncomingReplacementStateLocked(player, replacement.Old, fighter, committed);
