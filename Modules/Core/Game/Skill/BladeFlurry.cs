@@ -135,7 +135,8 @@ public static partial class Game
     }
 
     static bool BladeFlurryContact(Player player, BladeFlurryChannel flurry, IReadOnlyDictionary<uint, int> own,
-        double at, bool release, out (int X, int Y) centre, out int hitRadius)
+        double at, bool release, out (int X, int Y) centre, out int hitRadius,
+        (uint Id, (int X, int Y) At)? actor = null)
     {
         var area = SkillAreaStats(player, own, flurry.Source.Effect);
         int scale = 100 + SkillArea.RadiusPercent(area.GetValueOrDefault, spell: false);
@@ -143,9 +144,9 @@ public static partial class Game
         hitRadius = 14 * scale / 100;
         centre = default;
         if (acquisition <= 0 || hitRadius <= 0) return false;
-        var origin = player.Walk.Position(at);
+        var origin = actor?.At ?? player.Walk.Position(at);
         var search = release && flurry.SearchCentre is { } previous ? previous
-            : BladeFlurrySearchCentre(origin, flurry.Aim, 22 * scale / 100, flurry.Sequence, player.Id);
+            : BladeFlurrySearchCentre(origin, flurry.Aim, 22 * scale / 100, flurry.Sequence, actor?.Id ?? player.Id);
         if (!release) flurry.SearchCentre = search;
         uint chosen = 0, total = 0;
         var random = new AnimationVariantSelector.NativeRandom(

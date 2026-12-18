@@ -121,6 +121,7 @@ public static partial class Game
         internal string? Clip { get; } = clip;
         internal double Fraction => Phase == 0 ? first : second;
         internal double DueAt => start + duration * Fraction;
+        internal double LastContactAt => start + duration * second;
         internal AttackHand Hand => hands == AttackHand.Both ? (Phase == 0 ? AttackHand.Main : AttackHand.Off) : hands;
         internal bool FortificationGranted;
         internal bool RageGranted;

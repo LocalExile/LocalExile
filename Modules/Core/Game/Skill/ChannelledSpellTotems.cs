@@ -18,6 +18,34 @@ public static partial class Game
             || IsFlameblastGem(id) || IsDivineIre(player, effect);
     }
 
+    static void EndStormBurstTotem(Player player, TotemState.Totem totem, double at)
+    {
+        if (!TotemChannelStates.TryGetValue(totem, out var progress) || progress.StormBurst is not { } burst) return;
+        progress.StormBurst = null;
+        burst.ReleasedAt = ProjectileRuntime.Time(at);
+        if (player.ProjectileRuntime is not { Active: true } session) return;
+        session.ScheduleContact(burst.ReleasedAt.Value, () => true, () =>
+        {
+            bool valid = player.PlayerLife > 0 && !player.LeavingArea
+                && SpellTotemSourceCurrent(player, totem, requireLivingTotem: false)
+                && GemSourceLifetimeCurrentLocked(player, totem.SkillId, burst.Effect, burst.Source)
+                && GemSkillInstanceDisabled(player, burst.Effect, totem.SkillId) is null;
+            ProjectileSession.DetonateStormBurst(burst, valid, (orb, radius, scale, phase) =>
+                StormBurstTotemHit(player, session, totem, burst.Sequence, orb, radius, scale, phase));
+        });
+    }
+
+    static void StormBurstTotemHit(Player player, ProjectileSession session, TotemState.Totem totem, ushort sequence,
+        StormBurstOrb orb, int radius, double scale, string phase)
+    {
+        var at = orb.Position;
+        if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
+        TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
+            ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical, decayMore: scale,
+            targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
+    }
+
     static void ReleaseChannelledSpellTotemTickLocked(Player player, ProjectileSession session, TotemState.Totem totem,
         int effect, string effectId, (int X, int Y) aim, ushort sequence, double now)
     {
@@ -34,7 +62,7 @@ public static partial class Game
         }
         if (IsScorchingRay(effectId))
         {
-            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now);
+            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now, sourceDamageMore: 1, totem: totem);
             return;
         }
         if (IsStormBurst(effectId))
@@ -43,30 +71,17 @@ public static partial class Game
             {
                 if (BeginStormBurst(player, totem.SkillId, sequence, skill, player.ActionCount) is not { } started) return;
                 progress.StormBurst = burst = started;
-                // Release after the orbs have jumped, while the oldest still has a jump remaining.
-                session.ScheduleContact(session.Runtime.Now + Math.Max(burst.Interval, burst.Duration - burst.Interval),
-                    () => true, () =>
-                    {
-                        progress.StormBurst = null;
-                        started.ReleasedAt = session.Runtime.Now;
-                        ProjectileSession.DetonateStormBurst(started, Current(), Hit);
-                    });
+                session.ScheduleContact(ProjectileRuntime.Time(totem.Until),
+                    () => ReferenceEquals(progress.StormBurst, started), () => EndStormBurstTotem(player, totem, totem.Until));
             }
             session.AddStormBurstOrbs(burst, totem.At, () => progress.LastAim, Current,
-                () => CaptureSkillCriticalRoll(player, totem.SkillId), Hit, more: 1);
+                () => CaptureSkillCriticalRoll(player, totem.SkillId),
+                (orb, radius, scale, phase) => StormBurstTotemHit(player, session, totem, sequence, orb, radius, scale, phase),
+                more: 1);
             return;
 
             bool Current() => SpellTotemCurrent(player, totem)
                 && GemSourceLifetimeCurrentLocked(player, totem.SkillId, effect, burst.Source);
-            void Hit(StormBurstOrb orb, int radius, double scale, string phase)
-            {
-                var at = orb.Position;
-                if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
-                TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
-                    ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical,
-                    targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
-            }
         }
     }
 
@@ -95,6 +110,7 @@ public static partial class Game
         }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+        more *= Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
@@ -126,7 +142,12 @@ public static partial class Game
 
     public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
-        double sourceDamageMore = 1)
+        double sourceDamageMore = 1) =>
+        PulseTotemScorchingRayLocked(player, sourceId, origin, own, caster, aim, now, sourceDamageMore, totem: null);
+
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
+        double sourceDamageMore, TotemState.Totem? totem)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -161,35 +182,22 @@ public static partial class Game
         int maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
         double extraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
-        var (sin, cos) = Math.SinCos(angle);
-        var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
-        var source = new RaySource(player, sourceId);
-
-        foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
+        if (totem is null || !area.TotemBeams.TryGetValue(totem, out var beam))
         {
-            if (target is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, OwnerId: null, WorldHidden: false }
-                || ArenaHazards.Untargetable(player, target) || target.Effects[Stat.BaseCannotBeDamaged] != 0) continue;
-            var at = target.Walk.Position(now);
-            double dx = at.X - origin.X, dy = at.Y - origin.Y;
-            double along = dx * cos + dy * sin;
-            int body = Math.Max(0, LivingCollision.Size(target));
-            if (along < 0 || along > length + body || Math.Abs(dx * sin - dy * cos) > RayHalfWidth + body) continue;
-            if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, at, sight, 1)) continue;
-
-            area.Targets[id] = target;
-            var burn = ScorchingRayBurns.GetValue(target, _ => new(now));
-            burn.Accrue(target, now);
-            if (!burn.Marks.TryGetValue(source, out var mark))
-                burn.Marks[source] = mark = new();
-            if (mark.Until <= now) mark.Stages = 0;
-            mark.Stages = Math.Min(maximum, mark.Stages + 1);
-            if (mark.Stages == maximum && exposure < 0 && target.Effects[Stat.ImmuneToExposure] == 0)
-                Expose(target, 0, exposure, now);
-            mark.Dps = dps * (1 + (mark.Stages - 1) * extraStage);
-            mark.Until = now + duration / Math.Max(.25, target.RecipientDebuffRate);
-            PresentScorchingRay(player.Area, id, burn, now);
+            beam = new(player, angle);
+            if (totem is not null) area.TotemBeams[totem] = beam;
         }
+        beam.CastInterruption = totem?.CastInterruption ?? 0;
+        beam.Angle = angle;
+        beam.Pulse++;
+        beam.Length = length;
+        beam.Dps = dps;
+        beam.Duration = duration;
+        beam.Maximum = maximum;
+        beam.ExtraStage = extraStage;
+        beam.Exposure = exposure;
+        AdvanceRayContacts(area, beam, new(player, sourceId), origin, now, paidPulse: true);
     }
 
     static void TickFlameblastTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)

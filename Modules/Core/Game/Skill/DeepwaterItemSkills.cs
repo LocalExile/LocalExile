@@ -354,9 +354,17 @@ public static partial class Game
             var penetration = Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats);
             foreach (var (id, monster) in hitMonsters)
             {
+                int blockedPct = 0;
+                if (MonsterBlocks(monster, rng, spell: false, now: now, skill: barnacle.Gem.Stats,
+                    attacker: playerStats, playerId: player.Id))
+                {
+                    QueueMonsterTempestShieldLocked(player, monster, now);
+                    blockedPct = MonsterBlockedDamagePct(monster);
+                    if (blockedPct == 0) continue;
+                }
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
                     critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                    out bool critical, out var resisted, out _, out _) is not { } accepted)
+                    out bool critical, out var resisted, out _, out _, blockedPct: blockedPct) is not { } accepted)
                     continue;
                 if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
                     PoisonOnHitLocked(player, monster, resisted, false, critical, playerStats, own, poison, now, rng);

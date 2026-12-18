@@ -121,11 +121,13 @@ public static partial class Game
     {
         if (at <= dash.At) return;
         var stats = dash.Source.Stats;
-        double movement = (1 + stats.GetValueOrDefault(Stat.ChargedDashMovementSpeedPlusPctFinal) / 100d)
-            * (1 + stats.GetValueOrDefault(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal) / 100d);
-        dash.Path.Advance(dash.Aim, (at - dash.At) * player.Walk.Speed * Math.Max(0, movement), player.Layout, player.Barrier);
+        dash.Path.Advance(dash.Aim, (at - dash.At) * player.Walk.Speed * ChargedDashMovement(stats), player.Layout, player.Barrier);
         dash.At = at;
     }
+
+    static double ChargedDashMovement(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(0, (1 + stats.GetValueOrDefault(Stat.ChargedDashMovementSpeedPlusPctFinal) / 100d)
+            * (1 + stats.GetValueOrDefault(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal) / 100d));
 
     static bool AimChargedDash(Player player, (int X, int Y) aim, double at)
     {
@@ -214,9 +216,9 @@ public static partial class Game
         {
             double scale = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinal) / 100d
                 + stages * (stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinalPerStack) / 100d));
-            return (1, scale);
+            return (scale, 1);
         }
-        return (1, stopped ? Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashChannellingDamageAtFullStacksPlusPctFinal) / 100d) : 1);
+        return (stopped ? Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashChannellingDamageAtFullStacksPlusPctFinal) / 100d) : 1, 1);
     }
 
     static async Task ChargedDashWave(Player player, ChargedDashChannel dash, ChargedDashWavePath wave,
