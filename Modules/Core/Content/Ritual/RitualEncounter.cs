@@ -485,7 +485,7 @@ public sealed class RitualEncounter
             foreach (var v in vessels)
                 foreach (var m in v.Monsters)
                     if (byHash16.TryGetValue(m.VarietyHash, out var variety))
-                        for (int c = 0; c < Math.Min((int)m.Count, 20); c++)
+                        for (int c = 0; c < m.Count; c++)
                             state.VesselMonsters.Add((variety.Id, m.SavedRarity is byte rarity
                                 && Enum.IsDefined((MonsterRarity)rarity) ? (MonsterRarity)rarity : MonsterRarity.Normal));
         }
