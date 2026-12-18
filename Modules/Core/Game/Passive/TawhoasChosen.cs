@@ -386,9 +386,15 @@ public static partial class Game
             if (IsWildStrike(gem.Effect))
             {
                 wildStrikeElement = SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
-                if (wildStrikeElement is not { } element) return;
-                wildStrikeFollowup = WildStrikeDamageSource(admittedGem, element, followup: true);
-                admittedGem = WildStrikeDamageSource(admittedGem, element, followup: false);
+                if (wildStrikeElement is not { } wildElementType) return;
+                wildStrikeFollowup = WildStrikeDamageSource(admittedGem, wildElementType, followup: true);
+                admittedGem = WildStrikeDamageSource(admittedGem, wildElementType, followup: false);
+            }
+            bool elementalHit = admittedGem.Stats.GetValueOrDefault(Stat.ElementalHitNoDamageOfUnchosenElementalType) != 0;
+            if (elementalHit)
+            {
+                if (MirageElementalHit(player, admittedGem, playerStats, out _) is not { } selected) return;
+                admittedGem = selected;
             }
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
