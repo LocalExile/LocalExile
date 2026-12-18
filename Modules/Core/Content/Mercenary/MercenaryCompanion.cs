@@ -3261,6 +3261,12 @@ public sealed partial class MercenaryModule
         Player player, CompanionRuntime comp, (int X, int Y) here, (int X, int Y) ownerAt, double now)
     {
         var m = comp.Monster;
+        if (global::Game.MercenaryCryTaunter(m, now) is { } taunter && MinionMayTarget(taunter)
+            && taunter.CanFight(player) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(taunter.ObjectId), taunter))
+        {
+            comp.TargetId = taunter.ObjectId;
+            return (taunter.ObjectId, taunter, taunter.Walk.Position(now));
+        }
         int notice = global::Game.MonsterNoticeRange(m), leash = global::Game.MonsterLeashRange(m);
         PruneBlockedTargets(comp.BlockedTargetsUntil, now);
         if (comp.TargetId is uint held

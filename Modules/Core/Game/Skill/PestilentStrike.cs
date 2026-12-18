@@ -12,6 +12,97 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, PestilentMark> PestilentMarks = new();
     static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
 
+    const int MercenaryPestilentStrike = 10845;
+    sealed record MercenaryPestilentMark(GameArea Area, uint VictimId, uint Caster, SpawnedMonster Source, double Until,
+        double Seconds, int Radius, int PoisonPercentPerMinute);
+    static readonly RuleTable<SpawnedMonster, MonsterContagion> MinionPestilentDots = new();
+    static readonly RuleTable<object, MercenaryPestilentMark> MercenaryPestilentMarks = new();
+
+    static void MarkMercenaryPestilentVictim(Player player, object victim, uint victimId, double expiryRate,
+        uint caster, SpawnedMonster source, double now)
+    {
+        if (!source.Hostile || !source.CanFight(player) || MonsterDamageSuppressed(source, now)) return;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryPestilentStrike, source.Level).Stats;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Source(uint key) => source.Effects[key];
+        int percent = Get(Stat.MambaStrikeDealPctOfAllPoisonTotalDamagePerMinute);
+        double markTime = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), Source, Get);
+        double damageTime = SkillDurationModifiers.Seconds(Get(Stat.BaseSecondarySkillEffectDuration), Source, Get,
+            SkillDurationModifiers.Kinds.Secondary);
+        if (percent <= 0 || markTime <= 0 || damageTime <= 0) return;
+        int radius = (int)Math.Ceiling(SkillArea.Radius(PestilentStrikeRadius, Get, spell: false) * source.Effects.AreaScaleFactor);
+        var area = player.Area;
+        if (MercenaryPestilentMarks.TryGetValue(victim, out var prior) && (prior.Caster != caster || prior.Area != area || prior.VictimId != victimId))
+            prior.Area.Buffs.Clear(prior.VictimId, PestilentStrikeMarkRow, prior.Caster);
+        MercenaryPestilentMarks.AddOrUpdate(victim, new(area, victimId, caster, source, now + markTime / expiryRate, damageTime, radius, percent));
+        area.Buffs.Set(victimId, new(PestilentStrikeMarkRow, caster, U68: Buff.Seconds(markTime), F6c: (float)expiryRate));
+    }
+
+    internal static void ClearMercenaryPestilentMark(Player player, double? now = null)
+    {
+        if (MercenaryPestilentMarks.TryGetValue(player, out var mark)
+            && (now is null || now >= mark.Until || !ReferenceEquals(player.Area, mark.Area))
+            && MercenaryPestilentMarks.Remove(player))
+            mark.Area.Buffs.Clear(mark.VictimId, PestilentStrikeMarkRow, mark.Caster);
+    }
+
+    static void ResolveMercenaryPestilentPlayerDeath(Player player, double now)
+    {
+        if (!MercenaryPestilentMarks.TryGetValue(player, out _)) return;
+        ResolveMercenaryPestilentDeath(player, player, player.Id, player.Walk.Position(now), now,
+            player.IncomingAilments.RemainingPoisonDamage(now));
+    }
+
+    static void ResolveMercenaryPestilentMinionDeath(Player player, GolemState.Golem minion, double now, bool killed)
+    {
+        var m = minion.Monster;
+        if (!MercenaryPestilentMarks.TryGetValue(m, out _)) return;
+        var death = killed ? m.Poisons.RemainingAtDeath(now) : null;
+        double at = death?.At ?? now;
+        ResolveMercenaryPestilentDeath(player, m, minion.Id, m.Walk.Position(at), at, death?.Remaining ?? 0);
+    }
+
+    static void ResolveMercenaryPestilentDeath(Player player, object victim, uint victimId, (int X, int Y) at,
+        double now, double remaining)
+    {
+        if (!MercenaryPestilentMarks.TryGetValue(victim, out var mark) || !MercenaryPestilentMarks.Remove(victim)) return;
+        mark.Area.Buffs.Clear(mark.VictimId, PestilentStrikeMarkRow, mark.Caster);
+        if (!(remaining > 0) || now >= mark.Until || !ReferenceEquals(player.Area, mark.Area)) return;
+        int perMinute = (int)Math.Clamp(Math.Round(remaining * mark.PoisonPercentPerMinute / 100), 0, int.MaxValue);
+        if (perMinute <= 0) return;
+        var damage = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = perMinute };
+        var owners = AreaPlayers(player).Where(peer => !peer.Closed && !peer.LeavingArea
+            && ReferenceEquals(peer.Area, mark.Area) && mark.Source.CanFight(peer)).ToArray();
+        var peers = owners.Where(peer => peer.PlayerLife > 0 && Dist(peer.Walk.Position(now), at) <= mark.Radius).ToArray();
+        Player? viewer = peers.FirstOrDefault();
+        foreach (var owner in owners)
+            foreach (var minion in owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values).Concat(owner.Summons.Fighters.Values))
+            {
+                var body = minion.Monster;
+                if (minion.Id == victimId || body.Dead || body.Life == 0 || GolemIgnoresDots(minion)
+                    || body.DamageImmune || MinionRecentlySummonedImmune(minion, now)
+                    || Dist(body.Walk.Position(now), at) > mark.Radius) continue;
+                var dot = MinionPestilentDots.GetOrCreateValue(body);
+                double rate = body.RecipientDebuffRate;
+                dot.Apply(now, new(perMinute / 60d, mark.Seconds / rate, mark.Radius), trackContagion: false);
+                if (dot.ApplicationAt(now) is { } active && active.Cast.DamagePerSecond == perMinute / 60d)
+                    ShowDot(owner, minion.Id, ref dot.Buff, ref dot.BuffSource, new(PestilentStrikeDamageRow, mark.Caster,
+                        Values: [(uint)perMinute], U68: Buff.Seconds(mark.Seconds), F6c: (float)rate));
+                viewer ??= owner;
+            }
+        if (viewer is null) return;
+        SendAfter(player, 0, async () =>
+        {
+            await SpawnMonsterAreaEffect(viewer, mark.Area, mark.Caster, mark.Source, at, PestilentStrikeNova,
+                mark.Radius, ArtMs(PestilentStrikeNova) / 1000d);
+            foreach (var peer in peers)
+                if (peer.PlayerUpdatesState is PlayerUpdatesState updates)
+                    await AsPlayer(peer, updates, () => ReferenceEquals(peer.Area, mark.Area)
+                        ? AddPlayerDebuff(peer, PestilentStrikeDamageRow, mark.Caster, damage, mark.Seconds, endsOnDeath: true)
+                        : Task.CompletedTask);
+        });
+    }
+
     static bool IsPestilentStrike(string? effect) =>
         effect is "PestilentStrike" or "PestilentStrikeAltX" or "PestilentStrikeAltY";
 

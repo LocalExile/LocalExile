@@ -117,7 +117,7 @@ public static partial class Game
         return MonsterModHit(source, rolled, target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
-            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack, now));
     }
 
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the
@@ -163,16 +163,19 @@ public static partial class Game
             && GolemStat(fighter.Own, Stat.MinionTargetingUseParentLocation) != 0;
         var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
+        var taunter = MercenaryCryTaunter(m, now);
+        if (taunter is not null && (!ValidMinionCombatTarget(player, taunter) || !taunter.CanFight(player)
+            || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(taunter.ObjectId), taunter))) taunter = null;
         double nearestPick = double.MaxValue;
         bool chooseSkill = chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1;
         MonsterAttack? pickedAttack = null;
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
-            if (targetId == id || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
+            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
-            bool prey = ReferenceEquals(initial, t) && d <= range
+            bool prey = t == taunter || ReferenceEquals(initial, t) && d <= range
                 || stats is not null && IsPrey(player, stats, targetId, t, now);
             if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
             bool outside = m.AlliedCombatAnchor is null

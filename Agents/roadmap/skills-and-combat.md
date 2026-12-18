@@ -104,6 +104,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
 - **Cyclone's area:** check the `/set_aoe` radius live.
+- **Cyclone of Tumult in predictive:** the client gets the stage count (stat and buff) but does not slow down per stage.
+  Done when: the client slows down like the walker does, and predictive applies the per-stage movement speed again.
 
 ### The player's real stats
 

@@ -28,7 +28,7 @@ public static partial class Game
 
     static bool GolemHasDots(GolemState.Golem golem) =>
         !golem.Monster.Ignites.Idle || !golem.Monster.Bleeds.Idle || !golem.Monster.Poisons.Idle
-        || golem.DeathsOathDps > 0;
+        || golem.DeathsOathDps > 0 || MinionPestilentDots.TryGetValue(golem.Monster, out _);
 
     static void ApplyGuardianDeathsOathLocked(Player player, GolemState.Golem guardian, double now)
     {
@@ -44,6 +44,12 @@ public static partial class Game
         guardian.DeathsOathDps = perMinute / 60d;
         guardian.DeathsOathUntil = now + duration;
         player.Area.Buffs.Set(guardian.Id, new(DeathsOathDebuffRow, guardian.Id, U68: Buff.Seconds(duration)));
+    }
+
+    static void ClearMinionPestilentLocked(Player player, GolemState.Golem minion)
+    {
+        if (MinionPestilentDots.TryGetValue(minion.Monster, out var dot) && MinionPestilentDots.Remove(minion.Monster))
+            EndDot(player, minion.Id, ref dot.Buff, dot.BuffSource);
     }
 
     static void ClearGuardianDeathsOathLocked(Player player, GolemState.Golem guardian)
@@ -290,6 +296,12 @@ public static partial class Game
             carry = damage + carry - whole;
             return (int)Math.Min(int.MaxValue, whole);
         }
+        int pestilent = 0;
+        if (MinionPestilentDots.TryGetValue(m, out var dot))
+        {
+            pestilent = dot.Advance(to, m.DamageImmune ? 0 : chaosFactor);
+            if (to >= dot.Until) ClearMinionPestilentLocked(player, golem);
+        }
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
         int flaskSelfDamage = MinionUtilityFlaskChaosDamage(golem, to, m.DamageImmune ? 0 : chaosFactor);
@@ -307,7 +319,7 @@ public static partial class Game
         foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
             if (at is double value && (lastDamageAt is not double last || value > last))
                 lastDamageAt = value;
-        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0 || affliction > 0) lastDamageAt = to;
+        if (pestilent > 0 || legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0 || affliction > 0) lastDamageAt = to;
         if (lastDamageAt is double endpoint) golem.ShieldPool.Interrupt(endpoint);
 
         long lifeDamage = 0;
@@ -316,8 +328,8 @@ public static partial class Game
         if (blessing > 0) lifeDamage += golem.ShieldPool.Damage(blessing, bypass: false, to);
         if (bleed > 0) lifeDamage += golem.ShieldPool.Damage(bleed, bypass: false, lastDamageAt!.Value);
         if (shiftedPoison > 0) lifeDamage += golem.ShieldPool.Damage(shiftedPoison, bypass: false, lastDamageAt!.Value);
-        if (oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0)
-            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + poison + whispers + spiritSelfDamage + flaskSelfDamage),
+        if (pestilent > 0 || oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0)
+            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + pestilent + poison + whispers + spiritSelfDamage + flaskSelfDamage),
                 GolemChaosBypassesEnergyShield(golem), lastDamageAt!.Value);
 
         // Affliction crosses its living explosion threshold even if one tick could drain all remaining Life.

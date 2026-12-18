@@ -88,10 +88,16 @@ public static class MapInfluence
         var flags = influenceDataReady
             ? request.Slots.Where(s => !s.IsMap).SelectMany(s => FragmentFlags.GetValueOrDefault(s.BaseRow) ?? []).ToList()
             : new List<string>();
+        var mods = opening.Mods;
         if (opening.Area.UsesAtlas && Game.MapDevices?.Atlas?.ByHash16(opening.Area.Hash16) is { Region: >= 0 } layout)
         {
             int stones = Game.SocketedVoidstoneMask(request.Player);
             if ((stones & 1) != 0) flags.Add(CeremonialVoidstoneRewards);
+            if ((stones & (1 << 2)) != 0)
+            {
+                const uint altarBonus = Stat.MapPrimordialAlterExtraUpsideOfOtherTypeAndDownsideOfSameTypeChance;
+                mods = mods.WithFragmentStat(altarBonus, mods.Fragments.GetValueOrDefault(altarBonus) + 25);
+            }
             if ((stones & (1 << 3)) != 0) flags.Add(OriginatorVoidstoneRewards);
             for (int slot = 0; slot < 4; slot++)
                 if ((stones & (1 << slot)) != 0 && AtlasCatalog.VoidstoneRegion(slot) == layout.Region)
@@ -105,7 +111,8 @@ public static class MapInfluence
                 if (random.Next(4) == 0) flags.Add(random.Next(2) == 0 ? Shaper : Elder);
             }
         }
-        if (flags.Count > 0) request.Opening = opening with { Mods = opening.Mods.WithContentFlags(flags) };
+        if (flags.Count > 0) mods = mods.WithContentFlags(flags);
+        if (!ReferenceEquals(mods, opening.Mods)) request.Opening = opening with { Mods = mods };
         if (influenceDataReady) request.HandledContent.UnionWith(["ShaperPacks", "ElderPacks", "InfluencedPacks"]);
     }
 

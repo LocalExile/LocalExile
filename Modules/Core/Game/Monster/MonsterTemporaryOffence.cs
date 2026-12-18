@@ -222,14 +222,19 @@ public static partial class Game
         return result.Round();
     }
 
-    public static int MonsterPenetration(MonsterModEffects effects, DamageType type) => type switch
+    public static int MonsterPenetration(MonsterModEffects effects, DamageType type)
     {
-        DamageType.Fire => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyFireResistancePct],
-        DamageType.Cold => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyColdResistancePct],
-        DamageType.Lightning => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyLightningResistancePct],
-        DamageType.Chaos => effects[Stat.ReduceEnemyChaosResistancePct],
-        _ => 0,
-    };
+        if (type == DamageType.Chaos) return effects[Stat.ReduceEnemyChaosResistancePct];
+        if (!DamageTypes.IsElemental(type)) return 0;
+        int specific = type switch
+        {
+            DamageType.Fire => effects[Stat.BaseReduceEnemyFireResistancePct],
+            DamageType.Cold => effects[Stat.BaseReduceEnemyColdResistancePct],
+            _ => effects[Stat.BaseReduceEnemyLightningResistancePct],
+        };
+        return ActorScale.Saturate((long)specific + effects[Stat.ReduceEnemyElementalResistancePct]
+            + effects[Stat.BasePenetrateElementalResistancesPct]);
+    }
 
     public static bool MonsterAvoidsProjectile(SpawnedMonster monster, Random random) =>
         RandomRolls.Chance(Math.Clamp(monster.Effects[Stat.BaseAvoidProjectilesPctChance]
