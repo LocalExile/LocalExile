@@ -519,7 +519,9 @@ public static partial class Game
                 {
                     var w = state.Warriors[i];
                     if (w.Replaced) continue;
-                    if (w.Phase == MirageWarriorPhase.Done || now >= w.ExpiresAt
+                    // Expiry caps the channel. Finish the earned release before retiring its actor.
+                    bool finishingChannel = w.Channelled && w.Phase is MirageWarriorPhase.Attacking or MirageWarriorPhase.Releasing;
+                    if (w.Phase == MirageWarriorPhase.Done || now >= w.ExpiresAt && !finishingChannel
                         || !player.Area.Monsters.TryGetValue(w.Id, out var held) || !ReferenceEquals(held, w.Monster))
                     {
                         player.Area.Monsters.Remove(w.Id);
@@ -726,7 +728,7 @@ public static partial class Game
                     {
                         w.Flurry = null;
                         w.Dash = null;
-                        w.Phase = w.Repeating ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
+                        w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
                     }
                 }
                 if (replaced) state.Warriors.RemoveAll(w => w.Replaced);
