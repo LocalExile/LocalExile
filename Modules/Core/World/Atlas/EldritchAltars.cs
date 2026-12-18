@@ -629,7 +629,7 @@ public static class EldritchAltars
             await TrySpawnAltarAt(player, ctx, at, guaranteed: true, rng: rng);
     }
 
-    /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance.</summary>
+    /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance. Each eligible roll is independent, without a map-wide cap.</summary>
     public static async Task<SpawnedAltar?> TrySpawnAltarAt(Player player, EldritchInfluence.InstanceContext ctx,
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
     {
@@ -680,7 +680,6 @@ public static class EldritchAltars
                 Choice2 = rolled.Value.Choice2,
             };
             ctx.Altars[entityId] = altar;
-            ctx.AltarsSpawned++;
         }
 
         byte[] createPacket = InstanceEntities.CreateObject(
