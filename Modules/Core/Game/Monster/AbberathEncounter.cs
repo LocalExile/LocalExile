@@ -137,9 +137,10 @@ internal sealed class AbberathEncounter : IEncounter
         public IEnumerable<ArenaGate> AllGates => p1Gates.Concat(p2Gates);
 
         uint p1Id, p2Id;
-        (int X, int Y) lastBossPos;
-        bool gatesInit, p1Init, p1Retreated, p2Init, cleaned, stopped;
-        double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt;
+        (int X, int Y) lastBossPos, lastP1Pos;
+        byte p1Level;
+        bool gatesInit, p1Init, p1Retreated, p2Init, cleaned, stopped, p1Seen;
+        double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt, nextP2SpawnAt;
         int hellfirePattern;
 
         public Fight(AbberathEncounter encounter, Player owner)
@@ -199,10 +200,19 @@ internal sealed class AbberathEncounter : IEncounter
             if (p1Entry.Value is { } p1)
             {
                 p1Id = p1Entry.Key;
+                p1Seen = true;
+                lastP1Pos = p1.Walk.Position(now);
+                p1Level = p1.Level;
                 if (Alive(p1))
                     await StepPhase1(runner, p1, now);
                 else if (!p1Retreated)
-                    await CompletePhase1Retreat(runner, p1, p1.Walk.Position(now), now, castHide: false);
+                    await CompletePhase1Retreat(runner, p1, lastP1Pos, p1.Level, now, castHide: false);
+            }
+            else if (!p1Retreated && p1Seen)
+            {
+                // The body was removed/shattered before the next Step; still complete the retreat so doors open
+                // and Phase 2 spawns instead of leaving the encounter stuck in Phase 1.
+                await CompletePhase1Retreat(runner, null, lastP1Pos, p1Level, now, castHide: false);
             }
 
             if (p2Entry.Value is { } p2)
@@ -213,6 +223,10 @@ internal sealed class AbberathEncounter : IEncounter
                 else if (!cleaned)
                     await Cleanup(runner);
             }
+            else if (p1Retreated && !cleaned)
+            {
+                await EnsurePhase2Spawned(runner, lastP1Pos, p1Level, now);
+            }
 
             await StepBurnGround(runner, p2Entry.Value ?? p1Entry.Value, now);
         }
@@ -221,6 +235,15 @@ internal sealed class AbberathEncounter : IEncounter
         {
             SyncSavedPhases(runner.Instance, boss, PhaseKey, Phase1Thresholds);
             var pos = boss.Walk.Position(now);
+
+            // 50% HP Canyon Retreat before the target gate: retreat must progress even if no player is in range.
+            if (!p1Retreated && boss.LifePhases is { Completed: 0 } ph && ph.Begin(boss.Life, boss.MaxLife))
+            {
+                ph.Finish();
+                await CompletePhase1Retreat(runner, boss, pos, boss.Level, now, castHide: true);
+                return;
+            }
+
             // The Valley of the Fire Drinker entrance sits ~132 cells east of mapboss1WG; engage across the arena.
             var target = NearestLivingTarget(runner, pos, now, maxRange: 160, awakeId: p1Id);
             if (target is null) return;
@@ -245,24 +268,62 @@ internal sealed class AbberathEncounter : IEncounter
                 await EnsureBossBar(runner, p1Id, boss);
             }
 
-            // 50% HP Canyon Retreat: cast AbberathHide[6753], open DoorAbberathPhase1, spawn Goatmen ambush, form Abberath2 in bossphase2.arm
-            if (!p1Retreated && boss.LifePhases is { Completed: 0 } ph && ph.Begin(boss.Life, boss.MaxLife))
-            {
-                ph.Finish();
-                await CompletePhase1Retreat(runner, boss, pos, now, castHide: true);
-                return;
-            }
-
             await LeaveHoofTrail(runner, p1Id, boss, pos, now);
             if (!CanAct(boss, now)) return;
             await StepCommonAbberathSkills(runner, p1Id, boss, target, phase2: false, now);
         }
 
-        async Task CompletePhase1Retreat(Player runner, SpawnedMonster boss, (int X, int Y) pos, double now, bool castHide)
+        async Task EnsurePhase2Spawned(Player runner, (int X, int Y) fromPos, byte level, double now)
         {
+            if (now < nextP2SpawnAt) return;
+            foreach (var m in runner.Area.Monsters.Values)
+            {
+                if (m.Variety?.Id == Phase2)
+                {
+                    nextP2SpawnAt = 0;
+                    return;
+                }
+            }
+            nextP2SpawnAt = now + 2.0;
+            if (level == 0) level = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 60, 1, 100);
+            var anchor = fromPos;
+            if (anchor == default)
+            {
+                Player? chosen = null;
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) continue;
+                    if (p.PlayerLife > 0 && !p.Paused) { chosen = p; break; }
+                    chosen ??= p;
+                }
+                if (chosen is not null) anchor = chosen.Walk.Position(now);
+            }
+            if (anchor == default)
+            {
+                if (arenaMiddles.Count > 0) anchor = arenaMiddles[0];
+                else return;
+            }
+            if (Game.Monsters.Find(Phase2) is { Supported: true, Id: Phase2 } v2)
+            {
+                var p2Spot = PickPhase2Spot(runner, anchor);
+                uint id = await Game.SpawnMonster(runner, v2, level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
+                    lifePercent: 100, instanceOwned: true,
+                    owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; });
+                if (id != 0)
+                {
+                    nextP2SpawnAt = 0;
+                    return;
+                }
+            }
+            Console.WriteLine("[gateway] Abberath Phase 2 spawn failed; retrying");
+        }
+
+        async Task CompletePhase1Retreat(Player runner, SpawnedMonster? boss, (int X, int Y) pos, byte level, double now, bool castHide)
+        {
+            if (p1Retreated) return;
             p1Retreated = true;
             MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
-            if (castHide)
+            if (castHide && boss is not null)
             {
                 SetInvulnerable(runner, p1Id, boss, true, CannotBeDamagedBuff);
                 await CastHideRetreat(runner, boss, pos, now);
@@ -273,18 +334,10 @@ internal sealed class AbberathEncounter : IEncounter
             foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
 
             // Spawn Goatmen canyon ambush (NoRewards = true)
-            await SpawnGoatAmbush(runner, boss.Level, pos, goatSpawners, count: 5);
+            await SpawnGoatAmbush(runner, level, pos, goatSpawners, count: 5);
 
             // Spawn Abberath2 in bossphase2.arm if not already present
-            if (!runner.Area.Monsters.Values.Any(m => m.Variety?.Id == Phase2))
-            {
-                var p2Spot = PickPhase2Spot(runner, pos);
-                if (Game.Monsters.Find(Phase2) is { Supported: true, Id: Phase2 } v2)
-                {
-                    await Game.SpawnMonster(runner, v2, boss.Level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
-                        lifePercent: 100);
-                }
-            }
+            await EnsurePhase2Spawned(runner, pos, level, now);
 
             if (castHide)
             {
@@ -324,19 +377,12 @@ internal sealed class AbberathEncounter : IEncounter
         async Task StepPhase2(Player runner, SpawnedMonster boss, double now)
         {
             var pos = boss.Walk.Position(now);
-            // The Valley of the Soul Drinker entrance sits ~162 cells west of mapboss2WG; engage across the arena.
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 165, awakeId: p2Id);
-            if (target is null)
-            {
-                foreach (var g in p2Gates) await SetGateLocked(runner, g, false);
-                return;
-            }
-
             if (!p2Init)
             {
                 p2Init = true;
                 lastBossPos = pos;
                 boss.Aggro = true;
+                boss.EntranceGrace = false;
                 await BindEffects(runner, p2Id, boss, Phase2Effects);
                 await EnsureBossBar(runner, p2Id, boss);
                 nextHoofAt = now + 0.8;
@@ -348,9 +394,17 @@ internal sealed class AbberathEncounter : IEncounter
             }
             else
             {
-                boss.Target = target;
                 await EnsureBossBar(runner, p2Id, boss);
             }
+
+            // The Valley of the Soul Drinker entrance sits ~162 cells west of mapboss2WG; engage across the arena.
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 165, awakeId: p2Id);
+            if (target is null)
+            {
+                foreach (var g in p2Gates) await SetGateLocked(runner, g, false);
+                return;
+            }
+            boss.Target = target;
 
             foreach (var g in p2Gates) await SetGateLocked(runner, g, true);
             await LeaveHoofTrail(runner, p2Id, boss, pos, now);
@@ -362,7 +416,8 @@ internal sealed class AbberathEncounter : IEncounter
                 nextHellfireAt = now + 9.5;
                 int effect = 6140 + (hellfirePattern++ % 5);
                 var aim = target.Walk.Position(now);
-                if (await CastAction(runner, p2Id, boss, effect, aim, 1.7, now, $"[Abberath2] Hellfire Barrage {effect}") is { } gen)
+                // Cover the last meteor at 1.73s so the next action cannot bump ActionGeneration and drop it.
+                if (await CastAction(runner, p2Id, boss, effect, aim, 1.8, now, $"[Abberath2] Hellfire Barrage {effect}") is { } gen)
                 {
                     var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.15, 11);
                     double sweepAngle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
@@ -476,10 +531,11 @@ internal sealed class AbberathEncounter : IEncounter
         {
             if (runner.LaterFormPoints.TryGetValue(Phase2, out var formPt))
                 return WalkableNear(runner, formPt);
-            var farthest = arenaMiddles.OrderByDescending(m => Distance(m, p1Pos)).FirstOrDefault();
-            if (farthest != default && Distance(farthest, p1Pos) > 25)
+            var anchor = p1Pos == default && arenaMiddles.Count > 0 ? arenaMiddles[0] : p1Pos;
+            var farthest = arenaMiddles.OrderByDescending(m => Distance(m, anchor)).FirstOrDefault();
+            if (farthest != default && Distance(farthest, anchor) > 25)
                 return WalkableNear(runner, farthest);
-            return RingSpot(runner, p1Pos, 0, 20);
+            return RingSpot(runner, anchor, 0, 20);
         }
 
         async Task SpawnGoatAmbush(Player runner, byte level, (int X, int Y) fallback, List<(int X, int Y)> spawners, int count)

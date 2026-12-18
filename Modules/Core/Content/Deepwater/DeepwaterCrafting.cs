@@ -175,7 +175,6 @@ public static class DeepwaterCrafting
         if (type.Unmodifiable) return "this item base cannot be modified";
         if (ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return "corrupted items cannot be Allflame crafted";
         if (item.Mirrored) return "mirrored items cannot be Allflame crafted";
-        if (item.Vestigial) return "vestigial items cannot be Allflame crafted";
         if (item.Foreseeing) return "items with Hinekora's Lock cannot be Allflame crafted";
         if (item.Sockets.Any(s => s.Gem is not null)) return "remove socketed gems before Allflame crafting";
         if (item.HeaderFlags != 0) return "contraband items cannot be Allflame crafted";

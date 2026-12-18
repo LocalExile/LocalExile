@@ -333,6 +333,7 @@ internal static class BetrayalRewards
     {
         List<Placed> placed = [];
         if (!GameEvents.AllowsLoot(player)) return placed;
+        List<Item> rolled = [];
         var rng = AreaRng(player);
         var cell = (fromChest ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
         int chance = MapModsOf(player)?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0;
@@ -352,8 +353,19 @@ internal static class BetrayalRewards
                 Console.WriteLine($"[betrayal] no eligible reward for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
-            placed.Add(PlaceItem(player, run.Plan.Member.Id, items, item, cell, rng));
+            rolled.Add(item);
         }
+        // A raid's reward chest's loot goes through GameEvents.ChestDrops (kind "chest", the chest's type id), as other
+        // containers' does.
+        if (fromChest && Chest(run.Plan.Member, LeagueFor(player).HardMode) is { } chest)
+        {
+            var drops = rolled.Where(item => items.ByHash(item.TypeHash) is not null)
+                .Select(item => new ItemDrops.Drop(item, items.ByHash(item.TypeHash)!)).ToList();
+            GameEvents.RunChestDrops(player, "chest", chest.Type, drops);
+            rolled = [.. drops.Select(drop => drop.Item), .. rolled.Where(item => items.ByHash(item.TypeHash) is null)];
+        }
+        foreach (var item in rolled)
+            placed.Add(PlaceItem(player, run.Plan.Member.Id, items, item, cell, rng));
         return placed;
     }
 

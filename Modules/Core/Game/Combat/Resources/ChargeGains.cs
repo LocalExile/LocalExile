@@ -263,8 +263,16 @@ public static class ChargeGains
     {
         public const int All = -int.MaxValue;
         internal bool Shared { get; init; }
+        // Keep the presence flag beside the other flags so a Gain fits in 24 bytes on x64.
+        readonly bool hasDuration;
+        readonly int durationMs;
+
         /// <summary>A duration the grant names (<see cref="ChargeEvent.Grant.DurationMs"/>).</summary>
-        internal int? DurationMs { get; init; }
+        internal int? DurationMs
+        {
+            get => hasDuration ? durationMs : null;
+            init { hasDuration = value.HasValue; durationMs = value.GetValueOrDefault(); }
+        }
     }
 
     /// <summary>Whether a chance (percent) succeeds: never at 0 or below, always at 100 or above, otherwise one
@@ -287,6 +295,30 @@ public static class ChargeGains
 
     /// <summary>The original C# rules for an event: what <c>Game_EFFECT_RULES=0</c> rolls, and what the world rules
     /// must match.</summary>
+    internal static bool AnyLegacyHitStat(Func<uint, int> stats, Func<uint, int>? skill)
+    {
+        for (int i = 0; i < LegacyHitRules.Count; i++)
+        {
+            uint stat = LegacyHitRules[i].Stat;
+            if (stats(stat) != 0 || (skill is not null && skill(stat) != 0)) return true;
+        }
+        return false;
+    }
+
+    internal static bool AnyLegacyStunStat(Func<uint, int> stats, Func<uint, int>? skill)
+    {
+        for (int i = 0; i < OtherRules.Count; i++)
+        {
+            var rule = OtherRules[i];
+            if (rule.Stat is Stat.ChanceToGainEnduranceChargeWhenYouStunEnemyPct
+                or Stat.ChanceToGainPowerChargeOnStunPct or Stat.ChanceToGainFrenzyChargeOnStunPct
+                or Stat.ChanceToGainPowerChargeOnMeleeStunPct or Stat.GroundSlamChanceToGainEnduranceChargePctOnStun
+                or Stat.GainEnduranceChargeOnMeleeStunPct or Stat.GainEnduranceChargeOnMeleeStun)
+                if (stats(rule.Stat) != 0 || (skill is not null && skill(rule.Stat) != 0)) return true;
+        }
+        return false;
+    }
+
     internal static IReadOnlyList<Rule> LegacyRules(ChargeEvent e) => e switch
     {
         ChargeEvent.Kill => Rules,

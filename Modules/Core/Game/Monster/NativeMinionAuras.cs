@@ -142,8 +142,12 @@ public static partial class Game
         if (source.Kind == "Spectre") SyncSpectreEnemyAuras(player, fighter, now);
         NativeMinionAuraStates.TryGetValue(fighter, out var state);
         var auras = state?.Auras ?? [];
-        if (source.Kind == "Spectre") auras = WithSpectrePassiveAuras(fighter, auras);
-        if (state is null && auras.Length == 0) return;
+        if (source.Kind == "Spectre") auras = WithSpectrePassiveAuras(player, fighter, auras);
+        if (state is null && auras.Length == 0)
+        {
+            ClearSharedMinionAuras(player, source.Id);
+            return;
+        }
         SyncSharedMinionAuras(player, source, auras, now, state?.Until ?? double.PositiveInfinity);
         if (source.Kind == "AnimatedGuardian" && state is not null
             && SharedMinionAuraEmitters.TryGetValue(player.Area, out var emitters)

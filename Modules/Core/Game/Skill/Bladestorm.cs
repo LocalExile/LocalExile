@@ -4,6 +4,10 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryBladestorm = 10629;
+    internal const int BladestormRadius = 20;
+    internal const string BloodBladestormArt = "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao";
+
     internal static bool IsBladestorm(string? effect) =>
         effect is "Bladestorm" or "BladestormAltX" or "BladestormAltY" or "BladestormRoyale";
 
@@ -20,7 +24,7 @@ public static partial class Game
         int limit = Own(Stat.BladestormMaximumNumberOfStormsAllowed);
         if (duration <= 0 || limit <= 0) return;
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
-        int radius = (int)Math.Round(SkillArea.Radius(20, key => area.GetValueOrDefault(key), spell: false) * radiusMore);
+        int radius = (int)Math.Round(SkillArea.Radius(BladestormRadius, key => area.GetValueOrDefault(key), spell: false) * radiusMore);
         bool sand = player.Stance == StanceCatalog.SandSelection;
         int alternate = Own(Stat.BladestormCreateAlternateStanceStormPctChance);
         if (alternate > 0 && RandomRolls.Chance(alternate, 100, AreaRng(player))) sand = !sand;
@@ -37,8 +41,18 @@ public static partial class Game
             otherWarcries, Own(Stat.BladestormSandstormMovementSpeedPlusPct));
     }
 
-    static (bool Blood, int MoveIncreased) BladestormBonuses(Player player) =>
-        player.ProjectileRuntime is ProjectileSession projectiles ? projectiles.BladestormOwnerBonuses : default;
+    static (bool Blood, int MoveIncreased) BladestormBonuses(Player player)
+    {
+        var bonuses = player.ProjectileRuntime is ProjectileSession projectiles ? projectiles.BladestormOwnerBonuses : default;
+        SkillDynamic.Record(SkillDynamicKey.Bladestorm, BladestormToken(bonuses));
+        return bonuses;
+    }
+
+    internal static long BladestormToken(Player player) =>
+        player.ProjectileRuntime is ProjectileSession projectiles ? BladestormToken(projectiles.BladestormOwnerBonuses) : 0;
+
+    static long BladestormToken((bool Blood, int MoveIncreased) bonuses) =>
+        (bonuses.Blood ? 1L : 0) | ((long)bonuses.MoveIncreased << 1);
 
     static readonly RuleTable<SpawnedMonster, SandstormBlind> SandstormBlinds = new();
 
@@ -134,9 +148,9 @@ public static partial class Game
                 radius, sand, moveIncreased, blindLess, gem.Effect, proxyId);
             bladestorms.Add(storm);
             if (sand) nextSandBlindUpdate = 0;
-            const string artRoot = "Metadata/Effects/Spells/blood_sand_storm/";
-            var effect = new EffectObject(origin.X, origin.Y, artRoot + (sand ? "storm_SAND.ao" : "storm_BLOOD.ao"))
-                { Flags0 = EffectObject.FixedRotation, Scale = radius / 20f };
+            const string sandArt = "Metadata/Effects/Spells/blood_sand_storm/storm_SAND.ao";
+            var effect = new EffectObject(origin.X, origin.Y, sand ? sandArt : BloodBladestormArt)
+                { Flags0 = EffectObject.FixedRotation, Scale = radius / (float)BladestormRadius };
             Player.TrackProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
@@ -271,6 +285,7 @@ public static partial class Game
             if (next == BladestormOwnerBonuses) return;
             var previous = BladestormOwnerBonuses;
             BladestormOwnerBonuses = next;
+            SkillDynamic.MarkChanged(Player, SkillDynamicKey.Bladestorm);
             ChangeBuff(1306, previous.MoveIncreased > 0, next.MoveIncreased > 0);
             ChangeBuff(1307, previous.Blood, next.Blood);
             MarkPlayerStats(Player, PlayerStatStep.AttackSpeed);

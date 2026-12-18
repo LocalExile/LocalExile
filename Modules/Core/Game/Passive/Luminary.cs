@@ -416,7 +416,7 @@ public static partial class Game
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }
             list.RemoveAt(i);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
-            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence);
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence, now);
             if (attack.Projectile is { } projectile)
             {
                 ShootAtAlly(player, hit, attack, projectile, now);
@@ -428,9 +428,11 @@ public static partial class Game
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
-                if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence))
-                    GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
+                    sequence: hit.Sequence);
+                if (attack.Effect == MercenaryFireLightningStrike)
+                    ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
+                if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
@@ -666,6 +668,7 @@ public static partial class Game
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
+        if (MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
@@ -753,7 +756,7 @@ public static partial class Game
         int chance = (int)Math.Clamp(block, 0, maxBlock);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
-                blockLuck > 0, blockLuck < 0);
+                blockLuck > 0, blockLuck < 0, stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
         void RecordIncoming(bool tookDamage, bool suppressedSpell, long lifeDamage)
         {
             if (!CompanionDefences.TryGetValue(comp, out var binding)) return;
@@ -897,7 +900,8 @@ public static partial class Game
             && Blinded(player, attacker, now))
             increased += blindedSpell;
         if (!acrobatics && suppression > 0 && spellHit && !attack.CannotBeBlockedDodgedOrSuppressed
-            && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
+            && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0,
+                unlucky: false, stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0))
         {
             suppressionFactor -= AllySuppressionEffect(effects, suppressedRecently) / 100d;
             if (actorSource) AllySuppressedSpellLocked(player, comp.EntityId, attacker, source, effects, now);
@@ -925,7 +929,7 @@ public static partial class Game
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
-            var resistance = CompanionHitResistance(m, type, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            var resistance = CompanionHitResistance(m, type, now) with { Penetration = m.Effects.PreventsPenetration(type) ? 0 : Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreResistance = type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0;
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
@@ -1086,6 +1090,12 @@ public static partial class Game
             // After Aegis, the remaining defences route physical and elemental damage together.
             double physical = nonChaosTotal > 0 ? nonChaosDamage * (physicalRemaining / nonChaosTotal) : 0;
             EnemyHitAllyLocked(player, attacker, source, attack, effects, finalDamage, physical, chaosDamage, now);
+            if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+            {
+                MercenaryRelicOnAttackHitLocked(player, source, now);
+                GainEnemyTraumaLocked(player, attacker, source, attack, now);
+                GainMercenaryChainRage(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now);
+            }
         }
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
@@ -1112,7 +1122,8 @@ public static partial class Game
 
     static int AdditiveLightRadiusPct(Player player, Func<uint, int> stat)
     {
-        bool phased = player.IsPhasing || stat(Stat.PhaseThroughObjects) != 0;
+        bool phased = SkillDynamic.RecordBool(SkillDynamicKey.Phasing, player.IsPhasing)
+            || stat(Stat.PhaseThroughObjects) != 0;
         int mapLight = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
         return ActorScale.Saturate((long)stat(Stat.LightRadiusPlusPct)
             + stat(Stat.LocalUniqueFlaskLightRadiusPlusPctWhileHealing)

@@ -269,6 +269,7 @@ public static partial class Game
         buff.Stats[Stat.StealthPlusPct] = Own(Stat.StealthPlusPct);
         buff.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = Own(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
         player.PhaseRunPhasingUntil = Own(Stat.PhaseThroughObjects) != 0 ? buff.Until : 0;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         if (consumed > 0) ProjectilesFor(player).PresentCharges();
         Console.WriteLine($"[gateway] {player.Connection.Remote} Phase Run: {seconds:0.###} s ({consumed} Frenzy Charges consumed), "
             + $"+{buff.Stats[Stat.BaseMovementVelocityPlusPct]}% movement speed, phasing");
@@ -307,6 +308,7 @@ public static partial class Game
     {
         var damage = set.PhaseRunDamage ??= new();
         player.PhaseRunPhasingUntil = 0;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         damage.Skill = run.Skill;
         damage.Seconds = set.PhaseRunSecondarySeconds;
         damage.Restart(now, PlayerStatValues(player));

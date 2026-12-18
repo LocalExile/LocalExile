@@ -21,6 +21,17 @@ public static partial class Game
                 * (float)Math.Clamp((time - Starts) / Seconds, 0, 1);
         }
 
+        internal static bool Covers(Path path, double previous, double elapsed, (int X, int Y) at, double size = 0)
+        {
+            if (path.Starts > elapsed || path.Ends < previous || path.ScanWidth <= 0) return false;
+            float beginning = path.DistanceAt(previous) - path.SectionLength / 2;
+            float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
+            var offset = new Vector2(at.X + .5f, at.Y + .5f) - path.Origin;
+            float along = Vector2.Dot(offset, path.Direction);
+            float lateral = MathF.Abs(offset.X * path.Direction.Y - offset.Y * path.Direction.X);
+            return along >= beginning - size && along <= end + size && lateral <= path.ScanWidth / 2f + size;
+        }
+
         public static List<Path> Plan((int X, int Y) from, (int X, int Y) aim, ushort sequence, uint owner,
             uint repeatsLeft, int chance, bool extraBranchLevel, Func<int, float> size)
         {
@@ -157,11 +168,7 @@ public static partial class Game
                                 || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
                                 || attempted.Contains(id) || once?.Contains(id) == true) continue;
                             var at = monster.Walk.Position(now);
-                            var offset = new Vector2(at.X + .5f, at.Y + .5f) - path.Origin;
-                            float along = Vector2.Dot(offset, path.Direction);
-                            double size = LivingCollision.Size(monster);
-                            float lateral = MathF.Abs(offset.X * path.Direction.Y - offset.Y * path.Direction.X);
-                            if (along < beginning - size || along > end + size || lateral > halfWidth + size
+                            if (!TectonicFissures.Covers(path, previous, elapsed, at, LivingCollision.Size(monster))
                                 || filter?.Invoke(id, at) == false) continue;
                             attempted.Add(id);
                             once?.Add(id);

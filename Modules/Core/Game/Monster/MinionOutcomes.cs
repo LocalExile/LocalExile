@@ -65,7 +65,9 @@ public static partial class Game
                     LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius, fighter);
             }
         }
-        if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
+        if (hit.Life == 0 && source is not null)
+            ResolveCursedMinionKillLocked(player, id, monster, source, skill, now,
+                minion: fighter is not null || player.Minions.Owns(source.ObjectId, source));
         if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (fighter.Definition.Kind == "Spectre")

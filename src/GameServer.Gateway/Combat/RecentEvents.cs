@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 /// <summary>
 /// The events that happened to a character in the last four seconds, for the "recently" stats (issue #504). PoE's
 /// "recently" is a fixed four-second window, the same one <see cref="RecentEnemyHits"/> already uses for the hits
@@ -110,11 +111,11 @@ public sealed class RecentEvents
     }
 
     // Keep the event and its window together during each read and write. Notify stat consumers after releasing the gate.
-    readonly object gate = new();
+    readonly Lock gate = new();
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
     readonly Dictionary<string, double> windows = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(double At, long Amount)>> amounts = new(StringComparer.Ordinal);
-    Dictionary<string, List<(int Kind, double At)>>? indexed;
+    Dictionary<string, List<(int Kind, double At, double Retention)>>? indexed;
     Queue<double>? attackCriticals;
 
     public void RecordIndexed(string key, int kind, double now, double retention)
@@ -126,7 +127,7 @@ public sealed class RecentEvents
             int expired = 0;
             while (expired < events.Count && !Recent(events[expired].At, now, retention)) expired++;
             if (expired != 0) events.RemoveRange(0, expired);
-            events.Add((kind, now));
+            events.Add((kind, now, retention));
         }
     }
 
@@ -141,7 +142,7 @@ public sealed class RecentEvents
             double expiry = double.PositiveInfinity;
             for (int index = events.Count - 1; index >= 0; index--)
             {
-                var (kind, at) = events[index];
+                var (kind, at, _) = events[index];
                 if (at > now) continue;
                 if (totalWindow > 0 && Recent(at, now, totalWindow))
                 {
@@ -159,7 +160,7 @@ public sealed class RecentEvents
         }
     }
 
-    static bool RecurredLater(List<(int Kind, double At)> events, int index, int kind, double now, double window)
+    static bool RecurredLater(List<(int Kind, double At, double Retention)> events, int index, int kind, double now, double window)
     {
         for (int later = index + 1; later < events.Count; later++)
             if (events[later].Kind == kind && events[later].At <= now && Recent(events[later].At, now, window)) return true;
@@ -238,6 +239,18 @@ public sealed class RecentEvents
                 double candidate = entry.At + WindowSeconds;
                 if (Recent(entry.At, now, WindowSeconds) && (expiry is null || candidate < expiry)) expiry = candidate;
             }
+            foreach (double at in skillCrit.Values)
+            {
+                double candidate = at + EightSecondWindow;
+                if (Recent(at, now, EightSecondWindow) && (expiry is null || candidate < expiry)) expiry = candidate;
+            }
+            if (indexed is not null)
+                foreach (var events in indexed.Values)
+                    foreach (var (_, at, retention) in events)
+                    {
+                        double candidate = at + retention;
+                        if (Recent(at, now, retention) && (expiry is null || candidate < expiry)) expiry = candidate;
+                    }
         }
         return expiry;
     }
@@ -247,16 +260,27 @@ public sealed class RecentEvents
     public void Record(string key, double now, double? seconds = null)
     {
         bool changed;
-        lock (gate) changed = RecordLocked(key, now, seconds);
+        lock (gate)
+        {
+            if (seconds is null && windows.Count == 0 && Volatile.Read(ref _extraWindows).Count == 0)
+            {
+                ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(last, key, out bool existed);
+                changed = !(existed && Recent(slot, now, WindowSeconds));
+                slot = now;
+            }
+            else changed = RecordLocked(key, now, seconds);
+        }
         if (changed) Changed?.Invoke();
     }
 
     bool RecordLocked(string key, double now, double? seconds)
     {
-        bool happened = HappenedLocked(key, now);
-        last[key] = now;
+        double window = windows.Count == 0 ? WindowSeconds : Window(key);
+        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(last, key, out bool existed);
+        bool happened = existed && Recent(slot, now, window);
+        slot = now;
         if (seconds is double duration && duration > 0) windows[key] = duration;
-        else windows.Remove(key);
+        else if (windows.Count != 0) windows.Remove(key);
         var extraMap = Volatile.Read(ref _extraWindows);
         if (extraMap.Count > 0 && extraMap.TryGetValue(key, out var extra))
             foreach (var w in extra)
@@ -316,11 +340,24 @@ public sealed class RecentEvents
     // totem's or a trap's critical strike opens the window for the player's skill of the same effect. Minions never call
     // this. The activating critical strike does not benefit: its damage is built before the crit is recorded here.
     readonly Dictionary<string, double> skillCrit = new(StringComparer.Ordinal);
+    int skillCritVersion;
+    long skillCritFingerprint;
+    int skillCritFingerprintVersion;
+    double skillCritFingerprintValidUntil = double.NegativeInfinity;
 
     public void RecordSkillCrit(string effect, double now, bool critical)
     {
         if (!critical || effect.Length == 0) return;
-        lock (gate) skillCrit[effect] = now;
+        bool opened;
+        lock (gate)
+        {
+            opened = !(skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow));
+            skillCrit[effect] = now;
+            if (opened) skillCritVersion++;
+        }
+        // Opening a new eight-second window changes what the derived caches read; refreshing an open window only
+        // extends its expiry, which NextExpiry/NextSkillCritExpiry covers.
+        if (opened) Changed?.Invoke();
     }
 
     public bool SkillCritRecently(string effect, double now)
@@ -329,7 +366,46 @@ public sealed class RecentEvents
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
 
-    double Window(string key) => windows.GetValueOrDefault(key, WindowSeconds);
+    /// <summary>When the earliest open Elemental Overload window ends, for expiry scheduling.</summary>
+    public double? NextSkillCritExpiry(double now)
+    {
+        lock (gate)
+        {
+            double? expiry = null;
+            foreach (double at in skillCrit.Values)
+            {
+                double candidate = at + EightSecondWindow;
+                if (Recent(at, now, EightSecondWindow) && (expiry is null || candidate < expiry)) expiry = candidate;
+            }
+            return expiry;
+        }
+    }
+
+    /// <summary>A fingerprint of the effects whose Elemental Overload window is open at <paramref name="now"/>: a
+    /// change of the open window set (not a mere refresh of the same window) changes it, for skill-record caches.</summary>
+    public long ActiveSkillCritFingerprint(double now)
+    {
+        lock (gate)
+        {
+            if (skillCritVersion == skillCritFingerprintVersion && now < skillCritFingerprintValidUntil)
+                return skillCritFingerprint;
+            long hash = 0;
+            double validUntil = double.PositiveInfinity;
+            foreach (var (effect, at) in skillCrit)
+                if (Recent(at, now, EightSecondWindow))
+                {
+                    hash ^= (long)(StringComparer.Ordinal.GetHashCode(effect) & 0xffffffffL) << 1 | 1L;
+                    double ends = at + EightSecondWindow;
+                    if (ends < validUntil) validUntil = ends;
+                }
+            skillCritFingerprint = hash;
+            skillCritFingerprintVersion = skillCritVersion;
+            skillCritFingerprintValidUntil = validUntil;
+            return hash;
+        }
+    }
+
+    double Window(string key) => windows.Count == 0 ? WindowSeconds : windows.GetValueOrDefault(key, WindowSeconds);
     // Checking both equivalent forms keeps exact deadlines stable whether the caller spelled them as at + window or
     // now - window, without a tolerance that would keep a just-expired count or cache input alive.
     static bool Recent(double at, double now, double window) => now < at + window && now - at < window;
@@ -340,7 +416,9 @@ public sealed class RecentEvents
         lock (gate) return HappenedLocked(key, now);
     }
 
-    bool HappenedLocked(string key, double now) => last.TryGetValue(key, out double at) && Recent(at, now, Window(key));
+    bool HappenedLocked(string key, double now) =>
+        last.TryGetValue(key, out double at)
+        && Recent(at, now, windows.Count == 0 ? WindowSeconds : windows.GetValueOrDefault(key, WindowSeconds));
 
     public (double From, double Until)? LastWindow(string key)
     {

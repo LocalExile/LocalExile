@@ -63,12 +63,12 @@ internal sealed class DawnDuskEncounters : IEncounter
         if (!Current(runner)) return;
         if (runner.Layout.Id == SolarisArea)
         {
-            dawn ??= HasBoss(runner, Dawn) ? new DawnFight(this) : null;
+            dawn ??= HasBoss(runner, Dawn) ? new DawnFight(this, runner) : null;
             if (dawn is not null) await dawn.Step(runner, now);
         }
         else if (runner.Layout.Id == LunarisArea)
         {
-            dusk ??= HasBoss(runner, Dusk) ? new DuskFight(this) : null;
+            dusk ??= HasBoss(runner, Dusk) ? new DuskFight(this, runner) : null;
             if (dusk is not null) await dusk.Step(runner, now);
         }
     }
@@ -115,10 +115,15 @@ internal sealed class DawnDuskEncounters : IEncounter
     sealed class DawnFight
     {
         readonly DawnDuskEncounters encounter;
+        readonly GameArea area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
-        public DawnFight(DawnDuskEncounters encounter) => this.encounter = encounter;
+        public DawnFight(DawnDuskEncounters encounter, Player owner)
+        {
+            this.encounter = encounter;
+            area = owner.Area;
+        }
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<IonBeam> ionBeams = [];
@@ -129,7 +134,15 @@ internal sealed class DawnDuskEncounters : IEncounter
         double nextChaseAt, nextIonAt, nextDivineBeamAt, nextBladefallAt, nextShieldAt;
         SweepingDivineBeam? divineBeam;
 
-        public void Stop() => stopped = true;
+        public void Stop()
+        {
+            stopped = true;
+            hits.Clear();
+            ionBeams.Clear();
+            divineBeam = null;
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            effects.Clear();
+        }
 
         public async Task Step(Player runner, double now)
         {
@@ -138,7 +151,11 @@ internal sealed class DawnDuskEncounters : IEncounter
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Dawn);
-            if (entry.Value is not { } boss) return;
+            if (entry.Value is not { } boss)
+            {
+                if (!cleaned) await Cleanup(runner);
+                return;
+            }
             bossId = entry.Key;
 
             if (!Alive(boss))
@@ -148,9 +165,6 @@ internal sealed class DawnDuskEncounters : IEncounter
             }
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
-            if (target is null) return;
-
             if (!initialized)
             {
                 initialized = true;
@@ -165,12 +179,15 @@ internal sealed class DawnDuskEncounters : IEncounter
             }
             else
             {
-                boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
             }
 
             await StepIonBeams(runner, boss, now);
             await StepDivineBeam(runner, boss, now);
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
 
             if (!CanAct(boss, now)) return;
 
@@ -331,10 +348,15 @@ internal sealed class DawnDuskEncounters : IEncounter
     sealed class DuskFight
     {
         readonly DawnDuskEncounters encounter;
+        readonly GameArea area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
-        public DuskFight(DawnDuskEncounters encounter) => this.encounter = encounter;
+        public DuskFight(DawnDuskEncounters encounter, Player owner)
+        {
+            this.encounter = encounter;
+            area = owner.Area;
+        }
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<CurvedGlaive> glaives = [];
@@ -347,7 +369,14 @@ internal sealed class DawnDuskEncounters : IEncounter
         (int X, int Y) snipeOrigin;
         double snipeAngle;
 
-        public void Stop() => stopped = true;
+        public void Stop()
+        {
+            stopped = true;
+            hits.Clear();
+            glaives.Clear();
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            effects.Clear();
+        }
 
         public async Task Step(Player runner, double now)
         {
@@ -364,9 +393,6 @@ internal sealed class DawnDuskEncounters : IEncounter
             bossId = entry.Key;
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null) return;
-
             if (!initialized)
             {
                 initialized = true;
@@ -381,7 +407,6 @@ internal sealed class DawnDuskEncounters : IEncounter
             }
             else
             {
-                boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
             }
 
@@ -398,6 +423,10 @@ internal sealed class DawnDuskEncounters : IEncounter
             }
 
             await StepGlaives(runner, boss, now);
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
 
             if (!CanAct(boss, now)) return;
 

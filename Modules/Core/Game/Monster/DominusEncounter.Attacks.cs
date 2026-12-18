@@ -100,7 +100,7 @@ public static partial class DominusEncounter
             await StepMarkedAdds(runner, bossId, boss, now);
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (target is null) return;
 
             boss.Aggro = true;
@@ -134,14 +134,22 @@ public static partial class DominusEncounter
                 chosen = candidate;
             }
 
-            if (chosen == 0 && dist > 22 && now >= nextChaseAt)
+            // Cooldown-respecting basic melee fallback. The plain attack slot (effect 406, bound as 0x4009 on P1)
+            // has no native cooldown; BusyUntil and its short swing cooldown keep it cadence-bound without bypassing
+            // the rotation cooldowns above.
+            if (chosen == 0 && dist <= 14 && now >= cooldowns.GetValueOrDefault(DemonMeleeSkill))
+                chosen = DemonMeleeSkill;
+
+            if (chosen == 0)
             {
-                await MoveToward(ActionActor(runner), bossId, boss, aim, now, stopRange: 14);
-                nextChaseAt = now + 0.65;
+                if (now >= nextChaseAt)
+                {
+                    await MoveToward(runner, bossId, boss, aim, now, stopRange: 14);
+                    nextChaseAt = now + 0.65;
+                }
                 return;
             }
 
-            if (chosen == 0) return;
             await CastP1Skill(runner, bossId, boss, target, chosen, now);
         }
 
@@ -159,6 +167,9 @@ public static partial class DominusEncounter
                 if (IsStarted(runner.Instance, P1StartedKey))
                 {
                     popeStage = 4;
+                    // Reload/save-restore landing state: never leave the synthetic jump-down at (0,0).
+                    popeLandSpot = boss.Walk.Position(now);
+                    jumpDownEndsAt = now;
                     ActivateP1Combat(runner, bossId, boss, now);
                     await SetEnvironment(runner, EnvBossMusic, 1.5f);
                     return;
@@ -401,24 +412,50 @@ public static partial class DominusEncounter
                     await ApplyDominusMark(runner, bossId, target, markSeconds, now);
                     break;
                 }
+                default:
+                {
+                    // Plain melee swing (P1 zero-cooldown basic slot). Respects BusyUntil and a short swing cooldown.
+                    double duration = SkillDuration(runner, boss, DemonMeleeSkill, now);
+                    if (await CastNative(runner, bossId, boss, DemonMeleeSkill, aim, duration, now,
+                        $"0x01ab Dominus 0x{bossId:x} swings Melee") is not { } cast) return;
+                    double reach = Math.Max(10, boss.Variety?.AttackRange ?? 8) + 2;
+                    cooldowns[DemonMeleeSkill] = now + Math.Max(0.6, duration);
+                    var hit = BossKits.TriggeredHit(runner, boss, boss.Variety!, DemonMeleeSkill) with
+                    {
+                        SkillId = SkillIdOf(boss, DemonMeleeSkill),
+                        Use = null,
+                        AreaRadius = reach,
+                    };
+                    impacts.Add(new(now + duration * 0.5, bossId, boss, aim, reach, hit, cast.Gen));
+                    break;
+                }
             }
         }
 
         async Task CastChillingBond(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) aim, double now)
         {
             var bond = ChillingBond(SkillsFor(runner), boss.Level, nextBondVariant++ % ChillingBondVariants);
-            if (bond.Count < 2 || bond.Seconds <= 0) return;
+            if (bond.Count < 2 || bond.Seconds <= 0)
+            {
+                // Invalid data: retry later instead of blocking the P1 rotation every tick.
+                cooldowns[FirstChillingBond] = now + 5.0;
+                return;
+            }
 
             var pos = boss.Walk.Position(now);
             int gen = ++boss.ActionGeneration;
             boss.SwingGeneration = null;
             boss.Walk.Order(pos.X, pos.Y, now);
-            boss.BusyUntil = now + 1.1 + runner.LockstepActionTail;
             var actor = ActionActor(runner);
+            boss.BusyUntil = now + 1.1 + actor.LockstepActionTail;
             bool sent = await SendMonsterAction(actor, bossId, boss, gen,
                 () => MonsterNativeCombatCues.StartRigClip(bossId, PopeSpellRaiseClip, 1.75f, pos, aim),
                 $"0x01b2 Dominus 0x{bossId:x} casts Chilling Bond (variant {nextBondVariant}, {bond.Count} totems)");
-            if (!sent || stopped || p1Cleaned) return;
+            if (!sent || stopped || p1Cleaned)
+            {
+                if (!stopped && !p1Cleaned) cooldowns[FirstChillingBond] = now + 2.0;
+                return;
+            }
             // shortcut: 16 s recast and ring formation are estimated (server .ais not in client assets).
             cooldowns[FirstChillingBond] = now + Math.Max(bond.Seconds + 4.0, 16.0);
 
@@ -688,18 +725,28 @@ public static partial class DominusEncounter
                 skillBaseSeconds.Clear();
                 nextBloodRainAt = now + 10.0;
                 nextP2AddAt = now + 8.0;
+                p2EntranceGraceUntil = now + 13.0;
                 await SetEnvironment(runner, EnvDemon, 2.5f);
                 await SetPropsState(runner, portalSpawners, 2, "TowerSpawnerPortals");
                 Console.WriteLine($"[gateway] Dominus P2 (Ascendant) client-native controller active for 0x{bossId:x}");
             }
 
-            // Wait for BossForms.Finish emerge animation (10.416 s) before acting.
-            if (boss.EntranceGrace) return;
+            // Wait for BossForms.Finish emerge animation (10.416 s) before acting, with a watchdog so a
+            // reload/restore that leaks EntranceGrace cannot freeze P2 forever.
+            if (boss.EntranceGrace)
+            {
+                if (now < p2EntranceGraceUntil) return;
+                boss.EntranceGrace = false;
+                CampaignBossHelpers.ClearInvulnerableOnUnload(area, bossId, boss, CannotBeDamagedBuff);
+                CampaignBossHelpers.PublishBossBarProtection(area, bossId, boss, false);
+                boss.BusyUntil = Math.Min(boss.BusyUntil, now);
+                Console.WriteLine($"[gateway] Dominus Ascendant 0x{bossId:x}: cleared stale EntranceGrace");
+            }
 
             await ResolveHits(runner, impacts, effects, now, () => !stopped && !p2Cleaned && Alive(boss));
             await StepActiveCharge(runner, now);
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (target is null)
             {
                 if (bloodRainActive) await EndBloodRain(runner, bossId);
@@ -757,19 +804,22 @@ public static partial class DominusEncounter
                 chosen = candidate;
             }
 
-            if (chosen == 0 && dist > 16 && now >= nextChaseAt)
-            {
-                // During Blood Rain stay near the stationary shield so players fight inside the bubble.
-                var walkGoal = bloodRainActive && Distance(aim, bloodRainCenter) > SafeBubbleRadius - 6 ? bloodRainCenter : aim;
-                if (Distance(pos, walkGoal) > 12)
-                {
-                    await MoveToward(ActionActor(runner), bossId, boss, walkGoal, now, stopRange: 10);
-                    nextChaseAt = now + 0.65;
-                    return;
-                }
-            }
+            // A basic melee swing is part of P2Rotation (effect 406, 0x4000); if its swing cooldown is still
+            // running while the other skills are unavailable, close to melee range and wait for it.
+            if (chosen == 0 && dist <= 16 && now >= cooldowns.GetValueOrDefault(DemonMeleeSkill))
+                chosen = DemonMeleeSkill;
 
-            if (chosen == 0) return;
+            if (chosen == 0)
+            {
+                if (now >= nextChaseAt)
+                {
+                    // During Blood Rain stay near the stationary shield so players fight inside the bubble.
+                    var walkGoal = bloodRainActive && Distance(aim, bloodRainCenter) > SafeBubbleRadius - 6 ? bloodRainCenter : aim;
+                    await MoveToward(runner, bossId, boss, walkGoal, now, stopRange: 10);
+                    nextChaseAt = now + 0.65;
+                }
+                return;
+            }
             await CastP2Skill(runner, bossId, boss, target, chosen, now);
         }
 
@@ -1142,13 +1192,6 @@ public static partial class DominusEncounter
                 ownedCurrent: () => !stopped && !p1Cleaned && Alive(boss));
         }
 
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in ActivePlayers(runner))
-                if (p.PlayerLife > 0) return p;
-            return runner;
-        }
 
         double SkillDuration(Player runner, SpawnedMonster boss, int skill, double now)
         {

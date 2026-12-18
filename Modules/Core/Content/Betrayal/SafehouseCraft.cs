@@ -77,7 +77,7 @@ public sealed partial class BetrayalEncounter
 
     internal static Item? Craft(ItemCatalog items, ItemDrops drops, Item item, Recipe craft, int level, Random rng)
     {
-        if (item.Mirrored || item.Corrupted || item.Vestigial || item.Foreseeing || item.MercenaryLocked
+        if (item.Mirrored || ItemModStats.IsLockedByCorruption(item, items.Mods) || item.Foreseeing || item.MercenaryLocked
             || item.StackSize != 1 || item.SkinTransferSource != null
             || items.ByHash(item.TypeHash) is not { Unmodifiable: false } type) return null;
         if (craft.Action == "card")
@@ -85,7 +85,7 @@ public sealed partial class BetrayalEncounter
         if (!item.Identified || item.Sockets.Any(s => s.Gem != null) || !item.Components.Contains("Mods")) return null;
         if (craft.Action == "talisman")
         {
-            if (type.Class != "Amulet" || item.Rarity == ItemRarity.Unique || item.Influences != ItemInfluence.None
+            if (item.Vestigial || type.Class != "Amulet" || item.Rarity == ItemRarity.Unique || item.Influences != ItemInfluence.None
                 || item.Sockets.Count != 0 || !type.CanBeCorrupted) return null;
             var pool = items.All.Where(t => t.Supported && t.Id.StartsWith(
                 $"Metadata/Items/Amulets/Talismans/Talisman{craft.Rolls}_", StringComparison.Ordinal)).ToArray();

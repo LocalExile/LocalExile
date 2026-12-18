@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text;
+using GameServer.Core.Protocol.Instance;
 
 public enum LatencyPhase
 {
     InputQueue, Handler, SendWait, SendHold, WireWait, WireHold, SocketWrite,
-    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, PongWait, Count,
+    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, PongWait, LockstepResponse, Count,
 }
 
 /// <summary>Monotonic server timings, independent of the client's tick/latency display. No account/character tags.</summary>
@@ -23,6 +24,113 @@ public sealed class ConnectionPerformance
     /// trace per empty send, a thread-time read per message).</summary>
     public static readonly bool LagProbe =
         (Environment.GetEnvironmentVariable("Game_TRACE") ?? "").Contains("lag", StringComparison.OrdinalIgnoreCase);   // Game_TRACE=latency (or Game_LATENCY_METRICS=1)
+    /// <summary>Whether a lockstep request's arrival is held for <see cref="LatencyPhase.LockstepResponse"/>: with the lag
+    /// probe or the verbose latency trace only, so an ordinary server pays one static check, no timestamp or allocation.</summary>
+    public static readonly bool TraceLockstep = LagProbe || Verbose;
+    const double LockstepResponseWindowSeconds = 1.0;
+    sealed class PendingLockstepRequest(long readAt, ushort requestId)
+    {
+        public readonly long ReadAt = readAt;
+        public readonly ushort RequestId = requestId;
+    }
+    List<PendingLockstepRequest>? lockstepPending;
+
+    /// <summary>Remembers a lockstep request's read time until its matching action record is written (Game_TRACE=lag or
+    /// latency only). A newer overlapping request supersedes older ones because the handler keeps only the newest
+    /// request; entries expire after one second.</summary>
+    public void LockstepRequest(long readAt, ushort requestId)
+    {
+        if (!TraceLockstep || readAt == 0) return;
+        lock (samples)
+        {
+            long now = Stopwatch.GetTimestamp();
+            long window = (long)(Stopwatch.Frequency * LockstepResponseWindowSeconds);
+            var pending = lockstepPending ??= [];
+            for (int i = pending.Count - 1; i >= 0; i--)
+                if (pending[i].RequestId == requestId || LockstepRequestsOverlap(pending[i].RequestId, requestId)
+                    || now - pending[i].ReadAt > window)
+                    pending.RemoveAt(i);
+            pending.Add(new(readAt, requestId));
+        }
+    }
+
+    /// <summary>Compatibility overload for the old single latest-request stamp: matches any action response.</summary>
+    public void LockstepRequest(long readAt) => LockstepRequest(readAt, AnyLockstepRequest);
+
+    /// <summary>Records the wait from the matching lockstep request's read time to this connection's action record write
+    /// (S→C 0x1ab/0x1ad/0x1ae/0x1b7 for this player), with the response id as the operation. A response without a live
+    /// request of a responding kind is ignored; off the probe this does nothing.</summary>
+    public void LockstepResponse(ushort id)
+    {
+        if (!TraceLockstep) return;
+        long readAt = 0;
+        lock (samples)
+        {
+            if (lockstepPending is { Count: > 0 } pending)
+            {
+                long now = Stopwatch.GetTimestamp();
+                long window = (long)(Stopwatch.Frequency * LockstepResponseWindowSeconds);
+                int match = -1;
+                for (int i = pending.Count - 1; i >= 0; i--)
+                {
+                    var entry = pending[i];
+                    if (now - entry.ReadAt > window) continue;
+                    if (LockstepResponseMatches(entry.RequestId, id)) { match = i; break; }
+                }
+                if (match >= 0)
+                {
+                    readAt = pending[match].ReadAt;
+                    // Consume every older request this response could answer: an older request in the same batch (or
+                    // one ignored an earlier frame) was superseded by the newest request and must not charge a later
+                    // continuation echo.
+                    for (int i = pending.Count - 1; i >= 0; i--)
+                        if (i == match || i < match && LockstepResponseMatches(pending[i].RequestId, id))
+                            pending.RemoveAt(i);
+                }
+                for (int i = pending.Count - 1; i >= 0; i--)
+                    if (now - pending[i].ReadAt > window) pending.RemoveAt(i);
+            }
+        }
+        if (readAt != 0) Elapsed(LatencyPhase.LockstepResponse, readAt, MessageIds[id] ??= $"0x{id:x4}");
+    }
+
+    const ushort AnyLockstepRequest = 0;
+    static bool LockstepResponseMatches(ushort requestId, ushort responseId) =>
+        requestId == AnyLockstepRequest ? LockstepResponding(responseId) : responseId switch
+        {
+            InstanceProtocol.ActionStartedId => requestId is InstanceProtocol.LockstepMoveStartId
+                or InstanceProtocol.LockstepMoveUpdateId or InstanceProtocol.LockstepUseOnObjectId,
+            InstanceProtocol.ActionTargetId => requestId is InstanceProtocol.LockstepMoveStartId
+                or InstanceProtocol.LockstepMoveUpdateId,
+            0x01ae => requestId is InstanceProtocol.LockstepMoveStopId or InstanceProtocol.LockstepSkillStopId,
+            InstanceProtocol.TeleportId => requestId is InstanceProtocol.LockstepMoveStartId
+                or InstanceProtocol.LockstepMoveUpdateId or InstanceProtocol.LockstepUseOnObjectId,
+            _ => false,
+        };
+
+    static bool LockstepResponding(ushort responseId) => responseId is InstanceProtocol.ActionStartedId
+        or InstanceProtocol.ActionTargetId or 0x01ae or InstanceProtocol.TeleportId;
+
+    static uint LockstepResponseKinds(ushort requestId) => requestId switch
+    {
+        AnyLockstepRequest => 0xffffffff,
+        // bits: 0 ActionStarted, 1 ActionTarget, 2 0x1ae, 3 Teleport
+        InstanceProtocol.LockstepMoveStartId or InstanceProtocol.LockstepMoveUpdateId =>
+            (1u << 0) | (1u << 1) | (1u << 3),
+        InstanceProtocol.LockstepUseOnObjectId => (1u << 0) | (1u << 3),
+        InstanceProtocol.LockstepMoveStopId or InstanceProtocol.LockstepSkillStopId => 1u << 2,
+        _ => 0,
+    };
+
+    static bool LockstepRequestsOverlap(ushort older, ushort newer)
+    {
+        if (older == AnyLockstepRequest || newer == AnyLockstepRequest) return true;
+        if ((LockstepResponseKinds(older) & LockstepResponseKinds(newer)) != 0) return true;
+        // A stop supersedes an older start/update/use that can no longer produce its own response.
+        return newer is InstanceProtocol.LockstepMoveStopId or InstanceProtocol.LockstepSkillStopId
+            && older is InstanceProtocol.LockstepMoveStartId or InstanceProtocol.LockstepMoveUpdateId
+                or InstanceProtocol.LockstepUseOnObjectId;
+    }
     readonly Sample[] samples = Enumerable.Range(0, (int)LatencyPhase.Count).Select(_ => new Sample()).ToArray();
     long reportedAt = Stopwatch.GetTimestamp();
     int pendingBatches;
@@ -89,6 +197,20 @@ public sealed class ConnectionPerformance
         var sample = samples[(int)phase];
         return new(Volatile.Read(ref sample.Count), Volatile.Read(ref sample.Total) * 1000.0 / Stopwatch.Frequency,
             Volatile.Read(ref sample.Maximum) * 1000.0 / Stopwatch.Frequency);
+    }
+
+    /// <summary>Clears the per-connection phase totals and maxima (a benchmark's measured window starts fresh).</summary>
+    public void Reset()
+    {
+        foreach (var sample in samples)
+        {
+            Interlocked.Exchange(ref sample.Count, 0);
+            Interlocked.Exchange(ref sample.Total, 0);
+            Interlocked.Exchange(ref sample.Maximum, 0);
+            Interlocked.Exchange(ref sample.IntervalMaximum, 0);
+        }
+        Interlocked.Exchange(ref pendingBatches, 0);
+        lock (samples) lockstepPending?.Clear();
     }
 
     public void SurroundAllocation(long bytes) => Allocations.Record(Math.Max(0, bytes));

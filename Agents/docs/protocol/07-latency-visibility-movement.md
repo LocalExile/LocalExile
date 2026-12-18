@@ -689,7 +689,11 @@ tick, and one long update hides any frames sent, so a 0 never proves Predictive.
 (`LockstepLatency`, `LockstepClientCell`). S→C **0x194** (id only, handled on arrival) tells a client to go
 AFK: it answers at once with C→S 0x16 command 36 and the text "This player is AFK.", and nothing else changes until a
 server replies. The client reads its socket once per update, so one round trip says little on a slow client (about 100 ms
-on loopback with the window in the background), and the lowest of the last 16 is the network's.
+on loopback with the window in the background), and the lowest of the last 6 completed probes is the network's
+(`LockstepLatency.Window = 6`, with at least 4 settled samples). A probe is claimed before its frame write but only
+arms answer matching once a frame takes it into `WritePackets` (before socket-write completion), so a late answer to a
+timed-out probe cannot be measured against the next probe; a probe replaced while still queued never went out and does
+not count as a lost sample.
 
 **Server frames.** In lockstep the client's world does not run on its own clock: it runs **server frames**. S→C
 **0x2b8** (u8) sets the frame length in ms (`0x141648b50` stores the zero-extended byte as u32 at world `+0x11c`);
@@ -752,11 +756,13 @@ Actor `+0x1c8` is set only outside lockstep (`0x14215d6d0`). What else changes i
 
 **What GGG sends a lockstep client.** What it sends a predictive one, including 0x1ac (no Predictive release here)
 and 0x128 (skipped here);
-no 0x2b8. A click gets its 0x1ab with key 0 at the next frame start. Its target is the client's cell when it clicked plus
-(dx, dy), that is, where the cursor was, not the server's cell by then. 0x192 only
-updates a held target: the player's own tick starts the Move (key = the player, u16 0x9001), about one per 0x192 while
-walking and one per frame from the same cell while blocked. 0x195 gets no answer and does not cancel a target not yet
-started. Sequences go up by one, top bit set. A click during a swing waits (it comes with u8 3), and the
+no 0x2b8. A click (0x18e) gets its 0x1ab with key 0 at the next frame start, even while a held walk is active. Its
+target is the client's cell when it clicked plus (dx, dy), that is, where the cursor was, not the server's cell by then.
+0x192 only updates a held target: while the button is held and the player is walking, the player's own tick starts the
+Move (key = the player, u16 0x9001) every two frames (~66 ms), whether or not a new 0x192 arrived in that frame, so a
+hold has about one continuation echo besides its update echoes; a fresh 0x192 only retargets the walk and waits for that
+tick (the client's own updates are ~72 ms apart). A blocked held walk is tried again every frame from the same cell.
+0x195 gets no answer and does not cancel a target not yet started. Sequences go up by one, top bit set. A click during a swing waits (it comes with u8 3), and the
 newest starts when the swing ends. A skill held down repeats from the player's tick, once per action, aimed at the newest
 0x192, until 0x195; an attack on an object that dies goes on at the ground. A channelled skill gets a 0x1ad for a new aim
 and a 0x1ae (the sequence, u8 1) on the release. Instant skills keep 0x190 and 0x191, answered with 0x1ce.

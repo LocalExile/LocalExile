@@ -53,7 +53,7 @@ public static partial class Game
             if (MonsterCanTargetOrdinaryTotem(m))
             {
                 double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);
-                if (totemDist <= (m.Aggro ? MonsterLeashRange(m) : noticeRange))
+                if (double.IsFinite(totemDist) && totemDist <= (m.Aggro ? MonsterEngagementLeash(m, now) : noticeRange))
                     best = Math.Min(best, totemDist);
             }
             return (best, taunted);
@@ -167,7 +167,7 @@ public static partial class Game
             // The base rule's reach: a non-aggro monster notices at MinAgroRange; a chase reaches AggroRange while its
             // target lives and MonsterLeashRange (AggroRange with a real MinAgroRange, else twice it) once it does not.
             double reach = !context.Monster.Aggro ? Math.Max(1, MonsterNoticeRange(context.Monster))
-                : Math.Max(1, live ? context.Monster.AggroRange : MonsterLeashRange(context.Monster));
+                : Math.Max(1, live ? context.Monster.AggroRange : MonsterEngagementLeash(context.Monster, context.Now));
             if (candidate.Distance > reach) return TargetDecision.Pass;
             if (live && incumbentTarget is { } incumbent)
             {

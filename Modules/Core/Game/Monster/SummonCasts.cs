@@ -7,9 +7,11 @@ static partial class Game
         // The clone arrow launches at 40% of the bow action. Its ascent has an attack-time floor,
         // then the descending arrow reaches the target after a fixed quarter second.
         double launch = .4 * attackSeconds;
-        double ascent = Math.Max(launch * PlayerActionFactor(player), .6 * Math.Min(2.4, 100d / (100 + fallSpeed)));
-        return launch + ascent + .25;
+        return launch + CloneArrowAirTime(launch * PlayerActionFactor(player), fallSpeed);
     }
+
+    static double CloneArrowAirTime(double attackFloor, int fallSpeed) =>
+        Math.Max(attackFloor, .6 * Math.Min(2.4, 100d / Math.Max(1, 100 + fallSpeed))) + .25;
 
     /// <summary>A triggered summon is released at once and never repeats: it has no cast time, and a trigger support
     /// adds the Triggered type, which Spell Echo excludes.</summary>

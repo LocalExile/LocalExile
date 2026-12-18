@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net.Sockets;
 using System.Text;
 
@@ -46,37 +47,78 @@ public sealed class TimestampedWriter(TextWriter inner, Func<DateTime>? clock = 
 {
     readonly Func<DateTime> now = clock ?? (() => DateTime.Now);
     bool lineStart = true;
+    const int StampLength = 13; // "HH:mm:ss.fff "
 
     public override Encoding Encoding => inner.Encoding;
 
-    public override void Write(char value) => Write(value.ToString());
+    public override void Write(char value)
+    {
+        Span<char> one = stackalloc char[1];
+        one[0] = value;
+        WriteCore(one, newLine: false);
+    }
 
-    // Console's own writer flushes after every write, so the text goes out in one write with its stamps.
+    // Console's own writer flushes after every write, so the text goes out in one write with its stamps. The line is
+    // composed in a pooled buffer and written to the inner writer once; no per-line StringBuilder, stamp string or
+    // concat string is allocated (the gateway logs several lines per hit).
     public override void Write(string? value)
     {
         if (string.IsNullOrEmpty(value)) return;
-        if (!lineStart && value.IndexOf('\n') < 0)
+        WriteCore(value.AsSpan(), newLine: false);
+    }
+
+    public override void Write(char[] buffer, int index, int count) => WriteCore(buffer.AsSpan(index, count), newLine: false);
+
+    public override void WriteLine(string? value) =>
+        WriteCore(value is null ? ReadOnlySpan<char>.Empty : value.AsSpan(), newLine: true);
+
+    void WriteCore(ReadOnlySpan<char> value, bool newLine)
+    {
+        if (value.IsEmpty && !newLine) return;
+        if (!newLine && !lineStart && value.IndexOf('\n') < 0)
         {
             inner.Write(value);
             return;
         }
-        var text = new StringBuilder(value.Length + 16);
-        int from = 0;
-        while (from < value.Length)
+        int newlines = 0;
+        for (int i = 0; i < value.Length; i++) if (value[i] == '\n') newlines++;
+        if (newLine) newlines++;
+        int capacity = value.Length + (newLine ? NewLine.Length : 0)
+            + StampLength * (newlines + (lineStart ? 1 : 0)) + 4;
+        char[] buffer = ArrayPool<char>.Shared.Rent(capacity);
+        int at = 0;
+        try
         {
-            if (lineStart) text.Append(now().ToString("HH:mm:ss.fff "));
-            int end = value.IndexOf('\n', from);
-            int to = end < 0 ? value.Length : end + 1;
-            text.Append(value, from, to - from);
-            lineStart = end >= 0;
-            from = to;
+            at = Append(value, buffer, at, ref lineStart);
+            if (newLine) at = Append(NewLine, buffer, at, ref lineStart);
+            if (at > 0) inner.Write(buffer, 0, at);
         }
-        inner.Write(text.ToString());
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
     }
 
-    public override void Write(char[] buffer, int index, int count) => Write(new string(buffer, index, count));
-
-    public override void WriteLine(string? value) => Write(value + NewLine);
+    int Append(ReadOnlySpan<char> span, char[] buffer, int at, ref bool startOfLine)
+    {
+        int from = 0;
+        while (from < span.Length)
+        {
+            if (startOfLine)
+            {
+                if (!now().TryFormat(buffer.AsSpan(at), out int written, "HH:mm:ss.fff ", null))
+                    throw new FormatException("The timestamp could not be formatted.");
+                at += written;
+            }
+            int end = span[from..].IndexOf('\n');
+            int to = end < 0 ? span.Length : from + end + 1;
+            span[from..to].CopyTo(buffer.AsSpan(at));
+            at += to - from;
+            startOfLine = end >= 0;
+            from = to;
+        }
+        return at;
+    }
 
     public override void Flush() => inner.Flush();
 }
@@ -86,7 +128,7 @@ public sealed class TimestampedWriter(TextWriter inner, Func<DateTime>? clock = 
 /// Categories: move (movement messages with QPC stamps), latency (per-phase timings), ticks (every 50th 0x1b tick),
 /// ai (monster chase moves), packets (every message in both directions, hex), client (every C→S message, ticks too, hex), projectiles (each projectile release,
 /// flight visual, area object and end), sync (the server's position estimates every 50 ms, QPC stamped, for
-/// scripts/re/sync_report.py), combat (each kill explosion and its hits), skills (each gem skill a stat rebuild
+/// scripts/re/sync_report.py), combat (each kill explosion and its hits), hits (each per-victim hit feedback, stun recovery and life line), skills (each gem skill a stat rebuild
 /// resolves), budget (each world frame whose step, settle and write took longer than a frame). The older Game_MOVE_TRACE=1 and Game_LATENCY_METRICS=1 still turn on move and latency.
 /// </summary>
 public static class ServerTrace
@@ -102,6 +144,7 @@ public static class ServerTrace
     public static readonly bool Sync = Enabled("sync");
     public static readonly bool Projectiles = Enabled("projectiles");
     public static readonly bool Combat = Enabled("combat");
+    public static readonly bool Hits = Enabled("hits");
     public static readonly bool Skills = Enabled("skills");
     public static readonly bool Budget = Enabled("budget");
 
