@@ -131,6 +131,7 @@ public static partial class Game
                 div.Until = now + seconds;
                 div.Tag = player.NextBuff++;
                 player.Area.Buffs.Set(player.Id, new(chosen.BuffRow, player.Id, Tag: div.Tag, U68: Buff.Seconds(seconds)));
+                player.AuraStatsDirty = true;
                 MarkPlayerStats(player, PlayerStatStep.Sources);
                 statChanged = true;
             }
@@ -420,6 +421,7 @@ public static partial class Game
             div.Active = null;
             div.Until = 0;
             div.Tag = 0;
+            player.AuraStatsDirty = true;
             MarkPlayerStats(player, PlayerStatStep.Sources);
             recompute = true;
         }
@@ -460,6 +462,11 @@ public static partial class Game
         !InTown(player) && DivinationBuffStates.TryGetValue(player, out var div)
         && div.Active is not null && ReferenceEquals(div.Area, player.Area);
 
+    internal static uint ActiveDivinationBuffKey(Player player) =>
+        !InTown(player) && DivinationBuffStates.TryGetValue(player, out var div)
+        && div.Active is { } active && ReferenceEquals(div.Area, player.Area) && AreaTime(player) < div.Until
+            ? ((uint)active.BuffRow << 16) | div.Tag : 0u;
+
     internal static bool ConsumePendingFlaskVaalSouls(Player player)
     {
         if (!FlaskUniqueResources.TryGetValue(player, out var res) || !res.PendingVaalSoulsPublish) return false;
@@ -475,6 +482,14 @@ public static partial class Game
         if (now >= div.Until) return;
         foreach (var (key, value) in active.Stats)
             stats[key] = ActorScale.Saturate((long)(stats.TryGetValue(key, out int cur) ? cur : 0) + value);
+    }
+
+    internal static int DivinationBuffStatValue(Player player, uint stat, double now)
+    {
+        if (InTown(player) || !DivinationBuffStates.TryGetValue(player, out var div)
+            || div.Active is not { } active || !ReferenceEquals(div.Area, player.Area) || now >= div.Until)
+            return 0;
+        return active.Stats.GetValueOrDefault(stat);
     }
 
     internal static void RecordZerphiManaSpentLocked(Player player, uint manaSpent, double now)
