@@ -437,7 +437,8 @@ public static partial class Game
             || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
         if (!PlayerSkillsStates.TryGetValue(player, out var skillsState)
             || !ReferenceEquals(skillsState.Inputs.Dynamic, set.Dynamic)
-            || set.Dynamic.Conflicts != 0) return null;
+            || set.Dynamic.Conflicts != 0
+            || set.Dynamic.ChangedMask(player, 1UL << (int)SkillDynamicKey.BloodAndSand) != 0) return null;
         var items = ItemsOf(player);
         return set.MatchesItems(items) ? set : null;
     }
