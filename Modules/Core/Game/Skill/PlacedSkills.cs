@@ -852,6 +852,7 @@ public static partial class Game
                             SpectralTrapHands.Add(placement, new(AttackHands.Choose(spectralHands.Main, spectralHands.Off,
                                 doubleHits: false, sequence: roll)));
                         }
+                        player.Area.Objects.RequireParent(id, player.Id);
                         byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
                             new TrapMineObject(from.X, from.Y, admission.Mine, [proxy], stats).Blob());
                         if (!splitBirths) PublishBirth(bytes, id, point, flight, create);
@@ -1386,6 +1387,7 @@ public static partial class Game
             };
             player.Placed.All.Add(id, placement);
             if (trap.Distiller is { } distiller) PlacedDistillers.Add(placement, distiller);
+            player.Area.Objects.RequireParent(id, player.Id);
             births.Add(new(id, mine.At, point, land, InstanceEntities.CreateObject(id, type,
                 new TrapMineObject(mine.At.X, mine.At.Y, false, [trap.Proxy], stats).Blob())));
         }

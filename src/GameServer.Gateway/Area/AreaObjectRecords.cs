@@ -15,6 +15,7 @@ public sealed class AreaObjectRecords(GameArea area)
     readonly Dictionary<uint, Dictionary<byte, AreaDelta.Record>> lifeSnapshots = [];
     readonly Dictionary<uint, Dictionary<ushort, AreaDelta.Record>> directBuffs = [];
     readonly Dictionary<uint, Dictionary<uint, int>> directStats = [];
+    readonly Dictionary<uint, uint> requiredParents = [];
 
     static bool IsPlayer(uint id) => (id & 0xF0000000) == 0x20000000;
     static bool IsSharedMonster(uint id) => (id & 0xF8000000) == 0x08000000;
@@ -132,7 +133,7 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             uint id = record.Entity;
-            if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
+            if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); requiredParents.Remove(id); ClearSnapshotsLocked(id); return; }
             if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
             if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (!objects.TryGetValue(id, out var records)) return;
@@ -153,7 +154,7 @@ public sealed class AreaObjectRecords(GameArea area)
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         lock (objects)
         {
-            if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); ClearSnapshotsLocked(entity); return; }
+            if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); requiredParents.Remove(entity); ClearSnapshotsLocked(entity); return; }
             if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantMonsters.ContainsKey(entity)) return;
             var copy = bytes.ToArray();
             if (kind == AreaDelta.Kind.Create && copy.Length >= 12)
@@ -247,6 +248,21 @@ public sealed class AreaObjectRecords(GameArea area)
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
+    /// <summary>Declares that replaying <paramref name="entity"/> on join requires <paramref name="parent"/> to exist
+    /// on the joining client (for example an Actor skill record whose parent reference throws if the parent object is
+    /// absent). Cleared automatically when <paramref name="entity"/> is removed.</summary>
+    public void RequireParent(uint entity, uint parent)
+    {
+        if (entity == 0 || parent == 0) return;
+        lock (objects) requiredParents[entity] = parent;
+    }
+
+    bool HasEntityForJoin(Player player, uint entity) =>
+        entity == player.Id
+        || player.Connection.WorldOutput.HasDirect(entity)
+        || player.Connection.IsAreaObjectPublished(entity)
+        || area.Delta.HasCreateFor(entity, player);
+
     /// <summary>Replaces the retained create packet for <paramref name="entity"/> and strips component updates now folded
     /// into that create (keeping non-component records such as <c>EnterWakeZone</c>), so later joiners and returning
     /// players instantiate the entity directly in its current state without replaying one-shot transitions.</summary>
@@ -326,6 +342,11 @@ public sealed class AreaObjectRecords(GameArea area)
                 if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) continue;
                 if (directRecipients.TryGetValue(id, out var sent) && sent.Contains(player)) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
+                if (requiredParents.TryGetValue(id, out uint parent) && !HasEntityForJoin(player, parent))
+                {
+                    player.Connection.SuppressAreaObject(id);
+                    continue;
+                }
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
                 bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;
                 foreach (var record in records)

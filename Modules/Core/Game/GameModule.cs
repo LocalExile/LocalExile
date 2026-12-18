@@ -865,6 +865,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ClearEnemyMineAuras(player);
         Rules.ClearCountedCharges(player);
         Rules.EndAreaPlacedSkills(player);
+        Rules.EndAreaMonsterTraps(player);
         DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);

@@ -17,8 +17,22 @@ public static partial class Game
 {
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_traps_allowed 3, every monster's.</summary>
     public const int MonsterTrapsAllowed = 3;
-    // Jeinei and duel traps can outlive the party member who was targeted by the throw.
+    // Hostile monster traps belong to the area's monsters rather than whichever player was targeted by the throw, so
+    // they keep ticking and expiring across area exits and co-op joins instead of leaking in AreaObjectRecords.
     static readonly RuleTable<GameArea, MonsterPlacedObjects> SharedMonsterTraps = new();
+
+    internal static void EndAreaMonsterTraps(Player player)
+    {
+        if (player.Area is not { } area) return;
+        uint[] retired;
+        lock (player.MonsterPlaced.Traps)
+        {
+            if (player.MonsterPlaced.Traps.Count == 0) return;
+            retired = [.. player.MonsterPlaced.Traps.Keys];
+            player.MonsterPlaced.Traps.Clear();
+        }
+        RetirePlacedObjects(player, area, retired);
+    }
 
     internal static void RemoveSharedMonsterTrapsOnUnload()
     {
@@ -81,7 +95,7 @@ public static partial class Game
     {
         if (a.Effect is not int effect) return;
         var area = player.Area;
-        var placed = JeineiCloneArrows.IsTrap(m.Variety, effect) || m.Variety?.Components?.Contains("Mercenary") == true
+        var placed = friendly is null
             ? SharedMonsterTraps.GetOrCreateValue(area) : player.MonsterPlaced;
         var stats = friendly?.Ability.Stats ?? GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -134,6 +148,7 @@ public static partial class Game
                     if (powerChance > 0 && RandomRolls.Chance(powerChance, 100, AreaRng(player)))
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now);
                 }
+                area.Objects.RequireParent(trap, id);
                 bytes.Create(trap, InstanceEntities.CreateObject(trap, InstanceEntities.ObjectTypeHash(path),
                     new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: friendly is null ? (byte)1 : (byte)0).Blob()));
                 bytes.Presentation(trap, InstanceProtocol.EnterWakeZone(trap));
