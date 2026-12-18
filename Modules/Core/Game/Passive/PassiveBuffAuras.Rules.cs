@@ -72,10 +72,44 @@ public static partial class Game
                         passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
         ApplyNearbyEnemyPhysicalToFire(stats, at, playerAt, stat, passivePhysToFire);
+        int compKaom = CompanionNearbyEnemyPhysToFireLocked(player, at, now);
+        if (compKaom > 0)
+        {
+            const uint key = Stat.BasePhysicalDamagePctToConvertToFire;
+            int current = stats.GetValueOrDefault(key);
+            if (compKaom > current) stats[key] = compKaom;
+        }
         AddAilmentConversions(stats, m.Ignites.ActivePhysicalConversion(now), m.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold],
             m.Ailments.ShockPhysicalConversion(now));
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
+    }
+
+    /// <summary>Kaom's Binding on a living Mercenary (or peer's Mercenary) within 60 cells of an attacking hostile:
+    /// returns the strongest <c>local_nearby_enemies_base_physical_damage_%_to_convert_to_fire</c> value.</summary>
+    internal static int CompanionNearbyEnemyPhysToFireLocked(Player player, (int X, int Y) monsterAt, double now)
+    {
+        int best = 0;
+        void Check(ActiveCompanion? comp)
+        {
+            if (comp is null || comp.Monster.Dead || comp.Monster.Life == 0) return;
+            int pct = comp.Monster.Effects[Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire];
+            if (pct > best && Dist(monsterAt, comp.Monster.Walk.Position(now)) <= DiscipleOfKitavaCorpseRadius)
+                best = pct;
+        }
+        Check(player.Companion);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (peer.PlayerLife > 0) Check(peer.Companion);
+        return best;
+    }
+
+    internal static int NearbyEnemyPhysToFireAuraLocked(Player player, (int X, int Y) monsterAt, double now)
+    {
+        int best = CompanionNearbyEnemyPhysToFireLocked(player, monsterAt, now);
+        if (player.PlayerLife > 0 && Dist(monsterAt, player.Walk.Position(now)) <= DiscipleOfKitavaCorpseRadius)
+            best = Math.Max(best, PlayerStatValues(player).GetValueOrDefault(Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire));
+        return best;
     }
 
     // The sum of one stat of the player's passive enemy auras on this monster at contact, by the radius at that moment

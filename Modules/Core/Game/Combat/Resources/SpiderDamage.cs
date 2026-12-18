@@ -8,7 +8,10 @@ public static partial class Game
     static bool HasSpiderDamage(Func<uint, int> get) => get(SpiderMin) != 0 || get(SpiderMax) != 0 || get(SpiderThree) != 0;
     public static long SpiderDamageIncrease(Func<uint, int> get, int webs) => webs >= 3 ? get(SpiderThree) : 0;
     public static DamagePacket SpiderRawDamage(DamagePacket raw, Func<uint, int> get, int webs, double effectiveness = 1)
-        => webs <= 0 ? raw : raw.Add(DamageType.Chaos,
+        => SpiderRawDamage(raw, get, webs, effectiveness, webs > 0 ? AddedDamageTarget(get) : null);
+
+    static DamagePacket SpiderRawDamage(DamagePacket raw, Func<uint, int> get, int webs, double effectiveness, DamageType? retype)
+        => webs <= 0 ? raw : raw.Add(retype ?? DamageType.Chaos,
             new(get(SpiderMin) * (double)webs * effectiveness, get(SpiderMax) * (double)webs * effectiveness));
 
     public static SpiderDamageSource? CaptureSpiderDamage(Player player, SupportedHitInputs inputs, double effectiveness,
@@ -79,20 +82,21 @@ public static partial class Game
         {
             AddedHitLightning = ignited && !source.Secondary ? StormfireFlatDamage(Get) : default,
         });
-        var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
+        var retype = AddedDamageTarget(rawStat);
+        var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness, retype);
         if (!source.Secondary)
         {
-            raw = targetEffects.AddBaseTo(raw, source.AddedDamageEffectiveness);
+            raw = targetEffects.AddBaseTo(raw, source.AddedDamageEffectiveness, retype);
             if (contact.AilmentTargetFlatDamage is { } flat)
-                raw = raw.Add(flat.Scale(source.Effectiveness));
+                raw = raw.Add(RetypeTargetAdded(flat.Scale(source.Effectiveness), retype));
         }
         if (!contact.AddedFire.IsZero)
-            raw = raw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
+            raw = raw.Add(retype ?? DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
         var hitRaw = !source.Secondary
-            ? targetEffects.AddHitOnlyTo(raw, source.AddedDamageEffectiveness)
+            ? targetEffects.AddHitOnlyTo(raw, source.AddedDamageEffectiveness, retype)
             : raw;
         hitRaw = contact.AddedPhysical.IsZero ? hitRaw
-            : hitRaw.Add(DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
+            : hitRaw.Add(retype ?? DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
         int HitStat(uint name)
         {
             int value = TargetHitStat(name, Get(name), contact);

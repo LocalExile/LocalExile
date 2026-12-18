@@ -134,6 +134,20 @@ public static partial class Game
         await EndPlayerDebuffs(player, set, gone);
     }
 
+    /// <summary>Clears held buffs from <see cref="GameArea.Buffs"/> synchronously during module unload before
+    /// <see cref="DebuffsOf"/> is emptied, without mutating frame-owned debuff lists off-frame.</summary>
+    internal static void ClearHeldPlayerDebuffOnUnload(Player player, object holder)
+    {
+        if (player.Closed || !DebuffsOf.TryGetValue(player, out var set)) return;
+        var active = set.Active;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var debuff = active[i];
+            if (ReferenceEquals(debuff.Holder, holder))
+                ClearPlayerDebuff(player, debuff);
+        }
+    }
+
     /// <summary>Ends a timed debuff when its gameplay condition breaks it before its normal expiry.</summary>
     public static Task RemoveTimedPlayerDebuff(Player player, ushort row)
     {

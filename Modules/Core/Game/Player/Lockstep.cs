@@ -219,7 +219,7 @@ public static partial class Game
                 ? player.LockstepActionScheduledAt : frame.Start)
             : fallback;
 
-    static ushort NextLockstepSequence(Player player)
+    internal static ushort NextLockstepSequence(Player player)
     {
         player.LockstepSequence = (ushort)((player.LockstepSequence + 1) & 0x7fff);
         return (ushort)(player.LockstepSequence | 0x8000);

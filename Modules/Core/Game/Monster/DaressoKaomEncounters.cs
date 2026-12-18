@@ -213,17 +213,10 @@ public static class DaressoKaomEncounters
             uint bossId = entry.Key;
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
-            if (target is null)
-            {
-                ResetGroundExposures(runner);
-                return;
-            }
-
             if (!initialized)
             {
                 initialized = true;
-                nextEruptionAt = now + 6;
+                nextEruptionAt = 0;
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
                 Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes)");
@@ -236,6 +229,52 @@ public static class DaressoKaomEncounters
                 await SpawnKaomWave(runner, bossId, boss, pos);
             }
 
+            for (int i = impacts.Count - 1; i >= 0; i--)
+            {
+                var imp = impacts[i];
+                if (now < imp.At) continue;
+                impacts.RemoveAt(i);
+                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
+                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
+                lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                        || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
+                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
+                }
+            }
+
+            if (lava.Count > 0)
+            {
+                var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
+                double burnDps = (min + max) * 0.45;
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                        || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
+                    var exp = GroundExposures.GetValue(p, _ => new());
+                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                        lava.Any(z => Distance(at, z.At) <= z.Radius)
+                            ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
+                            : DamagePacket.Empty,
+                        () => !stopped && Alive(boss));
+                }
+            }
+            else
+            {
+                ResetGroundExposures(runner);
+            }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
+            if (target is null)
+            {
+                ResetGroundExposures(runner);
+                return;
+            }
+
+            if (nextEruptionAt == 0) nextEruptionAt = now + 6;
             if (now >= nextEruptionAt)
             {
                 nextEruptionAt = now + 10;
@@ -248,39 +287,6 @@ public static class DaressoKaomEncounters
                     var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
                     impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
                 }
-            }
-
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
-            for (int i = impacts.Count - 1; i >= 0; i--)
-            {
-                var imp = impacts[i];
-                if (now < imp.At) continue;
-                impacts.RemoveAt(i);
-                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
-                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
-                lava.Add(new(imp.Spot, now + 7.0, 9.5));
-                var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
-                foreach (var p in players)
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
-            }
-
-            if (lava.Count > 0)
-            {
-                var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
-                double burnDps = (min + max) * 0.45;
-                foreach (var p in players)
-                {
-                    var exp = GroundExposures.GetValue(p, _ => new());
-                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                        lava.Any(z => Distance(at, z.At) <= z.Radius)
-                            ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
-                            : DamagePacket.Empty,
-                        () => !stopped && Alive(boss));
-                }
-            }
-            else
-            {
-                ResetGroundExposures(runner);
             }
         }
 
@@ -687,22 +693,6 @@ public static class DaressoKaomEncounters
         {
             var pos = boss.Walk.Position(now);
             daressoLastPos = pos;
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null)
-            {
-                await SetDaressoLocked(runner, false);
-                ResetGroundExposures(runner);
-                return;
-            }
-
-            if (!daressoInitialized)
-            {
-                daressoInitialized = true;
-                nextVortexAt = now + 5;
-                nextReaveAt = now + 9;
-                Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
-            }
-            await SetDaressoLocked(runner, true);
 
             if (enrageEndsAt > 0 && now >= enrageEndsAt)
             {
@@ -732,6 +722,27 @@ public static class DaressoKaomEncounters
                 }
                 Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
             }
+
+            bool InDaressoArena((int X, int Y) at) => daressoArenaBounds.Count > 0
+                ? InAnyBox(daressoArenaBounds, at.X, at.Y, margin: 0)
+                : Distance(at, pos) <= 120;
+            var target = MonsterPerception.NearestLiving(runner, runner.Frames.Players(), pos, now, maxRange: 240,
+                p => MonsterShown(p, bossId) && !MonsterAsleep(p, bossId) && InDaressoArena(p.Walk.Position(now)));
+            if (target is null)
+            {
+                await SetDaressoLocked(runner, false);
+                ResetGroundExposures(runner);
+                return;
+            }
+
+            if (!daressoInitialized)
+            {
+                daressoInitialized = true;
+                nextVortexAt = now + 5;
+                nextReaveAt = now + 9;
+                Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
+            }
+            await SetDaressoLocked(runner, true);
 
             if (now >= nextVortexAt)
             {

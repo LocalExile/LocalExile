@@ -109,9 +109,10 @@ public static partial class Game
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
         if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
             hit = hit.Scale(Math.Max(0, 1 + final / 100d));
+        int extraRolls = source.Effects[Stat.BaseExtraDamageRolls];
         int lightningExtraRolls = source.Effects[Stat.ExtraDamageRollsWithLightningDamage];
-        var rolled = lightningExtraRolls != 0
-            ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(hit, random)
+        var rolled = extraRolls != 0 || lightningExtraRolls != 0
+            ? new HitRollModifiers { DamageExtraRolls = extraRolls, LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(hit, random)
             : hit.Roll(random);
         return MonsterModHit(source, rolled, target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
@@ -438,11 +439,12 @@ public static partial class Game
         }
         else
         {
+            int extraRolls = effects[Stat.BaseExtraDamageRolls];
             int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
             rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
                 ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
-                : lightningExtraRolls != 0
-                    ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
+                : extraRolls != 0 || lightningExtraRolls != 0
+                    ? new HitRollModifiers { DamageExtraRolls = extraRolls, LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
                     : offense.Roll(random);
             rolled = new HitRollModifiers().Against(t, now).ApplyDamageMultiplier(rolled, random);
         }

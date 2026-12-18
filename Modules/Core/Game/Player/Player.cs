@@ -660,7 +660,7 @@ public static partial class Game
         // Blood Magic (the keystone, or an item that grants it): every skill's Mana cost becomes a Life cost.
         // Lifetap Support's conversion and Petrified Blood's share do not stack on top of it, since the Mana cost
         // it would divide no longer exists.
-        if (Lifetap.ConvertsCostToLife(own, playerStats))
+        if (Lifetap.ConvertsCostToLife(own, playerStats, skills.IsAttack(effect)))
         {
             // Lifetap pays the whole cost as Life. Petrified Blood's share of a Mana cost that no longer exists is
             // therefore zero: the two conversions do not stack into 140%.
@@ -744,6 +744,7 @@ public static partial class Game
         uint manaDue = cost - fromEs;
         bool ignoresInsufficientMana = (Read(Stat.MeleeAttacksUsableWithoutManaCost) != 0
                 && skills.IsAttack(effect) && skills.IsMelee(effect))
+            || (Read(Stat.ReclaimedMalevolenceNotableAbyssHypnotic) != 0 && skills.IsSpell(effect))
             || Read(Stat.SkillUsableWithInsufficientMana) != 0;
         if (ignoresInsufficientMana && manaDue > player.PlayerMana)
         {

@@ -40,7 +40,7 @@ public static class InfluencedItems
     /// <summary>An influenced Exalted Orb on <paramref name="target"/>; null when it is refused (nothing is spent).</summary>
     public static Item? Exalt(ItemCatalog catalog, ItemRolls rolls, Item target, ItemInfluence influence, Random random)
     {
-        if (target.Rarity != ItemRarity.Rare || target.Influences != ItemInfluence.None || target.Synthesised
+        if (target.Vestigial || target.Rarity != ItemRarity.Rare || target.Influences != ItemInfluence.None || target.Synthesised
             || target.FracturedCount > 0 || rolls.HasEldritchImplicit(target)
             || target.Components.Contains("Flask") || !rolls.Modifiable(target)
             || catalog.ByHash(target.TypeHash) is not { } type

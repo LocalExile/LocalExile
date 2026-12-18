@@ -1020,21 +1020,74 @@ public static partial class Game
                 int initialChaosDamage = chaosDamage;
                 bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
+                int beforeAegis = damage;
                 int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, impaleDamage,
                     chaosDamage, defaultTaken, null, contactAt);
-                int afterFrostShield = AbsorbMercenaryFrostShieldLocked(player, m, afterAegis, ref chaosDamage, null, contactAt);
-                if (afterFrostShield != afterAegis && afterAegis > 0)
+                if (afterAegis != beforeAegis && beforeAegis > 0)
                 {
-                    double frostRatio = (double)afterFrostShield / afterAegis;
-                    damage = Math.Max(0, damage - (afterAegis - afterFrostShield));
-                    impaleDamage = (int)Math.Round(impaleDamage * frostRatio);
-                    directDamage = (int)Math.Round(directDamage * frostRatio);
-                    defaultTaken = defaultTaken.Scale(frostRatio);
-                    initialChaosDamage = (int)Math.Round(initialChaosDamage * frostRatio);
+                    double ratio = AbsorbedHitRatio(beforeAegis, afterAegis);
+                    damage = afterAegis;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    chaosDamage = ScaleAbsorbedDamage(chaosDamage, ratio, damage);
+                    initialChaosDamage = Math.Min(damage, chaosDamage);
                 }
-                int afterShell = AbsorbSomaticShell(m, afterFrostShield, ref chaosDamage, contactAt, bypassesShell: false);
+                int beforeFrost = afterAegis;
+                int afterFrostShield = AbsorbMercenaryFrostShieldLocked(player, m, afterAegis, ref chaosDamage, null, contactAt);
+                if (afterFrostShield != beforeFrost && beforeFrost > 0)
+                {
+                    double ratio = AbsorbedHitRatio(beforeFrost, afterFrostShield);
+                    damage = afterFrostShield;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    initialChaosDamage = Math.Min(damage, chaosDamage);
+                }
+                int beforeMolten = afterFrostShield;
+                int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, m, afterFrostShield, ref chaosDamage, contactAt);
+                if (afterMoltenShell != beforeMolten && beforeMolten > 0)
+                {
+                    double ratio = AbsorbedHitRatio(beforeMolten, afterMoltenShell);
+                    damage = afterMoltenShell;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    initialChaosDamage = Math.Min(damage, chaosDamage);
+                }
+                int beforeShell = afterMoltenShell;
+                int afterShell = AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, contactAt, bypassesShell: false);
+                if (afterShell != beforeShell && beforeShell > 0)
+                {
+                    double ratio = AbsorbedHitRatio(beforeShell, afterShell);
+                    damage = afterShell;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    initialChaosDamage = Math.Min(damage, chaosDamage);
+                }
+                int beforeWard = afterShell;
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
+                if (afterWard != beforeWard && beforeWard > 0)
+                {
+                    double ratio = AbsorbedHitRatio(beforeWard, afterWard);
+                    damage = afterWard;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    initialChaosDamage = Math.Min(damage, chaosDamage);
+                }
+                int beforeEs = afterWard;
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
+                if (lifeDamage != beforeEs && beforeEs > 0)
+                {
+                    double ratio = AbsorbedHitRatio(beforeEs, lifeDamage);
+                    damage = lifeDamage;
+                    impaleDamage = ScaleAbsorbedDamage(impaleDamage, ratio, damage);
+                    directDamage = ScaleAbsorbedDamage(directDamage, ratio, damage);
+                    defaultTaken = defaultTaken.Scale(ratio);
+                    initialChaosDamage = ScaleAbsorbedDamage(initialChaosDamage, ratio, damage);
+                }
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
                 var hitCull = StunCullsLocked(ref stun,
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
@@ -2161,7 +2214,7 @@ public static partial class Game
                 GainArcaneSurgeLocked(player, acceptedAt);
             // Also the Labyrinth hazard totem's aura (MapLabyrinthTotems): a share of life and energy shield, through the same self hit.
             int physical = (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) ?? 0)
-                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) : 0);
+                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) + BindingRelicDamage(player, acceptedAt) : 0);
             if (physical > 0)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
@@ -3974,7 +4027,7 @@ public static partial class Game
     // as part of the channel); the walk gets its usual speed back.
     public static void ChannelReleased(Player player, double at) => EndChannel(player, at);
 
-    static (int X, int Y)? EndChannel(Player player, double at)
+    internal static (int X, int Y)? EndChannel(Player player, double at)
     {
         var session = player.ProjectileRuntime as ProjectileSession;
         var lycia = session?.LyciaChannel;
@@ -4643,10 +4696,10 @@ public static partial class Game
     static MonsterHit? ApplyTypedMonsterHitLocked(Player player, SpawnedMonster m, int damage, int chaosDamage,
         (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false,
         Action? onAccepted = null, DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
-        DamageType? singleType = null, DamageType? damageOverTimeType = null) =>
+        DamageType? singleType = null, DamageType? damageOverTimeType = null, ImpaleContact? impale = null) =>
         ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage,
             critical: critical, onAccepted: onAccepted, breakdown: breakdown, impaleBonus: impaleBonus,
-            reflected: reflected, singleType: singleType, damageOverTimeType: damageOverTimeType);
+            reflected: reflected, singleType: singleType, damageOverTimeType: damageOverTimeType, impale: impale);
 
     static MonsterHit? ApplyMonsterIndirectDamageLocked(Player player, SpawnedMonster monster, int damage,
         int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null,
@@ -4738,6 +4791,12 @@ public static partial class Game
         return (phys, fire, cold, lightning, chaos);
     }
 
+    static double AbsorbedHitRatio(int before, int after) =>
+        before > 0 && after != before ? (double)after / before : 1;
+
+    static int ScaleAbsorbedDamage(int value, double ratio, int cap) =>
+        Math.Min(Math.Max(0, cap), (int)Math.Round(value * ratio));
+
     static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
         int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
         double now, DamagePacket? breakdown = null, DamageType? singleType = null)
@@ -4772,6 +4831,28 @@ public static partial class Game
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
             player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now));
+    }
+
+    static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();
+
+    static int BindingRelicDamage(Player player, double at)
+    {
+        if (!BindingRelics.TryGetValue(player.Area, out var ids)) return 0;
+        var here = player.Walk.Position(at);
+        bool affected = false;
+        for (int i = ids.Count - 1; i >= 0; i--)
+        {
+            if (!player.Area.Monsters.TryGetValue(ids[i], out var relic)
+                || relic is not { Dead: false, Life: > 0, Hostile: true, Variety.Row: 2675 })
+            {
+                ids.RemoveAt(i);
+                continue;
+            }
+            var pos = relic.Walk.Position(at);
+            double dx = pos.X - here.X, dy = pos.Y - here.Y;
+            if (dx * dx + dy * dy <= 24 * 24) affected = true;
+        }
+        return affected ? (int)(player.PlayerMaxLife / 5) : 0;
     }
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
@@ -4852,33 +4933,99 @@ public static partial class Game
                 breakdown = breakdown?.Scale(multiplier / 100d);
             }
         }
+        if (playerSource && EnemySigils.TryGetValue(player.Area, out var zones))
+        {
+            int less = 0;
+            var attackerAt = allyAt ?? player.Walk.Position(hitNow);
+            foreach (var zone in zones)
+                if (zone.Full && zone.Source.CanFight(player) && zone.Contains(attackerAt, hitNow))
+                    less = Math.Min(less, zone.Stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages));
+            if (less < 0)
+            {
+                double scale = Math.Max(0, 1 + less / 100d);
+                damage = (int)(damage * scale);
+                chaosDamage = (int)(chaosDamage * scale);
+                totalImpaleBonus = Math.Min(damage, (int)(totalImpaleBonus * scale));
+                breakdown = breakdown?.Scale(scale);
+            }
+        }
         int initialChaosDamage = chaosDamage;
         var hitArea = player.Area;
         uint shieldBefore = dot
             ? CaptureMonsterShieldForDotLocked(hitArea, m)
             : CaptureMonsterShieldForHitLocked(hitArea, m);
         // Non-DOT indirect hits (impale, Call of Steel, reflected guards, secondary explosions) are hits for Aegis absorption too.
+        int beforeAegis = damage;
         int afterAegis = damageOverTimeType is null
             ? AbsorbMonsterAegisLocked(hitArea, m, damage, totalImpaleBonus, chaosDamage, breakdown, singleType, hitNow)
             : damage;
+        if (!dot && afterAegis != beforeAegis && beforeAegis > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeAegis, afterAegis);
+            damage = afterAegis;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            chaosDamage = ScaleAbsorbedDamage(chaosDamage, ratio, damage);
+            initialChaosDamage = Math.Min(damage, chaosDamage);
+            breakdown = breakdown?.Scale(ratio);
+        }
+        int beforeFrost = afterAegis;
         int afterFrostShield = !dot && (hitContact || reflected)
             ? AbsorbMercenaryFrostShieldLocked(player, m, afterAegis, ref chaosDamage, allyAt, hitNow)
             : afterAegis;
-        if (afterFrostShield != afterAegis && afterAegis > 0)
+        if (!dot && afterFrostShield != beforeFrost && beforeFrost > 0)
         {
-            double frostRatio = (double)afterFrostShield / afterAegis;
-            damage = Math.Max(0, damage - (afterAegis - afterFrostShield));
-            totalImpaleBonus = (int)Math.Round(totalImpaleBonus * frostRatio);
-            initialChaosDamage = (int)Math.Round(initialChaosDamage * frostRatio);
-            breakdown = breakdown?.Scale(frostRatio);
+            double ratio = AbsorbedHitRatio(beforeFrost, afterFrostShield);
+            damage = afterFrostShield;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            initialChaosDamage = Math.Min(damage, chaosDamage);
+            breakdown = breakdown?.Scale(ratio);
         }
-        int afterShell = dot ? damage : AbsorbSomaticShell(m, afterFrostShield, ref chaosDamage, hitNow, bypassesShell);
+        int beforeMolten = afterFrostShield;
+        int afterMoltenShell = !dot && (hitContact || reflected)
+            ? AbsorbMercenaryMoltenShell(hitArea, m, afterFrostShield, ref chaosDamage, hitNow)
+            : afterFrostShield;
+        if (!dot && afterMoltenShell != beforeMolten && beforeMolten > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeMolten, afterMoltenShell);
+            damage = afterMoltenShell;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            initialChaosDamage = Math.Min(damage, chaosDamage);
+            breakdown = breakdown?.Scale(ratio);
+        }
+        int beforeShell = afterMoltenShell;
+        int afterShell = dot ? damage : AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, hitNow, bypassesShell);
+        if (!dot && afterShell != beforeShell && beforeShell > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeShell, afterShell);
+            damage = afterShell;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            initialChaosDamage = Math.Min(damage, chaosDamage);
+            breakdown = breakdown?.Scale(ratio);
+        }
+        int beforeWard = afterShell;
         int afterWard = dot ? afterShell
             : m.Effects.BaseWardPct > 0 || AnyMonsterWardState
                 ? AbsorbMonsterWardLocked(hitArea, m, afterShell, ref chaosDamage, hitNow) : afterShell;
+        if (!dot && afterWard != beforeWard && beforeWard > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeWard, afterWard);
+            damage = afterWard;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            initialChaosDamage = Math.Min(damage, chaosDamage);
+            breakdown = breakdown?.Scale(ratio);
+        }
+        int beforeEs = afterWard;
         int lifeDamage = AnyMonsterEsState
             ? AbsorbMonsterEnergyShieldLocked(hitArea, m, afterWard, chaosDamage, AreaTime(player))
             : afterWard;
+        if (!dot && lifeDamage != beforeEs && beforeEs > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeEs, lifeDamage);
+            damage = lifeDamage;
+            totalImpaleBonus = ScaleAbsorbedDamage(totalImpaleBonus, ratio, damage);
+            initialChaosDamage = ScaleAbsorbedDamage(initialChaosDamage, ratio, damage);
+            breakdown = breakdown?.Scale(ratio);
+        }
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
         if (!dot && hitContact && playerSource && !reflected && (ownHit ?? (allyAt is null)) && !m.Invulnerable

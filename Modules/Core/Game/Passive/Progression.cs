@@ -2590,12 +2590,10 @@ public static partial class Game
                 * Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand) / 100m),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
-        bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
-            && e.Item.Item.Sockets.All(s => s.Gem is null));
-        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && Gemless(PlayerInventories.Gloves))
+        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && EquipmentSlotHasNoGems(player, PlayerInventories.Gloves))
             bonus = bonus with { LifePct = ActorScale.Saturate((long)bonus.LifePct + glovesLife) };
         if (EquipmentInput(Stat.ElementalResistancePctWhileNoGemsInHelmet) is int helmetResistance and not 0
-            && Gemless(PlayerInventories.Helmet))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.Helmet))
         {
             bonus = bonus with
             {
@@ -2605,7 +2603,7 @@ public static partial class Game
             };
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
-            && Gemless(PlayerInventories.BodyArmour))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.BodyArmour))
             bonus = bonus with { DoubleBodyDefences = true };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
@@ -2934,6 +2932,10 @@ public static partial class Game
                     if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
                         foreach (var (key, value) in stats)
                             if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
+            foreach (var sentinel in minionAuras)
+                if (sentinel.EffectId == AuraCatalog.TribunalAlly)
+                    foreach (var (key, value) in sentinel.Stats)
+                        if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
             rawAttack += tribunalBlock;
             int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
             int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
@@ -3300,6 +3302,8 @@ public static partial class Game
         lifeMorePct = (100m + lifeMorePct) * (100m + reservedBloodLifeMore) / 100m - 100m;
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        if (Get(Stat.KeystoneAbyssMurderous) != 0)
+            lifeMorePct = (100m + lifeMorePct) * 80m / 100m - 100m;
         lifeMorePct = DissolutionOfTheFlesh.CombineLifeMorePct(lifeMorePct,
             Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal));
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));
@@ -3387,7 +3391,8 @@ public static partial class Game
             // it); passives and base-speed mods use base_movement_velocity_+%. Both are speed inputs.
             MovementVelocityPct: ActorScale.Saturate(
                 (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
-                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
+                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100
+                * Math.Max(0L, 100L + Get(Stat.CoveredInAshMovementSpeedPlusPctFinal)) / 100 - 100),
             BlockChance: block.Attack, SpellBlockChance: block.Spell,
             BlockChanceMax: Get(Stat.MaximumBlockPct), SpellBlockChanceMax: Get(Stat.BaseMaximumSpellBlockPct),
             // Glancing Blows doubles attack and spell block, a 100% more (PoB ModParser), before the caps.
@@ -4551,6 +4556,10 @@ public static partial class Game
             if (HasBlueSocketXpMod(swapItem.Item, catalog)) return false;
         return true;
     }
+
+    internal static bool EquipmentSlotHasNoGems(Player player, byte row) =>
+        ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
+            && e.Item.Item.Sockets.All(s => s.Gem is null));
 
     static bool HasBlueSocketXpMod(Item item, ItemCatalog catalog)
     {

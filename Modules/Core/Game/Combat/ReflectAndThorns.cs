@@ -83,17 +83,51 @@ public static partial class Game
         int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
         int initialChaosDamage = chaosDamage;
         uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
+        int beforeFrost = totalDamage;
         int afterFrostShield = AbsorbMercenaryFrostShieldLocked(player, m, totalDamage, ref chaosDamage, null, now);
-        if (afterFrostShield != totalDamage && totalDamage > 0)
+        if (afterFrostShield != beforeFrost && beforeFrost > 0)
         {
-            double frostRatio = (double)afterFrostShield / totalDamage;
-            resisted = resisted.Scale(frostRatio);
-            initialChaosDamage = (int)Math.Round(initialChaosDamage * frostRatio);
+            double ratio = AbsorbedHitRatio(beforeFrost, afterFrostShield);
+            resisted = resisted.Scale(ratio);
             totalDamage = afterFrostShield;
+            initialChaosDamage = Math.Min(totalDamage, chaosDamage);
         }
-        int afterShell = AbsorbSomaticShell(m, afterFrostShield, ref chaosDamage, now, bypassesShell: false);
+        int beforeMolten = afterFrostShield;
+        int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, m, afterFrostShield, ref chaosDamage, now);
+        if (afterMoltenShell != beforeMolten && beforeMolten > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeMolten, afterMoltenShell);
+            resisted = resisted.Scale(ratio);
+            totalDamage = afterMoltenShell;
+            initialChaosDamage = Math.Min(totalDamage, chaosDamage);
+        }
+        int beforeShell = afterMoltenShell;
+        int afterShell = AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, now, bypassesShell: false);
+        if (afterShell != beforeShell && beforeShell > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeShell, afterShell);
+            resisted = resisted.Scale(ratio);
+            totalDamage = afterShell;
+            initialChaosDamage = Math.Min(totalDamage, chaosDamage);
+        }
+        int beforeWard = afterShell;
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
+        if (afterWard != beforeWard && beforeWard > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeWard, afterWard);
+            resisted = resisted.Scale(ratio);
+            totalDamage = afterWard;
+            initialChaosDamage = Math.Min(totalDamage, chaosDamage);
+        }
+        int beforeEs = afterWard;
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, now);
+        if (lifeDamage != beforeEs && beforeEs > 0)
+        {
+            double ratio = AbsorbedHitRatio(beforeEs, lifeDamage);
+            resisted = resisted.Scale(ratio);
+            totalDamage = lifeDamage;
+            initialChaosDamage = ScaleAbsorbedDamage(initialChaosDamage, ratio, totalDamage);
+        }
         uint before = m.Life;
         bool stageStarts = false;
         if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);

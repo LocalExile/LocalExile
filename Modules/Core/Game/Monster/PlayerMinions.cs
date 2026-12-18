@@ -350,7 +350,8 @@ public static partial class Game
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
             var ownerStats = PlayerStatValues(player);
             bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
-            double scaled = amount * Math.Max(0, 1 + ownerStats.GetValueOrDefault(Stat.MinionDamagePlusPct) / 100d);
+            double scaled = amount * Math.Max(0, 1 + ownerStats.GetValueOrDefault(Stat.MinionDamagePlusPct) / 100d)
+                * LoyalFewDamageDealt(player, ownerStats, now);
             var packet = DamagePacket.Of(blast.Type, scaled, scaled);
             int cursedPenetration = ownerStats.GetValueOrDefault(Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies);
             var rng = AreaRng(player);

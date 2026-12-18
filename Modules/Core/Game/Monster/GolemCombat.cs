@@ -281,8 +281,12 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
-        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
-            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+        if (g.Definition.Kind == "AnimatedGuardian")
+        {
+            if (!m.Ailments.Idle) PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+            TickGuardianBootScorchLocked(player, g, now);
+            LeaveGuardianBootGroundLocked(player, g, now);
+        }
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
@@ -434,14 +438,17 @@ public static partial class Game
         double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange)
             : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
         var targetOrigin = GolemStat(g.Own, Stat.MinionTargetingUseParentLocation) != 0 ? owner : here;
+        var taunter = MercenaryCryTaunter(m, now);
         var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (MonsterFlight.IsMeleeReachable(p.Value) || g.Abilities.Any(a => GolemUsable(g, a)
                     && GolemReady(g, a, now) && MinionAbilityCanReach(player, p.Value, a)))
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
-            .Where(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
+            .Where(t => t.M == taunter || !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
                 && (!(follows || defensive) || Dist(t.At, owner) <= ownerRange))
-            .OrderByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now)).ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
+            .OrderByDescending(t => t.M == taunter)
+            .ThenByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now))
+            .ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
         if (target.M is null) { if (follows) GolemFollowLocked(player, g, owner, now); return; }
         g.Target = target.Key;
         double distance = Dist(target.At, here);
@@ -1504,6 +1511,7 @@ public static partial class Game
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
             * (1 + GolemStat(g.Auras, RadiantDamage) / 100d)
             * MindlessAggressionDamage(ownerStats)
+            * LoyalFewDamageDealt(player, ownerStats, now)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
             * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)
