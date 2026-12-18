@@ -45,6 +45,17 @@ public static partial class Game
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
             }
         }
+        else if (hit.Life == 0 && monster.Hostile && source is { IsAlliedCompanion: true }
+            && ReferenceEquals(player.Companion?.Monster, source))
+        {
+            minionGearIir = Math.Max(0, source.Effects[Stat.BaseItemFoundRarityPlusPct]);
+            // The drop roll already includes the owner's rarity. Count a shared Kingmaker only once.
+            if (minionGearIir > 0 && SelfAllyFortificationBonusLocked(player, now).KingmakerIir is > 0 and var ownerIir)
+            {
+                int allyIir = MinionAllyFortificationLocked(player, null, source.Walk.Position(now), now, source.ObjectId).KingmakerIir;
+                minionGearIir = Math.Max(0, minionGearIir - Math.Min(ownerIir, allyIir));
+            }
+        }
         if (!damageOverTime && monster.Hostile && source is not null
             && (ReferenceEquals(source, fighter?.Monster) || player.Minions.Owns(source.ObjectId, source)))
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
