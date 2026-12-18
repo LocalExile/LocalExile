@@ -225,6 +225,7 @@ public static partial class Game
     {
         if (TotemChannels.TryGetValue(totem, out var channel) && channel.Active)
         {
+            EndStormBurstTotem(player, totem, totem.DiedAt ?? AreaTime(player));
             channel.Active = false;
             channel.ReaimNext = false;
             channel.PendingRelease = false;
@@ -553,7 +554,7 @@ public static partial class Game
             bool affliction = IsAfflictionEffect(effect);
             bool cremation = CremationEffect(effect);
             bool fallingStorm = IsFallingStorm(player, gem.Effect);
-            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
+            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect) || IsStormBurst(effect);
             if (effect == WitheringStepEffect)
                 range = Math.Min(range, SkillRadius(player, WitheringStepBaseRadius, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             bool righteousFire = IsRighteousFireTotem(effect);

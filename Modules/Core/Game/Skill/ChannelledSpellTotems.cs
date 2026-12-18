@@ -18,6 +18,33 @@ public static partial class Game
             || IsFlameblastGem(id) || IsDivineIre(player, effect);
     }
 
+    static void EndStormBurstTotem(Player player, TotemState.Totem totem, double at)
+    {
+        if (!TotemChannelStates.TryGetValue(totem, out var progress) || progress.StormBurst is not { } burst) return;
+        progress.StormBurst = null;
+        burst.ReleasedAt = ProjectileRuntime.Time(at);
+        if (player.ProjectileRuntime is not { Active: true } session) return;
+        session.ScheduleContact(burst.ReleasedAt.Value, () => true, () =>
+        {
+            bool valid = player.PlayerLife > 0 && !player.LeavingArea
+                && GemSourceLifetimeCurrentLocked(player, totem.SkillId, burst.Effect, burst.Source)
+                && GemSkillInstanceDisabled(player, burst.Effect, totem.SkillId) is null;
+            ProjectileSession.DetonateStormBurst(burst, valid, (orb, radius, scale, phase) =>
+                StormBurstTotemHit(player, session, totem, burst.Sequence, orb, radius, scale, phase));
+        });
+    }
+
+    static void StormBurstTotemHit(Player player, ProjectileSession session, TotemState.Totem totem, ushort sequence,
+        StormBurstOrb orb, int radius, double scale, string phase)
+    {
+        var at = orb.Position;
+        if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
+        TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
+            ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical, decayMore: scale,
+            targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
+    }
+
     static void ReleaseChannelledSpellTotemTickLocked(Player player, ProjectileSession session, TotemState.Totem totem,
         int effect, string effectId, (int X, int Y) aim, ushort sequence, double now)
     {
@@ -43,30 +70,17 @@ public static partial class Game
             {
                 if (BeginStormBurst(player, totem.SkillId, sequence, skill, player.ActionCount) is not { } started) return;
                 progress.StormBurst = burst = started;
-                // Release after the orbs have jumped, while the oldest still has a jump remaining.
-                session.ScheduleContact(session.Runtime.Now + Math.Max(burst.Interval, burst.Duration - burst.Interval),
-                    () => true, () =>
-                    {
-                        progress.StormBurst = null;
-                        started.ReleasedAt = session.Runtime.Now;
-                        ProjectileSession.DetonateStormBurst(started, Current(), Hit);
-                    });
+                session.ScheduleContact(ProjectileRuntime.Time(totem.Until),
+                    () => ReferenceEquals(progress.StormBurst, started), () => EndStormBurstTotem(player, totem, totem.Until));
             }
             session.AddStormBurstOrbs(burst, totem.At, () => progress.LastAim, Current,
-                () => CaptureSkillCriticalRoll(player, totem.SkillId), Hit, more: 1);
+                () => CaptureSkillCriticalRoll(player, totem.SkillId),
+                (orb, radius, scale, phase) => StormBurstTotemHit(player, session, totem, sequence, orb, radius, scale, phase),
+                more: 1);
             return;
 
             bool Current() => SpellTotemCurrent(player, totem)
                 && GemSourceLifetimeCurrentLocked(player, totem.SkillId, effect, burst.Source);
-            void Hit(StormBurstOrb orb, int radius, double scale, string phase)
-            {
-                var at = orb.Position;
-                if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
-                TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
-                    ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical, decayMore: scale,
-                    targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
-            }
         }
     }
 

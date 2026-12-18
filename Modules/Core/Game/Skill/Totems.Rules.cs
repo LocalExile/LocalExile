@@ -1022,6 +1022,7 @@ public static partial class Game
         if (left == 0)
         {
             totem.DiedAt = clock;
+            EndStormBurstTotem(player, totem, clock);
             SkillDynamic.MarkChanged(player, SkillDynamicKey.TotemLiving);
             player.RemoveBlocker(totem.Id);
             MarkPlayerStats(player, PlayerStatStep.TotemAura);
