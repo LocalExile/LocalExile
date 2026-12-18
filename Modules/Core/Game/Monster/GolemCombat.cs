@@ -513,6 +513,7 @@ public static partial class Game
                 || g.Definition.Kind == "Reaper" && a.Effect == 8231
                 || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
                 && MinionAbilityCanReach(player, target.M, a)
+                && a.Effect is not (9927 or 9928)
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)

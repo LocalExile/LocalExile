@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -83,7 +84,8 @@ public static partial class Game
 
     static void HolyRelicsOnHitLocked(Player player, uint target, SpawnedMonster victim, double now)
     {
-        if (player.PlayerLife == 0 || InTown(player)) return;
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)) return;
+        var session = ProjectilesFor(player);
         foreach (var relic in player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "HolyRelic"
             && g.Pending is null && LivingSummonAt(player, g, now)))
             if (relic.Abilities.FirstOrDefault(a => a.Effect is 9927 or 9928) is { } nova && GolemReady(relic, nova, now))
@@ -96,11 +98,30 @@ public static partial class Game
                         .Where(p => Dist(at, p.Value.Walk.Position(now)) <= nova.Attack.Range)
                         .MinBy(p => Dist(at, p.Value.Walk.Position(now)));
                     if (nearest.Value is not null)
-                        GolemReserveLocked(player, relic, nova, nearest.Key, nearest.Value, nearest.Value.Walk.Position(now), now);
+                        TriggerHolyRelicNovaLocked(player, session, relic, nova, nearest.Key, nearest.Value, now);
                     continue;
                 }
-                GolemReserveLocked(player, relic, nova, target, victim, victim.Walk.Position(now), now);
+                TriggerHolyRelicNovaLocked(player, session, relic, nova, target, victim, now);
             }
+    }
+
+    static void TriggerHolyRelicNovaLocked(Player player, ProjectileSession session, GolemState.Golem relic,
+        GolemState.Ability nova, uint target, SpawnedMonster victim, double now)
+    {
+        if (!GolemCurrent(player, relic) || relic.Monster.Life == 0 || MonsterActionFactor(relic.Monster, now) == 0) return;
+        GolemStartCooldown(relic, nova, now);
+        var aim = victim.Walk.Position(now);
+        var action = new GolemState.Action(nova, target, victim, aim, now, relic.Monster.ActionGeneration);
+        session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)),
+            () => GolemCurrent(player, relic) && !relic.Monster.Dead && relic.Monster.Life > 0 && player.PlayerLife > 0,
+            () =>
+            {
+                player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(relic.Id,
+                    GolemNativeSkills(player, relic.Monster.Level, [nova]), []), null, relic.Id, relic.Monster, WorldId: relic.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.InstantAction(relic.Id, nova.Skill, aim.X, aim.Y),
+                    null, relic.Id, relic.Monster, WorldId: relic.Id));
+                GolemAbilityContactLocked(player, relic, action, AreaTime(player));
+            });
     }
 
     public static void HolyRelicRegenerationLocked(Player player, GolemState.Golem relic, GolemState.Ability nova, double now)
