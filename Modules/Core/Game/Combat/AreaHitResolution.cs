@@ -1399,7 +1399,7 @@ public static partial class Game
             {
                 ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
                 if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
-                    HallowOnMeleeHit(player, m, skillStats, at, playerStats, actor: state.ProxyActor?.Id);
+                    HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats, actor: state.ProxyActor?.Id);
             }
             if (state.OwnerContact && applied is not null)
             {

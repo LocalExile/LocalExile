@@ -1483,7 +1483,7 @@ public static partial class Game
                     if (!m.Invulnerable)
                     {
                         if (meleeStrike && !splashMore.ContainsKey(id))
-                            HallowOnMeleeHit(player, m, skillStats, now, playerStats, actor: w.Id);
+                            HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: w.Id);
                         if (i == 0 && pestilentStrike)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);
                         if (i == 0 && effectId == "InfernalBlow" || immolation && !gainedImmolation && !splashMore.ContainsKey(id))
