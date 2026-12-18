@@ -59,7 +59,8 @@ public static partial class Game
         var blasts = new List<((int X, int Y) At, int Sacrificed, uint Skeleton)>();
         foreach (var blast in DarkBargainChain(
             [.. skeletons.Values.Select(g => (g.Id, g.Monster.Walk.Position(now), g.Monster.Life, g.Monster.MaxLife))],
-            aim, casterAt, percent, chains))
+            aim, casterAt, percent, chains, ArcChainRange(DarkBargainChainRadius,
+                (long)skillStats.GetValueOrDefault(global::Stat.ChainingRangePlusPct) + stats.GetValueOrDefault(global::Stat.ChainingRangePlusPct))))
         {
             var m = skeletons[blast.Skeleton].Monster;
             if (blast.Sacrificed > 0)
@@ -271,7 +272,7 @@ public static partial class Game
     // then number_of_chains jumps, each to the nearest skeleton not yet used within the chain radius. Empty: none in reach.
     public static List<((int X, int Y) At, int Sacrificed, uint Skeleton)> DarkBargainChain(
         IReadOnlyList<(uint Id, (int X, int Y) At, uint Life, uint MaxLife)> skeletons, (int X, int Y) aim,
-        (int X, int Y) player, int percent, int chains)
+        (int X, int Y) player, int percent, int chains, int chainRange = DarkBargainChainRadius)
     {
         var used = new HashSet<uint>();
         (uint Id, (int X, int Y) At, uint Life, uint MaxLife)? Nearest((int X, int Y) point, int reach) =>
@@ -283,7 +284,7 @@ public static partial class Game
         {
             used.Add(skeleton.Id);
             blasts.Add((skeleton.At, DarkBargainLifePaid(skeleton.Life, skeleton.MaxLife, percent), skeleton.Id));
-            next = Nearest(skeleton.At, DarkBargainChainRadius);
+            next = Nearest(skeleton.At, chainRange);
         }
         return blasts;
     }
