@@ -754,15 +754,15 @@ public static partial class Game
                     Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
-                var volley = use with { Payload = mirageShot };
+                var emitter = session.ActorKey(chieftain.Id, chieftain.Monster);
+                var volley = use with { Payload = mirageShot, Emitter = emitter, ReturnAnchor = emitter, ReturnAnchorFallback = use.Origin };
                 if (frostContact is { } contact)
                     volley = FrostBladesVolley(player, volley, skillStats, now, origin, aim, contact, more: 1);
                 if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
                     && wildStrikeContact is { Excluded: { } wildPrimary } strike)
                     ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
                 else
-                    session.ReleaseNow(volley with { Emitter = session.ActorKey(chieftain.Id, chieftain.Monster),
-                        ReturnAnchor = session.ActorKey(chieftain.Id, chieftain.Monster), ReturnAnchorFallback = use.Origin });
+                    session.ReleaseNow(volley);
             }
         }
 
