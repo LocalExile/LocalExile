@@ -256,6 +256,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
+  Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
+  members, fixed entries and a data-driven pack-boss chance (old Tentacle Mass / Flame Wraith chance modifiers no
+  longer affect champions); Altars roll two distinct targets, non-repeating downsides and spawn an Eldritch pack on
+  activation (not checked live).
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
