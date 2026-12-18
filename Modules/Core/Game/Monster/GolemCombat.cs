@@ -496,6 +496,7 @@ public static partial class Game
         // It still has its basic strike. Do not manufacture physical damage or bypass line of sight.
         var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0
                 || g.Definition.Kind == "AnimatedWeapon" && a.Effect == 406 && clearShot
+                || g.Definition.Kind == "Reaper" && a.Effect == 8231
                 || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
                 && MinionAbilityCanReach(player, target.M, a)
                 && (!AscendedDominanceTeleport(a.Effect)
@@ -578,7 +579,7 @@ public static partial class Game
             _ => a.Effect == 406,
         } : a.Effect switch
     {
-        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 or 7273 or 7274 => false,
+        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 or >= 7273 and <= 7277 => false,
         3347 => !g.Definition.Special,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
@@ -1202,6 +1203,24 @@ public static partial class Game
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
                 player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(g.Id, g.Monster, end));
             }
+            return;
+        }
+        if (a.Effect == 8231 && g.Definition.Kind == "Reaper")
+        {
+            var facing = GroundSlamWave.Direction(at, action.Aim);
+            if (facing == default) facing = (1, 0);
+            bool Side((int X, int Y) target, int size, double rotation)
+            {
+                double forwardX = facing.X * Math.Cos(rotation) - facing.Y * Math.Sin(rotation);
+                double forwardY = facing.X * Math.Sin(rotation) + facing.Y * Math.Cos(rotation);
+                double dx = target.X - at.X, dy = target.Y - at.Y;
+                double along = dx * forwardX + dy * forwardY;
+                return along >= -size && along <= 39 + size
+                    && Math.Abs(dx * forwardY - dy * forwardX) <= 7 + size;
+            }
+            ReaperStrikeLocked(player, g, 7275, at, now, (target, size) => Dist(target, at) <= 18 + size);
+            QueueReaperStrike(player, g, action, 7276, at, .33, (target, size) => Side(target, size, Math.PI / 6));
+            QueueReaperStrike(player, g, action, 7277, at, .67, (target, size) => Side(target, size, -Math.PI / 6));
             return;
         }
         if (a.Effect == 10584)
