@@ -307,7 +307,7 @@ public static partial class Game
             List<uint>? done = null;
             foreach (uint id in active)
             {
-                if (!player.Area.Monsters.TryGetValue(id, out var m) || OwnedGolemActor(player, id, m)
+                if (!player.Area.Monsters.TryGetValue(id, out var m) || OwnedGolemActor(player, id, m) || m.IsAlliedCompanion
                     || !MonsterCorruptedBloods.TryGetValue(m, out var cb))
                 {
                     (done ??= []).Add(id);

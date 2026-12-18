@@ -25,7 +25,7 @@ public static partial class Game
         OmniRequirementInputs = ["omniscience", "percent"];
 
     // Each hybrid or all-attribute modifier converts once, before class starting values are added.
-    internal static int ComputeOmniscienceTotal(IReadOnlyDictionary<uint, long> attributes, int baseOmni, LeagueRuntime league)
+    internal static int ComputeOmniscienceTotal(IReadOnlyDictionary<uint, long> attributes, int baseOmni, LeagueRuntime? league)
     {
         decimal flat = baseOmni, increased = 0;
         foreach (var (key, value) in attributes)
@@ -40,7 +40,7 @@ public static partial class Game
         return (int)Math.Clamp(valueOfStat, 0, int.MaxValue);
     }
 
-    internal static int ComputeOmniscienceStepBonus(int totalOmni, int per15, LeagueRuntime league)
+    internal static int ComputeOmniscienceStepBonus(int totalOmni, int per15, LeagueRuntime? league)
     {
         int code = ActorScale.Saturate((long)(totalOmni / 15) * per15);
         return !Quantities.HasOverrides ? code
@@ -48,7 +48,7 @@ public static partial class Game
                 int.MinValue, int.MaxValue);
     }
 
-    static int OmniscienceRequirement(int total, int percent, LeagueRuntime league)
+    static int OmniscienceRequirement(int total, int percent, LeagueRuntime? league)
     {
         if (percent <= 0) return 0;
         long code = (long)total * percent / 100;
@@ -57,7 +57,7 @@ public static partial class Game
                 [total, percent], league), 0, int.MaxValue);
     }
 
-    static void ConvertOmniscience(Dictionary<uint, int> sources, Dictionary<uint, long> raw, LeagueRuntime league)
+    public static void ConvertOmniscience(Dictionary<uint, int> sources, Dictionary<uint, long> raw, LeagueRuntime? league)
     {
         int total = ComputeOmniscienceTotal(raw, ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseAscendance)
             + sources.GetValueOrDefault(Stat.Ascendance)), league);
