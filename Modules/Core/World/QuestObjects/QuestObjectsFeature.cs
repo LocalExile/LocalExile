@@ -6,6 +6,23 @@ using static Program;
 
 static class QuestObjectsFeature
 {
+    // 3.6.1: arena/pit script objects whose .ot files are referenced by loaded area files but absent from the 3.29
+    // client.db object_types extract; register their wire reads for the quest object serializer.
+    internal static readonly ObjectTypes.TypeOverlay[] ExtraOverlays =
+    [
+        new("Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk1", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk2", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk3", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilsImage", ["Positioned", "BaseEvents", "Transitionable", "Animated", "MinimapIcon"],
+            TransitionStates: 2, ObjectSize: 2, Model: "Metadata/NPC/Act4/MerveilYoung.ao"),
+    ];
+
+    internal static void RegisterExtraOverlays(GameServer.Modding.IModuleContext module)
+    {
+        foreach (var overlay in ExtraOverlays) module.Lifetime.Own(ObjectTypes.RegisterOverlay(module.Manifest.Id, overlay));
+    }
+
     // The rooms' server objects a quest manages (Quests.RoomObjectRemovedBy), where the room fit places them, while the
     // character lacks the flag that takes them away: The Twilight Strand's force walls (Tutorial_Blocker_1/2/3) block the
     // tutorial segments and the way to the gate until their flags are set (12-quests.md §6). Ids from QuestRoomObjectFirstId.

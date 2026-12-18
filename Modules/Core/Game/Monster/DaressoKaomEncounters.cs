@@ -109,6 +109,28 @@ public static class DaressoKaomEncounters
             await SendWorldRecord(player, id, InstanceProtocol.AnimatedSwapPath(id, model), null);
     }
 
+
+    static async Task<uint> SpawnArenaQuestObject(Player runner, string type, GlyphQuest.Placement at, byte state)
+    {
+        if (QuestObjectTypes.Find(type) is not { } info || !QuestObject.CanSerialize(info.Components)) return 0;
+        string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model : at.Model);
+        uint id = runner.Instance.World.TakeObjectId();
+        var blob = new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state).Blob();
+        return await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
+            $"0x02bb {type.Split('/')[^1]} 0x{id:x} state={state} at ({at.X}, {at.Y})", wake: true, awaitBirth: false) ? id : 0;
+    }
+
+    static async Task SetArenaQuestObject(Player runner, uint id, string type, byte state, string? why = null)
+    {
+        if (id == 0 || QuestObjectTypes.Find(type) is not { } info) return;
+        int idx = QuestObject.TransitionableIndex(info.Components);
+        if (idx < 0) return;
+        await SendWorldRecord(runner, id, InstanceEntities.TransitionableUpdate(id, (byte)idx, state),
+            $"0x02bc {type.Split('/')[^1]} 0x{id:x} Transitionable → {state} ({why})");
+    }
+
+    static IEnumerable<GlyphQuest.Placement> PlacementsOf(Player runner, string type) => AreaPlacements(runner).Of(type);
+
     public static async Task Tick(Player player)
     {
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
@@ -382,7 +404,11 @@ public static class DaressoKaomEncounters
         public readonly List<(int X, int Y)> Spawners = spawners;
         public readonly List<GlyphQuest.Placement> GatePlacements = gatePlacements;
         public readonly List<ArenaGate> Gates = [];
+        public readonly List<(uint Id, string Type)> SpawnerGates = [];
+        public readonly List<(uint Id, string Type)> ScriptObjects = [];
+        public readonly List<GlyphQuest.Placement> ScriptPlacements = [];
         public readonly HashSet<uint> WaveMonsters = [];
+        public double GateCloseAt;
         public int Wave; // 0 = idle, 1..PitWaves = active waves, PitWaves + 1 = cleared
     }
 
@@ -390,6 +416,10 @@ public static class DaressoKaomEncounters
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<PitEnclosure> enclosures = [];
+        readonly List<GlyphQuest.Placement> introPlacements = [];
+        readonly List<GlyphQuest.Placement> spawnerGatePlacements = [];
+        uint introId;
+        bool pitIntroStarted;
         bool initialized, stopped;
 
         public IEnumerable<ArenaGate> AllGates => enclosures.SelectMany(e => e.Gates);
@@ -399,6 +429,8 @@ public static class DaressoKaomEncounters
             var placements = LoadAreaPlacements(DaressosDream, seed);
             var spawners = placements.Of(PitSpawnerType);
             var gates = placements.Of(PitGateType);
+            introPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1"));
+            spawnerGatePlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawnerGate"));
             if (spawners.Count == 0) return;
 
             // A pit's cages stand at its four corners, 80-120 cells apart, and the pits themselves hundreds of cells
@@ -422,6 +454,12 @@ public static class DaressoKaomEncounters
             foreach (var g in gates)
                 if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= 45)
                     nearest.GatePlacements.Add(g);
+            foreach (var sg in spawnerGatePlacements)
+                if (enclosures.OrderBy(e => e.Distance((sg.X, sg.Y))).FirstOrDefault() is { } nearest && nearest.Distance((sg.X, sg.Y)) <= 45)
+                {
+                    nearest.ScriptPlacements.Add(sg);
+                    nearest.ScriptObjects.Add((0, "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawnerGate"));
+                }
             foreach (var e in enclosures)
                 Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
         }
@@ -438,10 +476,20 @@ public static class DaressoKaomEncounters
             if (!initialized)
             {
                 initialized = true;
+                if (introPlacements.Count > 0)
+                    introId = await SpawnArenaQuestObject(runner, "Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1", introPlacements[0], 1);
                 foreach (var pit in enclosures)
+                {
                     foreach (var gp in pit.GatePlacements)
                         if (await CreateGate(runner, PitGateType, gp, startLocked: false, PitGateLockedState, PitGateUnlockedState) is { } g)
                             pit.Gates.Add(g);
+                    for (int i = 0; i < pit.ScriptPlacements.Count; i++)
+                    {
+                        var sp = pit.ScriptPlacements[i];
+                        uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
+                        if (oid != 0) pit.ScriptObjects[i] = (oid, sp.Type);
+                    }
+                }
             }
             if (enclosures.Count == 0) return;
 
@@ -450,15 +498,30 @@ public static class DaressoKaomEncounters
 
             foreach (var pit in enclosures)
             {
+                if (pit.GateCloseAt > 0 && now >= pit.GateCloseAt)
+                {
+                    pit.GateCloseAt = 0;
+                    foreach (var (oid, otype) in pit.ScriptObjects)
+                        if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 1, "pit spawner gate closes");
+                }
                 if (pit.Wave > PitWaves) continue;
 
                 bool playerInside = livingPlayers.Any(p => pit.Holds(p.Walk.Position(now), margin: -8));
                 if (pit.Wave == 0)
                 {
                     if (!playerInside) continue;
+                    if (!pitIntroStarted && introId != 0)
+                    {
+                        pitIntroStarted = true;
+                        await SetArenaQuestObject(runner, introId, "Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1", 2, "a4q4-EnterPit");
+                        if (!ClientHasQuestFlag(runner, "a4q4-EnterPit")) await SetQuestFlags(runner, ["a4q4-EnterPit"]);
+                    }
                     pit.Wave = 1;
                     foreach (var g in pit.Gates) await SetGateLocked(runner, g, true);
                     await SpawnPitWave(runner, pit, level, wave: 1);
+                    foreach (var (oid, otype) in pit.ScriptObjects)
+                        if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 2, "pit wave spawn");
+                    pit.GateCloseAt = now + 1.0;
                     Console.WriteLine($"[gateway] Daresso's Dream pit at {pit.Center}: gates locked, wave 1 spawned");
                     continue;
                 }
@@ -481,6 +544,9 @@ public static class DaressoKaomEncounters
                 {
                     pit.Wave++;
                     await SpawnPitWave(runner, pit, level, wave: pit.Wave);
+                    foreach (var (oid, otype) in pit.ScriptObjects)
+                        if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 2, "pit wave spawn");
+                    pit.GateCloseAt = now + 1.0;
                     Console.WriteLine($"[gateway] Daresso's Dream pit at {pit.Center}: wave {pit.Wave} spawned");
                 }
                 else
@@ -550,7 +616,9 @@ public static class DaressoKaomEncounters
         readonly List<(int X0, int Y0, int X1, int Y1)> daressoArenaBounds = [];
         readonly List<ArenaGate> trioDoors = [];
         readonly List<ArenaGate> daressoDoors = [];
+        readonly List<(uint Id, string Type)> arenaScriptObjects = [];
         readonly HashSet<uint> clones = [];
+        bool arenaTalk1, arenaTalk2, arenaTalk3;
         static readonly int[] EnrageThresholds = [75, 50, 25];
 
         uint daressoBossId;
@@ -680,8 +748,31 @@ public static class DaressoKaomEncounters
                 foreach (var p in daressoDoorPlacements)
                     if (await CreateGate(runner, ColosseumDaressoDoorType, p, startLocked: false, ColosseumDoorLockedState, ColosseumDoorUnlockedState) is { } g)
                         daressoDoors.Add(g);
+                string[] scriptTypes =
+                [
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk1",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk2",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk3",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilsImage",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilGladiator",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumDoubleDoorsSpawner",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumTrapDoorSpawnerSand",
+                    "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumGladiatorTrapdoor",
+                ];
+                foreach (string type in scriptTypes)
+                    foreach (var at in PlacementsOf(runner, type))
+                    {
+                        uint oid = await SpawnArenaQuestObject(runner, type, at, 1);
+                        if (oid != 0) arenaScriptObjects.Add((oid, type));
+                    }
             }
 
+            if (!arenaTalk1 && ActivePlayers(runner).Any(p => p.PlayerLife > 0 && !p.Paused))
+            {
+                arenaTalk1 = true;
+                await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk1", 2, "enter arena");
+                await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilsImage", 2, "arena approach");
+            }
             await StepGladiatorTrio(runner, now);
 
             var dEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == DaressoBoss);
@@ -695,12 +786,25 @@ public static class DaressoKaomEncounters
             }
         }
 
+
+        async Task TriggerArenaObjects(Player runner, string type, byte state, string why)
+        {
+            foreach (var (id, otype) in arenaScriptObjects)
+                if (otype == type) await SetArenaQuestObject(runner, id, otype, state, why);
+        }
+
         async Task StepGladiatorTrio(Player runner, double now)
         {
             var livingTrio = runner.Area.Monsters.Where(p => p.Value.Variety is { } v && GladiatorTrio.Contains(v.Id) && Alive(p.Value)).ToArray();
             if (livingTrio.Length == 0)
             {
                 await SetTrioLocked(runner, false);
+                if (!arenaTalk3)
+                {
+                    arenaTalk3 = true;
+                    await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk3", 2, "arenas finished");
+                    await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumDoubleDoorsSpawner", 2, "arenas finished");
+                }
                 return;
             }
             bool engaged = false;
@@ -713,6 +817,13 @@ public static class DaressoKaomEncounters
                 }
             }
             await SetTrioLocked(runner, engaged);
+            if (engaged && !arenaTalk2)
+            {
+                arenaTalk2 = true;
+                await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk2", 2, "gladiators engaged");
+                await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilGladiator", 2, "gladiators engaged");
+                await TriggerArenaObjects(runner, "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumGladiatorTrapdoor", 2, "gladiators engaged");
+            }
         }
 
         async Task StepDaresso(Player runner, uint bossId, SpawnedMonster boss, double now)

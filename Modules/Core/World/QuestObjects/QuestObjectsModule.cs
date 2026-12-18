@@ -118,6 +118,7 @@ public sealed class QuestObjectsModule : IModule
         module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddColdGate));
         module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddLightningGate));
         var acts = Acts();
+        RegisterExtraOverlays(module);
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));
         GameEvents.Packet(InstanceNpcs.VoteAnswerId).Add(module.Manifest.Id, async (conn, bytes) =>
