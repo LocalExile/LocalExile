@@ -145,7 +145,7 @@ public sealed class GemVendorStock
         return ClientTables.Table("IndexableSkillGems").Where(r => !r.IsNull("IndexRuthless"))
             .SelectMany(r => r.Ints("SkillGem2"))
             .Where(row => row >= 0 && row < gems.Count)
-            .Select(row => gems[row].Int("BaseItemTypesKey")).ToHashSet();
+            .Select(row => gems[row].IntOrNull("BaseItemTypesKey") ?? -1).Where(item => item >= 0).ToHashSet();
     }
 
     /// <summary>A vendor's price for one unlevelled gem: the currency by the gem's level-1 character level requirement

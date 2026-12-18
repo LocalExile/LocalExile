@@ -187,7 +187,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     }
                     // A malformed optional quest notice key must not turn into a different ClientStrings row.
                     if (storage == raw.SQLITE_NULL
-                        || (optionalKey && storage != raw.SQLITE_INTEGER)
+                        || (optionalKey && (storage != raw.SQLITE_INTEGER || raw.sqlite3_column_int64(stmt, i) is < 0 or > int.MaxValue))
                         || (name == "QuestStaticRewards" && column.Name == "ClientStringsKey"
                             && (column.Kind != Kind.Integer || storage != raw.SQLITE_INTEGER)))
                     {

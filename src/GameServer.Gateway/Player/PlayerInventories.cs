@@ -2287,8 +2287,8 @@ public sealed partial class PlayerInventories
             if (t is { Supported: true }) inv.Add(inventory, x, y, ItemCatalog.Create(t));
         }
         ItemCatalog.BaseType? Gem(string column) =>
-            row.IntOrNull(column) is int k
-                ? catalog.Row(g[k].Int("BaseItemTypesKey")) : null;
+            row.IntOrNull(column) is int k && g.Row(k)?.IntOrNull("BaseItemTypesKey") is int item
+                ? catalog.Row(item) : null;
         // The start weapon with two linked white sockets (3.29: gems fit any colour), empty, for its gems.
         if (row.Ints("StartWeapons") is [var w, ..] && catalog.Row(w) is { Supported: true } weapon)
         {
