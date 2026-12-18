@@ -33,6 +33,7 @@ public static partial class Game
 
     sealed class TotemRayBeam(Player caster, double angle) : RayBeam(angle)
     {
+        public int CastInterruption;
         public readonly Player Caster = caster;
     }
 
@@ -167,7 +168,7 @@ public static partial class Game
         {
             var player = beam.Caster;
             if (!ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.PlayerLife == 0
-                || !totem.Alive(area.Time))
+                || !totem.Alive(area.Time) || beam.CastInterruption != totem.CastInterruption)
             {
                 rays.TotemBeams.Remove(totem);
                 continue;

@@ -187,6 +187,7 @@ public static partial class Game
             beam = new(player, angle);
             if (totem is not null) area.TotemBeams[totem] = beam;
         }
+        beam.CastInterruption = totem?.CastInterruption ?? 0;
         beam.Angle = angle;
         beam.Pulse++;
         beam.Length = length;
