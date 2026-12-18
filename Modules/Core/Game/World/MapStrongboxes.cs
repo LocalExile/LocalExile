@@ -1477,7 +1477,7 @@ public static partial class MapStrongboxes
         return groundItems;
     }
 
-    static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
+    internal static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
         (int X, int Y) at, byte level)
     {
         var viewer = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)

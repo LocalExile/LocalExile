@@ -522,6 +522,9 @@ public static partial class Game
         return stacked;
     }
 
+    static bool AnimateMapWeaponDrops(Player player, SpawnedMonster source) => source.AnimatedStrongboxWeapon is null
+        && MapModsOf(player)?.Get(Stat.MapWeaponsDropAnimated) > 0;
+
     /// <summary>The Gold that drops in place of a piece of equipment, by the monster's level and the item's rarity.</summary>
     public static ItemDrops.Drop EquipmentGold(ItemCatalog.BaseType goldType, ItemDrops.Drop equipment, int monsterLevel, Random rng)
     {
