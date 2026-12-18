@@ -1595,6 +1595,9 @@ public static partial class Game
             mods = MapInfluence.OriginatorMonsterMods(player, mods, MapModsOf(player), packId);
         if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);
+        if (freshMods && rarity == MonsterRarity.Unique
+            && MapModsOf(player)?.Get(Stat.MapUniqueMonsterDifficultyTankinessPlusPct) is int toughnessBonus and > 0)
+            mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [MonsterToughness] = toughnessBonus }) };
         // Kept bodies already contain both the encounter and the map rolls. For a new body (or an in-place activation
         // that only received encounter shrines at friendly spawn), install encounter shrines first so the map chooses
         // only from the remaining templates and never re-rolls on RestoreMonster.

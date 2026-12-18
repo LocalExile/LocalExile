@@ -493,6 +493,23 @@ public static partial class Game
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {
+                if (m.Rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapUniqueMonsterXSpecialRewards) is int rewards and > 0)
+                {
+                    var pool = DropsFor(player);
+                    for (int i = 0; i < rewards; i++)
+                    {
+                        // Estimated mix of special rewards, one roll for each scarab.
+                        var reward = rng.Next(4) switch
+                        {
+                            0 => pool.Scarab(rng, m.Level, mapMods, modded?.Weights, killContext),
+                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                            2 => pool.GemDrop(m.Level, rng, context: killContext),
+                            _ => null,
+                        };
+                        reward ??= pool.CurrencyDrop(m.Level, rng, excludeScrolls: true, weights: modded?.Weights, context: killContext);
+                        if (reward is not null) drops.Add(reward);
+                    }
+                }
                 drops.AddRange(UniqueMapBossDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
                 drops.AddRange(SynthesisedExtraDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
             }
