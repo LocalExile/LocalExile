@@ -196,8 +196,9 @@ public static partial class Game
             offInputs = offInputs is null ? null : offInputs with { Raw = offInputs.Raw.Add(DamageType.Chaos, new(added, added)) };
         }
         int totalExertWarcries = !state.Attack ? 0 : (state.CryExerted == true ? 1 : 0) + state.OtherWarcries + (state.RallyingDamage.HasValue ? 1 : 0);
+        int rollWarcries = state.CriticalRoll.MirageWarcryExerted ? Math.Max(1, totalExertWarcries) : totalExertWarcries;
         long exertedIncreased = (!state.Attack ? 0 : ExertedAttackIncreasedDamage(playerStats, skillStats,
-            state.CriticalRoll.MirageWarcryExerted ? Math.Max(1, totalExertWarcries) : totalExertWarcries,
+            rollWarcries,
             state.SeismicExerted, state.AncestralTargets > 0)) + overlay.ExtraDamageIncreased;
         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindKey
             ? (long)playerStats.GetValueOrDefault(blindKey) + state.AdmittedGem.Stats.GetValueOrDefault(blindKey) : 0;
@@ -405,7 +406,7 @@ public static partial class Game
             .ForSkill(state.SkillStat, state.Spell, finalRepeat: finalSpellRepeat,
                 intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
                 effectId: state.EffectId, area: forceArea || skillCatalog.IsArea(gem.Effect)),
-            state.CryExerted == true, totalExertWarcries, playerStats, skillStats)
+            state.CryExerted == true, rollWarcries, playerStats, skillStats)
             .ForWeapon(local).WithSkillLuck(extraArcRolls);
         // Mace Mastery: "chance to deal Double Damage with Attacks if Attack Time is longer than 1 second".
         int longAttackDouble = !state.Spell && state.Attack
