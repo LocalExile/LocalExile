@@ -234,17 +234,27 @@ public static partial class Game
             * SkillArea.RadiusMultiplier(monster.Effects[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
         double basis = monster.MaxLife * (percent / 100d);
         double loyalFewMore = LoyalFewDamageDealt(player, minion.Player, now);
-        double raw = MinionFireDamage(minion, basis, damageOverTime: false)
-            * loyalFewMore * DoedreSewers.MinionDamageFactor(player);
-        var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
-        int extraChaosPct = monster.Effects[Stat.NonChaosDamageToAddAsChaosDamagePct];
-        if (extraChaosPct > 0 && raw > 0)
+        double areaMore = loyalFewMore * DoedreSewers.MinionDamageFactor(player);
+        var basePacket = DamagePacket.Of(DamageType.Fire, basis, basis);
+        foreach (var type in DamageTypes.ConversionOrder)
         {
-            double extraChaos = MinionAreaDamageFactor(monster, DamageType.Chaos, minion.Own)
-                * basis * (extraChaosPct / 100d) * loyalFewMore * DoedreSewers.MinionDamageFactor(player);
-            if (extraChaos > 0) damagePacket = damagePacket.Add(DamageType.Chaos, new(extraChaos, extraChaos));
+            var (low, high) = type switch
+            {
+                DamageType.Physical => (Stat.GlobalMinimumAddedPhysicalDamage, Stat.GlobalMaximumAddedPhysicalDamage),
+                DamageType.Fire => (Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage),
+                DamageType.Cold => (Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage),
+                DamageType.Lightning => (Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage),
+                DamageType.Chaos => (Stat.GlobalMinimumAddedChaosDamage, Stat.GlobalMaximumAddedChaosDamage),
+                _ => throw new ArgumentOutOfRangeException(nameof(type)),
+            };
+            int min = monster.Effects[low];
+            int max = monster.Effects[high];
+            if (max != 0) basePacket = basePacket.Add(type, new(min, max));
         }
-        var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis * loyalFewMore) : MonsterIgnites.Settings.None;
+        var damagePacket = basePacket.Select((type, range) =>
+            range.Scale(areaMore * MinionAreaDamageFactor(monster, type, minion.Own)));
+        var ignite = damagePacket[DamageType.Fire].Max > 0
+            ? MinionInstabilityIgnite(minion, basePacket[DamageType.Fire].Scale(loyalFewMore)) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
@@ -267,7 +277,12 @@ public static partial class Game
             var added = PoachersAddedPhysical(target, now);
             int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own) * loyalFewMore).Roll(rng);
             double nearby = MeatShieldDamage(player, minion.Own, target, now);
-            var contact = damagePacket.Add(DamageType.Physical, new(physical, physical)).Scale(nearby);
+            var contact = damagePacket.Select((_, range) =>
+            {
+                if (range.Min == range.Max) return range;
+                int rolled = range.Roll(rng);
+                return new(rolled, rolled);
+            }).Add(DamageType.Physical, new(physical, physical)).Scale(nearby);
             var penetration = cursedPen != 0 && target.HasCurses && target.Curses.HasActive(now)
                 ? new Penetration.PerType(basePenetration.Fire + cursedPen, basePenetration.Cold + cursedPen,
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
@@ -286,7 +301,7 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
-                impale: impale, critical: critical, breakdown: physical > 0 || extraChaosPct > 0 ? mitigated : null)
+                impale: impale, critical: critical, breakdown: mitigated)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
                 && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
                     playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
@@ -296,7 +311,7 @@ public static partial class Game
         return true;
     }
 
-    static MonsterIgnites.Settings MinionInstabilityIgnite(GolemState.Golem minion, double basis)
+    static MonsterIgnites.Settings MinionInstabilityIgnite(GolemState.Golem minion, DamageRange basis)
     {
         var effects = minion.Monster.Effects;
         int Own(uint stat) => minion.Own.GetValueOrDefault(stat);
@@ -319,7 +334,7 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
         more *= MinionElementalArmyMore(minion.Own);
         var rows = AilmentPanelStats.Compute(new("secondary", false),
-            DamagePacket.Of(DamageType.Fire, basis * more, basis * more), new DamageConversion(), MinionStat);
+            DamagePacket.Empty.Add(DamageType.Fire, basis.Scale(more)), new DamageConversion(), MinionStat);
         return WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", MinionStat),
             effects.Stats, null, spell: false, "secondary", includeActorBaseArea: true);
     }
