@@ -45,11 +45,7 @@ public static partial class Game
                 if (Interlocked.CompareExchange(ref outputs.SourcesState, updated, snapshot) != snapshot) return null;
                 snapshot = updated;
             }
-            else
-            {
-                if (PlayerSourceInputRevision(player) != snapshot.Revision) return null;
-                return null;
-            }
+            else return null;
         }
         if (SourceRevisionClock.Value != snapshot.Clock) return null;
         var items = ItemsOfUnread(player);
@@ -284,12 +280,18 @@ public static partial class Game
     // What a build change changes that the steps read as tracked inputs: whatever step read them runs again.
     static readonly StatInput[] BuildInputs = [StatInput.Items, StatInput.Passives, StatInput.Pools];
 
+    static void InvalidateBuild(Player player, FrameStats frame)
+    {
+        Volatile.Write(ref frame.Outputs.SourcesState, null);
+        ActiveSkillSets.Remove(player);
+    }
+
     // In an area's frames: marks the steps that read the change and asks the Stats phase to publish the panel
     // (SendCharacterStats); false off the frames, which publish at once.
     static bool PublishByFrame(Player player, PlayerStatChange change, bool renewedAura = false)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
-        if (change is PlayerStatChange.Build or PlayerStatChange.God) Volatile.Write(ref frame.Outputs.SourcesState, null);
+        if (change is PlayerStatChange.Build or PlayerStatChange.God) InvalidateBuild(player, frame);
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
@@ -350,7 +352,7 @@ public static partial class Game
         {
             case StatInput.Pools or StatInput.Items or StatInput.Passives:
                 // Charges and temporary buffs replace Pools too. Only a level change is structural.
-                if (input != StatInput.Pools) Volatile.Write(ref frame.Outputs.SourcesState, null);
+                if (input != StatInput.Pools) InvalidateBuild(player, frame);
                 graph.MarkInput((int)input);
                 break;
             case StatInput.EnergyShield:

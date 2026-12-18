@@ -241,14 +241,14 @@ public static partial class Game
         var validity = DynamicValidityOf(player, dynamic);
         // MatchesNonStat validated the equipment. A new inventory revision can leave that equipment identical,
         // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
-        if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesItems(items)
+        if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
             || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)
         {
             var supported = new Dictionary<ushort, SupportedGem>();
             foreach (var entry in entries)
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, itemChanges, gemContent,
+            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, itemChanges, gemContent,
                 state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
@@ -393,6 +393,12 @@ public static partial class Game
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
     }
 
+    readonly record struct GemEligibility(int Passives, int Tattoos, int Level, int Stance, int Auras)
+    {
+        public static GemEligibility Of(Player player) => new(player.PassiveRevision, player.Character.TattooRevision,
+            player.Pools.Level, player.StanceRevision, player.Auras.Count);
+    }
+
     /// <summary>The PlayerSkills build running on this flow: what it computed once and reuses instead of recomputing.</summary>
     public sealed class SkillBuildScope(Player player, Dictionary<uint, int>? stats = null)
     {
@@ -426,7 +432,7 @@ public static partial class Game
         internal PlayerInventories? GemsItems;
         internal long GemsItemChanges, GemsContent, GemsHooks;
         internal IReadOnlySet<uint>? GemsInactive;
-        internal int GemsPassivesCount;
+        GemEligibility eligibility;
         internal int GemsAscendancyCount;
         internal int GemsDescendancyCount;
 
@@ -435,16 +441,19 @@ public static partial class Game
         internal void CheckGemInputs(PlayerInventories items, IReadOnlySet<uint>? inactive)
         {
             var character = Player.Character;
+            var current = GemEligibility.Of(Player);
             // CharacterStatSources replaces the inactive set even on a cache hit.
             if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
                 && GemsHooks == GameHooks.SkillHooksRevision
                 && (ReferenceEquals(GemsInactive, inactive)
                     || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
-                && GemsPassivesCount == character.Passives.Count && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
+                && eligibility == current && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
                 && GemsDescendancyCount == character.DescendancyNodes.Count) return;
             if (GemsItems is not null)
             {
                 Gems = null;
+                GemSources = null;
+                SkillSources = null;
                 Supported.Clear();
                 ScopedHitHexes.Remove(this);
             }
@@ -453,7 +462,7 @@ public static partial class Game
             GemsContent = items.GemContent;
             GemsHooks = GameHooks.SkillHooksRevision;
             GemsInactive = inactive;
-            GemsPassivesCount = character.Passives.Count;
+            eligibility = current;
             GemsAscendancyCount = character.MainAscendancy.Allocated.Count;
             GemsDescendancyCount = character.DescendancyNodes.Count;
         }

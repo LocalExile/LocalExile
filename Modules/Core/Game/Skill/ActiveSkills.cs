@@ -9,7 +9,7 @@ public static partial class Game
     /// client's own use reads its skill's state. Current while the stats are the graph's last step's (its Values) and the
     /// equipment is unchanged; otherwise a use works them out as before.
     /// </summary>
-    sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, PlayerInventories items, long itemChanges, long gemContent,
+    sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, GemEligibility eligibility, PlayerInventories items, long itemChanges, long gemContent,
         long skillHooksRevision, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems,
         Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final,
         SkillDynamicSnapshot dynamic, long dynamicRevision, SkillDynamicValidity dynamicValidity)
@@ -18,7 +18,8 @@ public static partial class Game
         public readonly PlayerInventories Items = items;
         public readonly long ItemChanges = itemChanges;
         public readonly long GemContent = gemContent;
-        public bool MatchesItems(PlayerInventories current) =>
+        public bool MatchesInputs(Player player, PlayerInventories current) =>
+            eligibility == GemEligibility.Of(player) &&
             ReferenceEquals(current, Items) && current.Changes == ItemChanges && current.GemContent == GemContent;
         public readonly long SkillHooksRevision = skillHooksRevision;
         public readonly SkillDynamicSnapshot Dynamic = dynamic;
@@ -65,7 +66,7 @@ public static partial class Game
             bool preserveCaches = false, SkillDynamicSnapshot? dynamic = null, long? dynamicRevision = null,
             SkillDynamicValidity? dynamicValidity = null)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, GemContent, SkillHooksRevision, Gems, supported ?? Supported, final,
+            var later = new ActiveSkillSet(next, eligibility, Items, ItemChanges, GemContent, SkillHooksRevision, Gems, supported ?? Supported, final,
                 dynamic ?? Dynamic, dynamicRevision ?? DynamicRevision, dynamicValidity ?? DynamicValidity)
             {
                 Sources = Sources,
@@ -408,19 +409,8 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
         var validity = DynamicValidityOf(player, dynamic);
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
+        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
             build.Gems, new(build.Supported), [.. final], dynamic, dynamicRevision, validity));
-    }
-
-    // A build found the skills unchanged (PlayerSkillsInputs): their gems stay, with the stats of this step.
-    static void KeepActiveSkills(Player player)
-    {
-        if (!ActiveSkillSets.TryGetValue(player, out var set) || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
-            || frame.Graph is not { } graph || ReferenceEquals(set.Values, graph.Values)) return;
-        var items = ItemsOf(player);
-        if (set.MatchesItems(items)
-            && set.SkillHooksRevision == GameHooks.SkillHooksRevision)
-            ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values));
     }
 
     // A cached skill set whose timed dynamic validity passed is revalidated in the next Stats phase.
@@ -437,10 +427,9 @@ public static partial class Game
             || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
         if (!PlayerSkillsStates.TryGetValue(player, out var skillsState)
             || !ReferenceEquals(skillsState.Inputs.Dynamic, set.Dynamic)
-            || set.Dynamic.Conflicts != 0
-            || set.Dynamic.ChangedMask(player, 1UL << (int)SkillDynamicKey.BloodAndSand) != 0) return null;
+            || set.Dynamic.Conflicts != 0) return null;
         var items = ItemsOf(player);
-        return set.MatchesItems(items) ? set : null;
+        return set.MatchesInputs(player, items) ? set : null;
     }
 
     // In the Stats phase, after the skill build: what a use of each skill reads, worked out now (the client sets its skills'

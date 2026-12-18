@@ -55,7 +55,11 @@ public sealed partial class Character
     /// <summary>The cluster jewel nodes allocated in the tree's expansion cells: the client's own small ids, sent with
     /// the expansion flag (C->S 0x34/0x36) and carried in 0x33's third list. Empty until a cluster jewel is socketed.
     /// </summary>
-    public HashSet<ushort> ClusterPassives = [];
+    public HashSet<ushort> ClusterPassives
+    {
+        get { StatGraph.ReadInput((int)StatInput.Passives); return field; }
+        set { field = value; StatsChanged?.Invoke(StatInput.Passives); }
+    } = [];
     public AscendancyProgress MainAscendancy = new();
     // The Descendancy.dat specialisation row the client shows as a second ascendancy layer (0: none). 0x33 carries it in
     // its spare byte; Affliction's Wildwood classes and the 3.29 Bloodline classes are rows of that table.
