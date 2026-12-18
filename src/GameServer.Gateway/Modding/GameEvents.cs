@@ -658,6 +658,11 @@ public static class GameEvents
     /// True: this subscriber owned and removed that buff.</summary>
     public static readonly GameEvent<Func<Player, ushort, Task<bool>>> BuffCancel = new();
 
+    /// <summary>A lockstep client pressed a built-in, non-gem skill (C→S 0x018e without the Move skill): its skill id
+    /// and the game cell it aimed at. Modules use this for the Delve Flare and Dynamite buttons, which the client sends
+    /// this way rather than through 0x0190.</summary>
+    public static readonly GameEvent<Func<Player, ushort, int, int, Task>> LockstepBuiltinSkill = new();
+
     /// <summary>Whether this subscriber fills the sub-area of an ExtraTerrainFeatures row (by its Id). A gate the layout links
     /// to such a sub-area (<see cref="AreaTransitionObject.Feature"/>) stands only where a subscriber answers true.</summary>
     public static readonly GameEvent<Func<Player, string, bool>> FeatureFilled = new();
@@ -1698,6 +1703,11 @@ public static class GameEvents
     {
         foreach (var run in NpcTalk.For(player)) if (await run(player, id, npc)) return true;
         return false;
+    }
+
+    public static async Task RunLockstepBuiltinSkill(Player player, ushort skill, int x, int y)
+    {
+        foreach (var run in LockstepBuiltinSkill.For(player)) await run(player, skill, x, y);
     }
 
     public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)

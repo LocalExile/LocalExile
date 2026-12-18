@@ -54,6 +54,15 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x018e skill 0x{click.SkillId:x4} at ({aim.X}, {aim.Y}), flags 0x{click.Flags:x4}, u8 {click.Extra}");
                 ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
+                // Delve Flare/Dynamite are built-in HUD skills, not gems: a lockstep client sends them as 0x018e
+                // skill presses. Hand the new press to the owning module instead of queueing an unknown gem cast.
+                if (click.SkillId is InstanceDelve.ThrowFlareSkillId or InstanceDelve.ThrowDynamiteSkillId)
+                {
+                    if ((click.Flags & InstanceTransfer.InitialPressFlag) != 0)
+                        _ = GameEvents.RunLockstepBuiltinSkill(player, click.SkillId, aim.X, aim.Y);
+                    // The Delve module answers with its own world records; there is no generic action echo to time.
+                    return false;
+                }
                 if (player.ChannelSkill == click.SkillId && HeldLockstepAimedChannel(player))
                 {
                     player.LockstepSkill.Retarget(null, aim);

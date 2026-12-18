@@ -811,6 +811,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
+    In lockstep, the Flare and Dynamite buttons also work as built-in `0x018e` skill presses.
     Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
     On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
     throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,

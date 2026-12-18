@@ -395,6 +395,14 @@ public sealed partial class DelveModule : IModule
             await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, ((int)x, (int)y));
             return true;
         });
+        // A lockstep client (the real 3.29 client) sends the Delve HUD's Flare/Dynamite buttons as 0x018e skill
+        // presses, not as the predictive-client 0x0190 message above.
+        GameEvents.LockstepBuiltinSkill.Add(module.Manifest.Id, async (player, skill, x, y) =>
+        {
+            if (player.Layout.Hash != InstanceDelve.MineArea
+                || skill is not (InstanceDelve.ThrowFlareSkillId or InstanceDelve.ThrowDynamiteSkillId)) return;
+            await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, (x, y));
+        });
         GameEvents.AreaTick.Add(module.Manifest.Id, player =>
             player.Layout.Id == MineId ? StepDarkness : null);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
