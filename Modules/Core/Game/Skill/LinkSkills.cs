@@ -568,57 +568,39 @@ public static partial class Game
                 ApplyLinkedPeerFlaskLocked(player, peer, utility, stats, seconds, now);
                 continue;
             }
-            if (OwnedFighter(player, link.Target) is { } minion && LinkTargetAliveLocked(player, link.Target)
-                && ActiveMinionLink(player, minion, now) is not null)
+            var minion = OwnedFighter(player, link.Target);
+            var comp = player.Companion;
+            if (minion is not null)
             {
-                ushort buff = player.NextBuff++;
-                ushort? extra = utility.Extra is null ? null : player.NextBuff++;
-                player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
-                player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
-                if (utility.Extra is { } x && extra is ushort e)
-                    player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
-                RefreshMinionFlaskStatsLocked(player, minion, now);
-                continue;
+                if (!LinkTargetAliveLocked(player, link.Target) || ActiveMinionLink(player, minion, now) is null) continue;
             }
-            if (player.Companion is { } comp && comp.EntityId == link.Target && !comp.Monster.Dead && comp.Monster.Life > 0
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), comp.Monster)
-                && ActiveCompanionLink(player, comp.EntityId, now) is not null)
-            {
-                ushort buff = player.NextBuff++;
-                ushort? extra = utility.Extra is null ? null : player.NextBuff++;
-                player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
-                player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
-                if (utility.Extra is { } x && extra is ushort e)
-                    player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
-                RefreshCompanionLinkedFlaskStatsLocked(player, comp, now);
-            }
+            else if (comp is null || comp.EntityId != link.Target || !CompanionAliveInArea(player, comp)
+                || ActiveCompanionLink(player, comp.EntityId, now) is null) continue;
+
+            ushort buff = player.NextBuff++;
+            ushort? extra = utility.Extra is null ? null : player.NextBuff++;
+            player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
+            player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
+            if (utility.Extra is { } x && extra is ushort e)
+                player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
+            if (minion is not null) RefreshMinionFlaskStatsLocked(player, minion, now);
+            else RefreshCompanionLinkedFlaskStatsLocked(player, comp!, now);
         }
     }
 
-    const string LinkedCompanionFlaskTempKey = "Link.CompanionFlasks";
-
     static void RefreshCompanionLinkedFlaskStatsLocked(Player player, ActiveCompanion comp, double now)
     {
-        var body = comp.Monster;
-        if (body.Dead || body.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), body))
-        {
-            body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
-            return;
-        }
+        comp.LinkedFlaskStats = null;
+        if (!CompanionAliveInArea(player, comp)) return;
         var sources = player.Links.Flasks.Where(flask => flask.Target == comp.EntityId && now < flask.Until)
             .SelectMany(flask => flask.Stats).ToArray();
-        if (sources.Length == 0)
-        {
-            body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
-            return;
-        }
+        if (sources.Length == 0) return;
         var merged = new Dictionary<uint, int>();
         if (ItemsFor(player).Onslaught is { } onslaught
             && sources.Any(source => source.Effect == $"buff {onslaught.BuffRow}"))
             merged[Stat.CurrentlyHasOnslaught] = 1;
         foreach (var (stat, value) in UtilityFlasks.Strongest(sources))
             if (value != 0) merged[stat] = ActorScale.Saturate((long)merged.GetValueOrDefault(stat) + value);
-        if (merged.Count == 0) body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
-        else body.SetTemporaryStats(LinkedCompanionFlaskTempKey, merged);
+        if (merged.Count != 0) comp.LinkedFlaskStats = merged;
     }
 }

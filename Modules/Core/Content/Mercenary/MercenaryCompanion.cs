@@ -48,6 +48,7 @@ public sealed partial class MercenaryModule
         public readonly List<ActiveAllyBuff> IssuedAllyBuffs = [];
         /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
         public Dictionary<uint, int>? AuraStats;
+        public IReadOnlyDictionary<uint, int>? LinkedFlaskStats;
         public List<(ushort Row, uint Source, ushort SkillId)> AuraIcons = [];
         public double LastAuraSync = double.NegativeInfinity;
         /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
@@ -2300,6 +2301,13 @@ public sealed partial class MercenaryModule
             if ((comp.SharedAuras.Length > 0 || comp.SmiteAura is not null || comp.VaalVitalityAura is not null)
                 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
                 PublishCompanionAuras(player, comp, ac, now);
+            // Field Medicine changes the equipment calculation (including attack timing), once per use or expiry.
+            var flasks = player.Companion?.LinkedFlaskStats;
+            if (!ReferenceEquals(comp.LinkedFlaskStats, flasks))
+            {
+                comp.LinkedFlaskStats = flasks;
+                auraRefreshKey = comp.Mercenary.Key;
+            }
             if (now - comp.LastAuraSync >= 0.25)
             {
                 comp.LastAuraSync = now;
@@ -2503,12 +2511,15 @@ public sealed partial class MercenaryModule
     static int ShrineBuffKey(ushort buffRow) => -1 - buffRow;
     static bool IsShrineBuff(ActiveSelfBuff b) => b.Effect < 0;
 
-    /// <summary>The stats the Mercenary receives from others: the players' auras reaching it and its shared shrine buffs.
+    /// <summary>The stats the Mercenary receives from others: the players' auras, linked flasks and shared shrine buffs.
     /// They are part of its computed stats (<see cref="MercenaryEquipment.ComputeStats"/>), so its resistances, life and
     /// Defence panel include them, not only its hits.</summary>
     static Dictionary<uint, int>? ReceivedStats(CompanionRuntime comp)
     {
         Dictionary<uint, int>? sum = comp.AuraStats is { } auras ? new(auras) : null;
+        if (comp.LinkedFlaskStats is { } flasks)
+            foreach (var (k, v) in flasks)
+                (sum ??= [])[k] = ActorScale.Saturate((long)sum.GetValueOrDefault(k) + v);
         foreach (var b in comp.ActiveSelfBuffs)
             if (IsShrineBuff(b))
                 foreach (var (k, v) in b.Stats)
