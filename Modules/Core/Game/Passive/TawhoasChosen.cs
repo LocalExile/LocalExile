@@ -533,6 +533,7 @@ public static partial class Game
 
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
+                int elementalHitPerAilment = SkillStat(Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment);
                 var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
                     area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -545,7 +546,8 @@ public static partial class Game
                     int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;
                     if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
-                    double damageMore = fullLifeStrike.DamageMore;
+                    var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
+                    double damageMore = fullLifeStrike.DamageMore * ElementalHitDamageMore(elementalHitPerAilment, priorAilments);
                     var addedPhysical = PoachersAddedPhysical(m, now);
                     var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
                     var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
