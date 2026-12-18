@@ -106,7 +106,6 @@ public static partial class Game
     }
 
     static readonly RuleTable<GameArea, MapExtrasState> MapExtras = new();
-    static readonly uint ValdoMeteorStat = Stat.Of("map_supporter_comet_spawn_daemon");
 
     /// <summary>Each area tick in a map: lays the ground patches once, keeps the flask charges coming, raises the dead.</summary>
     public static async Task MapModExtrasTick(Player player)
@@ -139,7 +138,7 @@ public static partial class Game
         try
         {
             BossIntroGrace(player, state, now);
-            if (mods.Get(ValdoMeteorStat) > 0) StepValdoMeteor(player, state, now);
+            if (mods.Get(Stat.MapSupporterCometSpawnDaemon) > 0) StepValdoMeteor(player, state, now);
             if (mods.Get(Stat.MapSupporterMaddeningTentacleDaemonSpawn) > 0)
                 await (state.Tentacles ??= new()).Step(player, now);
             if (!state.GroundsLaid)
