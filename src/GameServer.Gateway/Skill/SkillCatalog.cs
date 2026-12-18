@@ -1995,6 +1995,7 @@ public sealed class SkillCatalog
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
+            DamageMorePct = Get(Stat.ActiveSkillMinionDamagePlusPctFinal),
         };
     }
 
