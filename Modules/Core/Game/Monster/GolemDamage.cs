@@ -736,7 +736,7 @@ public static partial class Game
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
             if (attack.Effect == MercenaryAbsolutionEffect)
                 MarkMercenaryAbsolutionVictim(player, attacker, source, g, now);
-            if (attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero)
+            if ((!blocked || partialBlock) && attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero)
                 MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
         }
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
@@ -750,7 +750,7 @@ public static partial class Game
         {
             var ailments = ElementalHitAilmentsOn(m, now);
             var skillStats = NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, source.Level);
-            if (!area && attack.AreaRadius <= 0)
+            if ((!blocked || partialBlock) && !area && attack.AreaRadius <= 0)
                 ReleaseMercenaryElementalHit(player, attacker, source, attack, g.Id, m.Walk.Position(now),
                     MonsterActionSequence, skillStats, ailments);
             attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
