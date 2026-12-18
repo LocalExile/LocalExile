@@ -195,7 +195,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Authored casts, phases and bars are unchanged.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
   Docs: [actor-runtime](../docs/refactor/actor-runtime.md), [performance](../docs/dev/performance.md).
-  Gruthkul's Upheaval fissures deal the physical damage of their skill's table row (`DespairBearUpheavalPhysicalDamageToDealPerMinute`, GE 6763, /60 per second);
+  Gruthkul's Upheaval fissures deal the physical damage of their skill's table row
+  (`DespairBearUpheavalPhysicalDamageToDealPerMinute`, GE 6763, /60 per second);
   the Earthquake and BearCrack fissures keep the guessed chaos + physical mix (`(min+max)*0.42`).
 - The shared Act 6–10 boss helpers use monster orders in Lockstep and a living viewer if the area runner dies.
   The encounter host logs individual controller failures and continues with the remaining encounters.
