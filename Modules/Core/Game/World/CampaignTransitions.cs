@@ -66,32 +66,45 @@ public static partial class Game
         return false;
     }
 
-    static readonly Func<string?, bool> KeepsCampaignTransitionableDelegate = KeepsCampaignTransitionableType;
-    static readonly Func<string?, bool> AllowsCampaignCustomComponentOrderDelegate = AllowsCampaignCustomComponentOrder;
-    static GameServer.Modding.IModuleLifetime? campaignTransitionHooksLifetime;
-    static GameServer.Modding.IModuleLifetime? campaignTransitionRetryLifetime;
-
-    static void EnsureCampaignTransitionHooksInstalled()
+    sealed class CampaignTransitionHooksRegistration : IDisposable
     {
-        AreaTransitionCatalog.KeepsTransitionableHook = KeepsCampaignTransitionableDelegate;
-        AreaTransitionCatalog.AllowsCustomComponentOrderHook = AllowsCampaignCustomComponentOrderDelegate;
-        var lifetime = CombatLifetime;
-        if (lifetime is not { IsActive: true }) return;
-        if (ReferenceEquals(Interlocked.Exchange(ref campaignTransitionHooksLifetime, lifetime), lifetime)) return;
-        lifetime.Stopping.Register(() =>
+        readonly Func<string?, bool> keepsDelegate;
+        readonly Func<string?, bool> customOrderDelegate;
+        int disposed;
+
+        public CampaignTransitionHooksRegistration()
         {
-            Interlocked.CompareExchange(ref AreaTransitionCatalog.KeepsTransitionableHook, null, KeepsCampaignTransitionableDelegate);
-            Interlocked.CompareExchange(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, null, AllowsCampaignCustomComponentOrderDelegate);
-        });
+            keepsDelegate = KeepsCampaignTransitionableType;
+            customOrderDelegate = AllowsCampaignCustomComponentOrder;
+            Volatile.Write(ref AreaTransitionCatalog.KeepsTransitionableHook, keepsDelegate);
+            Volatile.Write(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, customOrderDelegate);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            Interlocked.CompareExchange(ref AreaTransitionCatalog.KeepsTransitionableHook, null, keepsDelegate);
+            Interlocked.CompareExchange(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, null, customOrderDelegate);
+        }
     }
 
-    static void EnsureCampaignTransitionRetryTick()
+    internal static IDisposable InstallCampaignTransitionHooks(string ownerId)
     {
-        var lifetime = CombatLifetime;
-        if (lifetime is not { IsActive: true }) return;
-        if (ReferenceEquals(Interlocked.Exchange(ref campaignTransitionRetryLifetime, lifetime), lifetime)) return;
-        lifetime.Own(GameEvents.AreaTick.Add("Core.CampaignTransitions", GameEvents.Always((player, _) =>
-            HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask)));
+        var hooks = new CampaignTransitionHooksRegistration();
+        var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
+            HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
+        return new CompositeCampaignTransitionRegistration(hooks, tick);
+    }
+
+    sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick) : IDisposable
+    {
+        int disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            tick.Dispose();
+            hooks.Dispose();
+        }
     }
 
     static bool HasPendingCampaignTransitions(Player player)
@@ -100,8 +113,6 @@ public static partial class Game
         if (!CampaignTransitionRuntimes.TryGetValue(player, out var runtime)) return false;
         return runtime.Area == player.Layout.Id && runtime.PendingStates.Count > 0;
     }
-
-    internal static void InitializeCampaignTransitionHooks() => EnsureCampaignTransitionHooksInstalled();
 
     sealed class CampaignTransitionRuntime
     {
@@ -191,7 +202,6 @@ public static partial class Game
     /// component order and its initial one-based Transitionable state.</summary>
     public static void PrepareCampaignTransitions(Player player)
     {
-        EnsureCampaignTransitionHooksInstalled();
         if (player.Layout.AreaTransitions.Length == 0) return;
         var runtime = CampaignTransitionRuntimeOf(player);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
@@ -219,7 +229,6 @@ public static partial class Game
     public static async Task<bool> SetCampaignTransitionState(Player player, uint id, byte state, string why,
         bool syncClient = true)
     {
-        EnsureCampaignTransitionHooksInstalled();
         var entry = player.Layout.AreaTransitions.FirstOrDefault(e => e.Id == id);
         if (entry.Transition is null) return false;
         state = AreaTransitionObject.NormalizeTransitionState(state);
@@ -253,29 +262,40 @@ public static partial class Game
         int ia = components?.Contains("InteractionAction") == true
             ? AreaTransitionCatalog.ComponentIndex(updated.Type, "InteractionAction") : -1;
         int tr = areaTransitionableIndex(updated);
-        bool delivered = true;
-        if (QuestKillCommitOutput is not null)
+        bool delivered = false;
+        try
         {
-            if (ia >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
-                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
-            if (tr >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
-                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+            bool sent = true;
+            if (QuestKillCommitOutput is not null)
+            {
+                if (ia >= 0)
+                    await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
+                        $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
+                if (tr >= 0)
+                    await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
+                        $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+            }
+            else
+            {
+                if (ia >= 0)
+                    sent = await SendWorldRecord(player, id, () => InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
+                        $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
+                if (sent && tr >= 0)
+                    sent = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
+                        $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+            }
+            delivered = sent;
         }
-        else
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            if (ia >= 0)
-                delivered = await SendWorldRecord(player, id, () => InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
-                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
-            if (delivered && tr >= 0)
-                delivered = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
-                    $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+            if (GameServer.Core.Diagnostics.ServerTrace.Packets)
+                Console.WriteLine($"[gateway] Campaign transition 0x{id:x} update failed for {player.Connection.Remote}: {ex.Message}");
+            delivered = false;
         }
         if (!delivered)
         {
             // Keep pending state so the next AreaTick / flag sync / interaction retries delivery.
-            EnsureCampaignTransitionRetryTick();
+            runtime.PendingStates[id] = (state, why);
             return false;
         }
         runtime.DeliveredStates[id] = state;
@@ -313,31 +333,33 @@ public static partial class Game
         return CampaignTransitionIsOpen(transition, state, player.Layout.Id);
     }
 
-    /// <summary>Retries any scripted transition whose committed quest flag or pending state is ahead of its actual
-    /// delivered layout state.</summary>
+    static bool IsFlagDeferredByTalk534(Player player, string flag)
+    {
+        if (!PendingTalk534.TryGetValue(player, out var pending)) return false;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
+            || player.Layout.Id != pending.Area || player.TalkingTo != pending.NpcId)
+            return false;
+        return pending.DeferrableFlags.Contains(flag);
+    }
+
+    /// <summary>Retries genuinely pending transition deliveries recorded in <c>PendingStates</c>, skipping any flag
+    /// currently deferred by an active row 534 talk until dialogue teardown.</summary>
     public static async Task RetryPendingCampaignTransitions(Player player, string why = "pending campaign transition retry")
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         var runtime = CampaignTransitionRuntimeOf(player);
+        if (runtime.PendingStates.Count == 0) return;
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
+            if (!runtime.PendingStates.TryGetValue(id, out var pending)) continue;
+            if (FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id) is { Flag: { } flag }
+                && IsFlagDeferredByTalk534(player, flag))
+                continue;
             byte actual = ActualLayoutTransitionState(player, id, transition);
-            if (runtime.PendingStates.TryGetValue(id, out var pending))
-            {
-                if (actual != pending.State)
-                    await SetCampaignTransitionState(player, id, pending.State, pending.Why);
-                else
-                    runtime.PendingStates.Remove(id);
-                continue;
-            }
-            if (FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id) is not { Flag: { } flag } spec)
-                continue;
-            if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
-                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
-                continue;
-            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(actual, spec.FlagSyncState) : (byte)1;
-            if (actual != target)
-                await SetCampaignTransitionState(player, id, target, why);
+            if (actual != pending.State)
+                await SetCampaignTransitionState(player, id, pending.State, pending.Why);
+            else
+                runtime.PendingStates.Remove(id);
         }
     }
 
@@ -393,6 +415,7 @@ public static partial class Game
         {
             var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
             if (spec?.Flag is not { } flag || !effective.Contains(flag)) continue;
+            if (IsFlagDeferredByTalk534(player, flag)) continue;
             if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
                 && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
                 continue;
@@ -407,6 +430,14 @@ public static partial class Game
         }
         await RetryPendingCampaignTransitions(player, "quest flags " + string.Join(", ", effective));
     }
+
+    sealed class ResonatorAttemptState
+    {
+        public long Generation;
+    }
+
+    static readonly RuleTable<InstanceState, ResonatorAttemptState> ResonatorAttempts = new();
+
     /// <summary>The Ascent's Resonator lever (3.5): pulling it immediately transitions PortalDeviceLever (comp 3
     /// InteractionAction 0, comp 4 Transitionable 2) and PortalDevice (comp 3 Transitionable 2), then after 2.6 s sets
     /// a5q1-UsedResonator and transitions PortalDeviceTransition (comp 7 InteractionAction 1, comp 8 Transitionable 2:
@@ -415,6 +446,7 @@ public static partial class Game
         Quests.ObjectRule rule, GlyphQuest.Placement at, QuestObjectTypes.Info info, double requestedAt)
     {
         var instance = player.Instance;
+        if (instance is null) return;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, info.Size, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         if (!use.Started)
@@ -432,7 +464,7 @@ public static partial class Game
             }
             if (ClientHasQuestFlag(player, "a5q1-UsedResonator"))
             {
-                await RetryPendingCampaignTransitions(player, "ResonatorLever retry");
+                await SyncCampaignTransitionsForFlags(player, ["a5q1-UsedResonator"]);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} ResonatorLever: already used");
                 return;
             }
@@ -448,6 +480,8 @@ public static partial class Game
             int leverIa = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
             int leverTr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
             int deviceTr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
+            var attemptState = ResonatorAttempts.GetOrCreateValue(instance);
+            long attemptToken = Interlocked.Increment(ref attemptState.Generation);
             bool startedSpinUp = false;
             bool committed = false;
             try
@@ -476,15 +510,17 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} Resonator lever pulled: PortalDeviceLever/PortalDevice transitioned; 2.6 s spin-up");
                 await AreaDelay(player, 2.6);
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
-                    || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7") return;
+                    || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7"
+                    || Volatile.Read(ref attemptState.Generation) != attemptToken) return;
                 await SetQuestFlags(player, ["a5q1-UsedResonator"]);
-                await RetryPendingCampaignTransitions(player, "ResonatorLever committed");
+                await SyncCampaignTransitionsForFlags(player, ["a5q1-UsedResonator"]);
                 committed = true;
             }
             finally
             {
                 if (startedSpinUp && !committed && !player.Closed && !player.LeavingArea
                     && ReferenceEquals(player.Instance, instance) && player.Layout.Id == "1_4_7"
+                    && Volatile.Read(ref attemptState.Generation) == attemptToken
                     && !ClientHasQuestFlag(player, "a5q1-UsedResonator"))
                 {
                     if (leverId is uint lever)

@@ -37,11 +37,11 @@ public static class DoedreCurseZones
         "Metadata/Monsters/Doedre/DoedreGauntlet",
         "Metadata/Monsters/Doedre/DoedreUniqueMap",
     ];
-    public const string CampaignDoedre = "Metadata/Monsters/Doedre/Doedre";
-    public const string CampaignMaligaro = "Metadata/Monsters/Maligaro/Maligaro";
-    public const string CaneToad = "Metadata/Critters/CaneToad/CaneToadDoedre";
-    public const string MaligaroDesecrate = "Metadata/Monsters/Maligaro/MaligaroDesecrate";
-    public const string HarvestArea = "1_4_6_3";
+    internal const string CampaignDoedre = "Metadata/Monsters/Doedre/Doedre";
+    internal const string CampaignMaligaro = "Metadata/Monsters/Maligaro/Maligaro";
+    internal const string CaneToad = "Metadata/Critters/CaneToad/CaneToadDoedre";
+    internal const string MaligaroDesecrate = "Metadata/Monsters/Maligaro/MaligaroDesecrate";
+    internal const string HarvestArea = "1_4_6_3";
 
     /// <summary>One zone: the client's daemon, its ring and the curse flag the held debuff carries.</summary>
     static readonly (string Daemon, string Art, uint Flag, double Angle)[] Kinds =
