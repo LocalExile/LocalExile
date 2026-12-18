@@ -15,6 +15,10 @@ using RandomRolls = GameServer.Core.World.RandomRolls;
 
 public static partial class Game
 {
+    static bool ShieldAvoidsStun(PlayerHitRecovery.HitContext hit, Func<uint, int> get) =>
+        hit.HasCurrentEnergyShield && get(Stat.KeystoneEldritchBattery) == 0
+        && get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+
     static void ClearPaidChannel(Player player)
     {
         if (player.PaidChannel is null) return;
@@ -5378,7 +5382,8 @@ public static partial class Game
                 + SnipeStunAvoidance(player, Get(Stat.AvoidStunPctWhileChannelingSnipe))),
             HitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now),
         };
-        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
+        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit,
+            applyEnergyShieldAvoidance: ShieldAvoidsStun(hit, Get));
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))

@@ -117,20 +117,16 @@ public sealed class PlayerHitRecovery
         if (hit.ExtraAvoidStunPct != 0) avoidPct = ActorScale.Saturate((long)avoidPct + hit.ExtraAvoidStunPct);
         chance = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
         // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
-        if (applyEnergyShieldAvoidance && ShieldAvoidsStun(hit, get)) chance *= 0.5;
+        if (applyEnergyShieldAvoidance && hit.HasCurrentEnergyShield) chance *= 0.5;
         if (Quantities.HasOverrides)
             chance = Quantities.OfDouble("player_stun_final_chance", chance, StunFinalChanceInputs,
-                [rawChance, avoidPct, ShieldAvoidsStun(hit, get) ? 1 : 0]);
+                [rawChance, avoidPct, hit.HasCurrentEnergyShield ? 1 : 0]);
         // Generic avoid_interruption_% rolls multiplicatively alongside avoid_stun_% and ES 50% avoid.
         int avoidInterruptPct = get(Stat.AvoidInterruptionPct);
         if (avoidInterruptPct > 0)
             chance = chance * (100 - Math.Clamp(avoidInterruptPct, 0, 100)) / 100.0;
         return chance;
     }
-
-    public static bool ShieldAvoidsStun(HitContext hit, Func<uint, int> get) =>
-        hit.HasCurrentEnergyShield && get(Stat.KeystoneEldritchBattery) == 0
-        && get(Stat.VirtualEnergyShieldProtectsMana) == 0;
 
     public static bool EnergyShieldPresent(Func<uint, int> get, int equippedBase = 0) =>
         equippedBase > 0 || get(Stat.MaximumEnergyShield) > 0 || get(Stat.BaseMaximumEnergyShield) > 0;

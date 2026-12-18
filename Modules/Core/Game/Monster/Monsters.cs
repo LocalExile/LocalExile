@@ -6642,7 +6642,7 @@ public static partial class Game
             : PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee: hit.Melee,
                 stunDurationIncrease: stunDurationIncrease);
         double roll = seconds > 0 ? AreaRng(player).NextDouble() * 100 : 100;
-        double recoveryChance = PlayerHitRecovery.ShieldAvoidsStun(hit, Get) ? chance * .5 : chance;
+        double recoveryChance = ShieldAvoidsStun(hit, Get) ? chance * .5 : chance;
         if (seconds <= 0 || roll >= chance || player.Closed || player.PlayerLife == 0)
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
         if (roll >= recoveryChance)
