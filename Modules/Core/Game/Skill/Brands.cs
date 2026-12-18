@@ -795,26 +795,34 @@ public static partial class Game
                     foulgrasp[foulgraspSkill] = foulgrasp.GetValueOrDefault(foulgraspSkill) + 1;
                 }
 
-                // Reattach near the recall origin using Brand Recall's search range bonus.
-                if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
-                    excludeMonster: 0, triggerOnAttach: false))
-                    SpawnDetachedVisualLocked(player, brand, bytes);
-
-                // Immediate activation on every recalled brand (bypassing Armageddon Brand of Recall's -80% penalty)
-                if (state.Brands.Contains(brand))
+                void Reattach()
                 {
-                    if (spendPct > 0)
-                    {
-                        if (SupportedSkill(player, brand.SkillId).Effect != brand.Effect ||
-                            !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false, upfront: false)) continue;
-                        paid |= mana > 0 || life > 0;
-                        extraLifeSpent += life;
-                    }
-                    ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, recallCircle: circle);
-                    double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
-                        brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
-                    brand.NextActivationAt = now + interval;
+                    if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
+                        excludeMonster: 0, triggerOnAttach: false))
+                        SpawnDetachedVisualLocked(player, brand, bytes);
                 }
+
+                // Armageddon Brands place the recalled meteor at the player before picking their next target.
+                bool activateAtPlayer = brand.Family == BrandFamily.Cataclysm;
+                if (!activateAtPlayer) Reattach();
+                if (!state.Brands.Contains(brand)) continue;
+
+                if (spendPct > 0)
+                {
+                    if (SupportedSkill(player, brand.SkillId).Effect != brand.Effect ||
+                        !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false, upfront: false))
+                    {
+                        if (activateAtPlayer) Reattach();
+                        continue;
+                    }
+                    paid |= mana > 0 || life > 0;
+                    extraLifeSpent += life;
+                }
+                ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, recallCircle: circle);
+                if (activateAtPlayer) Reattach();
+                double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
+                    brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
+                brand.NextActivationAt = now + interval;
             }
 
             if (foulgrasp is not null)
