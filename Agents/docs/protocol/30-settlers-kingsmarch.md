@@ -41,6 +41,9 @@ The zero-based page selects a manager-1 inventory from the open `0x09` or `0x0a`
 On entry, `0x0d` clears each device name, idle ships use port 0 with failure `0xff` and empty cargo, and `0x08` clears the notice.
 The `0x04` disenchant timer covers the whole queue in work units. Worker power contributes 100 units per point per
 funded second (`0x1424c2e20`, `0x1424c5250`). Per-item durations remain estimates.
+`check_reward_icon_visibility` (`0x14176ad90`) re-reads the client's copy of `0x04`: each map device button
+(`globals.village_map_devices`, by its int `map_device_index`) gets `rewards_available` while that device's completed-map
+count is not 0, and Tujen's while a ship's timer is done; so the event must follow the `0x04` that changed them.
 The map a device is running needs item header flag bit 3 (`+0x2b`) in row 88: without it the Atlas Runners window
 (`0x14053d2f0`) shows no highlight, timer or "Map Completion" tooltip for that slot. Header flags are not saved.
 
