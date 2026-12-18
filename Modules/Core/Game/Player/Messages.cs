@@ -1185,20 +1185,7 @@ public static partial class Game
                     if (PlayerActionBlocked(player, t, AreaTime(player))) continue;
                     if (player.Connection.LockstepClient)
                     {
-                        // Lockstep channels drive their aim through the held lockstep skill state so an alternate
-                        // 0x0197/0x0198 aim packet cannot momentarily fight LockstepSkill.Aim on the next repath.
-                        if (HeldLockstepAimedChannel(player))
-                        {
-                            player.LockstepSkill.Update((cx, cy));
-                            player.LockstepChannelAimPending = true;
-                            AimChannelTriggers(player, (cx, cy));
-                        }
-                        else if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
-                        {
-                            player.LockstepSkill.Update((cx, cy));
-                            SnipeAimedAt(player, (cx, cy));
-                        }
-                        player.LastChannelUpdateAt = AreaTime(player);
+                        UpdateHeldChannelAim(player, (cx, cy));
                         continue;
                     }
                     if (ApplyChannelAim(player, cx, cy, t))

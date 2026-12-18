@@ -242,8 +242,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
-  server timing, repath/deadzone tiers, buff refresh and beam chaining are implemented; live client verification is
-  pending.
+  have server timing, repath and deadzone tiers, buff refresh and beam chaining. Held aim reaches release skills
+  before the next frame. Full live verification is pending.
 - Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
   Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
   Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.

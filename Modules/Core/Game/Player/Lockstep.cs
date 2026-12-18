@@ -230,17 +230,7 @@ public static partial class Game
             // leave a pending telemetry wait for a response that will never come.
             if (!holdActive) return false;
             player.LockstepHold.Update((here.X + dx, here.Y + dy), (dx, dy));
-            player.LockstepSkill.Update((here.X + dx, here.Y + dy));
-            if (HeldLockstepAimedChannel(player))
-            {
-                player.LockstepChannelAimPending = true;
-                AimChannelTriggers(player, (here.X + dx, here.Y + dy));
-            }
-            else if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
-            {
-                player.LastChannelUpdateAt = AreaTime(player);
-                SnipeAimedAt(player, (here.X + dx, here.Y + dy));
-            }
+            UpdateHeldChannelAim(player, (here.X + dx, here.Y + dy));
             return true;
         }
         else if (id == InstanceProtocol.LockstepMoveStopId)
@@ -338,6 +328,24 @@ public static partial class Game
             }
         }
         return true;
+    }
+
+    // Both ground-update forms change the same held aim. Release skills such as Scourge Arrow
+    // consume their own aim before the next frame, while moving channels repath on the frame clock.
+    static void UpdateHeldChannelAim(Player player, (int X, int Y) aim)
+    {
+        var hold = player.LockstepSkill;
+        if (!hold.Held) return;
+        hold.Update(aim);
+        if (player.ChannelSkill == 0 || hold.Channel != player.ChannelSkillSequence) return;
+        double now = AreaTime(player);
+        player.LastChannelUpdateAt = now;
+        if (HeldLockstepAimedChannel(player))
+        {
+            player.LockstepChannelAimPending = true;
+            AimChannelTriggers(player, aim);
+        }
+        else ChannelAimedAt(player, aim.X, aim.Y, now);
     }
 
     static bool CorpseRaiseEffect(string? effect) => SummonData.Find(effect) is { Corpse: true };
@@ -549,21 +557,22 @@ public static partial class Game
             // when a 0x01ab is pre-queued in Actor +0x1c0 before the running clip ends mid-frame, while Actor +0x29c
             // enforces at most one 0x01ab start per 33 ms tick (30.303 actions/s). Only early-queue once the previous
             // action has actually begun (frameStart >= LockstepActionStartedAt) so +0x1c0 is never overwritten.
-            bool cannotPreQueue = player.LockstepSkill.Active
-                && LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill);
-            bool canQueueSkill = !cannotPreQueue && !ShieldChargeTraveling(player, frameStart)
+            bool canQueueSkill = !free && !ShieldChargeTraveling(player, frameStart)
                 && !VaalCycloneHolds(player, frameStart) && !VaalFlickerHolds(player, frameStart)
                 && (!player.Walk.Slides || frameStart >= player.Walk.ArrivesAt)
                 && frameStart >= player.LockstepActionStartedAt - 1e-9
                 && player.LockstepBusyUntil <= queueHorizon
                 && player.LockstepActionBackswingUntil <= queueHorizon;
-            bool skillFree = free || canQueueSkill;
-            if (cannotPreQueue)
-                // Require the previous action to have started at least 30 ms ago too, or the client's own throttle
-                // (Actor+0x29c = 0.03f) would still queue the 0x01ab and record oldStand before 0x01b7 teleports.
-                skillFree = free && frameStart - player.LockstepActionStartedAt >= 0.030 - 1e-9;
-            if (!endedMovingChannel && !PlayerActionBlocked(player, frameStart, frameStart) && (skillFree || moveFree))
+            if (!endedMovingChannel && (free || canQueueSkill || moveFree) && !PlayerActionBlocked(player, frameStart, frameStart))
             {
+                // A running channel cannot start again, but a vanished object target still needs cleanup.
+                // Share the linked-skill scan with the hold calculation for the action admitted this frame.
+                bool skillCandidate = (free || canQueueSkill) && player.LockstepSkill.Active;
+                bool cannotPreQueue = skillCandidate && player.LockstepSkill.Channel is null
+                    && LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill);
+                // Actor+0x29c would still queue a teleport within 30 ms of the previous action.
+                bool skillFree = skillCandidate && (!cannotPreQueue
+                    || free && frameStart - player.LockstepActionStartedAt >= 0.030 - 1e-9);
                 // Only the skill's own readiness reaches the target and pending-request clean-up below: a Move taken
                 // inside a totem placement's hold does not touch the held skill's request.
                 if (skillFree && player.LockstepSkill is { Active: true, Target: { } aimedAt } request && aimedAt != player.Id
@@ -587,7 +596,8 @@ public static partial class Game
                 bool earlySkillCancel = free && player.LockstepCastWindow is { } cw
                     && frameStart < cw.Start + cw.Duration;
                 int? effect = null;
-                bool canStartSkill = player.LockstepSkill.Active && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
+                bool canStartSkill = skillFree && player.LockstepSkill is { Active: true, Channel: null }
+                    && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
                 // Due consumes a released tap. Leave it queued until the frame containing the next leap.
                 double leapRepeatAt = LockstepLeapRepeatAt(player, effect, frameStart);
                 double skillCutoff = cannotPreQueue ? frameStart + 1e-9 : queueHorizon;
@@ -620,7 +630,7 @@ public static partial class Game
                     skillStartedBefore = player.LockstepActionStartedAt;
                     skillScheduledBefore = player.LockstepActionScheduledAt;
                     skillTotemBefore = player.LockstepTotemHoldUntil;
-                    HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags);
+                    HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags, cannotPreQueue);
                     skillBusySet = player.LockstepBusyUntil;
                 }
                 else if (moveFree && !pinned && LockstepMoveDue(player, frameStart) is { } due)
@@ -1266,10 +1276,11 @@ public static partial class Game
     // 0x01ab is pre-queued in Actor +0x1c0 (0x141dbf670). Preserve the continuous start time inside [frameStart, frameEnd]
     // so both attacks and spells match Predictive APS/CPS up to the client's 1-start-per-frame (+0x29c) ceiling.
     public static void HoldLockstepSkill(Player player, ushort sequence, double frameStart, double at) =>
-        HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags);
+        HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags,
+            LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill));
 
     static void HoldLockstepSkill(Player player, ushort sequence, double frameStart, double at,
-        (int X, int Y) requestAim, ushort requestFlags)
+        (int X, int Y) requestAim, ushort requestFlags, bool cannotPreQueue)
     {
         bool monster = player.LockstepSkill.Target is { } target && target != player.Id;
         ushort requested = player.LockstepSkill.Skill;
@@ -1283,7 +1294,6 @@ public static partial class Game
         bool earlyCancel = player.LockstepCastWindow is { } cw && frameStart < cw.Start + cw.Duration
             && LockstepPlayerFree(player, frameStart);
         player.LockstepCastWindow = null;
-        bool cannotPreQueue = LockstepSkillCannotPreQueue(player, requested);
         double prevEnd = earlyCancel || cannotPreQueue ? frameStart
             : Math.Max(player.LockstepActionBackswingUntil, Math.Max(player.NextAttackAt, player.LockstepBusyUntil));
         if (!cannotPreQueue)
