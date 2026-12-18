@@ -3311,7 +3311,7 @@ public static partial class Game
                         try { await AdmitRepeat(frameStart, true); }
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { admitted = false; }
                         finally { gate.TrySetResult(true); }
-                    });
+                    }, () => gate.TrySetResult(false));
                     await gate.Task;
                 }
                 else

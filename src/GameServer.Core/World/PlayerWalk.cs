@@ -744,6 +744,7 @@ public sealed class PlayerWalk
 
     public (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance, out bool charged)
     {
+        _orderSpeedScale = 1.0;
         now = Frame(now);
         var here = At(now, out double fraction);
         if (MovementBlocked(now))

@@ -2,10 +2,12 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    internal static bool SocketedFlameDashTriggerEquipped(Player player)
+    internal static bool SocketedFlameDashTriggerEquipped(Player player, SupportedGem source)
     {
+        uint host = source.WornGrant?.Host ?? source.Host;
         foreach (var row in PlayerSkillSourcesLocked(player))
-            if (row.Active && row.WornGrant is { } worn && IsSocketedFlameDashGrant(worn)) return true;
+            if (row.Active && row.WornGrant is { } worn && worn.Host == host && IsSocketedFlameDashGrant(worn))
+                return true;
         return false;
     }
 

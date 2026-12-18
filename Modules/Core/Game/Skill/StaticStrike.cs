@@ -16,7 +16,6 @@ static partial class Game
         public int IntervalMs;
         public ushort SkillId;
         public ushort Sequence;
-        public int BeamCounter;
         public (int Base, int Multiplier)? Ambush;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem;
         public SupportedGem Source = null!;
@@ -26,6 +25,8 @@ static partial class Game
     }
 
     static readonly RuleTable<Player, StaticStrikeState> StaticStrikeStates = new();
+    sealed class StaticStrikeBeamCounter { public int Value; }
+    static readonly RuleTable<Player, StaticStrikeBeamCounter> StaticStrikeBeamCounters = new();
 
     public static bool IsStaticStrike(int effect) => Skills.EffectId(effect) is "StaticStrike" or "StaticStrikeAltX";
 
@@ -152,7 +153,7 @@ static partial class Game
         // replace=true (flags 0x4a), src=0, SourceSkill=newSeq, zero BuffRem; OnHit copies the zap timer (+0x444).
         ushort actionHash = SkillsFor(player).ActionHash(gem.Effect) ?? StaticStrikeActionHash;
         player.Area.Buffs.Set(player.Id, new(StaticStrikeBuffRow, Source: 0, SourceSkill: sequence,
-            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), KeepInstance: true));
+            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), KeepInstance: true, ReplaceOnRefresh: true));
         if (!keepPulse)
         {
             long pulseGeneration = ++state.PulseGeneration;
@@ -241,22 +242,25 @@ static partial class Game
 
     internal readonly record struct StaticStrikeBeamTarget(uint Id, (int X, int Y) Position, int ChainIndex);
 
-    static int AdvanceStaticStrikeBeamCounter(StaticStrikeState state)
+    static int AdvanceStaticStrikeBeamCounter(Player player)
     {
-        state.BeamCounter = state.BeamCounter >= 250 ? 1 : state.BeamCounter + 1;
-        return state.BeamCounter;
+        var counter = StaticStrikeBeamCounters.GetValue(player, static _ => new StaticStrikeBeamCounter());
+        counter.Value = counter.Value >= 250 ? 1 : counter.Value + 1;
+        return counter.Value;
     }
 
     static void StaticStrikeBeams(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) from, ushort sequence, SkillCriticalRoll? critical, RetainedAreaAttack? attack,
-        StaticStrikeState? state = null, Func<bool>? current = null, int beamBase = 0)
+        StaticStrikeState? state = null, Func<bool>? current = null)
     {
         double now = ProjectileWorldTime(player);
         // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE for the beam hit;
         // its chaining search uses 35 cells (FUN_141b16ad0 L74-80) scaled by chaining_range_+%.
         int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
-        int chainRadius = Math.Max(1, (int)Math.Round(35 * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
+        int chainRangePct = source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.ChainingRangePlusPct);
+        int chainRadius = Math.Max(1, (int)Math.Round(35 * (100.0 + chainRangePct) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
         int baseChains = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.NumberOfChains)
@@ -264,7 +268,6 @@ static partial class Game
         int chains = FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
         var sphere = attack is null ? session.ReadyHydrosphere() : null;
-        var beamBaseCounter = beamBase != 0 ? beamBase : state is null ? 0 : AdvanceStaticStrikeBeamCounter(state);
         bool Live() => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
             && (current?.Invoke() ?? true);
         var targets = StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now,
@@ -285,7 +288,7 @@ static partial class Game
             if (!Live() || target.Id == sphereId) return;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
             byte stage = (byte)Math.Clamp(target.ChainIndex, 0, 255);
-            byte derived = (byte)((beamBaseCounter + target.ChainIndex) & 0xff);
+            byte derived = (byte)(AdvanceStaticStrikeBeamCounter(player) & 0xff);
             if (derived == 0) derived = 1;
             var task = AreaSkillHitForUse(state?.Ruthless ?? RuthlessUse.None, player, gem.Id, gem,
                 from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,

@@ -228,6 +228,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ClearLockstepPreFrames(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::Game.ForgetIntervalRules);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
         Rules.CombatLifetime = module.Lifetime;
@@ -824,6 +825,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.LeechOf(player).Clear(Rules.AreaTime(player));
         player.Rage.Clear();
         player.Rampage.Clear();
+        global::Game.ClearLockstepPreFrames(player);
         player.RetireOwnedCombat();
         player.RetireResourceEffects();
         player.VaalPreventionUntil = 0;

@@ -154,7 +154,8 @@ public static partial class Game
             player.Area.Stats.Set(player.Id, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
             player.Area.Stats.Set(player.Id, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
             player.Area.Stats.Set(player.Id, Stat.IsChannelling, active ? 1 : 0);
-            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack, active ? 1 : 0);
+            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack,
+                active ? 1 : CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotBeKnockedBack));
         }
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
     }
@@ -167,7 +168,9 @@ public static partial class Game
         {
             int finalPct = player.ChannelMovement.Percent;
             int index = stats.FindIndex(row => row.Key == Stat.MovementVelocityPlusPct);
-            int basePct = index >= 0 ? stats[index].Value : player.Pools.MovementVelocityPct;
+            int basePct = index >= 0 ? stats[index].Value
+                : player.Pools.MovementVelocityPct
+                    + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
             int publishedPct = finalPct == 0 ? basePct
                 : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
             Upsert(Stat.MovementVelocityPlusPct, publishedPct);

@@ -39,11 +39,21 @@ public static partial class Game
     static void PublishVaalCycloneStats(Player player, bool active)
     {
         if (!player.Frames.Running || !player.Area.Stats.HasWritten(player.Id)) return;
-        int value = active ? 1 : 0;
-        player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack, value);
-        player.Area.Stats.Set(player.Id, Stat.BaseCannotBeStunned, value);
-        player.Area.Stats.Set(player.Id, Stat.CannotBeStunned, value);
-        player.Area.Stats.Set(player.Id, Stat.CannotBeStunnedBySpells, value);
+        if (active)
+        {
+            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack, 1);
+            player.Area.Stats.Set(player.Id, Stat.BaseCannotBeStunned, 1);
+            player.Area.Stats.Set(player.Id, Stat.CannotBeStunned, 1);
+            player.Area.Stats.Set(player.Id, Stat.CannotBeStunnedBySpells, 1);
+            return;
+        }
+        // Restore the character's own immunities after the channel ends instead of overriding unrelated
+        // flask/item/ascendancy sources with a bare zero in AreaStats' single-key layer.
+        var caster = CharacterPlayerStats(player);
+        player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack, caster.GetValueOrDefault(Stat.CannotBeKnockedBack));
+        player.Area.Stats.Set(player.Id, Stat.BaseCannotBeStunned, caster.GetValueOrDefault(Stat.BaseCannotBeStunned));
+        player.Area.Stats.Set(player.Id, Stat.CannotBeStunned, caster.GetValueOrDefault(Stat.CannotBeStunned));
+        player.Area.Stats.Set(player.Id, Stat.CannotBeStunnedBySpells, caster.GetValueOrDefault(Stat.CannotBeStunnedBySpells));
     }
 
     static bool StartVaalCyclone(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -85,9 +95,12 @@ public static partial class Game
         try
         {
             // The 3.29 cyclone timer starts at 0 (FUN_141be6d00/0x141be6f00): the first pull and hit land at t=0.
+            bool first = true;
             for (double due = start; due < run.End; due += interval)
             {
-                await AreaDelay(player, Math.Max(0, due - AreaTime(player)));
+                double wait = due - AreaTime(player);
+                if (!first || wait > 1e-6) await AreaDelay(player, Math.Max(0, wait));
+                first = false;
                 await WhilePaused(player);
                 if (!Current()) return;
                 var areaStats = SkillAreaStats(player, source.Stats, gem.Effect);
@@ -129,7 +142,7 @@ public static partial class Game
         foreach (var (_, enemy) in player.Area.MonstersNear(origin, radius))
         {
             if (!KnockbackAllowed(enemy, now) || enemy.OwnerId is not null || enemy.WorldHidden
-                || enemy.Effects[Stat.CannotBeKnockedBack] > 0 || enemy.StageRunning || enemy.Scripted) continue;
+                || VaalCyclonePullUninterruptible(enemy, now)) continue;
             var position = enemy.Walk.Position(now);
             int size = Math.Max(0, LivingCollision.Size(enemy));
             if (Dist(origin, position) > radius + size || !MeleeArcSight(player, origin, position)) continue;
@@ -138,9 +151,28 @@ public static partial class Game
                     reversed: true, minSeparation: LivingCollision.PlayerSize + size) is not { } to) continue;
             double seconds = Dist(position, to) / VaalCyclonePullCellsPerSecond;
             if (seconds <= 0) continue;
+            CancelVaalCyclonePullAction(player, enemy, now);
             enemy.Walk.Slide(to.X, to.Y, seconds, now);
             session.World(enemy.ObjectId, InstanceProtocol.MoveTo(enemy.ObjectId, to.X, to.Y, (float)seconds,
                 InstanceProtocol.FollowTerrain), $"Vaal Cyclone pull to ({to.X}, {to.Y}) in {seconds:0.000}s");
         }
+    }
+
+    // 3.29 PullTarget refuses actions whose CanCancel is false. A wind-up that is immune to stun or knockback
+    // is the server's uninterruptible action; ordinary casts/swings are interrupted by the pull.
+    static bool VaalCyclonePullUninterruptible(SpawnedMonster enemy, double now) =>
+        enemy.StageRunning || enemy.Scripted
+        || (now < enemy.BusyUntil && now >= enemy.SwingOrderedAt
+            && enemy.SwingGeneration is int generation && generation == enemy.ActionGeneration
+            && (enemy.KnockbackImmuneSwing == generation || enemy.StunImmuneSwing == generation));
+
+    static void CancelVaalCyclonePullAction(Player player, SpawnedMonster enemy, double now)
+    {
+        if (enemy.SwingGeneration is null && enemy.QueuedActionGeneration is null && now >= enemy.BusyUntil) return;
+        ReleaseInterruptedAction(enemy);
+        enemy.ActionGeneration++;
+        CancelMonsterAction(player.Area, enemy);
+        enemy.MeleeClock = null;
+        enemy.BusyUntil = Math.Min(enemy.BusyUntil, now);
     }
 }

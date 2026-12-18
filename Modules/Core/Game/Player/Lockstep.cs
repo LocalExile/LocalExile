@@ -6,21 +6,22 @@ using GameServer.Core.Protocol.Login;
 // Lockstep.Differences.cs, not here.
 public static partial class Game
 {
-    // CycloneChannelled::Tick repaths every 0.1 s (100 ms); 0x01ad target updates remain responsive.
-    const double MovingChannelAimInterval = .10;
+    // CycloneChannelled::Tick repaths every 0.1 s (100 ms); other aimed channels keep their 50 ms aim cadence.
+    const double MovingChannelAimInterval = .05;
+    const double CycloneRepathInterval = .10;
 
     sealed class LockstepPreFrameWork
     {
-        public readonly List<(double Due, Func<double, Task> Run)> Pending = [];
+        public readonly List<(double Due, Func<double, Task> Run, Action? Cancel)> Pending = [];
     }
     static readonly RuleTable<Player, LockstepPreFrameWork> LockstepPreFrames = new();
 
     // Runs a continuation inside the lockstep pre-frame pass of the frame at/after `due`. Used by Multistrike Flicker
     // Strike repeats so their 0x01b7 lands on the repeat's exact frame before Move cut-ins are considered.
-    internal static void ScheduleLockstepPreFrame(Player player, double due, Func<double, Task> run)
+    internal static void ScheduleLockstepPreFrame(Player player, double due, Func<double, Task> run, Action? cancel = null)
     {
         var work = LockstepPreFrames.GetValue(player, static _ => new());
-        lock (work.Pending) work.Pending.Add((due, run));
+        lock (work.Pending) work.Pending.Add((due, run, cancel));
     }
 
     static async Task RunLockstepPreFrames(Player player, double frameStart)
@@ -29,6 +30,7 @@ public static partial class Game
         while (true)
         {
             Func<double, Task>? run = null;
+            Action? cancel = null;
             lock (work.Pending)
             {
                 int best = -1;
@@ -38,15 +40,29 @@ public static partial class Game
                 if (best >= 0)
                 {
                     run = work.Pending[best].Run;
+                    cancel = work.Pending[best].Cancel;
                     work.Pending.RemoveAt(best);
                 }
             }
-            if (run is null) return;
+            if (run is null) { cancel?.Invoke(); return; }
             await run(frameStart);
         }
     }
 
-    static void ClearLockstepPreFrames(Player player) => LockstepPreFrames.Remove(player);
+    internal static void ClearLockstepPreFrames(Player player)
+    {
+        if (!LockstepPreFrames.TryGetValue(player, out var work)) return;
+        List<Action>? cancels = null;
+        lock (work.Pending)
+        {
+            for (int i = 0; i < work.Pending.Count; i++)
+                if (work.Pending[i].Cancel is { } cancel) (cancels ??= []).Add(cancel);
+            work.Pending.Clear();
+        }
+        LockstepPreFrames.Remove(player);
+        if (cancels is not null)
+            foreach (var cancel in cancels) cancel();
+    }
 
     internal static double LockstepFrameStartOr(Player player, double fallback) =>
         player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : fallback;
@@ -57,8 +73,11 @@ public static partial class Game
     // accepts the 0x01ab synchronously before 0x01b7.
     static bool LockstepSkillCannotPreQueue(Player player, ushort skill)
     {
-        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
-        if (gem.Name is null) return false;
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem = default;
+        bool found = false;
+        foreach (var row in GemSkillEffects(player))
+            if (row.Id == skill) { gem = row; found = true; break; }
+        if (!found || gem.Name is null) return false;
         var skills = SkillsFor(player);
         string? effect = skills.EffectId(gem.Effect);
         if (effect is null) return false;
@@ -70,8 +89,38 @@ public static partial class Game
             or "FlameDashHardMode" or "FlameDashRoyale" or "ChainHook" or "SmokeMine"
             || effect.StartsWith("WhirlingBlades", StringComparison.Ordinal)
             || effect.StartsWith("Frostblink", StringComparison.Ordinal)
-            || IsLeapSlam(player, gem.Effect)
-            || SocketedFlameDashTriggerEquipped(player)) return true;
+            || IsLeapSlam(player, gem.Effect)) return true;
+        var supported = SupportedSkill(player, skill);
+        return SocketedFlameDashTriggerEquipped(player, supported)
+            || TriggeredTeleportPayloadForSource(player, supported, skill);
+    }
+
+    static bool IsTeleportTriggerPayloadKind(TriggerPayloadKind kind) =>
+        kind is TriggerPayloadKind.Frostblink or TriggerPayloadKind.FlameDash or TriggerPayloadKind.Ambush
+            or TriggerPayloadKind.LightningWarp or TriggerPayloadKind.Bodyswap or TriggerPayloadKind.BodyswapSacrifice;
+
+    // A queued source skill may trigger a linked or item-granted teleport payload during its pre-tick window.
+    // Those payloads emit 0x01b7, so they must share the same no-pre-queue and 30 ms throttle guard as direct teleports.
+    static bool TriggeredTeleportPayloadForSource(Player player, SupportedGem source, ushort sourceSkill)
+    {
+        uint host = source.WornGrant?.Host ?? source.Host;
+        foreach (var row in GemSkillEffects(player))
+        {
+            if (row.Id == sourceSkill || row.Name is null) continue;
+            var payload = SupportedSkill(player, row.Id);
+            if (payload.Host != host) continue;
+            if (source.WornGrant is null && payload.WornGrant is null && payload.Group != source.Group) continue;
+            TriggerPayloadResolution resolution;
+            if (TriggerSourceFamilyOfGem(payload) is { } family)
+                resolution = ResolveTriggerPayload(player, row.Id, payload, family);
+            else
+            {
+                resolution = ResolveTriggerPayload(player, row.Id, payload, TriggerSourceFamily.Spell);
+                if (!resolution.Available)
+                    resolution = ResolveTriggerPayload(player, row.Id, payload, TriggerSourceFamily.ItemGrant);
+            }
+            if (resolution.Available && IsTeleportTriggerPayloadKind(resolution.Kind)) return true;
+        }
         return false;
     }
 
@@ -339,7 +388,7 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject? use = null, staleUse = null;
         using (ProjectileMutation(player, phase: "lockstep"))
         {
-            if (player.Closed || player.LeavingArea) return;
+            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); return; }
             // What a dead player asked for dies with it: a skill kept for the revival moved it off its checkpoint.
             if (player.PlayerLife == 0)
             {
@@ -403,8 +452,11 @@ public static partial class Game
                 }
                 else
                 {
+                    bool movingWalk = player.ChannelMovement.Skill != 0
+                        && player.ChannelMovement.Skill == player.ChannelSkill;
+                    double interval = movingWalk ? CycloneRepathInterval : MovingChannelAimInterval;
                     bool due = player.LastLockstepChannelAim is not { } previous
-                        || at - previous.At >= MovingChannelAimInterval - 1e-9;
+                        || at - previous.At >= interval - 1e-9;
                     if (due)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);
@@ -1276,10 +1328,13 @@ public static partial class Game
                 return VaalFlickerDuration(player, skill, sequence);
             if (IsWhirlingBlades(effectId))
             {
-                // 3.29 Whirling Blades flurry (0x141b5d9a0): attackSeconds * length / 55 * (433 / 1100) to hit_ground.
+                // 3.29 Whirling Blades flurry (0x141b5d9a0): attackSeconds * length / 55 * (433 / 1100) to hit_ground,
+                // measured over the same clamped/obstacle-resolved landing the travel action uses.
                 double frameAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } wbFrame
                     ? wbFrame.Start : AreaTime(player);
-                double length = Dist(player.Walk.Position(frameAt), player.LockstepSkill.Aim);
+                var start = player.Walk.Position(frameAt);
+                var landing = MovementLanding(player, gem.Effect, start, player.LockstepSkill.Aim);
+                double length = Dist(start, landing);
                 double attack = SupportedAttackSeconds(player, skill, sequence);
                 return Math.Max(TickSeconds, attack * length / 55 * (433d / 1100));
             }
