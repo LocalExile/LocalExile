@@ -388,6 +388,10 @@ public static partial class Game
                 var centre = isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), origin, aim, radius + weapon.Range)
                     : aim;
+                if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
+                    ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, 0xffff, AttackHand.Main,
+                        weapon, null, criticalRoll, now, radiusMore: 1, damageMore: factor, ruthlessUse: RuthlessUse.None,
+                        cryExerted: false, seismicExerted: false, rallyingDamage: null, mirage: (chieftain.Id, origin));
                 var splashMore = new Dictionary<uint, double>();
                 (int Radius, double More)? splash = !isArea && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
                     ? MeleeSplash.Settings(SkillAreaStats(player, skillStats, gem.Effect, playerStats).GetValueOrDefault)
