@@ -1621,7 +1621,7 @@ public static partial class Game
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + shot.TargetCritical.Against(target, at, Player);
                 if (twiceCritical && impaleMultiplier > 100) impaleMultiplier = 100 + 2 * (impaleMultiplier - 100);
-                double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
+                double physical = rolled[DamageType.Physical].Min * (critical && explosiveCritical is null ? Math.Max(0, impaleMultiplier) / 100d : 1);
                 var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
                 if (impaleResult.Applied)
