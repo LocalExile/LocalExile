@@ -85,7 +85,7 @@ public static partial class Game
 
     // The Transitionable state each object-path projectile type's create starts at, and whether the component
     // follows StateMachine in the type's read order: the monster writer's one-u8 body, the
-    // row's own create state â€” create_transitioned starts at transitionable_num_states, create_untransitioned at 0,
+    // row's own create state — create_transitioned starts at transitionable_num_states, create_untransitioned at 0,
     // a row that says neither at 1. Built beside LoadProjectileStateMachines, from the same object_types rows.
     static Dictionary<string, (byte State, bool AfterStateMachine)> LoadProjectileTransitionables()
     {
@@ -1418,7 +1418,7 @@ public static partial class Game
             if (shot.CompletedChainDamagePercent != 0)
                 chainsMore *= Math.Max(0, 1 + (double)shot.CompletedChainDamagePercent
                     * contact.Projectile.CompletedChains / 100);
-            // One stat build per contact: every input below reads the same owner state (about 120 Âµs per build).
+            // One stat build per contact: every input below reads the same owner state (about 120 µs per build).
             var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
             int shotExertWarcries = !exertedAttack ? 0 : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);

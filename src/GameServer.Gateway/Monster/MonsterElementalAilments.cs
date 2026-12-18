@@ -452,7 +452,7 @@ public sealed class MonsterElementalAilments
         return strongest;
     }
 
-    /// <summary>Glacial Wave: and deals less damage by half that effect (PoB CalcPerform Damage MORE âˆ’effect / 2).</summary>
+    /// <summary>Glacial Wave: and deals less damage by half that effect (PoB CalcPerform Damage MORE −effect / 2).</summary>
     public double ChillDamageDealtFactor(double now)
     {
         bool less = false;
@@ -494,7 +494,7 @@ public sealed class MonsterElementalAilments
     }
 
     /// <summary>The cells an ailment spreads: that radius grown by the area of effect modifier <paramref name="area"/>
-    /// (SkillArea.Modifier) like a skill's area, Ã— its square root truncated to two places (wiki Elemental proliferation:
+    /// (SkillArea.Modifier) like a skill's area, × its square root truncated to two places (wiki Elemental proliferation:
     /// the area of proliferation is affected by modifiers to area of effect).</summary>
     public static int SpreadRadius(Kind kind, Func<uint, int> attacker, double area) =>
         (int)Math.Floor(ProliferationRadius(kind, attacker) * Math.Floor(100 * Math.Sqrt(Math.Max(0, area))) / 100);
@@ -525,7 +525,7 @@ public sealed class MonsterElementalAilments
     static readonly string[] ChillShockEffectInputs = ["damage", "threshold", "modifiers", "cap", "minimum"];
     static readonly string[] FreezeDurationInputs = ["damage", "as_though", "multiplier", "threshold"];
 
-    /// <summary>Chill and shock effect: floor(50 Ã— (damage / threshold)^0.4 Ã— effect modifiers), up to the cap, and none
+    /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
     /// below 5% (the modifiers count before both limits). A <paramref name="minimum"/> ("Shocks from your Hits always
     /// increase Damage taken by at least X%") raises the base before the modifiers (wiki Shock), so a hit that deals the
     /// ailment's damage gets at least it.</summary>
@@ -1317,7 +1317,7 @@ public sealed class MonsterElementalAilments
 
     /// <summary>One inflicted ailment with its base duration: the attacker's and target's duration modifiers, a freeze
     /// under 0.3 s discarded, the target's immunity. Null when it does not apply. The attacker's increase and the
-    /// target's increase on itself add up (PoB CalcOffence: Enemyâ€¦Duration INC + Selfâ€¦Duration INC); a positive
+    /// target's increase on itself add up (PoB CalcOffence: Enemy…Duration INC + Self…Duration INC); a positive
     /// base_self_*_duration_-% is a reduction.</summary>
     /// <summary>No chill, freeze or shock lands while set (an encounter's grace: SpawnedMonster.EntranceGrace).</summary>
     static long spreadsAdded;

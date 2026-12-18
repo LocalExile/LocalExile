@@ -58,7 +58,7 @@ public static partial class Game
 
     const string PlainMine = "Metadata/MiscellaneousObjects/RemoteMine";
 
-    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation â†’ MiscObjects) and each skill effect's
+    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation → MiscObjects) and each skill effect's
     /// kind of mine: its ActiveSkills SkillMine (5 cold, 6 fire, 7 lightning for the mine skills), and for a skill made a
     /// mine (8) the one of its gem's attribute (GrantedEffects Attribute 1/2/3: RemoteMineStr/Dex/Int, which add the
     /// coloured gem, Gem_STR/DEX/INT.epk), else the plain RemoteMine (1). Live 3.30: Fireball as a mine shows the blue gem.</summary>
