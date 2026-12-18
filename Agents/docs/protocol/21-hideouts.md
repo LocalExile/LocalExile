@@ -745,6 +745,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
+  The client counts down by itself from one packet (`0x1404c18e0`) and restarts from each new one (`0x1404c3ad0`).
+  Its UI clock keeps counting during the Escape pause (checked live), so the server's deadline runs on real time.
+  The deadline also passes while nobody is in the instance (Estimated; retail not checked).
 - `HeistHubRules` (row 106) mode 0 lists Harbour visitors by `HeistDoodadNPCs.BetrayalTargetsKey`
   (u8 count and rows, `0x14168ff70`). Recruitment uses league flags. Mode 1 carries the signed area's u16 LE hash.
   C→S `0x00fa` (contract) and `0x00fb` (blueprint) carry a u32 BE item id, then expanded-bag and deposit bytes.
