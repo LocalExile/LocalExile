@@ -5,7 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Smite retains its self buff while a separate Vaal Smite linked to Generosity affects allies.
+- Smite retains its self buff alongside a separate non-self Vaal Smite record linked to Generosity.
+  The owner records were verified in game. Party receipt remains unverified.
 
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
