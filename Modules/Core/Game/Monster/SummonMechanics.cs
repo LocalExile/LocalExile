@@ -28,9 +28,13 @@ public static partial class Game
                 if (double.IsFinite(earliestExpiry)) StatsChangeAt(earliestExpiry, () => AreaTime(player));
             }
         }
-        foreach (double until in new[] { player.Summons.HolyRegenerationUntil, player.Summons.FeedingFrenzyUntil })
-            if (AreaTime(player) < until) StatsChangeAt(until, () => AreaTime(player));
-        if (AreaTime(player) < player.Summons.HolyRegenerationUntil) Add(Stat.BaseLifeRegenerationRatePerMinute, player.Summons.HolyRegenerationPerMinute);
+        if (AreaTime(player) < player.Summons.FeedingFrenzyUntil)
+            StatsChangeAt(player.Summons.FeedingFrenzyUntil, () => AreaTime(player));
+        if (StrongestHolyRegeneration(player.Summons, AreaTime(player)) is { } holy)
+        {
+            StatsChangeAt(holy.Until, () => AreaTime(player));
+            Add(Stat.BaseLifeRegenerationRatePerMinute, holy.RatePerMinute);
+        }
         if (player.PlayerLife > 0 && AfflictionRecovery.TryGetValue(player, out var affliction))
             Add(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate(affliction.PerMinute));
         if (AreaTime(player) < player.Summons.FeedingFrenzyUntil && player.PlayerLife > 0)
@@ -122,13 +126,9 @@ public static partial class Game
             double until = at + duration;
             if (playerRate > 0 && ally.PlayerLife > 0 && Dist(centre, ally.Walk.Position(at)) <= radius)
             {
-                bool changed = state.HolyRegenerationPerMinute != playerRate || at >= state.HolyRegenerationUntil;
-                state.HolyRegenerationPerMinute = playerRate;
-                state.HolyRegenerationUntil = until;
-                ally.Area.Buffs.ClearRow(ally.Id, 1181);
-                state.HolyBuff = 1;
-                ally.Area.Buffs.Set(ally.Id, new(1181, source, U68: Buff.Seconds(duration)));
-                if (changed) ally.Minions.StatRevision++;
+                state.HolyRegenerations.RemoveAll(holy => holy.Source == source && holy.RatePerMinute <= playerRate);
+                state.HolyRegenerations.Add(new(source, playerRate, until));
+                UpdateHolyRegenerationLocked(ally, at);
             }
             if (minionRate <= 0) return;
             foreach (var minion in UtilityFighters(ally))
@@ -144,6 +144,23 @@ public static partial class Game
         foreach (var ally in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!ally.Closed && !ally.LeavingArea && ReferenceEquals(player.Instance, ally.Instance))
                 Receive(ally, AreaTime(ally));
+    }
+
+    static SummonedMinions.HolyRegeneration? StrongestHolyRegeneration(SummonedMinions state, double now) =>
+        state.HolyRegenerations.Where(holy => now < holy.Until).MaxBy(holy => (holy.RatePerMinute, holy.Until));
+
+    static void UpdateHolyRegenerationLocked(Player player, double now)
+    {
+        var state = player.Summons;
+        state.HolyRegenerations.RemoveAll(holy => now >= holy.Until);
+        var strongest = StrongestHolyRegeneration(state, now);
+        var previous = state.VisibleHolyRegeneration;
+        if (strongest == previous) return;
+        state.VisibleHolyRegeneration = strongest;
+        player.Area.Buffs.ClearRow(player.Id, 1181);
+        if (strongest is not null)
+            player.Area.Buffs.Set(player.Id, new(1181, strongest.Source, U68: Buff.Seconds(strongest.Until - now)));
+        player.Minions.StatRevision++;
     }
 
     static double HolyRelicRecoveryBetween(GolemState.Golem minion, double from, double to) =>

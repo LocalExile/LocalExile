@@ -130,9 +130,9 @@ public sealed class SummonedMinions
     public bool LostPersistentOnDeath;
     public bool SpectreBankLoaded;
     public readonly List<string> SpectreBank = [];
-    public double HolyRegenerationUntil;
-    public int HolyRegenerationPerMinute;
-    public ushort HolyBuff;
+    public sealed record HolyRegeneration(uint Source, int RatePerMinute, double Until);
+    public readonly List<HolyRegeneration> HolyRegenerations = [];
+    public HolyRegeneration? VisibleHolyRegeneration;
     public double FeedingFrenzyUntil;
     public sealed record Prey(uint Id, SpawnedMonster Monster, ushort Source, double Until, ushort Buff);
     public Prey? SignalledPrey;

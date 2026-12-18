@@ -1639,7 +1639,7 @@ public static partial class Game
         }
         if (!state.Restored && player.PlayerLife > 0 && !await TryRestoreSummons(player, state)) return;
         await SyncAnimatedGuardianPanel(player);
-        if (state.Fighters.Count == 0 && state.HolyBuff == 0)
+        if (state.Fighters.Count == 0 && state.HolyRegenerations.Count == 0)
         {
             if (HasPendingCorpsePactAura(player))
                 using (ProjectileMutation(player))
@@ -1657,11 +1657,8 @@ public static partial class Game
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             CorpsePactAuraTickLocked(player, now);
-            if (state.HolyBuff != 0 && now >= state.HolyRegenerationUntil)
-            {
-                player.Area.Buffs.ClearRow(player.Id, 1181);
-                state.HolyBuff = 0; state.HolyRegenerationPerMinute = 0; player.Minions.StatRevision++;
-            }
+            if (state.VisibleHolyRegeneration is { } holy && now >= holy.Until)
+                UpdateHolyRegenerationLocked(player, now);
             var playerStats = player.PlayerLife > 0 && now >= state.RefreshAt && state.Fighters.Count > 0
                 ? CharacterPlayerStats(player) : null;
             if (playerStats is not null)
