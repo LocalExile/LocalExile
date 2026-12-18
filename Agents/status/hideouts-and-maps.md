@@ -251,8 +251,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
   all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
-  witnessing advances on first influenced pack engagement (`0x01a3`), `Portals` (`0x008f`) carries all five header
+  witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
+  Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
@@ -316,6 +317,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
+- Delirium reward pacing: Simulacrum pays one reward per active reward type per full wave (4-7, average 5.4 across
+  the fifteen waves, matching the 5-6 tile-progress estimate), and the Mirror's tile goals are `45 + 20n` (about 20
+  items on a 600-kill full map instead of ~60).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
 - In Ruthless, two players kept Mirror fog without reward tiles through reload and re-entry with Unending Nightmare.
@@ -403,7 +407,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
-  Bestiary captures and species persist per account and league; itemising spends a Bestiary Orb and restored orbs
+  Bestiary captures and species persist per account and league; itemising a beast is free and restored orbs
   record species; mission identities and claims survive module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
@@ -807,6 +811,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
+    In lockstep, the Flare and Dynamite buttons also work as built-in `0x018e` skill presses.
     Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
     On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
     throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,

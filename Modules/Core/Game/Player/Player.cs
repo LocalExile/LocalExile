@@ -343,6 +343,7 @@ public static partial class Game
         ClearUniqueCombatEffects(player);
         ClearCountedCharges(player);
         ProtectLinkedPlayersOnDeath(player);
+        ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);

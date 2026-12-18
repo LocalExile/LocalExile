@@ -18,20 +18,10 @@ public sealed partial class DeliriumModule
         _ => Setting("simulacrum_progress_normal", 1),
     }, 1, 100);
 
-    /// <summary>How many rewards of this type a full wave's progress is worth: the common types pay more often than
-    /// the rare ones. Explicit server policy — GGG publishes neither its per-type thresholds nor its reward weights.</summary>
-    static int RewardPace(int kind) => kind switch
-    {
-        0 => 6,                 // currency
-        11 or 23 => 5,          // essences, oils
-        14 or 17 => 4,          // scarabs, divination cards
-        1 => 2,                 // uniques
-        _ => 3,
-    };
-
-    /// <summary>The kill points one payout of this reward type takes: the wave's progress split by its pace.</summary>
-    public static int RewardGoal(Run run, int index) =>
-        Math.Max(1, run.ProgressGoal / Math.Max(1, RewardPace(index < run.Rewards.Length ? run.Rewards[index] : 0)));
+    /// <summary>The kill points one payout of this reward type takes. One full wave pays one reward of each active type
+    /// (4-7, averaging 5.4 across the fifteen waves), matching the published estimate of 5-6 tile progress per wave.
+    /// Explicit server policy - GGG publishes neither its per-type thresholds nor its reward weights.</summary>
+    public static int RewardGoal(Run run, int index) => Math.Max(1, run.ProgressGoal);
 
     /// <summary>Where a wave's rewards land: the arena's own spot, measured in the client, or the cell the player
     /// stands on when the wave ends. The entrance (the layout's spawn) is not it — the fight is far from there.</summary>

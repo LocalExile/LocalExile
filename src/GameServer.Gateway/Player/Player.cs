@@ -263,6 +263,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     public int UnnerveOnHitPct { get; init; }
     public int IntimidateOnHitPct { get; init; }
+    public int VulnerabilityOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
@@ -282,6 +283,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterFirstBlow? FirstBlow { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
+    public int? WeaponBaseCriticalChance { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public int FortifyOnMeleeHitMilliseconds { get; init; }
     public int TraumaDurationMs { get; init; }
@@ -292,6 +294,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
+    public int FrenzyMoreAttackDamagePerCharge { get; init; }
+    public int FrenzyMoreAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeKnockedBackDuringAction { get; init; }

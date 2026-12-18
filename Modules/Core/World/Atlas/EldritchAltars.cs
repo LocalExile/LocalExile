@@ -22,7 +22,6 @@ public static class EldritchAltars
     public const int TargetInfluencedMonsters = 1;
     public const int TargetMapBoss = 2;
 
-    const int MaxAltarsPerMap = 8;
     const int BasePackAltarSpawnChancePct = 24;
 
     public sealed record AltarModDef(
@@ -448,12 +447,13 @@ public static class EldritchAltars
     /// <c>Eldritch Gaze</c> (extra downside + increased upside effect), <c>Wrath of the Cosmos</c> (increased
     /// Searing Exarch downside effect on options with an extra upside), and extra upside/downside altar stats.</summary>
     public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
-        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng)
-    {
-        int[] targetCandidates = allowBossTarget
-            ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
-            : [TargetPlayer, TargetInfluencedMonsters];
+        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng) =>
+        RollAltarChoices(boss, hardMode, allowBossTarget, areaStats, rng, []);
 
+    static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
+        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats,
+        Random rng, HashSet<int> offeredDownsides)
+    {
         bool hasEldritchGaze = (areaStats?.GetValueOrDefault(Stat.AtlasKeystoneEldritchGaze) ?? 0) > 0;
         bool applyTangleAltarScaling = boss == PrimordialBoss.Tangle || !hasEldritchGaze;
         int upsideEffectPct = applyTangleAltarScaling
@@ -462,82 +462,68 @@ public static class EldritchAltars
         int extraDownsides = applyTangleAltarScaling
             ? Math.Max(0, areaStats?.GetValueOrDefault(Stat.MapPrimordialAltarExtraDownside) ?? 0)
             : 0;
+        int requiredDownsides = 1 + Math.Min(extraDownsides, 2);
+
+        int[] targetCandidates = allowBossTarget
+            ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
+            : [TargetPlayer, TargetInfluencedMonsters];
+        var availableTargets = targetCandidates.Where(target =>
+            GetPool(boss, target, isUpside: false, hardMode).Count(mod => mod.Weight > 0 && !offeredDownsides.Contains(mod.ModRow)) >= requiredDownsides
+            && GetPool(boss, target, isUpside: true, hardMode).Any(mod => mod.Weight > 0)).ToArray();
+        if (availableTargets.Length < 2) return null;
         int exarchDownsideEffectPct = boss == PrimordialBoss.CleansingFire
             ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAltarDownsideEffectPlusPct) ?? 0
             : 0;
         int exarchExtraUpsideChance = boss == PrimordialBoss.CleansingFire
-            ? areaStats?.GetValueOrDefault(Stat.Of("map_searing_exarch_alter_extra_upside")) ?? 0
+            ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAlterExtraUpside) ?? 0
             : 0;
-        int extraOtherUpsideSameDownsideChance =
-            areaStats?.GetValueOrDefault(Stat.Of("map_primordial_alter_extra_upside_of_other_type_and_downside_of_same_type_chance")) ?? 0;
+        int otherInfluenceChance =
+            areaStats?.GetValueOrDefault(Stat.MapPrimordialAlterExtraUpsideOfOtherTypeAndDownsideOfSameTypeChance) ?? 0;
+        bool extraInfluencePair = otherInfluenceChance > 0 && rng.Next(100) < otherInfluenceChance;
+        var otherBoss = boss == PrimordialBoss.Tangle ? PrimordialBoss.CleansingFire : PrimordialBoss.Tangle;
 
-        AltarOption? RollOne(HashSet<int> usedModRows)
+        AltarOption? RollOne(int target)
         {
-            int target = targetCandidates[rng.Next(targetCandidates.Length)];
             var downsidePool = GetPool(boss, target, isUpside: false, hardMode);
             var upsidePool = GetPool(boss, target, isUpside: true, hardMode);
-            if (downsidePool.Count == 0 || upsidePool.Count == 0)
-            {
-                // Try any available target type.
-                foreach (int alt in targetCandidates)
-                {
-                    downsidePool = GetPool(boss, alt, isUpside: false, hardMode);
-                    upsidePool = GetPool(boss, alt, isUpside: true, hardMode);
-                    if (downsidePool.Count > 0 && upsidePool.Count > 0) { target = alt; break; }
-                }
-            }
-            if (downsidePool.Count == 0 || upsidePool.Count == 0) return null;
-
             var downsides = new List<RolledMod>(3);
             var upsides = new List<RolledMod>(3);
 
-            var primaryDown = PickChoice(downsidePool, usedModRows, rng);
-            var primaryUp = PickChoice(upsidePool, usedModRows, rng);
+            var usedUpsideRows = new HashSet<int>();
+            var primaryDown = PickChoice(downsidePool, offeredDownsides, rng);
+            var primaryUp = PickChoice(upsidePool, usedUpsideRows, rng);
             if (primaryDown is null || primaryUp is null) return null;
 
-            usedModRows.Add(primaryDown.ModRow);
-            usedModRows.Add(primaryUp.ModRow);
+            offeredDownsides.Add(primaryDown.ModRow);
+            usedUpsideRows.Add(primaryUp.ModRow);
+            // Wrath of the Cosmos doubles downsides only when it adds a distinct upside.
+            AltarModDef? wrathUpside = null;
+            if (exarchExtraUpsideChance > 0 && rng.Next(100) < exarchExtraUpsideChance)
+                wrathUpside = PickChoice(upsidePool, usedUpsideRows, rng);
+
             downsides.Add(RollValues(primaryDown, rng));
             upsides.Add(RollValues(primaryUp, rng));
+            if (wrathUpside is not null)
+            {
+                usedUpsideRows.Add(wrathUpside.ModRow);
+                upsides.Add(RollValues(wrathUpside, rng));
+            }
 
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
             for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
             {
-                if (PickChoice(downsidePool, usedModRows, rng) is { } extraDown)
-                {
-                    usedModRows.Add(extraDown.ModRow);
-                    downsides.Add(RollValues(extraDown, rng));
-                }
+                if (PickChoice(downsidePool, offeredDownsides, rng) is not { } extraDown) return null;
+                offeredDownsides.Add(extraDown.ModRow);
+                downsides.Add(RollValues(extraDown, rng));
             }
 
-            // Wrath of the Cosmos: chance for an extra upside on Searing Exarch altars.
-            if (exarchExtraUpsideChance > 0 && upsides.Count < 3 && rng.Next(100) < exarchExtraUpsideChance)
+            if (extraInfluencePair && downsides.Count < 3 && upsides.Count < 3
+                && PickChoice(downsidePool, offeredDownsides, rng) is { } bonusDown
+                && PickChoice(GetPool(otherBoss, target, isUpside: true, hardMode), usedUpsideRows, rng) is { } bonusUp)
             {
-                if (PickChoice(upsidePool, usedModRows, rng) is { } extraUp)
-                {
-                    usedModRows.Add(extraUp.ModRow);
-                    upsides.Add(RollValues(extraUp, rng));
-                }
-            }
-
-            // Extra upside of other type + extra downside of same type.
-            if (extraOtherUpsideSameDownsideChance > 0 && rng.Next(100) < extraOtherUpsideSameDownsideChance)
-            {
-                if (downsides.Count < 3 && PickChoice(downsidePool, usedModRows, rng) is { } bonusDown)
-                {
-                    usedModRows.Add(bonusDown.ModRow);
-                    downsides.Add(RollValues(bonusDown, rng));
-                }
-                if (upsides.Count < 3)
-                {
-                    int otherTarget = targetCandidates.FirstOrDefault(t => t != target, target);
-                    var otherPool = GetPool(boss, otherTarget, isUpside: true, hardMode);
-                    if (PickChoice(otherPool, usedModRows, rng) is { } bonusUp)
-                    {
-                        usedModRows.Add(bonusUp.ModRow);
-                        upsides.Add(RollValues(bonusUp, rng));
-                    }
-                }
+                offeredDownsides.Add(bonusDown.ModRow);
+                downsides.Add(RollValues(bonusDown, rng));
+                upsides.Add(RollValues(bonusUp, rng));
             }
 
             // Wrath of the Cosmos scales only options that actually gained a second upside.
@@ -547,9 +533,11 @@ public static class EldritchAltars
             return new AltarOption(target, downsides, upsides);
         }
 
-        var used = new HashSet<int>();
-        var c1 = RollOne(used);
-        var c2 = RollOne(used);
+        int first = rng.Next(availableTargets.Length);
+        int second = rng.Next(availableTargets.Length - 1);
+        if (second >= first) second++;
+        var c1 = RollOne(availableTargets[first]);
+        var c2 = RollOne(availableTargets[second]);
         return c1 is not null && c2 is not null ? (c1, c2) : null;
     }
 
@@ -567,16 +555,7 @@ public static class EldritchAltars
         int totalWeight = 0;
         for (int i = 0; i < pool.Count; i++)
             if (!exclude.Contains(pool[i].ModRow)) totalWeight += pool[i].Weight;
-        if (totalWeight <= 0)
-        {
-            // Fallback to full pool if every entry was already used.
-            for (int i = 0; i < pool.Count; i++) totalWeight += pool[i].Weight;
-            if (totalWeight <= 0) return null;
-            int r2 = rng.Next(totalWeight);
-            for (int i = 0; i < pool.Count; i++)
-                if ((r2 -= pool[i].Weight) < 0) return pool[i];
-            return pool[^1];
-        }
+        if (totalWeight <= 0) return null;
         int roll = rng.Next(totalWeight);
         for (int i = 0; i < pool.Count; i++)
         {
@@ -626,67 +605,94 @@ public static class EldritchAltars
 
         // Decrement remaining count in this monster's Eldritch pack and roll Altar spawn on pack completion
         // (or periodic kill threshold if monster was not tracked by pack index).
-        bool rollAltar = false;
+        int kills = Interlocked.Increment(ref ctx.EldritchKills);
         if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
         {
             int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
-            if (left == 0) rollAltar = true;
+            if (left != 0) return;
         }
-        int kills = Interlocked.Increment(ref ctx.EldritchKills);
-        if (!rollAltar && kills % 12 == 0) rollAltar = true;
-        if (!rollAltar) return;
+        else if (kills % 12 != 0) return;
 
         await TrySpawnAltarAt(player, ctx, (monster.X, monster.Y), peers);
     }
 
-    /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance.</summary>
+    internal static async Task TrySpawnFirstInfluenceAltar(Player player, EldritchInfluence.InstanceContext ctx,
+        (int X, int Y) at, Random rng)
+    {
+        if (ctx.Boss != PrimordialBoss.CleansingFire
+            || Interlocked.Exchange(ref ctx.FirstInfluenceAltarRolled, 1) != 0) return;
+        int chance = global::Game.MapModsOf(player)?.Get(Stat.MapCleansingFireInfluenceAltarSpawnOnInfluenceTickChancePct) ?? 0;
+        if (chance > 0 && rng.Next(100) < chance)
+            await TrySpawnAltarAt(player, ctx, at, guaranteed: true, rng: rng);
+    }
+
+    /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance. Each eligible roll is independent, without a map-wide cap.</summary>
     public static async Task<SpawnedAltar?> TrySpawnAltarAt(Player player, EldritchInfluence.InstanceContext ctx,
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
     {
+        var instance = player.Instance;
+        var world = player.Area;
+        bool Current(Player peer) => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance)
+            && ReferenceEquals(peer.Area, world);
+        if (!Current(player) || !ReferenceEquals(EldritchInfluence.ContextOf(player), ctx)) return null;
         rng ??= Random.Shared;
         // Not inside another league encounter's own space (a Hive Fortress's interior).
         if (GameEvents.BlocksLeagueContentAt(player, at)) return null;
         var areaStats = player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player));
 
-        lock (ctx.Gate)
-        {
-            if (ctx.AltarsSpawned >= MaxAltarsPerMap) return null;
-        }
-
         if (!guaranteed)
         {
             int bonusChancePct = ctx.Boss == PrimordialBoss.Tangle
                 ? areaStats.GetValueOrDefault(Stat.MapTangleAltarSpawnChancePlusPct)
-                : areaStats.GetValueOrDefault(Stat.MapCleansingFireInfluenceAltarSpawnOnInfluenceTickChancePct);
-            int chance = (int)Math.Clamp(BasePackAltarSpawnChancePct * (100L + bonusChancePct) / 100L, 5, 95);
-            if (rng.Next(100) >= chance) return null;
+                : 0;
+            long chancePermyriad = Math.Clamp(BasePackAltarSpawnChancePct * (100L + bonusChancePct), 500, 9500);
+            if (rng.Next(10_000) >= chancePermyriad) return null;
         }
-
-        var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget: !ctx.MapBossDead, areaStats, rng);
-        if (rolled is null) return null;
 
         var cell = player.Layout.Near(at);
         string path = EldritchInfluence.Bosses.TryGetValue(ctx.Boss, out var cfg)
             ? cfg.AltarMetadataPath
             : ctx.Boss == PrimordialBoss.Tangle ? PrimordialAltarObject.TanglePath : PrimordialAltarObject.CleansingFirePath;
 
-        uint entityId = player.TakeObjectId();
-        var altar = new SpawnedAltar
+        SpawnedAltar altar;
+        while (true)
         {
-            EntityId = entityId,
-            Boss = ctx.Boss,
-            MetadataPath = path,
-            X = cell.X,
-            Y = cell.Y,
-            Choice1 = rolled.Value.Choice1,
-            Choice2 = rolled.Value.Choice2,
-        };
+            HashSet<int> offeredDownsides = [];
+            bool allowBossTarget;
+            int registered;
+            lock (ctx.Gate)
+            {
+                registered = ctx.Altars.Count;
+                foreach (var existing in ctx.Altars.Values)
+                {
+                    foreach (var mod in existing.Choice1.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                    foreach (var mod in existing.Choice2.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                }
+                allowBossTarget = !ctx.MapBossDead && player.Layout.Id != "MapWorldsJungleValley";
+            }
 
-        lock (ctx.Gate)
-        {
-            if (ctx.AltarsSpawned >= MaxAltarsPerMap) return null;
-            ctx.Altars[entityId] = altar;
-            ctx.AltarsSpawned++;
+            var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget, areaStats, rng, offeredDownsides);
+            if (rolled is null) return null;
+            lock (ctx.Gate)
+            {
+                if (!Current(player)) return null;
+                // Registrations are append-only. Reroll if another offer reserved a downside.
+                if (ctx.Altars.Count != registered || allowBossTarget && ctx.MapBossDead) continue;
+                uint entityId = player.TakeObjectId();
+                altar = new SpawnedAltar
+                {
+                    EntityId = entityId,
+                    Boss = ctx.Boss,
+                    MetadataPath = path,
+                    X = cell.X,
+                    Y = cell.Y,
+                    Choice1 = rolled.Value.Choice1,
+                    Choice2 = rolled.Value.Choice2,
+                };
+                ctx.Altars[entityId] = altar;
+                ctx.AltarsSpawned++;
+                break;
+            }
         }
 
         byte[] createPacket = InstanceEntities.CreateObject(
@@ -695,13 +701,13 @@ public static class EldritchAltars
             altar.ToWireObject().Blob());
 
         await global::Game.SendToAreaMembers(
-            (peers ?? InstanceClients(player)).Where(p => p.Connection.PlayerSent),
+            (peers ?? InstanceClients(player)).Where(p => p.Connection.PlayerSent && Current(p)),
             async peer =>
             {
                 try
                 {
                     await global::Game.SendWorldCreate(peer, altar.EntityId, createPacket,
-                        $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})");
+                        $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})", still: () => Current(peer));
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             });
@@ -742,7 +748,6 @@ public static class EldritchAltars
 
         AltarOption chosen;
         SpawnedAltar altar;
-        byte[] hudPacket;
         bool playerStatsChanged = false;
         bool minionCombatChanged = false;
         bool bossCombatChanged = false;
@@ -753,6 +758,8 @@ public static class EldritchAltars
         {
             if (!ctx.Altars.TryGetValue(req.AltarEntityId, out altar!) || altar.Activated)
                 return true;
+            if (global::Game.Dist(player.Walk.Position(global::Game.AreaTime(player)), (altar.X, altar.Y))
+                > global::Game.InteractionCloseRange(0)) return true;
             altar.Activated = true;
             ctx.AltarsActivated++;
             chosen = req.Choice == 1 ? altar.Choice1 : altar.Choice2;
@@ -798,7 +805,6 @@ public static class EldritchAltars
                 }
             }
 
-            hudPacket = BuildHudPacketLocked(ctx);
             if (ctx.ActivePlayerDropStats.Count > 0)
             {
                 ctx.PlayerDropSnapshot = new Dictionary<uint, int>(ctx.ActivePlayerDropStats);
@@ -807,6 +813,7 @@ public static class EldritchAltars
                 if (player.Instance is not null)
                 {
                     var instanceLoot = global::Game.LootStateOf(player.Instance);
+                    instanceLoot.AltarExperiencePct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapExperienceGainPlusPct);
                     instanceLoot.AltarIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
                     instanceLoot.AltarIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
                 }
@@ -825,35 +832,63 @@ public static class EldritchAltars
         if (bossCombatChanged)
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
-        byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
-        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
-        var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();
-        await global::Game.SendToAreaMembers(livePeers, async peer =>
+        var sourceInstance = player.Instance;
+        var sourceArea = player.Area;
+        bool Current(Player peer) => peer.HasClient && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
+            && ReferenceEquals(peer.Instance, sourceInstance) && ReferenceEquals(peer.Area, sourceArea);
+        try
         {
-            try
+            await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
+        }
+        finally
+        {
+            await ctx.Delivery.WaitAsync();
+            try { await PublishActivation(); }
+            finally { ctx.Delivery.Release(); }
+        }
+
+        async Task PublishActivation()
+        {
+            var livePeers = InGame.Keys.Where(Current).ToList();
+            if (livePeers.Count == 0) return;
+            byte[] hudPacket;
+            IReadOnlyDictionary<uint, int>? drops;
+            lock (ctx.Gate)
             {
-                await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
-                    $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})");
+                hudPacket = BuildHudPacketLocked(ctx);
+                drops = ctx.PlayerDropSnapshot;
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        });
-        foreach (var peer in livePeers)
-        {
-            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
-            try
+            byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(livePeers[0], drops);
+            byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
+            await global::Game.SendToAreaMembers(livePeers, async peer =>
             {
-                if (areaStatsPacket is not null)
-                    await Send(peer, areaStatsPacket.ToArray(),
-                        $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
-                await Send(peer, hudPacket.ToArray(),
-                    $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
-                if (playerStatsChanged)
+                try
                 {
-                    global::Game.RecomputePoolsAndSpeed(peer);
-                    await global::Game.SendCharacterStats(peer, PlayerStatChange.Build);
+                    if (!Current(peer)) return;
+                    await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
+                        $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})", still: () => Current(peer));
                 }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            });
+            foreach (var peer in livePeers)
+            {
+                if (!Current(peer)) continue;
+                try
+                {
+                    if (playerStatsChanged) global::Game.RecomputePoolsAndSpeed(peer);
+                    if (areaStatsPacket is not null)
+                        await Send(peer, areaStatsPacket.ToArray(),
+                            $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
+                    if (!Current(peer)) continue;
+                    await Send(peer, hudPacket.ToArray(),
+                        $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
+                    if (playerStatsChanged && Current(peer))
+                    {
+                        await global::Game.SendCharacterStats(peer, PlayerStatChange.Build);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
         Console.WriteLine($"[atlas] {player.Connection.Remote} <= 0x028e Eldritch Altar 0x{altar.EntityId:x} choice {req.Choice} " +
@@ -876,17 +911,33 @@ public static class EldritchAltars
         IReadOnlyDictionary<uint, int> stats, bool isBoss)
     {
         if (player.Area is null || stats.Count == 0) return;
+        using var mutation = global::Game.ProjectileMutation(player, advance: false);
+        var area = player.Area;
         var node = AtlasProgress.OfArea(player.Layout.Id);
-        foreach (var kv in player.Area.Monsters.Concat(player.Area.DormantMonsters))
+        bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
         {
-            var m = kv.Value;
             if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             bool match = isBoss
                 ? (m.Rarity == MonsterRarity.Unique && (node is null || node.Bosses.Contains(m.Variety?.Id ?? "")))
-                : EldritchInfluence.IsEldritchMonster(ctx, kv.Key, m.Variety?.Id ?? "");
-            if (match)
-                m.SetTemporaryStats("eldritch.altar", stats);
+                : EldritchInfluence.IsEldritchMonster(ctx, id, m.Variety?.Id ?? "");
+            if (!match) continue;
+            ApplyAltarCombatStats(area, id, m, stats, addsEnergyShield);
         }
+    }
+
+    static void ApplyAltarCombatStats(GameArea area, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, bool addsEnergyShield)
+    {
+        m.SetTemporaryStats("eldritch.altar", stats);
+        if (!addsEnergyShield) return;
+        m.AfterStatsRebuild((_, effects) =>
+        {
+            if (m.Dead || m.Life == 0) return;
+            long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
+            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
+            global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
+        });
     }
 
     /// <summary>Applies the current altar combat downsides to a monster the moment it is created or activated, so
@@ -909,7 +960,9 @@ public static class EldritchAltars
             else if (isMinion && ctx.ActiveMinionCombatStats.Count > 0)
                 stats = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
         }
-        if (stats is not null) monster.SetTemporaryStats("eldritch.altar", stats);
+        if (stats is null) return;
+        bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
+        ApplyAltarCombatStats(player.Area, monsterId, monster, stats, addsEnergyShield);
     }
 
     // ---- S→C 0x02c9 Ruleset 99 HUD Helper ----
@@ -1022,12 +1075,31 @@ public static class EldritchAltars
         return (int)Math.Clamp(scaled, 1, int.MaxValue);
     }
 
+
     /// <summary>Applies Player, Eldritch Minion, and Map Boss Eldritch Altar drop upsides and duplication chances.</summary>
     public static void ApplyDrops(DropRoll roll)
     {
         var ctx = EldritchInfluence.ContextOf(roll.Player);
         if (ctx is null) return;
         TryAddEldritchInfluencedItemDrop(roll, ctx);
+        if (EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId))
+        {
+            string source = ctx.Boss == PrimordialBoss.Tangle ? "EaterOfWorlds" : "SearingExarch";
+            var pool = DropsFor(roll.Player).AtlasCurrencyPool(source);
+            if (pool.Count > 0)
+            {
+                // Weights are permyriad shares of a kill. Unallocated probability drops nothing.
+                double draw = global::Game.AreaRng(roll.Player).NextDouble() * 10_000;
+                foreach (var entry in pool)
+                {
+                    if (roll.Monster.Level < entry.DropLevel) continue;
+                    draw -= entry.Weight;
+                    if (draw >= 0) continue;
+                    roll.Made.Add(ItemCatalog.Create(entry.Type) with { ItemLevel = (byte)Math.Clamp((int)roll.Monster.Level, 1, 100) });
+                    break;
+                }
+            }
+        }
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;
 
@@ -1097,12 +1169,19 @@ public static class EldritchAltars
             }
         }
 
-        // 3. Map Boss upsides: guaranteed count per Map Boss kill.
-        bool isMapBoss = bossDropStats is { Count: > 0 }
+        // Final Map Boss upsides resolve on the kill that completes the map's boss encounter.
+        bool completesBossEncounter = bossDropStats is { Count: > 0 }
             && roll.Monster.Rarity == MonsterRarity.Unique
-            && (AtlasProgress.OfArea(roll.Player.Layout.Id)?.Bosses.Contains(roll.Monster.VarietyId) ?? false);
-        if (isMapBoss)
+            && AtlasProgress.OfArea(roll.Player.Layout.Id) is { } node
+            && AtlasProgress.CompletesMap(node, roll.Monster, roll.Player.Area);
+        if (completesBossEncounter)
         {
+            // A sweep can remove every sibling before the first queued death pays out.
+            lock (ctx.Gate)
+            {
+                if (ctx.CompletingBossId.HasValue) return;
+                ctx.CompletingBossId = roll.Monster.ObjectId;
+            }
             foreach (var (statId, count) in bossDropStats!)
             {
                 if (count <= 0) continue;
@@ -1180,7 +1259,7 @@ public static class EldritchAltars
         }
     }
 
-    static List<Player> InstanceClients(Player player)
+    internal static List<Player> InstanceClients(Player player)
     {
         var peers = InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance)
             && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).ToList();

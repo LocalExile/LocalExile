@@ -5,7 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Experience and levels from kills, with the level penalty, party share and unpenalised 10% socketed gem XP carry.
+- Experience and levels from kills, with the level penalty, party share (including direct and projectile shattered
+  kills) and unpenalised 10% socketed gem XP carry.
   Docs: [15](../docs/protocol/15-progression.md) §1.
 - Passive Skill Tree: allocation, refunds, Orbs of Regret, Books of Skill, Regrets, Books of Reform (bandit respec)
   and one-off free resets (0x33 bit 0 and C→S 0x38).

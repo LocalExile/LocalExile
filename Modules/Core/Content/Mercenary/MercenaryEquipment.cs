@@ -1117,6 +1117,44 @@ public static class MercenaryEquipment
         AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
     }
 
+    internal static WeaponHand? DuelWeapon(SkillCatalog catalog, IReadOnlyList<Worn> equipment, byte level)
+    {
+        var loadout = ApplyEquipmentMods([], ToInventoryItems(equipment), Presence.None, duel: true);
+        WeaponHand? offHand = null;
+        foreach (var worn in equipment)
+            if (worn.Slot is MercenaryGear.MainHand or MercenaryGear.OffHand
+                && Program.Items.ByHash(worn.Item.TypeHash) is { } basis
+                && BuildWeaponHand(catalog, worn.Item, basis, loadout.Hands, loadout.Flags, level) is { } hand)
+            {
+                if (worn.Slot == MercenaryGear.MainHand) return hand;
+                offHand = hand;
+            }
+        return offHand;
+    }
+
+    static WeaponHand? BuildWeaponHand(SkillCatalog skillCatalog, Item item, ItemCatalog.BaseType bt,
+        ConditionalHandSlots hands, IReadOnlyDictionary<string, bool> flags, byte mercLevel)
+    {
+        if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
+        var hand = new StatConditions.Subject(Value: key => hands.Value(item, key), Flags: flags);
+        var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
+        var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
+        if (hands.Value(item, "in_off_hand") != 1)
+            local.Remove(Stat.LocalChillOnHitMsIfInOffHand);
+        int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
+            Program.Items.WeaponCritical(bt),
+            local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
+            local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+            local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0);
+        if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
+        int effRange = Math.Max(1, range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
+        bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);
+        bool isWand = string.Equals(bt.Class, "Wand", StringComparison.OrdinalIgnoreCase);
+        bool isTwoHand = TwoHandClasses.Contains(bt.Class);
+        return new WeaponHand(calc.Damage, calc.AttackMs, baseCrit, effRange, bt.Class,
+            isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand) { LocalStats = local };
+    }
+
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
@@ -1155,27 +1193,6 @@ public static class MercenaryEquipment
         int squirmingTerrorWorms = 0;
         var skillCatalog = SkillsFor(player);
 
-        WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
-        {
-            if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key), Flags: flags);
-            var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
-            var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
-            if (hands.Value(item, "in_off_hand") != 1)
-                local.Remove(Stat.LocalChillOnHitMsIfInOffHand);
-            int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
-                Program.Items.WeaponCritical(bt),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
-                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0);
-            if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
-            int effRange = Math.Max(1, range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
-            bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);
-            bool isWand = string.Equals(bt.Class, "Wand", StringComparison.OrdinalIgnoreCase);
-            bool isTwoHand = TwoHandClasses.Contains(bt.Class);
-            return new WeaponHand(calc.Damage, calc.AttackMs, baseCrit, effRange, bt.Class,
-                isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand) { LocalStats = local };
-        }
 
         foreach (var (equipRow, invItem) in equipment)
         {
@@ -1184,13 +1201,13 @@ public static class MercenaryEquipment
 
             if (equipRow == PlayerInventories.Weapon1)
             {
-                mainHand ??= BuildWeaponHand(item, bt);
+                mainHand ??= BuildWeaponHand(skillCatalog, item, bt, hands, flags, mercLevel);
             }
             else if (equipRow == PlayerInventories.Offhand1)
             {
                 if (bt.ClassRow == MercenaryTables.ShieldClassRow) hasShield = true;
                 else if (bt.ClassRow == MercenaryTables.QuiverClassRow) hasQuiver = true;
-                else offHand ??= BuildWeaponHand(item, bt);
+                else offHand ??= BuildWeaponHand(skillCatalog, item, bt, hands, flags, mercLevel);
             }
 
             if (equipRow == PlayerInventories.Boots)

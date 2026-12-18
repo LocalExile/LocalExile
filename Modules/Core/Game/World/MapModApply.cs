@@ -133,8 +133,10 @@ public static partial class Game
     /// in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
     public static void MapExperience(ExperienceGain gain)
     {
-        int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
-        if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
+        if (!MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
+        long inc = (long)(MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0)
+            + (gain.Player.Instance is { } instance ? LootStateOf(instance).AltarExperiencePct : 0);
+        if (inc == 0) return;
         double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
         if (Quantities.HasOverrides)
             scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,

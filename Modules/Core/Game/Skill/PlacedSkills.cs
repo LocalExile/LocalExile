@@ -2637,7 +2637,10 @@ public static partial class Game
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
                         ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;
-                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
+                    // PoE treats a trap activated by your Skitterbots as triggered by an enemy for its
+                    // "trap triggered by an enemy" effects (Charged Traps, trap masteries, Slavedriver's Hand,
+                    // Arcane Pyrotechnics, Vixen's Entrapment, ...). It is still not a player detonation.
+                    bool triggeredByEnemy = !placed.Mine && !chainTriggered && !expired && (nearby || skitter);
                     bool enemyForCharges = placed.Mine
                         ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
                             && player.Area.MonstersNear(releasePlaced.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
@@ -2713,7 +2716,7 @@ public static partial class Game
                     }
                     if (ownerStats is not null)
                     {
-                        if (nearby && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
+                        if (triggeredByEnemy && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
                             && ownerStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                             && ownerStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
                         {
