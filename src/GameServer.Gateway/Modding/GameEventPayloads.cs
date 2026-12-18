@@ -22,6 +22,11 @@ public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMons
 public sealed record PlayerHitAvoided(Player Player, uint AttackerId, SpawnedMonster Attacker, string How,
     GameServer.Core.World.DamagePacket Incoming, double Now);
 
+/// <summary>A player's recovery of Life, Mana or Energy Shield (<see cref="GameEvents.PlayerRecovered"/>). <paramref name="Pool"/> is
+/// "life", "mana" or "energyShield"; <paramref name="Source"/> is the <see cref="RecoverySourceScope"/> in effect ("other" when none);
+/// <paramref name="Amount"/> is what the pool gained and <paramref name="Wasted"/> the part of the attempted recovery clamped off at the maximum.</summary>
+public sealed record PlayerRecovered(Player Player, string Pool, string Source, int Amount, int Wasted, double Now);
+
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
 /// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are

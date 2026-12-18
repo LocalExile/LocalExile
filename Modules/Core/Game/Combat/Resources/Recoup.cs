@@ -120,6 +120,7 @@ public static partial class Game
 
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)
     {
+        using var recoverySource = RecoverySourceScope.Enter("recoup");
         if (!ShieldRecoup.TryGetValue(player, out var recovery)) return;
         double amount = recovery.Take(now);
         if (amount > 0 && !ShieldRecoupBlocked(get))

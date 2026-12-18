@@ -47,6 +47,7 @@ public static partial class Game
     static void RecoverOnBlockLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool attack,
         SpawnedMonster? attacker = null)
     {
+        using var recoverySource = RecoverySourceScope.Enter("onBlock");
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock) is int armourPct and > 0)
@@ -104,7 +105,11 @@ public static partial class Game
         uint shield = (uint)Math.Min(uint.MaxValue, Math.Max(0, shieldTotal));
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
         if (mana > 0 && !ManaRecoveryBlocked(player, now, stats))
-            player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
+        {
+            uint manaBefore = player.PlayerMana;
+            player.PlayerMana = RecoveryPool.Advance(manaBefore, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, manaBefore, player.PlayerMana, mana);
+        }
         if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldRecoveryCeiling(player, stats));
 
         if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } activeRules)

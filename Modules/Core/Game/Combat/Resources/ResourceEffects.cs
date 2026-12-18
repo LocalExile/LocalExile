@@ -547,7 +547,9 @@ public static partial class Game
             }
         }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
-        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
+        uint manaBeforeTick = player.PlayerMana;
+        player.PlayerMana = RecoveryPool.Advance(manaBeforeTick, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
+        RecoveryReport.Pool(player, "mana", "regen", manaBeforeTick, player.PlayerMana, earnedMana + recoup - manaSpent);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
     }

@@ -108,6 +108,8 @@ public static partial class Game
             life = VaalImmortalCallLife(player, life - removed, now);
         }
         (player.PlayerLife, player.PlayerMana) = (life, mana);
+        RecoveryReport.Pool(player, "life", "flask", lifeBefore, life, effectiveRecovery.InstantLife);
+        RecoveryReport.Pool(player, "mana", "flask", manaBefore, mana, effectiveRecovery.InstantMana);
         if (life > 0) ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, use.ManaPerUse > 0, character, 1 - toAllies);
         if (life == 0)
         {

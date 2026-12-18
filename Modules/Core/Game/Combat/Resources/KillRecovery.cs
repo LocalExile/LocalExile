@@ -172,6 +172,7 @@ public static partial class Game
 
     static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)
     {
+        using var recoverySource = RecoverySourceScope.Enter("onKill");
         var session = LeechOf(player);
         if (player.PlayerLife == 0) return null;
         double now = ProjectileWorldTime(player);
@@ -202,8 +203,11 @@ public static partial class Game
             return player.IncomingHitEpoch;
         }
         if (!ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
-            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
-                ref session.ManaInstantCarry);
+        {
+            double manaGain = Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana));
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain, ref session.ManaInstantCarry);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain);
+        }
         double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
         if (life != player.PlayerLife || mana != player.PlayerMana || shieldGain > 0 || k.EnergyShieldLossPct > 0) TrimLeechLocked(player);
@@ -274,7 +278,11 @@ public static partial class Game
                 uint mana = player.PlayerMana;
                 if (lose) player.PlayerMana = (uint)Math.Max(0, mana - Math.Min(mana, Amount(player.Pools.Mana)));
                 else if (!ManaRecoveryBlocked(player, now))
-                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Amount(player.Pools.Mana), ref session.ManaInstantCarry);
+                {
+                    double manaGain = Amount(player.Pools.Mana);
+                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain, ref session.ManaInstantCarry);
+                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain);
+                }
                 if (lose && mana != player.PlayerMana)
                 {
                     uint maximum = player.Pools.Mana;

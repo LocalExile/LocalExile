@@ -2085,6 +2085,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // The character's level and the pools that follow from it and the class (CharacterStats).
     public EnergyShield EnergyShield => energyShield ??= new()
     {
+        Owner = this,
         ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
         Changed = () => Frames.Area?.Life.ChangedEnergyShield(this, InstanceProtocol.LifeReasonCost),
         RechargeStarted = at => RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at),
