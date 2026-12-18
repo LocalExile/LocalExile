@@ -1433,6 +1433,7 @@ public static partial class Game
                 deadeyeFarShotMore = Quantities.OfDouble("deadeye_far_shot_multiplier", deadeyeFarShotMore,
                     s_deadeyeFarShotMultiplierInputs, [contact.Projectile.Distance, deadeyeFarShot]);
             double ailmentMore = chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
+                : shot.CriticalRoll?.MirageWarcryExerted == true ? 1
                 : ExertedAttackMore(shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions, shot.RallyingDamage,
                     player, ambush: shot.CriticalRoll?.AmbushExerted == true));
             if (ailmentMore != 1)
@@ -1496,7 +1497,7 @@ public static partial class Game
                         && AttackSupportOnFullLife(Player), lifetap: false);
                 if (bleedMore != 1) bleed = bleed.ScaleDamage(bleedMore);
             }
-            if (exertedAttack)
+            if (exertedAttack && shot.CriticalRoll?.MirageWarcryExerted != true)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
             bool secondForm = contact.Projectile.Form > 0;

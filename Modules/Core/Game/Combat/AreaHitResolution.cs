@@ -508,7 +508,8 @@ public static partial class Game
                     + playerStats.GetValueOrDefault(global::Stat.CriticalStrikeChancePlusPctVsBleedingEnemies),
             VsFullLifeCritIncrease = (long)state.SkillStat(global::Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct)
                 + playerStats.GetValueOrDefault(global::Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct),
-            OverexertionMore = !state.Attack ? 1 : ExertedAttackMore(skillStats, state.CryExerted == true,
+            OverexertionMore = !state.Attack || state.CriticalRoll.MirageWarcryExerted
+                ? 1 : ExertedAttackMore(skillStats, state.CryExerted == true,
                 state.OtherWarcries, state.RallyingDamage, playerStats,
                 ambush: overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted),
             ExertedCritBonus = !state.Attack ? 0 : ActorScale.Saturate(
@@ -973,7 +974,7 @@ public static partial class Game
                 if (cries > 0 || (overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted))
                     decayMore *= OverexertionDamageMore(skillStats, cries);
             }
-            if (state.Attack)
+            if (state.Attack && !state.CriticalRoll.MirageWarcryExerted)
                 rolled = WithExertedAttackDamage(rolled, skillStats, state.CryExerted == true, state.OtherWarcries, state.RallyingDamage,
                     playerStats, ambush: overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted);
 

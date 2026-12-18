@@ -990,7 +990,7 @@ public static partial class Game
                 : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries
                     ? statWarcries : w.ExertingWarcries;
             double factor = exertingWarcries <= 0 ? w.DamageFactor
-                : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
+                : w.DamageFactor * ExertedAttackMore(skillStats, true, exertingWarcries - 1, playerStats: playerStats);
             if (w.Dash is { } dash)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
