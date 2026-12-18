@@ -27,6 +27,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: Gateway.
   Docs: [03](../docs/protocol/03-area-and-world.md).
 - Player object (0x2bb) with its component blob; the character's name and class model.
+  Object base-data variables reach the client with their type: ints as type 8, floats as type 9.
   Code: `InstanceEntities.cs`.
   Docs: [04](../docs/protocol/04-player-entity.md).
 - Inventories and passive slots the UI needs (empty).
