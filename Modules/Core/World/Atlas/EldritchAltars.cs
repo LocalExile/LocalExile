@@ -754,6 +754,8 @@ public static class EldritchAltars
         {
             if (!ctx.Altars.TryGetValue(req.AltarEntityId, out altar!) || altar.Activated)
                 return true;
+            if (global::Game.Dist(player.Walk.Position(global::Game.AreaTime(player)), (altar.X, altar.Y))
+                > global::Game.InteractionCloseRange(0)) return true;
             altar.Activated = true;
             ctx.AltarsActivated++;
             chosen = req.Choice == 1 ? altar.Choice1 : altar.Choice2;
