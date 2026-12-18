@@ -24,6 +24,8 @@ public static class MapStatMonsters
     static IReadOnlyList<Additional> additional = [];
     static IReadOnlyList<Inhabitants> extraPacks = [];
     static IReadOnlyList<PackCatalog.Pack> t17Packs = [];
+    static HashSet<int> revivingPackVarieties = [];
+    internal static bool IsRevivingPackVariety(int row) => revivingPackVarieties.Contains(row);
     static IReadOnlyList<int> atlasBosses = [];
     internal const string TricksterSource = "MapStatMonster/Trickster";
     internal const string TricksterMod = "MonsterModFleeing";
@@ -71,6 +73,8 @@ public static class MapStatMonsters
                 .Where(k => k >= 0 && k < packs.Length).Select(k => Game.Packs.Find(packs[k].Text("Id") ?? ""))
                 .OfType<PackCatalog.Pack>().Where(p => p.Entries.Count > 0).ToArray()))
             .Where(e => e.Packs.Count > 0)];
+        revivingPackVarieties = extraPacks.Where(p => p.Stat == Stat.MapContainsAdditionalRevivingPacks)
+            .SelectMany(p => p.Packs).SelectMany(p => p.Entries).Select(e => e.Variety).ToHashSet();
         t17Packs = [.. ClientTables.TableOrEmpty("AdditionalMonsterPacksFromStats")
             .Where(r => r.IntOrNull("StatsKey") is int s && (uint)s + 1 == Stat.MapTrePctWithT17Packs)
             .SelectMany(r => r.Ints("MonsterPacksKeys")).Distinct()

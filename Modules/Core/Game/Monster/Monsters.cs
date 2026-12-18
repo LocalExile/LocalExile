@@ -806,11 +806,18 @@ public static partial class Game
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
-        Action<uint, SpawnedMonster>? onRevived = null)
+        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original, onAdmission: onRevived);
+            mods: affixes, extraMods: extraMods, revivedFrom: original,
+            ownedAdmission: () => corpse is null || corpse is { Dead: true, CorpseConsumed: false }
+                && !corpse.Ailments.Shattered && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse),
+            owned: (_, monster) =>
+            {
+                MonsterBrains.SetAggro(monster, true);
+                if (corpse is not null) monster.NoRewards = monster.ExcludedFromRemaining = true;
+            }, onAdmission: onRevived);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
