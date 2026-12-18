@@ -33,16 +33,17 @@ static class HeistEnchantments
     static bool Takes(ItemCatalog.BaseType type, bool weapon) =>
         weapon ? type.Components.Contains("Weapon") && type.Class != "FishingRod" : type.Class == "Body Armour";
 
-    static readonly ConditionalWeakTable<ModCatalog, (IReadOnlyList<ModCatalog.Mod> Weapon, IReadOnlyList<ModCatalog.Mod> Armour)> Pools = new();
+    sealed record EnchantPools(IReadOnlyList<ModCatalog.Mod> Weapon, IReadOnlyList<ModCatalog.Mod> Armour);
+    static readonly ConditionalWeakTable<ModCatalog, EnchantPools> Pools = new();
 
     static IReadOnlyList<ModCatalog.Mod> Pool(ModCatalog mods, bool weapon)
     {
-        var (weapons, armours) = Pools.GetValue(mods, static m => (
+        var pools = Pools.GetValue(mods, static m => new EnchantPools(
             [.. m.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
                 && mod.Id.StartsWith("WeaponEnchantmentHeist", StringComparison.Ordinal) && !IsExcluded(mod))],
             [.. m.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
                 && mod.Id.StartsWith("ArmourEnchantmentHeist", StringComparison.Ordinal) && !IsExcluded(mod))]));
-        return weapon ? weapons : armours;
+        return weapon ? pools.Weapon : pools.Armour;
     }
 
     /// <summary>What the orb for this item can give, for the item crafter's catalog.</summary>

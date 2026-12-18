@@ -610,6 +610,7 @@ public static class ItemCrafter
         List<ItemMod> mods;
         if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
+            if (spec.Gem is not null) { error = "gem only applies to a gem base"; return null; }
             if (spec.Rarity is { } uniqueRarityText)
             {
                 if (!Enum.TryParse(uniqueRarityText, true, out ItemRarity requestedRarity) || !Enum.IsDefined(requestedRarity))
@@ -651,6 +652,7 @@ public static class ItemCrafter
             if (items.Find(spec.Base!) is not { } baseType) { error = $"No item type \"{spec.Base}\""; return null; }
             if (items.Gem(baseType) is { } gem)
                 return GemCrafting.Build(items, baseType, gem, spec, out error) is { } made ? WithStates(made, spec.States, out error) : null;
+            if (spec.Gem is not null) { error = "gem only applies to a gem base"; return null; }
             if (!Craftable(items, baseType)) { error = $"{baseType.Name} is not a craftable item"; return null; }
             type = baseType;
             var rarity = ItemRarity.Normal;
