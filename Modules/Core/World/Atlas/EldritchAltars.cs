@@ -606,15 +606,13 @@ public static class EldritchAltars
 
         // Decrement remaining count in this monster's Eldritch pack and roll Altar spawn on pack completion
         // (or periodic kill threshold if monster was not tracked by pack index).
-        bool rollAltar = false;
+        int kills = Interlocked.Increment(ref ctx.EldritchKills);
         if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
         {
             int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
-            if (left == 0) rollAltar = true;
+            if (left != 0) return;
         }
-        int kills = Interlocked.Increment(ref ctx.EldritchKills);
-        if (!rollAltar && kills % 12 == 0) rollAltar = true;
-        if (!rollAltar) return;
+        else if (kills % 12 != 0) return;
 
         await TrySpawnAltarAt(player, ctx, (monster.X, monster.Y), peers);
     }
