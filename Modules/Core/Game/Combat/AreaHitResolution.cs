@@ -693,7 +693,7 @@ public static partial class Game
                 ? ImmolateAddedFire(player, snap.SweepSpider.Stats, m, hitAt) : default;
             var flame = !state.Spell && !coldSplash && m.HallowingFlameUntil > hitAt && snap.SweepSpider is { Secondary: false } sourceAttack
                 && (sourceAttack.Raw[DamageType.Physical].Max > 0 || snap.SweepOffSpider?.Raw[DamageType.Physical].Max > 0 || addedPhysical.Max > 0)
-                ? SelectHallowingFlameLocked(m, player, false, hitAt) : null;
+                ? SelectHallowingFlameLocked(m, player, false, hitAt, state.MirageProxy ? state.ProxyActor?.Id : null) : null;
             int flameGain = (int)Math.Round((double)(flame?.Pct ?? 0));
             if (snap.SweepSpider is { } spider && (splitDualStrike || flameGain > 0 || spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))
             {
@@ -965,7 +965,7 @@ public static partial class Game
             if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
             // Add an eligible Hallowing Flame's damage now, and remove that stack only on an accepted hit.
             double fireBeforeHallow = profile.HandHits is null ? 0 : rolled[DamageType.Fire].Min;
-            var hallowingFlame = state.Spell || coldSplash ? null : flameGain > 0 ? flame : AddHallowingFlameDamageLocked(player, m, ref rolled, at);
+            var hallowingFlame = state.Spell || coldSplash ? null : flameGain > 0 ? flame : AddHallowingFlameDamageLocked(player, m, ref rolled, at, actor: state.MirageProxy ? state.ProxyActor?.Id : null);
             double hallowFire = hallowingFlame is null ? 0 : rolled[DamageType.Fire].Min - fireBeforeHallow;
             double decayMore = overlay.DecayMore;
             if (state.Attack && (long)skillStats.GetValueOrDefault(DecayOnHit) + playerStats.GetValueOrDefault(DecayOnHit) > 0)
@@ -1385,7 +1385,7 @@ public static partial class Game
             {
                 ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
                 if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
-                    HallowOnMeleeHit(player, m, skillStats, at, playerStats);
+                    HallowOnMeleeHit(player, m, skillStats, at, playerStats, actor: state.ProxyActor?.Id);
             }
             if (state.OwnerContact && applied is not null)
             {

@@ -1330,6 +1330,7 @@ public static partial class Game
                     if (holyPath is not null)
                         contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(Dist(warriorPos, targetAt), radius,
                             SkillStat(Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
+                    HallowingFlameEntry? flame = null;
                     var targetRoll = damageRoll.Against(m, now);
                     bool critical;
                     bool mainCritical = false, offHandCritical = false;
@@ -1415,6 +1416,8 @@ public static partial class Game
                             mainCritical, offHandCritical, criticalDoubleDamage);
                         mainRolled = HitRollModifiers.ApplyStrikeDamage(mainRolled, mainCritical, playerStats);
                         offRolled = HitRollModifiers.ApplyStrikeDamage(offRolled, offHandCritical, playerStats);
+                        flame = AddHallowingFlameDamageLocked(player, m, ref mainRolled, now, actor: w.Id);
+                        flame = AddHallowingFlameDamageLocked(player, m, ref offRolled, now, actor: w.Id) ?? flame;
                         beforeCritical = mainRolled.Add(offRolled);
                     }
                     else
@@ -1422,6 +1425,7 @@ public static partial class Game
                         beforeCritical = targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
                         beforeCritical = targetRoll.CompleteCriticalMultiplier(beforeCritical, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                     }
+                    if (!splitDualStrike) flame = AddHallowingFlameDamageLocked(player, m, ref beforeCritical, now, actor: w.Id);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m, beforeCritical), now,
                         immolateResolved: false, controlledBlaze: hitIgniteSettings.ControlledBlaze);
@@ -1457,7 +1461,8 @@ public static partial class Game
                         cull = cull with { ShatterFrozen = true };
                     if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
-                        critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
+                        critical: critical, onAccepted: flame is null ? null : () => ConsumeHallowingFlameLocked(player, m, flame, now),
+                        breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
                     if (applied.StageStarts)
                     {
                         CommitBossStage(player, id, m, now);
@@ -1469,7 +1474,7 @@ public static partial class Game
                     if (!m.Invulnerable)
                     {
                         if (meleeStrike && !splashMore.ContainsKey(id))
-                            HallowOnMeleeHit(player, m, skillStats, now, playerStats);
+                            HallowOnMeleeHit(player, m, skillStats, now, playerStats, actor: w.Id);
                         if (i == 0 && pestilentStrike)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);
                         if (i == 0 && effectId == "InfernalBlow" || immolation && !gainedImmolation && !splashMore.ContainsKey(id))
