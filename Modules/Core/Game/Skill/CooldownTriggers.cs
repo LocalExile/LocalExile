@@ -506,10 +506,14 @@ public static partial class Game
                 + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
-        ticket.CommitNativeUse(player, skillId);
+        // Lockstep rejects the extra instant action for these Automation skills. Their buffs already
+        // carry the effect, so publish cooldown progress directly instead of relying on a client use.
+        bool buffOnly = player.Connection.LockstepClient
+            && (bladefall || effect is "PhaseRun" or "PhaseRunRoyale" or "BloodRage");
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: buffOnly);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release?.Invoke();
-        if (!guard)
+        if (!guard && !buffOnly)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,
