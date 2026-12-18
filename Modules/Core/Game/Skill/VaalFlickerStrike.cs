@@ -6,16 +6,28 @@ public static partial class Game
     const string VaalFlickerStrikeEffect = "VaalFlickerStrike";
     const ushort VaalFlickerCutBuff = 2140;
 
-    sealed record VaalFlickerRun(int Action, int Epoch, int Interruption, double End);
+    sealed class VaalFlickerRun(int action, int epoch, int interruption, double end)
+    {
+        public readonly int Action = action;
+        public readonly int Epoch = epoch;
+        public readonly int Interruption = interruption;
+        public double End = end;
+    }
     static readonly RuleTable<Player, VaalFlickerRun> VaalFlickerRuns = new();
 
     // 3.29 FlickerStrike::CanCancel (0x141a605f0) refuses Move cancellation for the whole multi-strike sequence
     // (*(action+0x128) == 0). LockstepPlayerFree and LockstepActionHold hold the action for its full duration.
     static bool VaalFlickerHolds(Player player, double at) =>
         VaalFlickerRuns.TryGetValue(player, out var run)
-        && at < run.End && run.Epoch == player.ProjectileEpoch && player.PlayerLife > 0
+        && at < Volatile.Read(ref run.End) && run.Epoch == player.ProjectileEpoch && player.PlayerLife > 0
         && run.Action == player.ActionCount && run.Interruption == player.ActionInterruptionGeneration
         && !player.Closed && !player.LeavingArea;
+
+    static void ReleaseVaalFlickerRun(Player player, VaalFlickerRun run)
+    {
+        if (VaalFlickerRuns.TryGetValue(player, out var current) && ReferenceEquals(current, run))
+            VaalFlickerRuns.Remove(player);
+    }
 
     internal static double VaalFlickerDuration(Player player, ushort skill, ushort sequence)
     {
@@ -72,15 +84,17 @@ public static partial class Game
         int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
         if (!current() || repeats <= 0) return false;
         double hold = VaalFlickerDuration(player, gem.Id, sequence);
-        VaalFlickerRuns.AddOrUpdate(player, new VaalFlickerRun(paid.Action, player.ProjectileEpoch,
-            player.ActionInterruptionGeneration, firstAt + hold));
-        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats);
+        var run = new VaalFlickerRun(paid.Action, player.ProjectileEpoch,
+            player.ActionInterruptionGeneration, firstAt + hold);
+        VaalFlickerRuns.AddOrUpdate(player, run);
+        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, run);
         return true;
     }
 
     static async Task RunVaalFlickerStrike(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats)
+        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted,
+        int repeats, VaalFlickerRun run)
     {
         var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
         var world = ProjectilesFor(player);
@@ -125,7 +139,9 @@ public static partial class Game
                     seconds = SupportedAttackSeconds(player, gem.Id, sequence);
                     contact = GemAttackContactDelay(player, gem.Effect, seconds, out _, out _);
                     if (seconds <= 0) break;
-                    player.NextAttackAt = Math.Max(player.NextAttackAt, start + seconds);
+                    double swingEnd = start + seconds;
+                    player.NextAttackAt = Math.Max(player.NextAttackAt, swingEnd);
+                    Volatile.Write(ref run.End, Math.Max(Volatile.Read(ref run.End), swingEnd));
                 }
 
                 double windup = start + contact - AreaTime(player);
@@ -145,6 +161,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
+            ReleaseVaalFlickerRun(player, run);
             cuts.Clear();
         }
     }

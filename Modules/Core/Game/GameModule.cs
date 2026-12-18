@@ -82,6 +82,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
+        global::Game.ClearAllLockstepPreFramesOnUnload();
         RuleTables.Empty();
     }
 

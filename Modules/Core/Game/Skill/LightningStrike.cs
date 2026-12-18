@@ -284,14 +284,6 @@ static partial class Game
         CommitScheduledMeleeHit(session, id, monster, hit, damage, critical, stun, sequence, label, settleKill, hitCode,
             knockback, actionHit, proxyActor, playerKill: proxyActor is null, meleeKill: true, skillStats: null);
 
-    internal static void CommitScheduledMeleeHit(ProjectileSession session, uint id, SpawnedMonster monster,
-        MonsterHit hit, int damage, bool critical, StunHit stun, ushort sequence, string label, bool settleKill,
-        byte hitCode, SpawnedMonster.NativeKnockback? knockback, bool actionHit,
-        (uint Id, (int X, int Y) At)? proxyActor, byte actionByte, byte skillIndex) =>
-        CommitScheduledMeleeHit(session, id, monster, hit, damage, critical, stun, sequence, label, settleKill, hitCode,
-            knockback, actionHit, proxyActor, playerKill: proxyActor is null, meleeKill: true, skillStats: null,
-            actionByte: actionByte, skillIndex: skillIndex);
-
     static void CommitScheduledMeleeHit(ProjectileSession session, uint id, SpawnedMonster monster,
         MonsterHit hit, int damage, bool critical, StunHit stun, ushort sequence, string label, bool settleKill,
         byte hitCode, SpawnedMonster.NativeKnockback? knockback, bool actionHit,

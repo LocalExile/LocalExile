@@ -62,6 +62,12 @@ public static partial class Game
             foreach (var cancel in cancels) cancel();
     }
 
+    internal static void ClearAllLockstepPreFramesOnUnload()
+    {
+        foreach (var (player, _) in LockstepPreFrames.ToArray())
+            ClearLockstepPreFrames(player);
+    }
+
     internal static double LockstepFrameStartOr(Player player, double fallback) =>
         player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : fallback;
 
@@ -451,32 +457,27 @@ public static partial class Game
                 && !PlayerActionBlocked(player, at, at))
             {
                 var aim = player.LockstepSkill.Aim;
-                if (player.LastLockstepChannelAim is { } last && aim == last.Aim)
+                bool movingWalk = player.ChannelMovement.Skill != 0
+                    && player.ChannelMovement.Skill == player.ChannelSkill;
+                double interval = movingWalk ? CycloneRepathInterval : MovingChannelAimInterval;
+                bool sameRepathAim = player.LastLockstepChannelAim is { } last && aim == last.Aim;
+                bool due = !sameRepathAim && (player.LastLockstepChannelAim is not { } previous
+                    || at - previous.At >= interval - 1e-9);
+                if (due)
+                {
+                    ChannelAimedAt(player, aim.X, aim.Y, at);
+                    player.LastLockstepChannelAim = (aim, at);
+                    player.LockstepChannelAimPending = false;
+                }
+                else if (sameRepathAim)
                 {
                     player.LockstepChannelAimPending = false;
-                    player.LastLockstepChannelSentAim = aim;
                 }
-                else
+                if (player.LastLockstepChannelSentAim != aim)
                 {
-                    bool movingWalk = player.ChannelMovement.Skill != 0
-                        && player.ChannelMovement.Skill == player.ChannelSkill;
-                    double interval = movingWalk ? CycloneRepathInterval : MovingChannelAimInterval;
-                    bool due = player.LastLockstepChannelAim is not { } previous
-                        || at - previous.At >= interval - 1e-9;
-                    if (due)
-                    {
-                        ChannelAimedAt(player, aim.X, aim.Y, at);
-                        player.LastLockstepChannelAim = (aim, at);
-                        player.LockstepChannelAimPending = false;
-                        channelAim = (player.ChannelSkillSequence, aim);
-                        player.LastLockstepChannelSentAim = aim;
-                    }
-                    else if (player.LastLockstepChannelSentAim != aim)
-                    {
-                        // 0x01ad target updates stay responsive; the server's walk repath waits for the 100 ms cadence.
-                        channelAim = (player.ChannelSkillSequence, aim);
-                        player.LastLockstepChannelSentAim = aim;
-                    }
+                    // 0x01ad target updates stay responsive; the server's walk repath waits for the 100 ms cadence.
+                    channelAim = (player.ChannelSkillSequence, aim);
+                    player.LastLockstepChannelSentAim = aim;
                 }
             }
             // Readiness belongs to the client's frame. Projectile time may already be ahead of it; using that
@@ -533,8 +534,9 @@ public static partial class Game
                 bool canStartSkill = player.LockstepSkill.Active && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
                 // Due consumes a released tap. Leave it queued until the frame containing the next leap.
                 double leapRepeatAt = LockstepLeapRepeatAt(player, effect, frameStart);
-                bool attackReadyForSkill = leapRepeatAt <= queueHorizon && (earlySkillCancel
-                    || player.NextAttackAt <= queueHorizon && player.LockstepActionBackswingUntil <= queueHorizon);
+                double skillCutoff = cannotPreQueue ? frameStart + 1e-9 : queueHorizon;
+                bool attackReadyForSkill = leapRepeatAt <= skillCutoff && (earlySkillCancel
+                    || player.NextAttackAt <= skillCutoff && player.LockstepActionBackswingUntil <= skillCutoff);
                 if (skillFree && !canStartSkill && player.LockstepSkill.Pending) player.LockstepSkill.ClearPending();
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
                 bool pinned = Pinned(player, at);
@@ -1221,9 +1223,11 @@ public static partial class Game
         bool earlyCancel = player.LockstepCastWindow is { } cw && frameStart < cw.Start + cw.Duration
             && LockstepPlayerFree(player, frameStart);
         player.LockstepCastWindow = null;
-        double prevEnd = earlyCancel ? frameStart
+        bool cannotPreQueue = LockstepSkillCannotPreQueue(player, requested);
+        double prevEnd = earlyCancel || cannotPreQueue ? frameStart
             : Math.Max(player.LockstepActionBackswingUntil, Math.Max(player.NextAttackAt, player.LockstepBusyUntil));
-        prevEnd = Math.Max(prevEnd, LockstepLeapRepeatAt(player, gem.Name is null ? null : gem.Effect, frameStart));
+        if (!cannotPreQueue)
+            prevEnd = Math.Max(prevEnd, LockstepLeapRepeatAt(player, gem.Name is null ? null : gem.Effect, frameStart));
         double actualStart = prevEnd > frameStart && prevEnd <= frameEnd ? prevEnd : frameStart;
         player.LockstepActionStartedAt = actualStart;
         player.LockstepActionScheduledAt = actualStart;
@@ -1255,8 +1259,13 @@ public static partial class Game
             // hold directly to it (clamped to duration) without an extra +frameLen frame that makes Move-cancels sluggish.
             player.LockstepTotemHoldUntil = 0;
             string? effectId = gem.Name is null ? null : SkillsFor(player).EffectId(gem.Effect);
-            if (effectId is VaalCycloneEffect or VaalFlickerStrikeEffect)
+            if (effectId is VaalCycloneEffect)
                 player.LockstepBusyUntil = actualStart + hold;
+            else if (effectId is VaalFlickerStrikeEffect)
+            {
+                double duration = LockstepAttackSeconds(player, requested, sequence);
+                player.LockstepBusyUntil = actualStart + duration;
+            }
             else
             {
                 double duration = LockstepAttackSeconds(player, requested, sequence);

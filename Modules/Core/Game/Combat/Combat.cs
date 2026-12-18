@@ -4067,15 +4067,17 @@ public static partial class Game
                     player.LockstepSkill.Retarget(isMonster || animated is not null && keepTarget ? targetId : null, aim, keepTarget);
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
-                        ChannelAimedAt(player, aim.X, aim.Y, at);
                         player.LastChannelUpdateAt = now;
                         if (HeldLockstepAimedChannel(player))
+                            player.LockstepChannelAimPending = true;
+                        else
                         {
-                            player.LastLockstepChannelAim = (aim, at);
-                            player.LockstepChannelAimPending = false;
+                            ChannelAimedAt(player, aim.X, aim.Y, at);
+                            aimLockstepChannel = true;
                         }
                     }
-                    aimLockstepChannel = player.LockstepSkill.Channel is not null;
+                    else
+                        aimLockstepChannel = player.LockstepSkill.Channel is not null && !HeldLockstepAimedChannel(player);
                 }
             }
             else if (player.ChannelSkill != 0)

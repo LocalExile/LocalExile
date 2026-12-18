@@ -101,10 +101,6 @@ public sealed class PlayerWalk
 
     public double Speed => _speed;
 
-    /// <summary>The speed multiplier of the current order (1 for an ordinary order). Segment step times use
-    /// <see cref="Speed"/> times this scale without changing <see cref="Speed"/>.</summary>
-    public double OrderSpeedScale => _orderSpeedScale;
-
     /// <summary>Refuses new walk orders until the given simulation time: an order leaves the walker where it stands. The
     /// walk under way goes on until the caller stops it (with an order). Teleports remain possible.</summary>
     public void BlockMovementUntil(double until, double now)
@@ -535,8 +531,12 @@ public sealed class PlayerWalk
 
     /// <summary>A walk order whose segments advance at <paramref name="speedScale"/> times the walker's speed. An
     /// ordinary <see cref="Order(int,int,double)"/> or <see cref="Cancel"/> resets the scale to 1.</summary>
-    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale) =>
-        Walk((targetX, targetY), 0, -1, now, speedScale: speedScale);
+    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale)
+    {
+        if (!double.IsFinite(speedScale) || speedScale <= 0)
+            throw new ArgumentOutOfRangeException(nameof(speedScale), speedScale, "Speed scale must be finite and positive.");
+        return Walk((targetX, targetY), 0, -1, now, speedScale: speedScale);
+    }
 
     public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
         Walk((targetX, targetY), 0, -1, now, snapshot: bodies);

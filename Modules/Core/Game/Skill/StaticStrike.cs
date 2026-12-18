@@ -283,6 +283,9 @@ static partial class Game
             else
                 targets = StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
         }
+        var ruthless = state?.Ruthless ?? RuthlessUse.None;
+        bool cryExerted = state?.CryExerted ?? false;
+        int? rallyingDamage = state?.RallyingDamage;
         void Fire(StaticStrikeBeamTarget target)
         {
             if (!Live() || target.Id == sphereId) return;
@@ -290,11 +293,11 @@ static partial class Game
             byte stage = (byte)Math.Clamp(target.ChainIndex, 0, 255);
             byte derived = (byte)(AdvanceStaticStrikeBeamCounter(player) & 0xff);
             if (derived == 0) derived = 1;
-            var task = AreaSkillHitForUse(state?.Ruthless ?? RuthlessUse.None, player, gem.Id, gem,
+            var task = AreaSkillHitForUse(ruthless, player, gem.Id, gem,
                 from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
                 damageMore: more, radiusOverride: reach, targetId: target.Id, singleStrikeTarget: target.Id,
-                scheduledSession: session, cryExerted: state?.CryExerted ?? false,
-                rallyingDamage: state?.RallyingDamage, allowMeleeSplash: false, retainedAttack: attack,
+                scheduledSession: session, cryExerted: cryExerted,
+                rallyingDamage: rallyingDamage, allowMeleeSplash: false, retainedAttack: attack,
                 channelActionByte: stage, feedbackDerived: derived);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
