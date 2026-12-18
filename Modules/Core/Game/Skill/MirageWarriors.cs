@@ -524,7 +524,14 @@ public static partial class Game
                     var here = w.Monster.Walk.Position(now);
                     if (w.Phase == MirageWarriorPhase.Seeking)
                     {
-                        var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now, MeleeAttack(player, w.LinkedEffect.Effect));
+                        bool melee = MeleeAttack(player, w.LinkedEffect.Effect);
+                bool rangedChannelStart = w.Channelled
+                    && (IsBladeFlurry(player, w.LinkedGem.Effect) || IsChargedDash(player, w.LinkedGem.Effect));
+                var target = rangedChannelStart
+                    ? PickMirageWarriorTargetLocked(player, here, w.TargetId, now, melee, requireSight: true)
+                    : null;
+                bool visibleChannelTarget = target is not null;
+                target ??= PickMirageWarriorTargetLocked(player, here, w.TargetId, now, melee);
                         if (target is not { } picked)
                         {
                             if (w.WarcryAim is { } destination && here != destination && now - w.MoveOrderAt >= 0.25)
@@ -561,7 +568,7 @@ public static partial class Game
                         double dist = Dist(here, picked.At);
                         bool canWarp = dist > reach && SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ConsecratedPath"
                             && MirageConsecratedPath(player, w, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
-                        if (dist <= reach || canWarp)
+                        if (rangedChannelStart ? visibleChannelTarget : dist <= reach || canWarp)
                         {
                             w.Phase = MirageWarriorPhase.Attacking;
                             w.Monster.Walk.Cancel(now);
@@ -684,7 +691,7 @@ public static partial class Game
         m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false } && MonsterFlight.IsMeleeReachable(m);
 
     static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? PickMirageWarriorTargetLocked(
-        Player player, (int X, int Y) from, uint currentTarget, double now, bool melee)
+        Player player, (int X, int Y) from, uint currentTarget, double now, bool melee, bool requireSight = false)
     {
         bool Eligible(SpawnedMonster m) => MinionMayTarget(m) && m.OwnerId is null && !m.WorldHidden
             && (!melee || MonsterFlight.IsMeleeReachable(m));
@@ -694,7 +701,7 @@ public static partial class Game
             && Eligible(kept))
         {
             var keptAt = kept.Walk.Position(now);
-            if (Dist(from, keptAt) <= MirageWarriorAggroRange)
+            if (Dist(from, keptAt) <= MirageWarriorAggroRange && (!requireSight || MeleeArcSight(player, from, keptAt)))
                 return (currentTarget, kept, keptAt);
         }
 
@@ -705,7 +712,7 @@ public static partial class Game
             if (!Eligible(m)) continue;
             var at = m.Walk.Position(now);
             double d = Dist(from, at);
-            if (d > MirageWarriorAggroRange) continue;
+            if (d > MirageWarriorAggroRange || requireSight && !MeleeArcSight(player, from, at)) continue;
             if (best is { } found && (m.Rarity < found.Monster.Rarity
                 || m.Rarity == found.Monster.Rarity && d >= bestDistance)) continue;
             bestDistance = d;
