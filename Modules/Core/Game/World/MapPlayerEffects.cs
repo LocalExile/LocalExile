@@ -24,6 +24,46 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
+    const ushort GlitteringBuffRow = 2450;
+    const int MaxGlitteringRarity = 400;
+    const int GlitteringRarityPerSecond = 20;
+    const int GlitteringRarityPerKill = 4;
+    sealed record GlitteringBuff(InstanceState Instance, double Expires);
+    static readonly RuleTable<Player, GlitteringBuff> GlitteringBuffs = new();
+
+    static int GlitteringRarity(Player player, double now, out double nextChange)
+    {
+        nextChange = double.PositiveInfinity;
+        if (!GlitteringBuffs.TryGetValue(player, out var buff)
+            || !ReferenceEquals(buff.Instance, player.Instance) || buff.Expires <= now) return 0;
+        int rarity = Math.Clamp((int)Math.Ceiling((buff.Expires - now) * GlitteringRarityPerSecond),
+            0, MaxGlitteringRarity);
+        nextChange = buff.Expires - (rarity - 1d) / GlitteringRarityPerSecond;
+        return rarity;
+    }
+
+    static void GrantGlitteringKill(Player player)
+    {
+        if (player.PlayerLife == 0) return;
+        double now = AreaTime(player);
+        int rarity = Math.Min(MaxGlitteringRarity, GlitteringRarity(player, now, out _) + GlitteringRarityPerKill);
+        GlitteringBuffs.AddOrUpdate(player, new(player.Instance, now + rarity / (double)GlitteringRarityPerSecond));
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    internal static Func<Player, double, Task>? MapGlitteringTick(Player player) =>
+        MapModsOf(player)?.Get(Stat.MapPlayersHaveDecayQuantRarityBuff) > 0 ? ShowMapGlittering : null;
+
+    static Task ShowMapGlittering(Player player, double tickTime)
+    {
+        int rarity = player.PlayerLife > 0 ? GlitteringRarity(player, AreaTime(player), out _) : 0;
+        if (rarity > 0)
+            player.Area.Buffs.Keep(player.Id, new(GlitteringBuffRow, player.Id, Values: [(uint)(rarity / 8), (uint)rarity]));
+        else if (player.Area.Buffs.Has(player.Id, GlitteringBuffRow, player.Id))
+            player.Area.Buffs.Clear(player.Id, GlitteringBuffRow, player.Id);
+        return Task.CompletedTask;
+    }
+
     public static Dictionary<uint, int> MapPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
         if (MapModsOf(player) is not { } map) return sources;
@@ -35,6 +75,13 @@ public static partial class Game
             stats[playerStat] = ActorScale.Saturate((long)stats.GetValueOrDefault(playerStat) + value);
         }
         Add(Stat.BaseMovementVelocityPlusPct, map.Get(Stat.MapPlayerMovementVelocityPlusPct));
+        if (map.Get(Stat.MapPlayersHaveDecayQuantRarityBuff) > 0 && player.PlayerLife > 0
+            && GlitteringRarity(player, AreaTime(player), out double glitteringChange) is > 0 and var rarity)
+        {
+            Add(Stat.BaseItemFoundQuantityPlusPct, rarity / 8);
+            Add(Stat.BaseItemFoundRarityPlusPct, rarity);
+            StatsChangeAt(glitteringChange, () => AreaTime(player));
+        }
         Add(Stat.BaseMovementVelocityPlusPct, map.Get(Stat.MapPlayersMovementSpeedPlusPct));
         Add(Stat.ActionSpeedPlusPctWhileChilled, map.Get(Stat.MapPlayersActionSpeedPlusPctWhileChilled));
         Add(Stat.FlaskRecoveryIsInstant, map.Get(Stat.MapPlayerFlaskRecoveryIsInstant));

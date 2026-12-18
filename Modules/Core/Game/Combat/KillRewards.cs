@@ -534,6 +534,8 @@ public static partial class Game
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
         // Returned pilfered cards join the kill's drops before Stacked merges identical cards into stacks.
+        if (award && m.Hostile && modded is not { Cancel: true } && mapMods?.Get(Stat.MapPlayersHaveDecayQuantRarityBuff) > 0)
+            GrantGlitteringKill(player);
         if (award) MapPilfering.ReleaseOnKill(player, m, drops);
         var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
             ? EquipmentSellPriceDrops(player, drops)

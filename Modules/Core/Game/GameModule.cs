@@ -314,6 +314,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PoolSources.Add(module.Manifest.Id, PhreciaNodeStats.ManaPerDexterityUnlessMod);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Game.MapPlayerStatSources);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapLethalityTick);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapGlitteringTick);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, AtlasKeystoneMechanics.ApplyPackedWithEnergyPlayerStats);
         InstanceEvents.AreaStats.Add(module.Manifest.Id, Rules.MapAreaStats);
         InstanceEvents.AreaDisplayStats.Add(module.Manifest.Id, Rules.MapAreaDisplayStats);
