@@ -4,14 +4,20 @@ using static Game;
 static class DropBearAmbush
 {
     internal const int Effect = 3764;
-    internal static readonly IReadOnlyList<int> BearEffects = [3764, 3765, 3766];
+    static bool IsFall(int effect) => effect is Effect or 3765 or 3766;
     internal const double ClipSeconds = 1.266;
     const double ContactFraction = 633d / 1266;
 
-    internal static bool IsUrsa(MonsterCatalog.Variety? variety) =>
-        variety?.GrantedEffects is { Count: > 0 } granted && granted.Any(BearEffects.Contains);
+    internal static bool IsUrsa(MonsterCatalog.Variety? variety)
+    {
+        if (variety?.GrantedEffects is not { } granted) return false;
+        for (int i = 0; i < granted.Count; i++)
+            if (IsFall(granted[i])) return true;
+        return false;
+    }
+
     internal static bool Handles(MonsterCatalog.Variety variety, int effect) =>
-        IsUrsa(variety) && BearEffects.Contains(effect);
+        IsFall(effect) && IsUrsa(variety);
 
     internal static async Task Fall(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) from, double seconds)

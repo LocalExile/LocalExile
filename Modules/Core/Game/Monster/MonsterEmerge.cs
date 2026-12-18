@@ -41,8 +41,13 @@ public sealed class MonsterEmerge
     public MonsterEmerge(string folder = "data")
     {
         this.folder = folder;
-        _types = LoadTypes();
-        _rowKinds = LoadRowTypes();
+        foreach (var (type, row) in ObjectTypes.All())
+        {
+            var kind = KindOfRow(row);
+            if (kind == EmergeKind.None) continue;
+            _rowKinds[type] = kind;
+            if (row.Texts("basic_actions").Contains("Emerge")) _types[type] = kind;
+        }
         _clips = LoadClips();
         _action = LoadAction(folder);
     }
@@ -59,8 +64,8 @@ public sealed class MonsterEmerge
     /// <summary>The Transitionable state a monster waiting to rise is created in (untransitioned).</summary>
     public const byte UnrisenState = 1;
 
-    private readonly Dictionary<string, EmergeKind> _types;
-    private readonly Dictionary<string, EmergeKind> _rowKinds;
+    private readonly Dictionary<string, EmergeKind> _types = [];
+    private readonly Dictionary<string, EmergeKind> _rowKinds = [];
     private readonly Dictionary<string, (double Seconds, int Index)> _clips;
     private readonly ushort? _action;
 
@@ -347,39 +352,18 @@ public sealed class MonsterEmerge
         return KindOfRow(t);
     }
 
-    /// <summary>The kind of one object_types row without the Emerge basic-action gate, used by <see cref="LoadRowTypes"/>
-    /// so the falling-bear rows (no Emerge action) still get their kind.</summary>
-    public static EmergeKind KindOfRow(ClientRow t)
+    // Falling bears use their own action instead of the Emerge basic action.
+    static EmergeKind KindOfRow(ClientRow t)
     {
-        if (!ObjectTypes.Components(t).Contains("Transitionable")) return EmergeKind.None;
         if (t.IntOrNull("transitionable_num_states") > 1) return EmergeKind.None;
         string start = t.TextOrNull("client_transitionable_create_untransitioned") ?? "";
         // Only a type that waits in a paused clip rises: others (Hillock's sword stage) use the Transitionable otherwise.
         if (!start.Contains("PauseAnimation", StringComparison.Ordinal)) return EmergeKind.None;
+        if (!ObjectTypes.Components(t).Contains("Transitionable")) return EmergeKind.None;
         bool untargetable = t.BoolOrNull("client_targetable") == false
             || start.Contains("DisableTargetable", StringComparison.Ordinal)
             || start.Contains("DisableRendering", StringComparison.Ordinal);
         return untargetable ? EmergeKind.Buried : EmergeKind.Lurking;
-    }
-
-    static Dictionary<string, EmergeKind> LoadTypes()
-    {
-        var types = new Dictionary<string, EmergeKind>();
-        foreach (var (type, t) in ObjectTypes.All())
-            if (KindOf(t) is var kind and not EmergeKind.None)
-                types[type] = kind;
-        return types;
-    }
-
-    /// <summary>The kind of every object_types row, without the Emerge basic-action gate (falling bears have no Emerge
-    /// action); used for the bears.</summary>
-    static Dictionary<string, EmergeKind> LoadRowTypes()
-    {
-        var types = new Dictionary<string, EmergeKind>();
-        foreach (var (type, t) in ObjectTypes.All())
-            if (KindOfRow(t) is var kind and not EmergeKind.None)
-                types[type] = kind;
-        return types;
     }
 
     // monster_takehit: each variety's emerge clip length (ms) → seconds.
