@@ -122,15 +122,12 @@ public static partial class Game
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
             if (radius <= 0) return;
 
-            bool CloudPresent(Player p, HostileStormOrb o)
-            {
-                if (MonsterPresent(p, caster, monster)) return true;
-                if (o.DiesWithCaster) return false;
-                // A cloud without the flag outlives its caster: the only remaining reason is the caster's death.
-                if (!CurrentGameWork || p.Closed || p.LeavingArea || p.RageRetired || p.PendingTransfer is not null) return false;
-                if (monster.Binding is not { } binding || binding.Id != caster) return false;
-                return ReferenceEquals(binding.Area, p.Area);
-            }
+            // Corpse removal clears the binding. The cloud still belongs to the area where it was cast.
+            var castArea = Player.Area;
+            bool CloudPresent(Player p, HostileStormOrb o) =>
+                MonsterPresent(p, caster, monster) ||
+                (!o.DiesWithCaster && monster.Dead && ReferenceEquals(p.Area, castArea)
+                    && CurrentGameWork && !p.Closed && !p.LeavingArea && !p.RageRetired && p.PendingTransfer is null);
 
             var standing = hostileStormOrbs.Where(o => o.Caster == caster).ToArray();
             foreach (var oldest in standing.Take(Math.Max(0, standing.Length + 1 - StormOrbLimit(stats)))) Remove(oldest.Id);
