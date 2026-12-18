@@ -47,9 +47,12 @@ public static partial class Game
         ReservationContext(player, skill, null);
 
     public static (bool Life, int Efficiency) ReservationContext(Player player, ushort skill,
+        IReadOnlyDictionary<uint, int>? playerStats) =>
+        ReservationContext(player, skill, SupportedSkill(player, skill), playerStats);
+
+    internal static (bool Life, int Efficiency) ReservationContext(Player player, ushort skill, SupportedGem gem,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        var gem = SupportedSkill(player, skill);
         var skills = SkillsFor(player);
         if (skills.EffectId(gem.Effect) is ManaInfusedStaffEffect or SpellslingerEffect) return (false, 0);
         playerStats ??= StatSourceValues(player);

@@ -915,9 +915,12 @@ public static partial class Game
 
     // Generosity: the increased effect a support gives the aura it supports, and whether the aura may affect the player
     // ("Supported Auras do not affect you", aura_cannot_affect_self).
-    public static (int EffectPct, bool AffectsSelf) AuraSupport(Player player, ushort skillId)
+    public static (int EffectPct, bool AffectsSelf) AuraSupport(Player player, ushort skillId) =>
+        AuraSupport(SupportedSkill(player, skillId));
+
+    internal static (int EffectPct, bool AffectsSelf) AuraSupport(SupportedGem gem)
     {
-        var stats = SupportedSkill(player, skillId).Stats;
+        var stats = gem.Stats;
         int Stat(uint key) => stats.GetValueOrDefault(key);
         bool affectsSelf = Stat(global::Stat.AuraCannotAffectSelf) == 0 && Stat(global::Stat.HeraldNoBuffEffect) == 0;
         return (Stat(global::Stat.NonCurseAuraEffectPlusPct) + Stat(global::Stat.AuraEffectPlusPct), affectsSelf);
@@ -2500,9 +2503,12 @@ public static partial class Game
         _ => null,
     };
 
-    public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId)
+    public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId) =>
+        SupportedReservationCost(player, skillId, SupportedSkill(player, skillId), StatSourceValues(player));
+
+    internal static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId, SupportedGem gem,
+        IReadOnlyDictionary<uint, int> sources)
     {
-        var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         if (skills.EffectId(gem.Effect) is not { } effectId) return null;
         if (effectId == SpellslingerEffect) return SpellslingerReservation(player, skillId);
@@ -2522,7 +2528,6 @@ public static partial class Game
         if (gem.Stats.GetValueOrDefault(Stat.BaseSkillNoReservation) != 0
             || gem.Stats.GetValueOrDefault(Stat.AuraSkillNoReservation) != 0)
             return new(0, 0, 0, 0);
-        var sources = StatSourceValues(player);
         int Own(uint name) => GolemStat(gem.Stats, name);
         int Get(uint name) => Own(name) + (name is var key
             ? sources.GetValueOrDefault(key) : 0);
