@@ -272,7 +272,8 @@ public static partial class Game
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
                                 : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
-                        igniteLeech = IgniteOnHitLocked(this, id, monster, ignite, critical, now, playerIgnite: playerHit);
+                        igniteLeech = IgniteOnHitLocked(this, id, monster, ignite, critical, now, default,
+                            playerIgnite: playerHit, ownIgnite: true);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }
                 }
