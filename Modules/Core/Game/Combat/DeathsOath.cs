@@ -159,8 +159,9 @@ public static partial class Game
         bool lifetapActive = false)
     {
         int Own(uint key) => own.GetValueOrDefault(key);
-        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Own)) return 0;
         double Get(uint key) => (double)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
+        int Combined(uint key) => ActorScale.Saturate((long)Get(key));
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Combined)) return 0;
         double basis = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d;
         double auraEffect = stats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct)
             + stats.GetValueOrDefault(Stat.AuraEffectPlusPct)
@@ -174,13 +175,10 @@ public static partial class Game
             dps = Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
                 [basis, auraEffect, increased]);
         foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
-        dps *= DotSupportMore(key => ActorScale.Saturate((long)Get(key)), lifetap: false);
+        dps *= SupportedDotMore(DamageType.Chaos, Combined, spell: false, includeCharges: true, lifetap: false);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
             dps *= Math.Max(0, 1 + lifetap / 100d);
-        dps = dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
-        int deliriumMore = stats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
-        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats) * TricksterDamageOverTimeMore(stats)
-            * Math.Max(0, 1 + Get(Stat.OccultistChaosDamagePlusPctFinal) / 100d);
+        return dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
     }
 
     // GameEvents.MonsterKilled: the killer wearing Death's Oath takes its chaos degeneration for its duration.

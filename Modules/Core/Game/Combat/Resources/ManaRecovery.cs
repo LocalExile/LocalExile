@@ -100,7 +100,7 @@ public static class ManaRecoveryRules
             scaled = (decimal)codeMore;
         }
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
-        if (inspiration != 0)
+        if (!isLife && inspiration != 0)
         {
             decimal insp = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
             scaled = !hasOverrides ? insp : Quantities.Of("mana_cost_inspiration_scaled", insp, s_manaCostInspirationScaledInputs, [scaled, inspiration]);

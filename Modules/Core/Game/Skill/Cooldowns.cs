@@ -170,6 +170,8 @@ public static partial class Game
             scoped += Bonus(Stat.FrostWallCooldownSpeedPlusPct);
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
+        if (skills.EffectId(effect) == "TemporalRift")
+            scoped += Bonus(Stat.TemporalRiftCooldownSpeedPlusPct);
         if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
         // The map's movement-skill recovery (Pillars of Arun: "Players' Movement Skills have 200% increased Cooldown Recovery
         // Rate"); the player's own movement_skills_cooldown_speed_+% is SingleUseCooldown's.
@@ -668,11 +670,7 @@ public static partial class Game
     internal const uint RetaliationPreventCooldownStat = Stat.RetaliationSkillKeepUseRequirementAndPreventCooldownOnUseChancePct;
     internal const uint BaseCooldownRefreshChanceStat = Stat.BaseCooldownRefreshChancePct;
 
-    static int EffectiveEnduranceCharges(Player player)
-    {
-        var charges = ChargesOf(player);
-        return charges.Converted(ChargeType.Endurance) ? 0 : charges.Effective(ChargeType.Endurance);
-    }
+    static int EffectiveEnduranceCharges(Player player) => StandardChargeCount(player, ChargeType.Endurance);
 
     internal static bool CooldownResetTriggered(Player player, int effect, ushort? skillId, Random random) =>
         CooldownResetTriggered(player, effect, skillId, random, out _);

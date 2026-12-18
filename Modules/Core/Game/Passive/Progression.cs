@@ -2629,12 +2629,19 @@ public static partial class Game
         if ((heraldColdResistance != 0 || heraldColdMaximum != 0) && AffectedByHeraldOfIce(auras))
             aura = aura with { ColdResistance = aura.ColdResistance + heraldColdResistance,
                 ColdMaxResistance = aura.ColdMaxResistance + heraldColdMaximum };
-        // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances"): applies to the caster
-        // even with zero active auras, deduplicated against any Commander resistance already counted by AuraCatalog.
+        // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances") and Loyalty ("You and
+        // nearby Allies have 30% increased Attack and Cast Speed"): apply to the caster even with zero active auras,
+        // deduplicated against any value already counted by AuraCatalog.
         int ownCommanderRes = Math.Max(0, sources.GetValueOrDefault(Stat.ElementalResistancesPlusPctForYouAndAlliesAffectedByYourAuras));
         int auraCommanderRes = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
             .Select(a => a.CommanderElementalResistancePct).DefaultIfEmpty(0).Max();
         int extraCommanderRes = Math.Max(0, ownCommanderRes - auraCommanderRes);
+        int ownAllySpeed = Math.Max(0, sources.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctForYouAndAlliesAffectedByYourAuras));
+        int auraAllySpeed = ownAllySpeed > 0
+            ? auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
+                .Select(a => a.AllyAuraAttackCastSpeedPct).DefaultIfEmpty(0).Max()
+            : 0;
+        int extraAllySpeed = Math.Max(0, ownAllySpeed - auraAllySpeed);
         int sentinelChaos = 0, sentinelCritMultiplier = 0;
         foreach (var sentinel in minionAuras)
         {
@@ -2728,7 +2735,7 @@ public static partial class Game
             SpellCriticalStrikeChancePct = spellIncrease,
             CriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.CriticalStrikeMultiplier + sentinelCritMultiplier),
             SpellCriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.SpellCriticalStrikeMultiplier + sentinelCritMultiplier),
-            AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + cat.AttackSpeedPct,
+            AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + extraAllySpeed + cat.AttackSpeedPct,
             BlockChance = bonus.BlockChance + ActiveHandStat(Stat.AdditionalBlockChancePctWhenInOffHand, ActiveOffHand),
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield
                 ? auras.Where(a => a.EffectId == "TempestShield").Select(a => ScaledTempestShieldSpellBlockPct(player, a, sources)).DefaultIfEmpty(0).Max() : 0),

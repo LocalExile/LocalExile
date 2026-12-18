@@ -108,7 +108,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   variants; equipment Focus affixes apply conditional stats and instant on-focus triggers; Volatile Dead and Stormbind
   support Spell Totem proxies.
 - Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
-  crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
+  crafted Brine King, Lunaris (hits and DoTs), Solaris, and Arakaali Aspects share 1-Aspect exclusivity and mana
+  reservation checks with Beast Aspects; legacy glove enchants
   and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
   Ignition Blast, Bone Nova, Icicle Burst, Lightning Bolt, Shocked Ground, Feast of Flesh, Violent Pace, Death Walk,
   Arcane Wake, Unseen Strike, Shield Shatter, Starfall, Cinders, Tears of Rot, Blazing Glare, Caustic Retribution,
@@ -222,7 +223,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Own-aura restriction (#304). Docs: [11](../docs/protocol/11-skills.md) Â§10c.
 - Spell skills deal no damage (#293). Docs: [20](../docs/protocol/20-damage.md) Â§2g.
 - Spells are released at the cast animation's contact keyframe. Docs: [11](../docs/protocol/11-skills.md) Â§9.
-- Pride and Flesh and Stone track enemy effects from each player independently in shared areas.
+- Pride and Flesh and Stone track enemy effects per player; Sand Stance scales with self buff effect (not aura effect).
   Docs: [11](../docs/protocol/11-skills.md) §12.
 
 - Bladestorm swings around the player and creates timed Blood or Sand storms with their respective buffs.
@@ -718,7 +719,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Watcher's Eye modifiers for Pride combat, elemental and critical penetration, Grace blind, Haste debuff expiry,
   and Clarity mana recovery apply while the matching aura is active. The legacy Zealotry modifiers apply to
   owned Consecrated Ground and grant Arcane Surge when creating it.
-- Flesh and Stone and Blood and Sand.
+- Flesh and Stone (Sand Stance scaled by self buff effect, excluding generic aura effect) and Blood and Sand.
   Royale Precision, Vitality, Clarity and Blood and Sand use their own gem values.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Passive-granted skills and Summon Elemental Relic.
@@ -777,9 +778,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spells disabled (Devout of Gruthkul). Docs: [11](../docs/protocol/11-skills.md) Â§10j.
 - Passive blind aura. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Passive-granted footstep skill (Abberath's Fury). Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- Charge gains on stun, skill use and target state, supports' own chances, "lose all" and "on reaching maximum"
-  uniques, loss triggers, cannot-gain and maximum-replacing mods (not checked live).
-  Docs: [11](../docs/protocol/11-skills.md) Â§15.
+- Charge gains on stun, skill use and target state, supports' own chances, Ralakesh's Impatience counts-as-max
+  Current*Charges/Elusive, Malachai's Loop max-Power self-shock, loss triggers, cannot-gain and maximum-replacing
+  mods (not checked live). Docs: [11](../docs/protocol/11-skills.md) §15.
 - Frost Blades of Katabasis checks its primary strike reach and selects one enemy before supported extra strikes.
 - Lightning Strike resolves its melee hit and secondary projectiles.
 - Infernal Blow charges detonate on expiry or the sixth charge, and marked corpses explode in a separate radius;
@@ -930,6 +931,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   reservations and wand triggers (several Spellslingers at once, each with its own buff).
   Stasis Prison frees Temporal Rift and the Malevolence roll of Aul's Uprising frees Malevolence, even with Blood Magic.
   Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus and ailment-driven pulses.
+  Lone Messenger applies 100% more Herald hit damage to combat and panel (#2434); Tempest Shield requires a shield;
+  Purity of Elements blocks Scorch/Brittle/Sap; Temporal Rift scopes CDR locally with 20q, 250 ms cast and life sync.
   Docs: [11](../docs/protocol/11-skills.md) §13.
 - Animated equipment, including Self Reflection. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Animated Guardian keeps its equipment on death and is unavailable in that non-hideout instance.
@@ -1048,9 +1051,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Skewers impales with its secondary hit and shares the killing-blow reflection.
 - Blade Trap and its variants sweep with two blades, with their own rotation count or duration and a shared
   per-target hit interval.
-- Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
-  Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
-  Docs: [11](../docs/protocol/11-skills.md) §12.
+- Hexes and marks: Punishment Debilitate on cursed enemy hits, elemental hex 20q duration, unique-boss hex effect
+  stat (Pinnacle innate penalty removed in 3.20), Marks, Mark on Hit, Impending Doom, Cursed Ground, Hex Bloom,
+  Hextoad Bursting Toad and Royale hexes/marks. Docs: [11](../docs/protocol/11-skills.md) §12.
 - Doedre's Skin lowers the wearer's curse effect. The legacy socketed support lowers only the effigy's Hex effect.
 - Penance Mark spawns hostile, level-matched Shackled Phantasms on hit, with a shared one-second interval per target.
 - Pacify uses a fixed expiry rate and prevents the cursed enemy's outgoing damage during the last 40% of its duration.
@@ -1165,10 +1168,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player-cast Flameblast gains paid stages and explodes at its aimed location on release. Celerity also explodes at
   maximum stages, and Contraction loses radius as it stages.
 - Player-cast Lightning Tendrils follows the channel aim, with gem-specific strong pulses and Escalation radius growth.
-- Player-cast Blight applies independently expiring damage layers and Hinder in front of the player.
-  Atrophy reduces life regeneration during Hinder, and Contagion carries active Blight of Contagion layers.
-- Player-cast Scorching Ray steers while held and refreshes burn stages on targets it touches. The ordinary ray applies
-  Fire Exposure at its stage limit.
+- Player-cast Blight applies independently expiring damage layers and Hinder, scaling with spell/area/Infused
+  Channelling/ascendancy DoT multipliers; Contagion carries Blight of Contagion layers.
+- Player-cast Scorching Ray steers while held, scaling with spell/Infused Channelling/Inspiration multipliers,
+  monster size beam width, and Fire Exposure at its stage limit.
 - Player-cast Incinerate builds paid stages, widens and lengthens while held, and releases an igniting wave.
   Expanse releases a wider-ranging, slower wave. Venting sustains a longer cone without a release wave.
 - Player-cast Storm Burst emits independently timed orbs that jump with the aim while held. Repulsion jumps away.

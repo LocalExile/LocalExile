@@ -79,6 +79,9 @@ public static class DamageStats
     public static double SkillDotMore(DamageType type, Func<uint, int> get, bool spell, bool includeCharges) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * ReflectedChillDamageFactor(get) * WeaponTreeDamageMore(get)
         * Math.Max(0, 1 + get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) * (double)get(Stat.NumberOfDifferentMasteries) / 100)
+        * (type == DamageType.Chaos && get(Stat.OccultistChaosDamagePlusPctFinal) is int occultistChaos and not 0 ? Math.Max(0d, 1 + occultistChaos / 100d) : 1d)
+        * (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is int perTotem and not 0 ? Math.Max(0d, 1 + perTotem * (double)get(Stat.NumberOfActiveTotems) / 100d) : 1d)
+        * (get(Stat.BerserkerDamagePlusPctFinal) is int berserkerMore and not 0 ? Math.Max(0d, 1 + berserkerMore / 100d) : 1d)
         * (includeCharges ? ChargeEffects.DamageMore(get, spell: spell) : 1d)
         * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
         * (get(Stat.TricksterDamageOverTimePlusPctFinal) is int tricksterDot and not 0 ? Math.Max(0d, 1 + tricksterDot / 100d) : 1d)

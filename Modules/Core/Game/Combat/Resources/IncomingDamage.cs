@@ -180,6 +180,7 @@ public static partial class Game
         if (damage <= 0 || player.Immune) return 0;
         if (!ConvertsElementalDamageToHealing(type, stat))
         {
+            RecordLunarisAspectDamageOverTime(player, type, now);
             if (reportDamage)
             {
                 if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);

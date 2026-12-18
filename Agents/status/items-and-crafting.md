@@ -83,8 +83,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
-  divination buffs, degrading-speed flasks, Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks'
-  own buff icons, and crit-taken / unusable-flask charge rules); Oriath explosion parity remains open.
+  divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
+  Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
+  unusable-flask charge rules); Oriath explosion parity remains open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and

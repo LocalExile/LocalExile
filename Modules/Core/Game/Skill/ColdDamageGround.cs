@@ -48,11 +48,20 @@ public static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
             + get(Stat.ElementalDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct);
-        if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
+        double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
+        if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
+            increased += DamageStats.SpellIncrease(get);
+            more *= PlayerHitDamage.SpellDamageMore(get, DamageTypeHistory.Cold);
+            if (get(Stat.HasArcaneSurge) != 0)
+                more *= Math.Max(0, 1 + own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+        }
+        if (own(Stat.ElementalDamagePlusPctFinalPerRighteousCharge) is > 0 and var perInspiration
+            && get(Stat.CurrentRighteousCharges) is > 0 and var inspirationCharges)
+            more *= 1 + (double)perInspiration * inspirationCharges / 100d;
         if (mine || trap)
             increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += get(Stat.TotemDamagePlusPct);
-        double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
         if (mine || trap)
             more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         if (trap)
@@ -153,13 +162,6 @@ public static partial class Game
                 + Get(Stat.ChillingAreaMovementVelocityPlusPct);
             double pace = 10 * Math.Max(0, 1 + increase / 100);
             int limit = Own(Stat.ArcticBreathMaximumNumberOfSkullsAllowed);
-            double now = ProjectileWorldTime(Player);
-            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
-            {
-                dps *= PlayerHitDamage.SpellDamageMore(Source, DamageTypeHistory.Cold);
-                if (playerCaster && ArcaneSurgeActive(Player, now))
-                    dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
-            }
             PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(effect, pace, limit), KillLootSupport.Read(own),
                 proxy: proxy);
         }

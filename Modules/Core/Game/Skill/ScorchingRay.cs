@@ -92,7 +92,7 @@ public static partial class Game
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
             increased += DamageStats.SpellIncrease(Get);
-            more *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Fire);
+            more *= PlayerHitDamage.SpellDamageMore(playerStats.GetValueOrDefault, DamageTypeHistory.Fire);
         }
         foreach (uint key in SearingBondDamageMore)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
@@ -103,7 +103,7 @@ public static partial class Game
             playerStats.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;
@@ -113,7 +113,11 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
-            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault);
+            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault)
+                * InspirationElementalDamageFactor(player, own);
+            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0
+                && (playerStats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || ArcaneSurgeActive(player, now)))
+                dps *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
             if (!area.Beams.TryGetValue(player, out var beam) || !ReferenceEquals(beam.Channel, channel))
             {
@@ -171,7 +175,8 @@ public static partial class Game
             var at = target.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             double along = dx * cos + dy * sin;
-            if (along < 0 || along > beam.Length || Math.Abs(dx * sin - dy * cos) > RayHalfWidth) continue;
+            int body = Math.Max(0, LivingCollision.Size(target));
+            if (along < 0 || along > beam.Length + body || Math.Abs(dx * sin - dy * cos) > RayHalfWidth + body) continue;
             if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, at, sight, 1)) continue;
 
             area.Targets[id] = target;

@@ -84,12 +84,17 @@ public static partial class Game
         if (maximum <= 0 || seconds <= 0 || radius <= 0) return;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
-            + Get(Stat.TotemDamagePlusPct);
-        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.TotemDamagePlusPct);
+        double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
+            increased += DamageStats.SpellIncrease(Get);
+            more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Chaos);
+            if (caster.GetValueOrDefault(Stat.HasArcaneSurge) != 0)
+                more *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+        }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
-        double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
@@ -129,11 +134,14 @@ public static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.TotemDamagePlusPct);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+            * InspirationElementalDamageFactor(player, own);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
             increased += DamageStats.SpellIncrease(Get);
-            more *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Fire);
+            more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
+            if (caster.GetValueOrDefault(Stat.HasArcaneSurge) != 0)
+                more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
         }
         foreach (uint key in SearingBondDamageMore)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
@@ -165,7 +173,8 @@ public static partial class Game
             var at = target.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             double along = dx * cos + dy * sin;
-            if (along < 0 || along > length || Math.Abs(dx * sin - dy * cos) > RayHalfWidth) continue;
+            int body = Math.Max(0, LivingCollision.Size(target));
+            if (along < 0 || along > length + body || Math.Abs(dx * sin - dy * cos) > RayHalfWidth + body) continue;
             if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, at, sight, 1)) continue;
 
             area.Targets[id] = target;
