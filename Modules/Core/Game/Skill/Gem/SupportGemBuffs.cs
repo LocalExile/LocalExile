@@ -175,7 +175,7 @@ public static partial class Game
         AddMomentumStats(player, stats);
         AddTraumaStats(player, stats);
         double now = AreaTime(player);
-        ExpireInspirationLocked(player.SupportGems, now);
+        ExpireInspirationLocked(player, now);
         if (player.SupportGems.InspirationCharges is > 0 and var inspirationCharges)
         {
             stats[Stat.CurrentRighteousCharges] = inspirationCharges;
