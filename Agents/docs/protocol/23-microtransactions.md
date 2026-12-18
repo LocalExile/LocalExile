@@ -258,8 +258,8 @@ none. Zero-base skills use the named range when available, with exceptions for v
 `ItemisedVisualEffect`, including negative aura indices into `global_auras` and Stygian Scourge Arrow (3). Ice Nova and Stormbind
 have no variant list; use their known skin offsets. For a positive base within its known range, an invalid offset
 normally keeps the skill's own art; a base outside that range falls back to zero unless a shipped exception applies.
-Without a worn effect, a nonzero stat contributed by a mod still means the final index, except Holy Sweep retains
-its legacy offset behavior. A skill with a positive base keeps its own art for a contributed index outside its named
+Without a worn effect, a nonzero mod stat now selects a final index for named positive-base skills.
+To preserve Celestial Arc, supply 8 instead of -2. Worn effects, the three-argument overload and Holy Sweep still use offsets. A skill with a positive base keeps its own art for a contributed index outside its named
 range (Arc uses its shipped range). On zero-base skills both sources fall back to 0 outside the supported
 values (Fireball accepts 0 through 27 and Spark 0 through 19 even when names are absent).
 Even without names, negative indices require both a known signed cosmetic and a matching gem link.

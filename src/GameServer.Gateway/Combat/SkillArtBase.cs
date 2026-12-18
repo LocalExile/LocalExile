@@ -18,7 +18,7 @@ public static class SkillArtBase
     }
 
     /// <summary>A worn effect takes precedence over a contributed skill stat. Without a worn effect, a nonzero stat
-    /// keeps its original meaning as a final index, except Holy Sweep where it remains an offset.
+    /// now selects a final index for named skills with a positive base. Holy Sweep still takes an offset.
     /// Arc validates that index against its known range; Ground Slam and Sunder reject known missing art.
     /// Zero bases respect named ranges except for signed or sparse values linked to the gem's cosmetics.
     /// Without a known bound they retain nonnegative values and verified signed cosmetics. For positive bases,
