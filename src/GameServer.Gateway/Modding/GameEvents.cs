@@ -1707,7 +1707,15 @@ public static class GameEvents
 
     public static async Task RunLockstepBuiltinSkill(Player player, ushort skill, int x, int y)
     {
-        foreach (var run in LockstepBuiltinSkill.For(player)) await run(player, skill, x, y);
+        var snapshot = LockstepBuiltinSkill.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { await subscriber.Run(player, skill, x, y); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(LockstepBuiltinSkill), ex); }
+        }
     }
 
     public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)

@@ -59,7 +59,7 @@ public static partial class Game
                 if (click.SkillId is InstanceDelve.ThrowFlareSkillId or InstanceDelve.ThrowDynamiteSkillId)
                 {
                     if ((click.Flags & InstanceTransfer.InitialPressFlag) != 0)
-                        _ = GameEvents.RunLockstepBuiltinSkill(player, click.SkillId, aim.X, aim.Y);
+                        _ = AreaFrames.Start(() => GameEvents.RunLockstepBuiltinSkill(player, click.SkillId, aim.X, aim.Y));
                     // The Delve module answers with its own world records; there is no generic action echo to time.
                     return false;
                 }
