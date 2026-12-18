@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -23,6 +24,7 @@ public static partial class Game
             public Cull Cull;
             public StunHit Stun;
             public DamagePacket AilmentHit = DamagePacket.Empty;
+            public readonly List<Func<double, bool>> Contacts = [];
             public double ImpalePhysical;
             public ImpaleRules Impale;
             public MonsterIgnites.Settings Ignite;
@@ -154,6 +156,31 @@ public static partial class Game
         }
     }
 
+    // A reflected hit can kill or phase the target before the accumulated strike lands.
+    static bool ResolveWoundImpaleLocked(Player player, SpawnedMonster target, uint id, double now, ImpaleRules rules,
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skillStats)
+    {
+        if (target.Impale.Stacks == 0) return true;
+        var reflected = ApplyPlayerImpaleContact(player, target, 0, 0, now, now, rules, AreaRng(player));
+        if (reflected.Damage <= 0 || ApplyMonsterIndirectDamageLocked(player, target, reflected.Damage,
+            playerStats: stats, reflected: true, singleType: DamageType.Physical) is not { } hit) return true;
+        var session = ProjectilesFor(player);
+        var origin = player.Walk.Position(now);
+        var at = target.Walk.Position(now);
+        var order = HitOrder(player, player.Id);
+        if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        session.World(player.Id, SecondaryHitFeedback(player.Id, id,
+            HitAngle(at.X - origin.X, at.Y - origin.Y), killingBlow: hit.Life == 0,
+            orderKey: order.Key, checkpoint: order.Hit));
+        session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
+            "Vaal Flicker Strike wound impale");
+        long quanta = ProjectileRuntime.Time(now);
+        if (hit.StageStarts) CommitProjectileBossStage(session, id, target, quanta);
+        if (hit.Life == 0)
+            CommitProjectileKill(session, id, target, quanta, AreaRng(player), playerKill: true, skillStats: skillStats);
+        return hit.Life > 0 && !hit.StageStarts;
+    }
+
     static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
@@ -181,6 +208,10 @@ public static partial class Game
                             skillStats: source.Stats, meleeKill: true);
                     continue;
                 }
+                bool interrupted = false;
+                foreach (var contact in wound.Contacts)
+                    if (!contact(now)) { interrupted = true; break; }
+                if (interrupted) continue;
                 var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
                     now, now, wound.Impale, AreaRng(player));
                 if (impale.Applied) player.RecentEvents.Record("impaled", now);
