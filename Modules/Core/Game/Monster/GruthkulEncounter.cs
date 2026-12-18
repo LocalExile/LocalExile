@@ -414,7 +414,7 @@ internal sealed class GruthkulEncounter : IEncounter
             }
             var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
-            double upheaval = ArenaHazards.Stat(runner, 6763, boss.Level, Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute) / 60d;
+            double upheaval = boss.Effects.OverTime(ArenaHazards.Stat(runner, 6763, boss.Level, Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute), DamageType.Physical) / 60d;
             foreach (var p in ActivePlayers(runner))
             {
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
