@@ -68,18 +68,17 @@ public static partial class Game
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
         public Func<long, ProjectileVector>? AttachedPosition { get; init; }
-        readonly List<(uint OwnerId, IReadOnlyDictionary<uint, int> Stats, ProjectileOffense Shot, ExplosiveFuseSpec Spec, WeaponProfile Weapons)> hitSources = [];
+        internal readonly record struct Contribution(uint OwnerId, IReadOnlyDictionary<uint, int> Stats,
+            ProjectileOffense Shot, ExplosiveFuseSpec Spec, WeaponProfile Weapons);
+        readonly List<Contribution> hitSources = [];
         public double BleedMin, BleedMax, BleedCritMin, BleedCritMax;
         public int Count { get; private set; }
         int detonated;
         public bool Detonated => Volatile.Read(ref detonated) != 0;
         public bool TryDetonate() => Interlocked.Exchange(ref detonated, 1) == 0;
 
-        public void Add(Player owner, ProjectileOffense shot, ExplosiveFuseSpec fuse)
+        internal static Contribution Prepare(Player owner, ProjectileOffense shot, ExplosiveFuseSpec fuse)
         {
-            Count++;
-            var damage = fuse.Damage;
-            double more = shot.AilmentProfileMore;
             var stats = shot.ActualCaster ?? CharacterPlayerStats(owner);
             if (shot.CriticalRoll is null)
                 shot = shot with { CriticalRoll = new SkillCriticalRoll(CriticalExtraRollsFor(owner, stats, shot.SkillStats),
@@ -90,7 +89,15 @@ public static partial class Game
                     [Stat.AlwaysCritWhileHoldingFishingRod] = 0,
                     [Stat.AlwaysCrit] = HoldingFishingRod(owner) ? 1 : stats.GetValueOrDefault(Stat.AlwaysCrit),
                 };
-            hitSources.Add((owner.Id, stats, shot, fuse, WeaponProfileFor(owner)));
+            return new(owner.Id, stats, shot, fuse, WeaponProfileFor(owner));
+        }
+
+        internal void Add(Contribution contribution)
+        {
+            var damage = contribution.Spec.Damage;
+            double more = contribution.Shot.AilmentProfileMore;
+            hitSources.Add(contribution);
+            Count++;
             BleedMin += damage.Bleed.Min * more;
             BleedMax += damage.Bleed.Max * more;
             BleedCritMin += damage.Bleed.CriticalMin * more;
@@ -285,6 +292,7 @@ public static partial class Game
             else if (value.Reason != ProjectileEndReason.Terrain) return;
             if (target is { Invulnerable: true }) return;
 
+            var contribution = ExplosiveFuses.Prepare(Player, shot, fuse);
             ExplosiveFuses CreateGroup() => new(this, value.Projectile.Use, fuse, value.Position, target, id)
                 { AttachedPosition = attachedPosition };
             ExplosiveFuses group;
@@ -293,7 +301,7 @@ public static partial class Game
             if (target is null)
             {
                 group = CreateGroup();
-                group.Add(Player, shot, fuse);
+                group.Add(contribution);
                 first = true;
                 immediate = group.Count >= fuse.Limit;
             }
@@ -306,7 +314,7 @@ public static partial class Game
                     var existing = fuses.Find(candidate => candidate.Spec is not null);
                     first = existing is null;
                     group = existing ?? CreateGroup();
-                    group.Add(Player, shot, fuse);
+                    group.Add(contribution);
                     immediate = group.Count >= group.Spec!.Limit || target.Dead;
                     if (immediate) fuses.Remove(group);
                     else if (first) fuses.Add(group);
