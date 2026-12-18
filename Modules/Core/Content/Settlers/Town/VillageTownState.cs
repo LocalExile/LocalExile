@@ -705,7 +705,7 @@ public sealed class VillageTownState
             ShipTimers: shipTimers,
             MapDevices: mapStates,
             DisenchantTimer: Operations.VillageDisenchantingService.BuildDisenchantTimer(DisenchantQueue),
-            NibbleLo: NibbleLo,
+            NibbleLo: Operations.VillageDisenchantingService.CurrentItemCell(DisenchantQueue, DisenchantItems),
             NibbleHi: NibbleHi,
             StateTimestamp: stateTs,
             ShipKidnapSlot1Based: shipKidnapSlot,
