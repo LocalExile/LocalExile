@@ -308,7 +308,8 @@ public static class DoedreCurseZones
             if (centres is null)
             {
                 var players = ActivePlayers(runner);
-                var middle = AreaPlacements(runner).Of(ArenaMiddle).FirstOrDefault() is { } p ? (p.X, p.Y) : boss.Walk.Position(now);
+                var marker = runner.Layout.Id == HarvestArea ? "Metadata/Monsters/Doedre/DoedreArenaMiddle" : ArenaMiddle;
+                var middle = AreaPlacements(runner).Of(marker).FirstOrDefault() is { } p ? (p.X, p.Y) : boss.Walk.Position(now);
                 if (!players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), middle) <= ShowRange)) return;
                 if (!bossIntroTransitioned
                     && await SetMonsterTransition(runner, entry.Key, boss, 2, "[Doedre] Transitionable → 2 (intro)"))
