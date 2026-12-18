@@ -153,7 +153,7 @@ static partial class Game
         // replace=true (flags 0x4a), src=0, SourceSkill=newSeq, zero BuffRem; OnHit copies the zap timer (+0x444).
         ushort actionHash = SkillsFor(player).ActionHash(gem.Effect) ?? StaticStrikeActionHash;
         player.Area.Buffs.Set(player.Id, new(StaticStrikeBuffRow, Source: 0, SourceSkill: sequence,
-            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), KeepInstance: true, ReplaceOnRefresh: true));
+            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), KeepInstance: true) { ReplaceOnRefresh = true });
         if (!keepPulse)
         {
             long pulseGeneration = ++state.PulseGeneration;

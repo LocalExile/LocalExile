@@ -30,7 +30,6 @@ public static partial class Game
         while (true)
         {
             Func<double, Task>? run = null;
-            Action? cancel = null;
             lock (work.Pending)
             {
                 int best = -1;
@@ -40,11 +39,10 @@ public static partial class Game
                 if (best >= 0)
                 {
                     run = work.Pending[best].Run;
-                    cancel = work.Pending[best].Cancel;
                     work.Pending.RemoveAt(best);
                 }
             }
-            if (run is null) { cancel?.Invoke(); return; }
+            if (run is null) return;
             await run(frameStart);
         }
     }
@@ -402,7 +400,6 @@ public static partial class Game
             if (player.PlayerLife == 0)
             {
                 EndShieldChargeIfInterrupted(player);
-                await RunLockstepPreFrames(player, frameStart);
                 ClearLockstepPreFrames(player);
                 ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
@@ -1339,12 +1336,13 @@ public static partial class Game
             {
                 // 3.29 Whirling Blades flurry (0x141b5d9a0): attackSeconds * length / 55 * (433 / 1100) to hit_ground,
                 // measured over the same clamped/obstacle-resolved landing the travel action uses.
+                double attack = SupportedAttackSeconds(player, skill, sequence);
+                if (!player.LockstepSkill.Active) return Math.Max(TickSeconds, attack);
                 double frameAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } wbFrame
                     ? wbFrame.Start : AreaTime(player);
                 var start = player.Walk.Position(frameAt);
-                var landing = MovementLanding(player, gem.Effect, start, player.LockstepSkill.Aim);
+                var landing = MovementLanding(player, gem.Effect, start, player.LockstepSkill.Aim, skill, player.LockstepSkill.Flags);
                 double length = Dist(start, landing);
-                double attack = SupportedAttackSeconds(player, skill, sequence);
                 return Math.Max(TickSeconds, attack * length / 55 * (433d / 1100));
             }
             if (SkillsFor(player).IsChannelled(gem.Effect)) return 0;

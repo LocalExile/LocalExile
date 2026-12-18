@@ -11,8 +11,10 @@ using GameServer.Core.Protocol.Instance;
 public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, IReadOnlyList<uint>? Values = null,
     uint? U68 = null, float? F6c = null, ushort? Visual = null, (ushort Id, ushort Action)? ActiveSkill = null,
     bool AuraSource = false, byte? DisplayState = null, ushort? Stacks = null, ushort? U82 = null, IReadOnlyList<uint>? List = null,
-    ushort Tag = 0, bool KeepInstance = false, bool ReplaceOnRefresh = false)
+    ushort Tag = 0, bool KeepInstance = false)
 {
+    /// <summary>A KeepInstance buff whose duration is refreshed (Static Strike) rebuilds the same instance in place.</summary>
+    public bool ReplaceOnRefresh { get; init; }
     /// <summary>Aura source radius in grid cells (wire byte, clamped to >= 1 when <see cref="AuraSource"/> is set).</summary>
     public byte AuraRadius { get; init; } = 1;
     /// <summary>Aura source target filter mask (e.g. <c>0x203</c> ally/self, <c>0x4004</c> enemy, <c>0x20202</c> banner).</summary>
