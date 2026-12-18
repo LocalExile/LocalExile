@@ -309,6 +309,40 @@ public static partial class Game
             $"0x01ab mirage chieftain 0x{id:x} uses {gemEffect.Name}", still: Current);
     }
 
+    static void ScheduleMirageGroundSlam(Player player, ProjectileSession session, uint actor,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) skill, AttackHand hand,
+        SupportedGem gem, SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from,
+        (int X, int Y) aim, double now, double factor)
+    {
+        int radius = SkillRadius(player, gem.Stats, spell: false, gem.Effect);
+        double length = GroundSlamWave.Length(radius, gem.Stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+        double angle = GroundSlamWave.HalfAngle(gem.Stats.GetValueOrDefault);
+        var direction = GroundSlamWave.Direction(from, aim);
+        int closeDamage = gem.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
+        var attack = CaptureAreaAttack(player, skill.Id, gem, hand, weapon, null, factor, factor, "Ground Slam")
+            with { ProxyActor = (actor, from), MirageProxy = true };
+        bool Current() => session.Active && player.PlayerLife > 0 && !player.LeavingArea && !player.Closed;
+
+        foreach (var (id, target) in player.Area.MonstersNear(from, length))
+        {
+            if (target is not { Dead: false, Life: > 0, Hostile: true, OwnerId: null, WorldHidden: false }) continue;
+            var at = target.Walk.Position(now);
+            if (!GroundSlamWave.Covers(direction, from, at, angle, length)) continue;
+            double distance = Dist(from, at);
+            double closeMore = GroundSlamWave.CloseHitMultiplier(distance, length, closeDamage);
+            session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(distance)), Current, () =>
+            {
+                if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)) return;
+                var hit = AreaSkillHitForUse(RuthlessUse.None, player, skill.Id, skill, from, from,
+                    immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
+                    scheduledSession: session, retainedAttack: attack with { HitMore = factor * closeMore },
+                    allowMeleeSplash: false, contactTargets: [id]);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Ground Slam contact must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        }
+    }
+
     static async Task ExecuteMirageChieftainStrikeAsync(Player player, MirageChieftainActor chieftain)
     {
         ushort skillId = chieftain.SkillId;
@@ -360,6 +394,12 @@ public static partial class Game
                     AttackHand.Main, weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor,
                     RuthlessUse.None, exerted: false, seismicExerted: false, rallyingDamage: null, contactAt: now,
                     mirage: chieftain.Id);
+                return;
+            }
+            if (action == GroundSlamWave.Action && effect == "GroundSlam")
+            {
+                ScheduleMirageGroundSlam(player, session, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
+                    criticalRoll, origin, aim, now, factor);
                 return;
             }
             if (action == SunderWave.Action)
