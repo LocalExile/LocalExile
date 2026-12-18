@@ -157,6 +157,14 @@ public static class DaressoKaomEncounters
         else if (area == GrandArena) await TickGrandArena(player);
     }
 
+    public static void OnKill(KillContext kill)
+    {
+        if (kill.Player.Layout.Id != GrandArena || kill.Player.Instance is not { } instance) return;
+        if (!GladiatorTrio.Contains(kill.VarietyId)) return;
+        var fight = ArenaFights.GetValue(instance, _ => new GrandArenaFight(kill.Player.Area, kill.Player.Seed));
+        fight.RecordTrioKill(kill.VarietyId, kill.Monster);
+    }
+
     public static Task Leaving(Player player)
     {
         if (GroundExposures.TryGetValue(player, out var exp))
@@ -781,8 +789,20 @@ public static class DaressoKaomEncounters
         readonly List<uint> pendingPrisonRemovals = [];
         readonly HashSet<uint> clones = [];
         readonly List<ActiveSwordTrap> swordTraps = [];
-        readonly HashSet<uint> observedTrioIds = [];
+        readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
+        readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
+        readonly Lock trioKillLock = new();
         volatile bool arenaTalk1, arenaTalk2, arenaTalk3;
+
+        public void RecordTrioKill(string varietyId, SpawnedMonster monster)
+        {
+            lock (trioKillLock)
+            {
+                confirmedDeadTrioVarieties.Add(varietyId);
+                if (monster.ObjectId != 0)
+                    trackedTrio[monster.ObjectId] = (varietyId, monster);
+            }
+        }
         int reaveState = 1;
         static readonly int[] EnrageThresholds = [75, 50, 25];
 
@@ -1008,22 +1028,53 @@ public static class DaressoKaomEncounters
                 if (otype == type) await SetArenaQuestObject(runner, id, otype, state, why);
         }
 
+        static bool ConfirmedDead(SpawnedMonster m) => m.Dead || m.Life == 0;
+
         async Task StepGladiatorTrio(Player runner, double now)
         {
             List<(uint Id, SpawnedMonster Monster)> livingTrio = [];
-            bool sawDeadTrio = false;
             foreach (var (id, m) in runner.Area.Monsters)
             {
                 if (m.Variety is not { } v || !GladiatorTrio.Contains(v.Id)) continue;
-                observedTrioIds.Add(id);
+                lock (trioKillLock) trackedTrio[id] = (v.Id, m);
                 if (Alive(m)) livingTrio.Add((id, m));
-                else sawDeadTrio = true;
+                else lock (trioKillLock) confirmedDeadTrioVarieties.Add(v.Id);
+            }
+            bool hasPendingDormantOrHeld = false;
+            foreach (var m in runner.Area.DormantMonsters.Values)
+            {
+                if (m.Variety is { } v && GladiatorTrio.Contains(v.Id) && Alive(m))
+                {
+                    hasPendingDormantOrHeld = true;
+                    break;
+                }
+            }
+            if (!hasPendingDormantOrHeld && runner.Instance.World.HeldBackMonsters is { Count: > 0 } held)
+            {
+                for (int i = 0; i < held.Count; i++)
+                {
+                    var h = held[i];
+                    if (h.Life > 0 && Monsters.Find(h.Variety.ToString()) is { } v && GladiatorTrio.Contains(v.Id))
+                    {
+                        hasPendingDormantOrHeld = true;
+                        break;
+                    }
+                }
             }
             if (livingTrio.Count == 0)
             {
-                // Never award arena completion on an empty pre-admission scan before the Gladiator Trio has been
-                // observed in the area.
-                if (observedTrioIds.Count == 0 && !sawDeadTrio) return;
+                // Require confirmed deaths of all required trio participants (including shattered/consumed corpses
+                // recorded via OnKill or retained SpawnedMonster references) and no living dormant/held members.
+                bool allConfirmedDead;
+                lock (trioKillLock)
+                {
+                    foreach (var (_, (varietyId, m)) in trackedTrio)
+                        if (ConfirmedDead(m)) confirmedDeadTrioVarieties.Add(varietyId);
+                    allConfirmedDead = !hasPendingDormantOrHeld
+                        && GladiatorTrio.All(v => confirmedDeadTrioVarieties.Contains(v))
+                        && trackedTrio.Values.All(entry => ConfirmedDead(entry.Monster));
+                }
+                if (!allConfirmedDead) return;
                 await SetTrioLocked(runner, false);
                 if (!arenaTalk3)
                 {

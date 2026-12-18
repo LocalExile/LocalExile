@@ -110,10 +110,10 @@ DiallaAqueduct row 508 "Dominus" also sets it).
 |---|---|---|---|---|
 | Dialla on the Aqueduct | `Metadata/NPC/Act4/DiallaAqueduct` (Transitionable) | room `hub_1.arm` (255,116), fitted | not created (out of town) | optional: create it with its NPCTalk (rows 508-510) |
 | Dialla in town | `NPC/Act4/DiallaTown`, later `NPC/Act4/DiallaTownWithered` | `town.arm` (253,555) / (250,553) | only the first stage is placed | swap to `DiallaTownWithered` from `a4q1-RaptureActivated` on. Rows 517-525 (offer 29, Ascent script) live only on the withered variant |
-| Dialla at the Rapture | `NPC/Act4/DiallaRapture` (Transitionable `num_states 3`, Timer) | room `rapture_1.arm` (189,313), not fitted | not created | create it from a room fit; NPCTalk 526-538; row 534 sets `a4q1-RaptureActivated` at the choice, then on dialogue close steps her to state 3 (gone) and opens the device/doors |
-| Rapture Device | `QuestObjects/Act4/RaptureDevice` (Positioned, BaseEvents, Animated, Transitionable) | room `rapture_1.arm` (204,314) | not created | create; transition 1 to 2 on row 534 (cosmetic) |
-| Beast skin wall | `Mines/Objects/BeastSkinDoor`, `BeastSkinDoorFX` (Timer, unread), `BeastSkinDoorExplosion` | tile `mine_beastwall_v01_01.tdt` | not created | transitions on row 534 (cosmetic) |
-| Wound into the Belly | `QuestObjects/Act4/RaptureTransition` (AreaTransition + Transitionable; MinimapIcon `show_flag a4q1-RaptureActivated`) | tile `mine_beastwall_v01_01.tdt` record `crystals_openAnimation_v01_01_area_transition` | created as a plain AreaTransition if taken from tile data (unverified) | Gateway: refuse without `a4q1-RaptureActivated` (`FlagToEnter 1_4_3_3 -> 1_4_6_1`), create it then. The client gate is the Belly's EndQuestFlags |
+| Dialla at the Rapture | `NPC/Act4/DiallaRapture` (Transitionable `num_states 3`, Timer) | room `rapture_1.arm` (189,313) | created by Act4 quest rule | NPCTalk 526-538; row 534 sets `a4q1-RaptureActivated` on choice, then on dialogue close (or teardown) steps her to state 3 (gone) and opens the device/doors |
+| Rapture Device | `QuestObjects/Act4/RaptureDevice` (Positioned, BaseEvents, Animated, Transitionable) | room `rapture_1.arm` (204,314) | created by Act4 quest rule | transitions 1 to 2 on row 534 close / `a4q1-RaptureActivated` |
+| Beast skin wall | `Mines/Objects/BeastSkinDoor`, `BeastSkinDoorFX` (Timer, unread), `BeastSkinDoorExplosion` | tile `mine_beastwall_v01_01.tdt` | created by Act4 quest rules | transitions 1 to 2 on row 534 close / `a4q1-RaptureActivated` |
+| Wound into the Belly | `QuestObjects/Act4/RaptureTransition` (AreaTransition + Transitionable; MinimapIcon `show_flag a4q1-RaptureActivated`) | tile `mine_beastwall_v01_01.tdt` record `crystals_openAnimation_v01_01_area_transition` | scripted transition exists from area entry in closed state 1 | open (state 2) on row 534 close / `a4q1-RaptureActivated`; `FlagToEnter 1_4_3_3 -> 1_4_6_1` = `a4q1-RaptureActivated` (also Belly EndQuestFlags) |
 | Piety, the Abomination | MV `Metadata/Monsters/Axis/PietyBeastBoss` (1425; BossLifeBar, Transitionable intro, NPC) | WorldAreas `1_4_6_2` Bosses, `mapboss` of `boss_piety_1.arm` | NOT spawnable (NPC component) | NPC component serialisation; intro Transitionable; on death spawn `PietyBelly` |
 | Piety (parley) | `NPC/Act4/PietyBelly` (Transitionable, states 1/2) | not in any room: appears where the boss dies (inferred) | not created | create at the boss's death spot, state 1 then 2 |
 | Malachai and the Black Core | see a4q5 | | | |
@@ -560,8 +560,8 @@ does not match this Act 4 row (wiki/table mismatch).
 | What | Type | Where it comes from | Server today | Needed |
 |---|---|---|---|---|
 | Town exit | `QuestObjects/Act4/AscentTransition` (AreaTransition + Transitionable; MinimapIcon "Entrance") | tile `mountian_town_v01_01.tdt` record `..._area_transition4` | scripted from area entry in state 1 (closed) | step to state 2 when `a4q1-QuestComplete`; step back to 1 if the flag is removed; `FlagToEnter(1_4_town, 1_4_7)` |
-| Resonator | `Terrain/Act4/Area7/Objects/PortalDevice` (static, Transitionable) | room `Act4/Area7/Rooms/Unique/ascent_summit_01.arm` (214,154) | not created; room not fitted | room fit; create |
-| Lever | `Terrain/Act4/Area7/Objects/PortalDeviceLever` (InteractionAction, Transitionable, MinimapIcon "QuestObject" `hide_on_transition`; Render "ObjectDisplayTextLever") | same room (220,128) | not created | create; use → step 5 |
+| Resonator | `Terrain/Act4/Area7/Objects/PortalDevice` (static, Transitionable) | room `Act4/Area7/Rooms/Unique/ascent_summit_01.arm` (214,154) | created by Act4 quest rule | transitions 1 to 2 on lever pull and restores from `a5q1-UsedResonator` |
+| Lever | `Terrain/Act4/Area7/Objects/PortalDeviceLever` (InteractionAction, Transitionable, MinimapIcon "QuestObject" `hide_on_transition`; Render "ObjectDisplayTextLever") | same room (220,128) | created by Act4 quest rule | use triggers 2.6 s spin-up (`UseResonatorLever`) → step 5 |
 | Oriath Portal | `Terrain/Act4/Area7/Objects/PortalDeviceTransition` (AreaTransition + Transitionable) | same room (202,130); destination `1_5_1` (WorldAreas `1_4_7` connections: `1_4_town`, `1_5_1`) | scripted transition exists in state 1 (closed) | step to 2 after the lever's 2.6 s spin-up (and restore state 2 from `a5q1-UsedResonator` on re-entry); `FlagToEnter(1_4_7, 1_5_1)` = `a5q1-UsedResonator` |
 | The White Death | MV `Metadata/Monsters/Vendigo/VendigoBoss` (5504) | `mapboss` of `Unique/join_boss.arm` / `join_boss2.arm` | spawnable | optional |
 
@@ -590,9 +590,9 @@ STEPS = [
 ```
 
 ### Risks
-- The whole summit (lever, device, portal) is room server objects in an unfitted room; the portal is a room-object
-  area transition (the Gateway only creates tile-record transitions).
-- The town's `AscentTransition` is quest-gated and needs the a1q1-style gated creation.
+- The summit objects (`PortalDevice`, `PortalDeviceLever`, `PortalDeviceTransition`) and `AscentTransition` are
+  scripted in `CampaignTransitions.cs` / `Act4.cs`; live-client verification is still required for full animation
+  timing.
 
 ## Implementation summary
 

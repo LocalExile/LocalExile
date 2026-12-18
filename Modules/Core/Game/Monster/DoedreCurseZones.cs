@@ -99,8 +99,19 @@ public static class DoedreCurseZones
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly HashSet<uint> Desecrates = [];
+        public GameArea? Area;
         public double NextSpawn;
         public bool MaligaroIntro, ShavronneIntro, Engaged, Ended;
+
+        public void StopAndClear(InstanceState instance)
+        {
+            Ended = true;
+            if (Area is { } area && Desecrates.Count > 0)
+            {
+                RetireMonsters(area, instance.World, Desecrates);
+                Desecrates.Clear();
+            }
+        }
     }
     static readonly RuleTable<InstanceState, MaligaroState> MaligaroStates = new();
 
@@ -113,6 +124,7 @@ public static class DoedreCurseZones
         await state.Gate.WaitAsync();
         try
         {
+            state.Area = player.Area;
             double now = AreaTime(player);
             var players = ActivePlayers(player);
 
@@ -202,6 +214,7 @@ public static class DoedreCurseZones
         public void Dispose()
         {
             foreach (var pair in States) pair.Value.Stop(pair.Key);
+            foreach (var pair in MaligaroStates) pair.Value.StopAndClear(pair.Key);
             MaligaroStates.Clear();
         }
     }

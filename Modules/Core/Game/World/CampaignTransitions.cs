@@ -59,7 +59,7 @@ public static partial class Game
         var components = AreaTransitionCatalog.ComponentsOf(transition.Type) ?? transition.Components;
         bool hasTransitionable = components?.Contains("Transitionable") == true;
         if (!hasTransitionable) return transition;
-        state = (byte)Math.Clamp((int)state, 1, 127);
+        state = AreaTransitionObject.NormalizeTransitionState(state);
         bool hasInteraction = components?.Contains("InteractionAction") == true;
         return transition with
         {
@@ -83,7 +83,10 @@ public static partial class Game
             "Metadata/QuestObjects/Act4/CoreTransition" => Has("a4q5-QuestComplete") ? (byte)2 : (byte)1,
             "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => Has("a5q1-UsedResonator") ? (byte)2 : (byte)1,
             "Metadata/QuestObjects/Act4/MalachaiDepthsReturn" => (byte)2,
-            "Metadata/QuestObjects/Act4/MalachaiDeathPortal" => (byte)1,
+            "Metadata/QuestObjects/Act4/MalachaiDeathPortal" =>
+                player.Layout.Id == MalachaiEncounter.Area
+                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
+                && Has("a4q1-QuestComplete") ? (byte)2 : (byte)1,
             "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" => player.Layout.Id switch
             {
                 "1_4_4_3" => Has("a4q3-KilledKaom") ? (byte)2 : (byte)1,
@@ -100,7 +103,7 @@ public static partial class Game
     {
         var runtime = CampaignTransitionRuntimeOf(player);
         if (runtime.States.TryGetValue(id, out byte stored)) return stored;
-        byte initial = InitialCampaignTransitionState(player, transition);
+        byte initial = AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, transition));
         runtime.States[id] = initial;
         return initial;
     }
@@ -118,7 +121,9 @@ public static partial class Game
                 continue;
             var withComponents = transition.Components is null && AreaTransitionCatalog.ComponentsOf(transition.Type) is { } components
                 ? transition with { Components = components } : transition;
-            byte state = runtime.States.TryGetValue(id, out byte stored) ? stored : InitialCampaignTransitionState(player, withComponents);
+            byte state = runtime.States.TryGetValue(id, out byte stored)
+                ? AreaTransitionObject.NormalizeTransitionState(stored)
+                : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, withComponents));
             runtime.States[id] = state;
             var updated = ApplyCampaignTransitionState(withComponents, state);
             if (!ReferenceEquals(updated, transition) || !Equals(updated.TransitionState, transition.TransitionState)
@@ -134,23 +139,38 @@ public static partial class Game
     {
         var entry = player.Layout.AreaTransitions.FirstOrDefault(e => e.Id == id);
         if (entry.Transition is null) return false;
+        state = AreaTransitionObject.NormalizeTransitionState(state);
         var runtime = CampaignTransitionRuntimeOf(player);
-        byte before = runtime.States.TryGetValue(id, out byte stored) ? stored : CampaignTransitionStateOf(player, id, entry.Transition);
+        byte before = runtime.States.TryGetValue(id, out byte stored)
+            ? AreaTransitionObject.NormalizeTransitionState(stored)
+            : CampaignTransitionStateOf(player, id, entry.Transition);
         if (before == state) return false;
-        runtime.States[id] = state;
         var updated = ApplyCampaignTransitionState(entry.Transition, state);
-        player.ReplaceAreaTransition(id, updated);
-        if (!syncClient || !player.Connection.PlayerSent || player.Closed || player.LeavingArea) return true;
+        if (!syncClient || !player.Connection.PlayerSent || player.Closed || player.LeavingArea)
+        {
+            runtime.States[id] = state;
+            player.ReplaceAreaTransition(id, updated);
+            return true;
+        }
         bool shown;
         lock (player.Connection.ShownTransitions) shown = player.Connection.ShownTransitions.Contains(id);
-        if (!shown) return true;
+        if (!shown)
+        {
+            runtime.States[id] = state;
+            player.ReplaceAreaTransition(id, updated);
+            return true;
+        }
         var components = updated.Components ?? AreaTransitionCatalog.ComponentsOf(updated.Type);
+        bool delivered = true;
         if (components?.Contains("InteractionAction") == true && AreaTransitionCatalog.ComponentIndex(updated.Type, "InteractionAction") is int ia and >= 0)
-            await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
+            delivered = await SendWorldRecord(player, id, () => InstanceEntities.ComponentUpdate(id, (byte)ia, [updated.InteractionState]),
                 $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} InteractionAction → {updated.InteractionState} ({why})");
-        if (areaTransitionableIndex(updated) is int tr and >= 0)
-            await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
+        if (delivered && areaTransitionableIndex(updated) is int tr and >= 0)
+            delivered = await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, (byte)tr, state),
                 $"0x02bc area transition 0x{id:x} {updated.Type.Split('/')[^1]} Transitionable → {state} ({why})");
+        if (!delivered) return false;
+        runtime.States[id] = state;
+        player.ReplaceAreaTransition(id, updated);
         return true;
     }
 

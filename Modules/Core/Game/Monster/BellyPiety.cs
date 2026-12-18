@@ -32,9 +32,21 @@ public static class BellyPiety
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly HashSet<uint> Woken = [];
+        public GameArea? Area;
         public SpawnedMonster? Taster;
         public uint TasterId;
         public volatile bool Done;
+
+        public void StopAndClear(InstanceState instance)
+        {
+            if (Area is { } area && TasterId != 0 && !Done
+                && area.Monsters.TryGetValue(TasterId, out var taster) && Alive(taster))
+            {
+                RetireMonsters(area, instance.World, [TasterId]);
+            }
+            TasterId = 0;
+            Taster = null;
+        }
     }
     static readonly RuleTable<InstanceState, SubAreaState> SubAreaStates = new();
 
@@ -57,7 +69,7 @@ public static class BellyPiety
         {
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (m.Variety?.Id == EyeSpawner && Alive(m) && state.Hatcheries.Add(id))
+                if (m.Variety?.Id == EyeSpawner && Alive(m) && !state.Hatcheries.Contains(id))
                 {
                     m.Aggro = true;
                     m.EntranceGrace = false;
@@ -68,10 +80,7 @@ public static class BellyPiety
                     state.Piety = m;
                     state.PietyId = id;
                     if (Alive(m) && !state.PietyIntro)
-                    {
-                        state.PietyIntro = true;
                         introPiety = (id, m);
-                    }
                 }
             }
 
@@ -86,23 +95,40 @@ public static class BellyPiety
                 }
                 if (confirmedDead)
                 {
-                    state.Cleaned = true;
-                    foreach (uint id in state.Hatcheries)
-                        if (player.Area.Monsters.TryGetValue(id, out var m) && Alive(m))
+                    foreach (var (id, m) in player.Area.Monsters)
+                        if (m.Variety?.Id == EyeSpawner && Alive(m))
                             (retireHatcheries ??= []).Add(id);
-                    state.Hatcheries.Clear();
+                    if (retireHatcheries is null) state.Cleaned = true;
                 }
             }
         }
         finally { state.Gate.Release(); }
 
         foreach (var (id, m) in wakeHatcheries)
+        {
             await SetMonsterTransition(player, id, m, 2, "[Belly] EyeSpawnerEmergePiety wakes");
+            await state.Gate.WaitAsync();
+            try { state.Hatcheries.Add(id); }
+            finally { state.Gate.Release(); }
+        }
         if (introPiety is { } p)
+        {
             await SetMonsterTransition(player, p.Id, p.Monster, 2, "[Belly] PietyBeastBoss intro (PietyCorruptIntro1)");
+            await state.Gate.WaitAsync();
+            try { state.PietyIntro = true; }
+            finally { state.Gate.Release(); }
+        }
         if (retireHatcheries is { Count: > 0 })
         {
             await RetireMonsters(player, retireHatcheries);
+            await state.Gate.WaitAsync();
+            try
+            {
+                state.Hatcheries.ExceptWith(retireHatcheries);
+                if (!player.Area.Monsters.Values.Any(m => m.Variety?.Id == EyeSpawner && Alive(m)))
+                    state.Cleaned = true;
+            }
+            finally { state.Gate.Release(); }
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Piety defeated: removed {retireHatcheries.Count} remaining EyeSpawnerEmergePiety hatcheries");
         }
@@ -124,6 +150,20 @@ public static class BellyPiety
         await state.Gate.WaitAsync();
         try
         {
+            state.Area = player.Area;
+            // Rebind a surviving TasterBeastHeart after hot-reload instead of spawning a duplicate.
+            if (state.TasterId == 0 && !state.Done)
+            {
+                foreach (var (tid, tm) in player.Area.Monsters)
+                {
+                    if (tm.Variety?.Id == TasterHeart)
+                    {
+                        state.TasterId = tid;
+                        state.Taster = tm;
+                        break;
+                    }
+                }
+            }
             double now = AreaTime(player);
             var at = player.Walk.Position(now);
             List<(uint Id, SpawnedMonster Monster)> candidates = [];
@@ -190,6 +230,7 @@ public static class BellyPiety
     {
         public void Dispose()
         {
+            foreach (var pair in SubAreaStates) pair.Value.StopAndClear(pair.Key);
             States.Clear();
             SubAreaStates.Clear();
         }

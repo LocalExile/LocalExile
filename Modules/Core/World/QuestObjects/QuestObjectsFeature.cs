@@ -361,7 +361,14 @@ static class QuestObjectsFeature
             (e.Transition.SourceType ?? e.Transition.Type) == "Metadata/QuestObjects/SouthBeachTownEntrance");
         if (entry.Transition is null) return;
         byte state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
-        if (state != 2) return;
+        if (state >= 3) return;
+        if (state < 2)
+        {
+            await SetCampaignTransitionState(player, entry.Id, 2, "a1q1-KilledHillock");
+            await SendDoormanState(player, 2, "a1q1-KilledHillock");
+            state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
+            if (state != 2) return;
+        }
         (int X, int Y) gate = (entry.Transition.GridX, entry.Transition.GridY);
         var at = player.Walk.Position(AreaTime(player));
         (int, int)? doormanAt = null;

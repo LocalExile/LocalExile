@@ -40,6 +40,7 @@ public static partial class Game
         {
             var here = player.Walk.Position(at);
             bool closeNpc = false, hadSale = false;
+            PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
             {
                 bool hasNpcUi = player.Sale is not null || player.Shop is not null || player.TalkingTo != 0;
@@ -52,6 +53,7 @@ public static partial class Game
                     {
                         closeNpc = true;
                         hadSale = player.Sale is not null;
+                        deferredTalk534 = TakePendingTalk534ForTeardown(player);
                         ClearNpcDialogueState(player);
                         player.Shop = null;
                     }
@@ -59,6 +61,8 @@ public static partial class Game
             }
             if (closeNpc)
             {
+                if (deferredTalk534 is not null)
+                    await ReconcilePendingTalk534(player, deferredTalk534);
                 await GameEvents.RunNpcDialogueClosing(player);
                 if (!hadSale)
                     await Send(player, InstanceNpcs.Talk(0),

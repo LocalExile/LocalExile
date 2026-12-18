@@ -1103,7 +1103,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 
     /// <summary>The exact wire component list for types whose order differs from <see cref="ComponentOrder"/> (a
     /// Transitionable tail, or MalachaiDeathPortal's order). Null keeps the standard order.</summary>
-    public IReadOnlyList<string>? Components { get; init; }
+    public IReadOnlyList<string>? Components { get; init => field = Owned.List(value); }
 
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }

@@ -46,6 +46,8 @@ public static partial class Game
         public readonly List<SlavePensDoorState> Doors = [];
         public int IntroSent = 1;
         public readonly HashSet<uint> SeenViewers = [];
+        public readonly Dictionary<uint, byte> LadderStateDelivered = [];
+        public readonly HashSet<uint> TowerExitDelivered = [];
     }
 
     static readonly RuleTable<InstanceState, SlavePensRuntime> SlavePensRuntimes = new();
@@ -85,9 +87,10 @@ public static partial class Game
             }
             bool killedBoss = ClientHasQuestFlag(player, "a5q1-KilledBoss");
 
-            if (killedBoss && (!runtime.LadderSpawned || runtime.LadderState < 4))
+            if (killedBoss && runtime.LadderState < 4)
             {
                 runtime.LadderState = 4;
+                runtime.FallEndsAt = 0;
                 instance.ContentState[LadderStateKey] = "4";
             }
 
@@ -105,22 +108,27 @@ public static partial class Game
                     wake: true, awaitBirth: false))
                 {
                     runtime.LadderSpawned = true;
+                    runtime.LadderStateDelivered[player.Id] = runtime.LadderState;
                 }
             }
             else if (runtime.LadderSpawned && !runtime.SeenViewers.Contains(player.Id) && runtime.LadderPlacement is { } existingLadder
                 && QuestObjectTypes.Find(SpearLadderType) is { } existingLadderInfo && QuestObject.CanSerialize(existingLadderInfo.Components))
             {
                 var blob = SlavePensObjectBlob(existingLadderInfo, existingLadder, runtime.LadderState);
-                await Private(player, () => SendWorldCreate(player, runtime.LadderId,
-                    () => InstanceEntities.CreateObject(runtime.LadderId, InstanceEntities.ObjectTypeHash(SpearLadderType), blob),
-                    $"0x02bb ProximitySpearLadderOnce 0x{runtime.LadderId:x} state={runtime.LadderState} at ({existingLadder.X}, {existingLadder.Y}) (replay)",
-                    wake: true, awaitBirth: false));
+                bool replayed = false;
+                await Private(player, async () =>
+                {
+                    replayed = await SendWorldCreate(player, runtime.LadderId,
+                        () => InstanceEntities.CreateObject(runtime.LadderId, InstanceEntities.ObjectTypeHash(SpearLadderType), blob),
+                        $"0x02bb ProximitySpearLadderOnce 0x{runtime.LadderId:x} state={runtime.LadderState} at ({existingLadder.X}, {existingLadder.Y}) (replay)",
+                        wake: true, awaitBirth: false);
+                });
+                if (replayed) runtime.LadderStateDelivered[player.Id] = runtime.LadderState;
             }
 
-            if (killedBoss && SlavePensTowerExitReady(player))
+            if (runtime.LadderState == 4)
             {
-                await UpdateShownTransitions(player, "Slave Pens spear ladder already fallen");
-                await SpawnSlavePensTowerExit(player);
+                await ReconcileSlavePensLadderAndExitLocked(instance, runtime, "Slave Pens spear ladder already fallen");
             }
 
             if (!runtime.BloodWingSpawned && FindSlavePensObject(player, BloodWingIntroType) is { } bw
@@ -218,38 +226,37 @@ public static partial class Game
             }
 
             // Spear ladder: 1 → 2 on Krow death, 2 → 3 near (30 cells), 3 → 4 after 3.3 s with the tower exit.
-            if (runtime.LadderId != 0)
+            // Track pending viewer deliveries independently of shared state advancement and reconcile even if the
+            // ladder object placement is missing.
+            bool anyKilledBoss = players.Any(p => ClientHasQuestFlag(p, "a5q1-KilledBoss"));
+            if (runtime.LadderState == 1 && anyKilledBoss)
             {
-                if (runtime.LadderState == 1 && ClientHasQuestFlag(player, "a5q1-KilledBoss"))
+                runtime.LadderState = 2;
+                instance.ContentState[LadderStateKey] = "2";
+            }
+            if (runtime.LadderState == 2)
+            {
+                var lp = runtime.LadderPlacement ?? FindSlavePensObject(player, SpearLadderType);
+                if (lp is null)
                 {
-                    runtime.LadderState = 2;
-                    instance.ContentState[LadderStateKey] = "2";
-                    await SendWorldRecord(player, runtime.LadderId, InstanceEntities.TransitionableUpdate(runtime.LadderId, 3, 2),
-                        $"0x02bc ProximitySpearLadderOnce 0x{runtime.LadderId:x} Transitionable → 2 (a5q1-KilledBoss)");
+                    runtime.LadderState = 4;
+                    runtime.FallEndsAt = 0;
+                    instance.ContentState[LadderStateKey] = "4";
                 }
-                if (runtime.LadderState == 2 && FindSlavePensObject(player, SpearLadderType) is { } lp
-                    && players.Any(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), (lp.X, lp.Y)) <= 30))
+                else if (players.Any(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), (lp.X, lp.Y)) <= 30))
                 {
                     runtime.LadderState = 3;
                     runtime.FallEndsAt = now + 3.3;
                     instance.ContentState[LadderStateKey] = "3";
-                    await SendWorldRecord(player, runtime.LadderId, InstanceEntities.TransitionableUpdate(runtime.LadderId, 3, 3),
-                        $"0x02bc ProximitySpearLadderOnce 0x{runtime.LadderId:x} Transitionable → 3 (player within 30 cells; fall 3.3 s)");
-                }
-                if (runtime.LadderState == 3 && now >= runtime.FallEndsAt)
-                {
-                    runtime.LadderState = 4;
-                    instance.ContentState[LadderStateKey] = "4";
-                    await SendWorldRecord(player, runtime.LadderId, InstanceEntities.TransitionableUpdate(runtime.LadderId, 3, 4),
-                        $"0x02bc ProximitySpearLadderOnce 0x{runtime.LadderId:x} Transitionable → 4 (fall finished)");
-                    foreach (var member in instance.PlayersSnapshot)
-                        if (!member.Closed && !member.LeavingArea && member.Connection.PlayerSent)
-                        {
-                            await UpdateShownTransitions(member, "Slave Pens spear ladder fell");
-                            await SpawnSlavePensTowerExit(member);
-                        }
                 }
             }
+            if (runtime.LadderState == 3 && now >= runtime.FallEndsAt)
+            {
+                runtime.LadderState = 4;
+                instance.ContentState[LadderStateKey] = "4";
+            }
+            if (runtime.LadderState >= 2)
+                await ReconcileSlavePensLadderAndExitLocked(instance, runtime, "Slave Pens spear ladder state sync");
 
             // BloodWingIntro: 1 → 2 near the entrance (one shared transition for the instance).
             if (!runtime.BloodWingTriggered && runtime.BloodWingId != 0 && FindSlavePensObject(player, BloodWingIntroType) is { } bw
@@ -298,17 +305,65 @@ public static partial class Game
         finally { runtime.Gate.Release(); }
     }
 
-    static async Task SpawnSlavePensTowerExit(Player player)
+    static async Task ReconcileSlavePensLadderAndExitLocked(InstanceState instance, SlavePensRuntime runtime, string why)
     {
-        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss")) return;
+        byte targetState = runtime.LadderState;
+        foreach (var member in instance.PlayersSnapshot)
+        {
+            if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
+            try
+            {
+                if (runtime.LadderSpawned && runtime.LadderId != 0
+                    && (!runtime.LadderStateDelivered.TryGetValue(member.Id, out byte delivered) || delivered < targetState))
+                {
+                    bool sent = false;
+                    await Private(member, async () =>
+                    {
+                        sent = await SendWorldRecord(member, runtime.LadderId,
+                            () => InstanceEntities.TransitionableUpdate(runtime.LadderId, 3, targetState),
+                            $"0x02bc ProximitySpearLadderOnce 0x{runtime.LadderId:x} Transitionable → {targetState} ({why})");
+                    });
+                    if (sent) runtime.LadderStateDelivered[member.Id] = targetState;
+                }
+                if (targetState == 4 && SlavePensTowerExitReady(member) && ClientHasQuestFlag(member, "a5q1-KilledBoss")
+                    && !runtime.TowerExitDelivered.Contains(member.Id))
+                {
+                    await UpdateShownTransitions(member, why);
+                    if (await EnsureSlavePensTowerExitDelivered(member))
+                        runtime.TowerExitDelivered.Add(member.Id);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                if (GameServer.Core.Diagnostics.ServerTrace.Packets)
+                    Console.WriteLine($"[gateway] Slave Pens delivery for {member.Connection.Remote}: {ex.Message}");
+            }
+        }
+    }
+
+    static async Task<bool> EnsureSlavePensTowerExitDelivered(Player player)
+    {
+        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss")) return false;
         var existing = player.Layout.AreaTransitions.FirstOrDefault(e => e.Transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true);
-        if (existing.Transition is not null) return;
+        if (existing.Transition is not null)
+        {
+            lock (player.Connection.ShownTransitions)
+                return player.Connection.ShownTransitions.Contains(existing.Id);
+        }
+        return await SpawnSlavePensTowerExit(player);
+    }
+
+    static async Task<bool> SpawnSlavePensTowerExit(Player player)
+    {
+        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss")) return false;
+        var existing = player.Layout.AreaTransitions.FirstOrDefault(e => e.Transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true);
+        if (existing.Transition is not null) return true;
         if (player.Layout.Level is not { } level
-            || AreaTransitionCatalog.HashOf("1_5_town") is not ushort destination) return;
+            || AreaTransitionCatalog.HashOf("1_5_town") is not ushort destination) return false;
         PlacedTileObject? record = null;
         foreach (var o in level.Objects.Concat(level.TileQuestObjects))
             if (o.Model.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase)) { record = o; break; }
-        if (record is null) return;
+        if (record is null) return false;
         var type = string.IsNullOrEmpty(record.Type) ? "Metadata/MiscellaneousObjects/AreaTransition" : record.Type;
         var components = AreaTransitionCatalog.ComponentsOf(type);
         var gate = new AreaTransitionObject(record.X, record.Y, destination, record.Model, Rotation: record.Rotation,
@@ -318,11 +373,17 @@ public static partial class Game
             SourceType = "Metadata/MiscellaneousObjects/AreaTransition",
         };
         uint id = player.TakeObjectId();
+        bool created = false;
+        await Private(player, async () =>
+        {
+            created = await SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(gate.Type), global::VaalSideAreas.TransitionBlob(player, gate)),
+                $"0x02bb Slave Pens tower exit 0x{id:x} at ({record.X}, {record.Y}) → 1_5_town (spear ladder fell)",
+                wake: true, awaitBirth: false);
+        });
+        if (!created) return false;
         player.AddAreaTransition(id, gate);
         lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
-        await Private(player, () => SendWorldCreate(player, id,
-            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(gate.Type), global::VaalSideAreas.TransitionBlob(player, gate)),
-            $"0x02bb Slave Pens tower exit 0x{id:x} at ({record.X}, {record.Y}) → 1_5_town (spear ladder fell)",
-            wake: true, awaitBirth: false));
+        return true;
     }
 }

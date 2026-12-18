@@ -142,8 +142,10 @@ public static partial class Game
         if (ChangesStaticRewards(change.Changed))
             await SendPassives(player);
         List<string> immediateEffective = change.Effective;
-        if (TryDeferTalk534Flags(player, change.Effective, out var remainingEffective))
+        if (TryDeferTalk534Flags(player, change.Effective, out var remainingEffective, out var staleDeferredFlags))
             immediateEffective = remainingEffective;
+        else if (staleDeferredFlags is { Length: > 0 })
+            immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
         if (immediateEffective.Count > 0)
         {
             await SyncCampaignTransitionsForFlags(player, immediateEffective);
