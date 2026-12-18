@@ -925,7 +925,7 @@ public static partial class Game
 
     // A curse explosion uses the killing minion's damage and area. Chain kills follow the same minion outcome path.
     static void ResolveCursedMinionKillLocked(Player player, uint corpseId, SpawnedMonster corpse,
-        SpawnedMonster source, IReadOnlyDictionary<uint, int>? skill, double now)
+        SpawnedMonster source, IReadOnlyDictionary<uint, int>? skill, double now, bool minion = true)
     {
         if (!corpse.CursedAtDeath || !corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || HardcoreProgressBlocked(player)) return;
@@ -934,7 +934,7 @@ public static partial class Game
         var rng = AreaRng(player);
         if (!GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
 
-        double loyalFewMore = LoyalFewDamageDealt(player, ownerStats, now);
+        double loyalFewMore = minion ? LoyalFewDamageDealt(player, ownerStats, now) : 1;
         double factor = MinionAreaDamageFactor(source, DamageType.Chaos, skill) * loyalFewMore;
         double radius = 22 * Math.Sqrt(Math.Max(0, 1 + source.Effects[Stat.BaseSkillAreaOfEffectPlusPct] / 100d));
         var pending = new Queue<(uint Id, SpawnedMonster Monster)>();
@@ -1000,7 +1000,8 @@ public static partial class Game
         if (player.Connection.Connected && TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, art, label);
         var playerStats = CharacterPlayerStats(player);
-        double factor = MinionAreaDamageFactor(source, type, fighter?.Own) * LoyalFewDamageDealt(player, playerStats, now);
+        double factor = MinionAreaDamageFactor(source, type, fighter?.Own)
+            * (fighter is null ? 1 : LoyalFewDamageDealt(player, playerStats, now));
         factor *= fighter is null ? MonsterFrenzyDamageFactor(source)
             : MinionNecromancerCorpseDamage(source.Effects) * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, source.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;

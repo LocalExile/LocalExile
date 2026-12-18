@@ -181,7 +181,7 @@ public static partial class Game
         public List<(int Slot, TimelessSpec Spec)>? Timeless;
         public PassiveTree? Tree;
         public AscendancyIdentity? Selection;
-        public int PassivesCount = -1, AscendancyCount = -1, NodesHash;
+        public int PassivesCount = -1, AscendancyCount = -1, DescendancyCount = -1, NodesHash;
         public HashSet<ushort> Replaced = [];
         public int ReplacedHash;
     }
@@ -196,6 +196,13 @@ public static partial class Game
         var memo = TimelessReplacedByInventory.GetOrCreateValue(items);
         long mutations = items.Mutations;
         List<(int Slot, TimelessSpec Spec)>? timeless;
+        PassiveTree tree;
+        var c = player.Character;
+        var passives = c.Passives;
+        var ascendancy = c.MainAscendancy.Allocated;
+        var descendancy = c.DescendancyNodes;
+        var selection = c.MainAscendancy.Selection;
+        int nodesHash;
         lock (memo)
         {
             if (memo.Mutations == mutations && memo.Mods == mods)
@@ -211,19 +218,13 @@ public static partial class Game
                 memo.Mods = mods;
                 memo.PassivesCount = -1;
             }
-        }
-        if (timeless is null) return (EmptyReplacedNodes, 0);
-
-        var tree = PassivesFor(player);
-        var c = player.Character;
-        var passives = c.Passives;
-        var ascendancy = c.MainAscendancy.Allocated;
-        var selection = c.MainAscendancy.Selection;
-        int nodesHash = PassiveNodesHash(passives, ascendancy);
-        lock (memo)
-        {
+            if (timeless is null) return (EmptyReplacedNodes, 0);
+            tree = PassivesFor(player);
+            nodesHash = PassiveNodesHash(passives, ascendancy);
+            foreach (ushort node in descendancy) nodesHash ^= HashCode.Combine(3, node);
             if (memo.Tree == tree && memo.Selection == selection && memo.PassivesCount == passives.Count
-                && memo.AscendancyCount == ascendancy.Count && memo.NodesHash == nodesHash)
+                && memo.AscendancyCount == ascendancy.Count && memo.DescendancyCount == descendancy.Count
+                && memo.NodesHash == nodesHash)
                 return (memo.Replaced, memo.ReplacedHash);
         }
 
@@ -258,6 +259,7 @@ public static partial class Game
                 memo.Selection = selection;
                 memo.PassivesCount = passives.Count;
                 memo.AscendancyCount = ascendancy.Count;
+                memo.DescendancyCount = descendancy.Count;
                 memo.NodesHash = nodesHash;
                 memo.Replaced = replaced;
                 memo.ReplacedHash = replacedHash;
@@ -268,9 +270,9 @@ public static partial class Game
 
     static HashSet<ushort> TimelessReplacedNodes(Player player) => TimelessReplacedState(player).Replaced;
 
-    static int TimelessReplacedHash(Player player) => TimelessReplacedState(player).Hash;
+    public static int TimelessReplacedHash(Player player) => TimelessReplacedState(player).Hash;
 
-    static ushort[] EffectivePassiveGrantNodes(Player player, bool includeJewelNodes = false, bool includeAnoints = false)
+    public static ushort[] EffectivePassiveGrantNodes(Player player, bool includeJewelNodes = false, bool includeAnoints = false)
     {
         var c = player.Character;
         var replaced = TimelessReplacedNodes(player);

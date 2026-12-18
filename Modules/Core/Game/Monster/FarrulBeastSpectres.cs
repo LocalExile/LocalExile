@@ -38,7 +38,7 @@ public static partial class Game
                 if (t.Radius > 0) radius = t.Radius;
             }
             var stats = fallbackStats;
-            if (MonsterModRolls?.Mods.ById(modId) is { Stats.Count: > 0 } mod)
+            if (Items?.Mods.ById(modId) is { Stats.Count: > 0 } mod)
                 stats = [.. mod.Stats.Select(s => (s.Id, s.Min))];
             return NativeMinionAura(family, buff, radius, stats);
         }
