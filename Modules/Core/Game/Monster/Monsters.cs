@@ -1640,6 +1640,25 @@ public static partial class Game
         }
         if (MapModsOf(player) is { } mapMods)
         {
+            const string titanicScarab = "ScarabUniqueMonsters1";
+            if (rarity == MonsterRarity.Unique && mapMods.PackSize is > 0 and var packSize
+                && !mods.AppliedSources.Contains(titanicScarab))
+            {
+                int damage = mapMods.Get(Stat.MapUniqueMonsterDamagePlusPctPerPackSize);
+                int toughness = mapMods.Get(Stat.MapUniqueMonsterTankinessPlusPctPerPackSize);
+                int itemRarity = mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize);
+                int itemQuantity = mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize);
+                if (damage != 0 || toughness != 0 || itemRarity != 0 || itemQuantity != 0)
+                    mods = mods with
+                    {
+                        Effects = mods.Effects
+                            .Plus(Stat.DamagePlusPct, ActorScale.Saturate((long)packSize * damage))
+                            .Plus(MonsterToughness, ActorScale.Saturate((long)packSize * toughness))
+                            .Plus(Stat.FromLeagueItemRarityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemRarity))
+                            .Plus(Stat.FromLeagueItemQuantityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemQuantity)),
+                        AppliedSources = [.. mods.AppliedSources, titanicScarab],
+                    };
+            }
             var mapLeague = LeagueFor(player);
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
