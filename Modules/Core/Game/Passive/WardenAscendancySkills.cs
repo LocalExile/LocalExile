@@ -82,7 +82,8 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, BarkskinState> BarkskinStates = new();
-    static readonly RuleTable<Player, UnboundAvatarState> UnboundAvatarStates = new();
+    static readonly Store<Player, UnboundAvatarState> UnboundAvatarStates = new();
+    static volatile bool AnyUnboundAvatarStates;
 
     // ---- Barkskin (Mother's Teachings / Wildwood Blessing + Lesson of the Seasons) ---------------------------------
 
@@ -93,7 +94,7 @@ public static partial class Game
         var descendancy = player.Character.DescendancyNodes;
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
+        int hash = unchecked((PassiveNodesHash(passives, ascendancy) * 31 + forbidden) * 31 + TimelessReplacedHash(player));
         foreach (ushort node in descendancy) hash = unchecked(hash * 31 + node);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.DescendancyCount == descendancy.Count && state.NodeHash == hash && state.HardMode == hardMode)
@@ -104,9 +105,7 @@ public static partial class Game
         state.DescendancyCount = descendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = forbidden == 0
-            ? [.. passives, .. ascendancy, .. descendancy]
-            : [.. passives, .. ascendancy, .. descendancy, forbidden];
+        ushort[] nodes = [.. EffectivePassiveGrantNodes(player), .. descendancy];
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == BarkskinEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);
@@ -316,7 +315,7 @@ public static partial class Game
         var ascendancy = player.Character.MainAscendancy.Allocated;
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
+        int hash = unchecked((PassiveNodesHash(passives, ascendancy) * 31 + forbidden) * 31 + TimelessReplacedHash(player));
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.NodeHash == hash && state.HardMode == hardMode)
             return state.HasGrant;
@@ -325,7 +324,7 @@ public static partial class Game
         state.AscendancyCount = ascendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
+        ushort[] nodes = EffectivePassiveGrantNodes(player);
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == AilmentBearerEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);
@@ -342,7 +341,31 @@ public static partial class Game
     }
 
     /// <summary>Inspects the player's current Unbound Avatar state (Unbound Fury charges and Unbound buff status).</summary>
-    public static UnboundAvatarState UnboundAvatarStatus(Player player) => UnboundAvatarStates.GetOrCreateValue(player);
+    static UnboundAvatarState UnboundAvatarStateOf(Player player)
+    {
+        AnyUnboundAvatarStates = true;
+        return UnboundAvatarStates.GetOrCreateValue(player);
+    }
+
+    public static UnboundAvatarState UnboundAvatarStatus(Player player) => UnboundAvatarStateOf(player);
+
+    internal static bool HasAilmentBearerGrant(Player player)
+    {
+        var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
+        bool possible = false;
+        var passives = player.Character.Passives;
+        for (int i = 0; i < passives.Count && !possible; i++)
+            possible = catalog.GrantsNode(passives[i], AilmentBearerEffect);
+        if (!possible)
+        {
+            var ascendancy = player.Character.MainAscendancy.Allocated;
+            for (int i = 0; i < ascendancy.Count && !possible; i++)
+                possible = catalog.GrantsNode(ascendancy[i], AilmentBearerEffect);
+        }
+        if (!possible && ForbiddenPassives.GrantedFor(player) is ushort forbidden)
+            possible = catalog.GrantsNode(forbidden, AilmentBearerEffect);
+        return possible && HasAilmentBearerGrant(player, UnboundAvatarStatus(player));
+    }
 
     /// <summary>
     /// Pre-payment / pre-cooldown gate (for <c>Combat.cs</c> / <c>Cooldowns.cs</c>): refuses casting
@@ -351,7 +374,7 @@ public static partial class Game
     public static string? AilmentBearerRefused(Player player, int effect)
     {
         if (SkillsFor(player).EffectId(effect) != AilmentBearerEffect) return null;
-        var state = UnboundAvatarStates.GetOrCreateValue(player);
+        var state = UnboundAvatarStateOf(player);
         if (!HasAilmentBearerGrant(player, state)) return "Unbound Avatar is not granted";
         if (state.UnboundActive && AreaTime(player) < state.UnboundUntil) return "already Unbound";
         if (state.Charges < state.MaxCharges) return $"requires {state.MaxCharges} Unbound Fury (have {state.Charges})";
@@ -366,8 +389,8 @@ public static partial class Game
     public static bool RecordUnboundFuryLocked(Player player, UnboundFuryAilment ailment, double now)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
-        var state = UnboundAvatarStates.GetOrCreateValue(player);
-        if (!HasAilmentBearerGrant(player, state)) return false;
+        if (!HasAilmentBearerGrant(player)) return false;
+        var state = UnboundAvatarStatus(player);
         if (state.UnboundActive && now < state.UnboundUntil) return false;
         if (state.Charges >= state.MaxCharges) return false;
 
@@ -437,7 +460,7 @@ public static partial class Game
     public static bool ActivateUnboundAvatarLocked(Player player, ushort skillId, double now)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
-        var state = UnboundAvatarStates.GetOrCreateValue(player);
+        var state = UnboundAvatarStateOf(player);
         if (!HasAilmentBearerGrant(player, state)) return false;
         if (state.UnboundActive && now < state.UnboundUntil) return false;
         if (state.Charges < state.MaxCharges) return false;
@@ -550,7 +573,7 @@ public static partial class Game
 
     static double UnboundAvatarElementalMore(Player player, IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (!UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive
+        if (!AnyUnboundAvatarStates || !UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive
             || AreaTime(player) >= state.UnboundUntil) return 1;
         return Math.Max(0, 1 + playerStats.GetValueOrDefault(Stat.AilmentBearerElementalDamagePlusPctFinal) / 100d);
     }

@@ -33,7 +33,7 @@ static class HeistEnchantments
     {
         var mods = catalog.Mods;
         bool weapon = action == WeaponAction;
-        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || item.Vestigial || type.Unmodifiable) return null;
+        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || type.Unmodifiable) return null;
         if (weapon ? !type.Components.Contains("Weapon") || type.Class == "Fishing Rod" : type.Class != "Body Armour") return null;
         // Refuse items with socketed gems upfront so socket trimming, recolouring or relinking never corrupts them.
         if (item.Sockets.Any(s => s.Gem is not null)) return null;

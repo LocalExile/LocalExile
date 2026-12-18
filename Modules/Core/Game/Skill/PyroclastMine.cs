@@ -45,6 +45,7 @@ public static partial class Game
         int Exposure, int DamageTaken, int DoubleDamage, int CriticalChance);
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
+    static volatile bool AnyEnemyMineAuraRecipient;
 
     internal static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine, bool pyroclast)
     {
@@ -93,6 +94,7 @@ public static partial class Game
             Entered = id =>
             {
                 if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+                AnyEnemyMineAuraRecipient = true;
                 EnemyMineAuraRecipients.GetOrCreateValue(target)[mine.Id] = aura!;
                 if (exposure < 0)
                 {
@@ -163,7 +165,7 @@ public static partial class Game
 
     static int PyroclastExposure(SpawnedMonster monster, double now)
     {
-        if (!EnemyMineAuraRecipients.TryGetValue(monster, out var auras) || monster.Mods.Effects[Stat.ImmuneToExposure] != 0) return 0;
+        if (!AnyEnemyMineAuraRecipient || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras) || monster.Mods.Effects[Stat.ImmuneToExposure] != 0) return 0;
         int exposure = 0;
         foreach (var aura in auras.Values)
             if (aura.Exposure < exposure && EnemyMineAuraActive(aura, now)) exposure = aura.Exposure;
@@ -172,7 +174,7 @@ public static partial class Game
 
     internal static int HighImpactDoubleDamage(SpawnedMonster monster, double now)
     {
-        if (!EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+        if (!AnyEnemyMineAuraRecipient || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
         int chance = 0;
         foreach (var aura in auras.Values)
@@ -186,7 +188,7 @@ public static partial class Game
 
     static int StormblastDamageTaken(SpawnedMonster monster, double now)
     {
-        if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+        if (double.IsNaN(now) || !AnyEnemyMineAuraRecipient || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
         int increase = 0;
         foreach (var aura in auras.Values)
@@ -202,7 +204,7 @@ public static partial class Game
     // across overlapping armed mines and caps at 500% (3.29.3c FUN_142895200 clamps stat 0x28d4 to 500).
     internal static int IcicleMineCriticalChance(SpawnedMonster monster, double now)
     {
-        if (double.IsNaN(now) || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+        if (double.IsNaN(now) || !AnyEnemyMineAuraRecipient || !EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
         int increase = 0;
         foreach (var aura in auras.Values)

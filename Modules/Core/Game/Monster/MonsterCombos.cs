@@ -1380,7 +1380,7 @@ public static class MonsterCombos
         return null;
     }
 
-    static async Task FireComboStepAsync(
+    internal static async Task FireComboStepAsync(
         Player player,
         uint id,
         SpawnedMonster m,

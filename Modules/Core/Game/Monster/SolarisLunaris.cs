@@ -85,7 +85,7 @@ public static class SolarisLunaris
         SpawnedMonster? sun, moon;
         (int X, int Y) arenaCenter;
         int active;
-        bool initialized, changing, stopped, entering;
+        bool initialized, changing, stopped, entering, soloFinale, soloNext;
         CelestialHazards? celestial;
         double firstSeenAt, nextSwap, deadline, nextCorporeal;
         int corporealStep;
@@ -197,7 +197,7 @@ public static class SolarisLunaris
         }
         async Task RemoveOrbs(Player c)
         {
-            if (celestial is not null) { await celestial.Clear(c); celestial.Stop(); celestial = null; }
+            if (celestial is not null) { await celestial.Clear(c); celestial.Stop(c.Area); celestial = null; }
             uint[] ids = [.. c.Area.Monsters.Where(p => IsCelestial(p.Value.Variety)).Select(p => p.Key)];
             foreach (uint id in ids)
             {
@@ -266,7 +266,8 @@ public static class SolarisLunaris
                 if (activeMonster.States is not null && c.Instance.World.MonsterOrigins.TryGetValue(activeId, out var barOrigin))
                     c.Instance.World.MonsterOrigins[activeId] = barOrigin with { Object = barOrigin.Object with { StateMachine = activeMonster.States } };
             }
-            if (!otherAlive) await StartSoloFinaleHazards(c);
+            if (!otherAlive) { await StartSoloFinaleHazards(c); soloFinale = true; soloNext = false; }
+            else soloFinale = false;
             entering = true; changing = false; deadline = now + EntranceSeconds;
             nextSwap = deadline + RotationSeconds;
             nextCorporeal = deadline + 4.5;
@@ -276,8 +277,9 @@ public static class SolarisLunaris
         {
             if (now < nextCorporeal || now < body.BusyUntil || now < body.FlinchUntil || MonsterActionFactor(body, now) == 0)
                 return;
+            var actor = CampaignBossHelpers.ActionActor(c);
             var pos = body.Walk.Position(now);
-            var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 110, id);
+            var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 240, id);
             if (target is null) return;
             var aim = target.Walk.Position(now);
             double dist = CampaignBossHelpers.Distance(pos, aim);
@@ -323,10 +325,10 @@ public static class SolarisLunaris
                 double hop = effect == SolarisBackflipEffect ? 24 : 16;
                 var dest = CampaignBossHelpers.RingSpot(c, pos, offsetAngle, hop);
                 body.Walk.Order(dest.X, dest.Y, now);
-                await SendMonsterAction(c, id, body, generation, () =>
+                await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
-                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, c.MonsterOrderFlags),
+                    ushort seq = NextMonsterMoveSequence(actor, body);
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, $"[Sisters] {body.Variety?.Name} evade {effect}");
                 if (effect == SolarisBackflipEffect)
@@ -339,10 +341,10 @@ public static class SolarisLunaris
             {
                 body.Walk.Cancel(now);
                 body.Walk.Teleport(pos.X, pos.Y, now);
-                await SendMonsterAction(c, id, body, generation, () =>
+                await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
-                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, seq, c.MonsterOrderFlags),
+                    ushort seq = NextMonsterMoveSequence(actor, body);
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, "[Sisters] Solaris sky beam");
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, Art + "Solaris_e/solarbeam_impact.ao", now + duration + 0.6);
@@ -353,10 +355,10 @@ public static class SolarisLunaris
             {
                 var dest = CampaignBossHelpers.WalkableNear(c, aim);
                 body.Walk.Order(dest.X, dest.Y, now);
-                await SendMonsterAction(c, id, body, generation, () =>
+                await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
-                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, c.MonsterOrderFlags),
+                    ushort seq = NextMonsterMoveSequence(actor, body);
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, "[Sisters] Lunaris cyclone");
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, dest, Art + "Lunaris_e/lunaris_cyclone_new.ao", now + duration);
@@ -379,7 +381,10 @@ public static class SolarisLunaris
                         at => CampaignBossHelpers.Distance(at, h.Spot) <= h.Radius,
                         () => !stopped && Alive(h.Source));
                 if (h.Effect == LunarisCycloneEffect && !stopped && Alive(h.Source))
-                    await CastCycloneSpells(c, h.SourceId, h.Source, h.Gen, c.NextActionSequence());
+                {
+                    var cycloneActor = CampaignBossHelpers.ActionActor(c);
+                    await CastCycloneSpells(cycloneActor, h.SourceId, h.Source, h.Gen, cycloneActor.NextActionSequence());
+                }
             }
         }
         public async Task Step(Player c, double now)
@@ -396,9 +401,10 @@ public static class SolarisLunaris
                 pendingHits.Clear();
                 return;
             }
-            if (!Present.Any(p => p.PlayerLife > 0 && ((sunId != 0 && MonsterShown(p, sunId)) || (moonId != 0 && MonsterShown(p, moonId))))) return;
+            bool hasViewer = Present.Any(p => p.PlayerLife > 0 && ((sunId != 0 && MonsterShown(p, sunId)) || (moonId != 0 && MonsterShown(p, moonId))));
             if (!initialized)
             {
+                if (!hasViewer) return;
                 // Act8.cs spawns Lunaris and Solaris sequentially via SpawnQuestEncounter; wait for both sisters to
                 // finish spawning unless one sister's death was already persisted (solo-survivor portal re-entry).
                 bool expectingBoth = !instance.HasState(SunDead) && !instance.HasState(MoonDead);
@@ -433,6 +439,8 @@ public static class SolarisLunaris
             }
             var (activeId, activeBody) = Body(active);
             if (activeBody is null) return;
+            // Timer progression (entrance and transform deadlines) happens even when no living viewer is present,
+            // so a wipe/re-entry cannot leave the sisters frozen in an entrance or transform hold.
             if (entering)
             {
                 if (now < deadline) return;
@@ -441,33 +449,56 @@ public static class SolarisLunaris
             if (changing)
             {
                 if (now < deadline) return;
-                active = 1 - active; await Activate(c, now); return;
+                changing = false;
+                if (soloNext) { soloNext = false; await Activate(c, now); }
+                else { active = 1 - active; await Activate(c, now); }
+                return;
             }
+            if (!hasViewer) return;
             bool otherAlive = Alive(Body(1 - active).Monster);
+            bool soloHandoff = !otherAlive && !soloFinale;
             bool hpPhaseTriggered = otherAlive && activeBody.LifePhases is { } phases
                 && (phases.Active || phases.Begin(activeBody.Life, activeBody.MaxLife));
-            if (!hpPhaseTriggered)
+            if (!hpPhaseTriggered && !soloHandoff)
                 await StepCorporeal(c, activeId, activeBody, !otherAlive, now);
-            if (!otherAlive || !hpPhaseTriggered && now < nextSwap) return;
+            if (!otherAlive && !soloHandoff) return;
+            if (!hpPhaseTriggered && !soloHandoff && now < nextSwap) return;
             // Stop admitting new AI orders while the current action finishes, or continuous attacks can starve the handoff.
             activeBody.EntranceGrace = true;
             if (now < activeBody.BusyUntil) return;
             Hold(c, activeId, activeBody, true, now); await State(c, active, 3);
             var at = activeBody.Walk.Position(now);
-            if (Present.FirstOrDefault(p => MonsterShown(p, activeId) && !MonsterAsleep(p, activeId)) is { } p)
+            if (Present.FirstOrDefault(p => p.PlayerLife > 0 && MonsterShown(p, activeId) && !MonsterAsleep(p, activeId)) is { } p)
             {
                 await SendWorldRecord(p, activeId,
                     InstanceProtocol.ActionStartedNow(activeId, at.X, at.Y, at.X, at.Y, TransformSkill,
-                        p.NextActionSequence(), 0x0800, activeId), "[Sisters] corporeal form submerges");
+                        NextMonsterMoveSequence(p, activeBody), 0x0800, activeId), "[Sisters] corporeal form submerges");
             }
-            changing = true; deadline = now + TransformSeconds;
+            changing = true; deadline = now + TransformSeconds; soloNext = soloHandoff;
         }
         public void Stop()
         {
             stopped = true;
-            celestial?.Stop();
-            if (sun is not null && sunId != 0) CampaignBossHelpers.ClearInvulnerableOnUnload(area, sunId, sun);
-            if (moon is not null && moonId != 0) CampaignBossHelpers.ClearInvulnerableOnUnload(area, moonId, moon);
+            void Retire(GameArea current)
+            {
+                celestial?.Stop(current);
+                pendingHits.Clear();
+                foreach (var fx in effects)
+                    current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
+                effects.Clear();
+                if (sun is not null && sunId != 0)
+                {
+                    sun.EntranceGrace = false; sun.BusyUntil = 0;
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(current, sunId, sun);
+                }
+                if (moon is not null && moonId != 0)
+                {
+                    moon.EntranceGrace = false; moon.BusyUntil = 0;
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(current, moonId, moon);
+                }
+            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
     }
 }

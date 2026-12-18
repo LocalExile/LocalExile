@@ -1032,8 +1032,8 @@ public static class BestiaryAltar
         if (catalog.ById(ImprintType) is not { } type || use.Currency.TypeHash != type.Hash) return Task.CompletedTask;
         if (use.Currency.OriginalItem is not { } stored)
             use.Refusal = "This Imprint holds no item.";
-        else if (use.Target.TypeHash != stored.TypeHash || use.Target.Corrupted || use.Target.Mirrored
-            || use.Target.Vestigial || use.Target.Rarity == ItemRarity.Unique)
+        else if (use.Target.TypeHash != stored.TypeHash || ItemModStats.IsLockedByCorruption(use.Target, catalog.Mods)
+            || use.Target.Mirrored || use.Target.Rarity == ItemRarity.Unique)
             use.Refusal = "An Imprint can only be used on the item it was made from.";
         else if (use.Currency.ContentData?.GetValueOrDefault(ImprintIdKey) is not { Length: > 0 } token
             || !string.Equals(use.Target.ContentData?.GetValueOrDefault(ImprintIdKey), token, StringComparison.Ordinal))

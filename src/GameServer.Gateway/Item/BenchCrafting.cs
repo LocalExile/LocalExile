@@ -51,7 +51,7 @@ public sealed class BenchCrafting
     public Result? Apply(int row, Item item, Random rng, Func<Item, Random, Item?>? chanceUnique)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
-            !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+            !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || !item.Components.Contains("Mods") ||
             // A base the client marks Unmodifiable (BaseItemTypes.Unmodifiable: Valdo Maps, the pinnacle maps, the Sanctum
             // research items) takes no currency change at all (ItemRolls.TryModifiable).
             type.Unmodifiable) return null;
@@ -212,9 +212,10 @@ public sealed class BenchCrafting
         }
         else if (recipe.Action == 7)
         {
-            // Client FUN_141d50e60:83-140 refuses uniques, socketed gems, synthesised, fractured, Eldritch implicits,
-            // and Runesmithing enchants (Tags "village_runesmithing_enchant").
+            // Client FUN_141d50e60:83-140 refuses uniques, vestigial items (0x11D1), socketed gems, synthesised,
+            // fractured, Eldritch implicits, and Runesmithing enchants (Tags "village_runesmithing_enchant").
             if (item.Rarity == ItemRarity.Unique
+                || item.Vestigial
                 || item.Sockets.Any(s => s.Gem is not null)
                 || item.Synthesised
                 || item.FracturedCount > 0

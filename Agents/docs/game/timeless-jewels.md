@@ -1,8 +1,12 @@
-# Timeless jewels (Legion)
+# Timeless jewels (Legion & Abyss Historic)
 
 The item, radius tree, node stats and Militant Faith devotion mods have been checked in game.
-The 18 current conquerors and five legacy replacements have server consumers.
-The [keystone table](timeless-jewel-list.md#keystones-23-rows-18-current-conquerors--5-legacy) links each rule to code.
+The 18 current Legion conquerors, five legacy replacements, four 3.29 Abyss keystones (versions 7–10:
+`Overwhelming Hate`, `Weighted Exchange`, `Reconstructed Essence`, `The Loyal Few`) and all four `Reclaimed Malevolence`
+ascendancy notables (version 11: `Sanguine Bargain`, `Ephemeral Bolts`, `From Below`, `Spiteful Allies`) have server
+consumers.
+The [keystone table](timeless-jewel-list.md#keystones-23-rows-18-current-conquerors--5-legacy) links each Legion rule
+to code.
 The full generated list of alternate keystones, notables, small passives, additions and Militant Faith devotion mods,
 with a works/partial/inert note for each, is [timeless-jewel-list.md](timeless-jewel-list.md).
 
@@ -125,7 +129,7 @@ first generated list:
 
 | Row | Actual stat | Server |
 |---|---|---|
-| `karui_notable_add_faster_burn` | 10% faster Ignite damage (`faster_burn_%`) | inert (no consumer) |
+| `karui_notable_add_faster_burn` | 10% faster Ignite damage (`faster_burn_%`) | works (`MonsterIgnites`, `GolemDots`) |
 | `karui_notable_add_physical_taken_as_fire` | Gain 1 Rage on Melee Hit (`gain_x_rage_on_melee_hit`; the id is a legacy name) | works (`RageStats`) |
 | `maraketh_notable_add_ailment_avoid` | 20% chance to avoid being Stunned (`base_avoid_stun_%`; the id is a legacy name) | works |
 | `maraketh_notable_add_flask_effect` | 25% chance to gain Alchemist's Genius when you use a Flask (`gain_alchemists_genius_on_flask_use_%`) | grants the buff on a flask use |
@@ -201,8 +205,12 @@ The client must be launched only through `scripts/dev/live.ps1`; the verificatio
   `seed / 20` in the item, matching the tooltip. The other jewels accept their stored seed.
 - **Cluster sockets.** Timeless jewels are accepted only in ordinary tree sockets; a cluster-expansion socket has no
   ordinary PSG position for the radius.
-- **Multiple timeless jewels.** The server enforces one Historic timeless jewel in the passive tree, matching the item
-  limit. If the abyss Historic jewels become socketable, the same one-jewel rule must cover them too.
+- **Multiple timeless jewels.** The server enforces one Historic timeless jewel in the passive tree, covering both the
+  six Legion jewels and all five 3.29 Abyss Historic jewels (`TimelessJewelCatalog.IsHistoric`).
+- **Abyss Historic jewels (versions 7–11).** Registered in `world.db` (`timeless_jewels` / `timeless_jewel_conquerors`),
+  using the 3.29 client's MSVC rejection-draw TinyMT32 (`0x140485560`) and PSG frontier walks (`0x141f09e50`: 60-step
+  weighted frontier from socket with initially empty visited set for versions 7–10; allocated socket-to-start path plus
+  single-seed synthetic-root Ascendancy walk for version 11 when path length > 1).
 - **Conquered nodes.** The client does not let another jewel modify a passive conquered by a timeless jewel; the server
   must enforce that when a general radius-jewel model lands.
 

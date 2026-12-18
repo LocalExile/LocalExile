@@ -65,23 +65,26 @@ public static partial class Game
         if (definition is null || !gem.RequirementsMet) return;
         if (definition.Family.StartsWith("Dominating", StringComparison.Ordinal)
             && (monster.Effects[Stat.CannotBeDominated] > 0 || monster.Effects[Stat.CannotBeConvertedOrDominated] > 0)) return;
-        var pair = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, monster));
-        if (pair.Value is null) return;
+        uint pairKey = 0;
+        bool found = false;
+        foreach (var entry in player.Area.Monsters)
+            if (ReferenceEquals(entry.Value, monster)) { pairKey = entry.Key; found = true; break; }
+        if (!found) return;
         bool absolution = definition.Family == "Absolution";
         bool rarityQualifies = monster.Rarity == MonsterRarity.Unique || absolution && monster.Rarity == MonsterRarity.Rare;
         if (rarityQualifies && random.Next(100) < GolemStat(skill,
                 absolution ? Stat.AbsolutionBlastChanceToSummonOnHittingRareOrUniquePct : Stat.DominatingBlowChanceToSummonOnHittingUnqiuePct))
-            player.Summons.HitSummons.Add(new(pair.Key, monster, source, gem.Effect, gem.SourceGem, false));
+            player.Summons.HitSummons.Add(new(pairKey, monster, source, gem.Effect, gem.SourceGem, false));
         if (monster.Rarity == MonsterRarity.Unique) return;
         var playerStats = PlayerStatValues(player);
         double duration = SkillDurationModifiers.Seconds(GolemStat(skill, Stat.BaseSkillEffectDuration),
             playerStats.GetValueOrDefault, n => GolemStat(skill, n));
-        player.Summons.HitMarks[(pair.Key, source)] = new(monster, source, gem.Effect, gem.SourceGem, now + duration)
+        player.Summons.HitMarks[(pairKey, source)] = new(monster, source, gem.Effect, gem.SourceGem, now + duration)
             { PlayerConsumesCorpse = playerConsumesCorpse };
-        player.Area.Buffs.Set(pair.Key, new(absolution ? (ushort)1868 : (ushort)107, player.Id, source,
+        player.Area.Buffs.Set(pairKey, new(absolution ? (ushort)1868 : (ushort)107, player.Id, source,
             U68: Buff.Seconds(duration)));
         HitMarkedMonsters.AddOrUpdate(monster, HitMarkPresent);
-        if (monster.Dead || monster.Life == 0) HitSummonsOnDeathLocked(player, pair.Key, monster, now);
+        if (monster.Dead || monster.Life == 0) HitSummonsOnDeathLocked(player, pairKey, monster, now);
     }
 
     static void HitSummonsOnDeathLocked(Player player, uint id, SpawnedMonster monster, double now)
@@ -165,6 +168,7 @@ public static partial class Game
                 {
                     var refresh = sameSource.MinBy(g => player.Summons.Until[g.Id])!;
                     player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
+                    SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
                     foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
                     refresh.Monster.Life = refresh.Monster.MaxLife;
                     player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));

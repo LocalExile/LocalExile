@@ -54,7 +54,8 @@ public static partial class Game
     public static double BloodChargeDamageMore(Player player, Func<uint, int> own)
     {
         if (!BloodCharges.Uses(own)) return 1;
-        return BloodCharges.More(own(BloodCharges.DamagePerCharge), player.BloodCharges);
+        int bloodCharges = SkillDynamic.RecordInt(SkillDynamicKey.BloodCharges, player.BloodCharges);
+        return BloodCharges.More(own(BloodCharges.DamagePerCharge), bloodCharges);
     }
 
     // A use of a Blood Charge skill landed: kills take a charge each, a hit without kills gives one. True when the count changed.
@@ -62,6 +63,7 @@ public static partial class Game
     {
         int before = player.BloodCharges;
         player.BloodCharges = BloodCharges.Settle(before, kills, survivors, BloodChargeMaximum(playerStats));
+        if (player.BloodCharges != before) SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodCharges);
         return player.BloodCharges != before;
     }
 

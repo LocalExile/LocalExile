@@ -383,7 +383,8 @@ public static partial class Game
     public static bool IsBrandsurgeEffect(string? effectId) => effectId == "Brandsurge";
 
     public static int BrandCountFor(Player player) =>
-        BrandStates.TryGetValue(player, out var state) ? state.TotalBrands : 0;
+        SkillDynamic.RecordInt(SkillDynamicKey.BrandCount,
+            BrandStates.TryGetValue(player, out var state) ? state.TotalBrands : 0);
 
     public static int AttachedBrandCountFor(Player player)
     {
@@ -488,8 +489,9 @@ public static partial class Game
             increased += BrandStat(playerStats, "armageddon_brand_repeat_frequency_+%")
                 + BrandStat(own, "armageddon_brand_repeat_frequency_+%");
         int notRecent = BrandStat(playerStats, "sigil_repeat_frequency_+%_if_havent_used_a_brand_skill_recently");
-        if (notRecent != 0 && (!BrandStates.TryGetValue(player, out var st)
-            || (activationAt ?? AreaTime(player)) - st.LastBrandCastAt > 4.0))
+        double brandNow = activationAt ?? AreaTime(player);
+        bool brandRecentlyCast = BrandStates.TryGetValue(player, out var st) && brandNow - st.LastBrandCastAt <= 4.0;
+        if (notRecent != 0 && !SkillDynamic.RecordBool(SkillDynamicKey.BrandRecentCast, brandRecentlyCast))
             increased += notRecent;
 
         double more = Math.Max(0.05, 1 + BrandStat(own, "support_rapid_activation_brand_activation_rate_+%_final") / 100.0);
@@ -586,6 +588,14 @@ public static partial class Game
     public static void RecordBrandSkillUsedLocked(Player player, double at)
     {
         BrandStates.GetOrCreateValue(player).LastBrandCastAt = at;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandRecentCast);
+    }
+
+    internal static double? BrandRecentCastUntil(Player player, double now)
+    {
+        if (!BrandStates.TryGetValue(player, out var state) || !double.IsFinite(state.LastBrandCastAt)) return null;
+        double until = state.LastBrandCastAt + 4.0;
+        return until > now ? until : null;
     }
 
     public static IDisposable CleanupBrandsOnUnload() => new BrandUnloadHandle();
@@ -621,8 +631,10 @@ public static partial class Game
         ClearWintertideEndsLocked(player, state, AreaTime(player));
         Array.Clear(state.ActiveByFamily);
         Array.Clear(state.InactiveByFamily);
+        bool hadBrands = state.TotalBrands != 0;
         state.TotalBrands = 0;
         BrandStates.Remove(player);
+        if (hadBrands) SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandCount);
     }
 
     // ---- Casting: Brand, Brand Recall, Brandsurge -----------------------------------------------------------------------
@@ -678,7 +690,11 @@ public static partial class Game
         double now = AreaTime(player);
         var state = BrandStates.GetOrCreateValue(player);
         state.Epoch = player.ProjectileEpoch;
-        if (recoveryGeneration is not null) state.LastBrandCastAt = now;
+        if (recoveryGeneration is not null)
+        {
+            state.LastBrandCastAt = now;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandRecentCast);
+        }
 
         var playerStats = CharacterPlayerStats(player);
         var own = supported.Stats;
@@ -2408,17 +2424,20 @@ public static partial class Game
             return;
         }
 
+        double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
         DamagePacket? brandTaken = null;
         if (playerHit)
         {
             brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, brandTaken, damage, leech, critical);
+            LeechOnHitLocked(player, m, MonsterArcticPacket(brandTaken, arctic), MonsterArcticInt(damage, arctic), leech, critical);
         }
         else if (placement?.Device.Mine == true)
-            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, critical, monsterId, takenRules);
+            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, MonsterArcticInt(damage, arctic), now, playerStats, critical,
+                monsterId, takenRules);
 
-        var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
+        var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true, critical,
+            playerStats, gem.Stats);
         if (playerHit) cull = StunCullsLocked(ref stun, cull, m, playerStats, gem.Stats, now, AreaRng(player));
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         uint lifeBefore = m.Life;
@@ -2430,19 +2449,21 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
         {
-            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player), critical);
+            LeechFromTotemHitLocked(player, m, MonsterArcticInt(damage, arctic), now, CharacterPlayerStats(player), critical);
             var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
-            GrantTotemSelfLeechLocked(player, totem, m, taken, damage, lifeBefore, critical,
-                HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
+            GrantTotemSelfLeechLocked(player, totem, m, MonsterArcticPacket(taken, arctic), MonsterArcticInt(damage, arctic),
+                lifeBefore, critical, HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
         }
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 
         if (playerHit)
         {
-            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats, spell: true);
+            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, MonsterArcticPacket(brandTaken!, arctic),
+                MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, spell: true);
             player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
-            CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
+            CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic),
+                m.Life + (uint)MonsterArcticInt(damage, arctic), m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
             MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, gem.Stats, m, spell: true, attack: false, now, AreaRng(player));
         }
@@ -2554,7 +2575,9 @@ public static partial class Game
         // 1. Recompute HUD counters
         Array.Clear(state.ActiveByFamily);
         Array.Clear(state.InactiveByFamily);
+        int previousTotal = state.TotalBrands;
         state.TotalBrands = state.Brands.Count;
+        if (state.TotalBrands != previousTotal) SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandCount);
 
         // Per-monster desired attached brand buffs by family
         foreach (var vis in state.MonsterVisuals.Values)

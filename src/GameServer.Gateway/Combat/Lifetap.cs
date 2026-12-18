@@ -53,6 +53,10 @@ public static class Lifetap
     public static bool ConvertsCostToLife(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> player) =>
         ConvertsCostToLife(skill) || ConvertsCostToLife(player) || Value(player, Stat.KeystoneBloodMagic) != 0;
 
+    public static bool ConvertsCostToLife(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> player, bool attack) =>
+        ConvertsCostToLife(skill, player)
+        || attack && Value(player, Stat.ReclaimedMalevolenceNotableAbyssMurderous) != 0;
+
     static readonly string[] s_lifetapOngoingPaidLifeInputs = ["life", "carry", "cost"];
     static readonly string[] s_lifetapDurationSecondsInputs = ["duration_ms"];
 

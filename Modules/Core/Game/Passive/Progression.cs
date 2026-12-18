@@ -201,6 +201,7 @@ public static partial class Game
             .Select(kv => kv.Key).ToList())
             player.Character.Tattoos.Remove(node);
         player.Character.TattooRevision++;
+        SourceRevisionClock.Bump();
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
         // Persist the pre-existing ordinary level/mastery normalization once. The compare protects a newer connection.
         if (save?.Passives is { } original && original.Any(id => PassivesFor(player).Find(id) is null))
@@ -371,7 +372,9 @@ public static partial class Game
                     string.Join(", ", worn.Where(w => inactive.Contains(w.Id)).Select(w =>
                         $"{w.Id} {ItemsFor(player).ByHash(w.Item.TypeHash)?.Name} (str {w.Strength}, dex {w.Dexterity}, int {w.Intelligence}, level {w.Level})")));
         }
+        bool wasSourcePhasing = player.SourcePhasing;
         player.SourcePhasing = player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("source_phasing") == true;
+        if (wasSourcePhasing != player.SourcePhasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         if (player.SourcePhasing)
             foreach (uint key in new[] { Stat.PhaseThroughObjects, Stat.VirtualPhaseThroughObjects })
                 sources[key] = Math.Max(1, sources.GetValueOrDefault(key));
@@ -622,7 +625,11 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision, SourceInputRevision: SourceRevisionClock.Value)
+        {
+            QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision,
+            HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player), Selection = selection,
+        };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
@@ -2136,17 +2143,19 @@ public static partial class Game
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
         int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0,
         (uint Left, uint Right) RingIds = default,
-        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
+        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0,
+        long SourceInputRevision = 0)
     {
         internal int QuantityRevision { get; init; }
         internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
+        internal AscendancyIdentity? Selection { get; init; }
         public bool Matches(StatSourcesKey o) =>
             WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
-            ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
+            Selection == o.Selection && ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
-            && StatConditionsRevision == o.StatConditionsRevision
+            && StatConditionsRevision == o.StatConditionsRevision && SourceInputRevision == o.SourceInputRevision
             && ReferenceEquals(Catalog, o.Catalog)
             && ReferenceEquals(Masteries, o.Masteries)
             && Nodes.AsSpan().SequenceEqual(o.Nodes) && ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives)
@@ -2171,8 +2180,10 @@ public static partial class Game
         /// [latency-lookup] line: why a lookup built its result again.</summary>
         public string Difference(StatSourcesKey o) =>
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
+            : Selection != o.Selection ? "ascendancy"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
+            : SourceInputRevision != o.SourceInputRevision ? "source providers"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
             : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
@@ -2579,12 +2590,10 @@ public static partial class Game
                 * Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand) / 100m),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
-        bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
-            && e.Item.Item.Sockets.All(s => s.Gem is null));
-        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && Gemless(PlayerInventories.Gloves))
+        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && EquipmentSlotHasNoGems(player, PlayerInventories.Gloves))
             bonus = bonus with { LifePct = ActorScale.Saturate((long)bonus.LifePct + glovesLife) };
         if (EquipmentInput(Stat.ElementalResistancePctWhileNoGemsInHelmet) is int helmetResistance and not 0
-            && Gemless(PlayerInventories.Helmet))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.Helmet))
         {
             bonus = bonus with
             {
@@ -2594,7 +2603,7 @@ public static partial class Game
             };
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
-            && Gemless(PlayerInventories.BodyArmour))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.BodyArmour))
             bonus = bonus with { DoubleBodyDefences = true };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
@@ -2724,7 +2733,9 @@ public static partial class Game
         if (GameEvents.PoolBonuses.Any)
             foreach (var apply in GameEvents.PoolBonuses.For(player)) bonus = apply(player, bonus);
         // Set on pool builds as well as RecomputePoolsAndSpeed so new area entry activates Quartz phasing at spawn.
+        bool wasPhasing = player.Phasing;
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
+        if (wasPhasing != player.Phasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
             || EquipmentInput(Stat.CriticalStrikeMultiplierIs100) != 0 || EquipmentInput(Stat.VirtualCriticalStrikesDealNoExtraDamage) != 0
@@ -3089,6 +3100,8 @@ public static partial class Game
         foreach (uint finalKey in BuffRows.FinalMovementKeys)
             ApplyFinalMovement(sources.GetValueOrDefault(finalKey));
         ApplyFinalMovement(sources.GetValueOrDefault(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod));
+        if (player.ProjectileRuntime is { HostileSnareMovementFactor: < 1 and var tethers })
+            pools = pools with { MovementVelocityPct = (int)Math.Round((100.0 + pools.MovementVelocityPct) * tethers) - 100 };
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
         if (fixedMovement > 0)
             pools = pools with { MovementVelocityPct = fixedMovement - 100 };
@@ -3285,6 +3298,8 @@ public static partial class Game
         lifeMorePct = (100m + lifeMorePct) * (100m + reservedBloodLifeMore) / 100m - 100m;
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        if (Get(Stat.KeystoneAbyssMurderous) != 0)
+            lifeMorePct = (100m + lifeMorePct) * 80m / 100m - 100m;
         lifeMorePct = DissolutionOfTheFlesh.CombineLifeMorePct(lifeMorePct,
             Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal));
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));
@@ -3372,7 +3387,8 @@ public static partial class Game
             // it); passives and base-speed mods use base_movement_velocity_+%. Both are speed inputs.
             MovementVelocityPct: ActorScale.Saturate(
                 (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
-                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
+                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100
+                * Math.Max(0L, 100L + Get(Stat.CoveredInAshMovementSpeedPlusPctFinal)) / 100 - 100),
             BlockChance: block.Attack, SpellBlockChance: block.Spell,
             BlockChanceMax: Get(Stat.MaximumBlockPct), SpellBlockChanceMax: Get(Stat.BaseMaximumSpellBlockPct),
             // Glancing Blows doubles attack and spell block, a 100% more (PoB ModParser), before the caps.
@@ -4536,6 +4552,10 @@ public static partial class Game
             if (HasBlueSocketXpMod(swapItem.Item, catalog)) return false;
         return true;
     }
+
+    internal static bool EquipmentSlotHasNoGems(Player player, byte row) =>
+        ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
+            && e.Item.Item.Sockets.All(s => s.Gem is null));
 
     static bool HasBlueSocketXpMod(Item item, ItemCatalog catalog)
     {

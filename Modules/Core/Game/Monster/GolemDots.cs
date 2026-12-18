@@ -67,10 +67,22 @@ public static partial class Game
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
 
     internal static double GolemSupportDamageTaken(Player player, GolemState.Golem golem, double now) =>
-        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now);
+        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now)
+        * LoyalFewDamageTaken(player, golem.Player, now);
 
     static double MonsterElementalReductionFactor(SpawnedMonster m, double now) =>
         (100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d;
+
+    static double MonsterElementalReductionFactor(SpawnedMonster m, double now, MonsterDefenseDerived derived)
+    {
+        int reduction = derived.ElementalReductionPct;
+        if (derived.ElementalReductionChaosHalf)
+        {
+            var chaos = CompanionHitResistance(m, DamageType.Chaos, now);
+            reduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
+        }
+        return (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
+    }
 
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
         MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
@@ -80,7 +92,7 @@ public static partial class Game
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
-            * GolemMeatShieldDamageFactor(minion);
+            * GolemMeatShieldDamageFactor(minion) * LoyalFewDamageTaken(player, minion.Player, now);
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage
@@ -194,7 +206,8 @@ public static partial class Game
         bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0
             || MinionRecentlySummonedImmune(golem, to);
         double companionshipReduction = CompanionshipDamageTaken(player, golem, to);
-        double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
+        double sharedTaken = companionshipReduction * LoyalFewDamageTaken(player, golem.Player, to);
+        double supportReduction = GolemMeatShieldDamageFactor(golem) * sharedTaken;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
             : MinionDotTaken(golem, DamageType.Fire, to) * linkDamageTaken;
@@ -206,9 +219,9 @@ public static partial class Game
         bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
         bool noPoison = unaffected || effects[Stat.BaseUnaffectedByPoison] != 0 || effects[Stat.VirtualUnaffectedByPoison] != 0;
         int fire = m.Ignites.Advance(to, noIgnite ? 0 : fireFactor * supportReduction, 0, out double? fireAt);
-        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
+        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * sharedTaken);
         int blessing = ignoresDots ? 0
-            : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
+            : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, sharedTaken);
         double bleedFactor = ignoresDots ? 0
             : MinionDotTaken(golem, DamageType.Physical, to) * m.Ruptures.More(to) * supportReduction * linkDamageTaken
                 * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0

@@ -540,8 +540,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
   hit roll and drops them along the swing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Combat load: input-checked caches and snapshots; pathfinding and load spikes are still under investigation.
-  Docs: [performance](../docs/dev/performance.md).
+- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs;
+  pathfinding and entry spikes remain under investigation. Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - An attack walks up as far as the client's action does, slams and sweeps by their area.
@@ -1236,7 +1236,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `ChargeOnslaught`, and Sanctum Unique Relic constraints apply through their audited subsystems.
 - Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
 - Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
-  Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
+  Servitude, Farrul's one-spectre cap and Farrul's Will beast-spectre presences/modifiers, Saresh's Afarud Ritual
+  and Breachlord's Cryogenesis (including target-state and warcry global added damage).
+  Runegraft of Stability (Unexciting) also covers Spell Suppression and Critical Strike rolls.
   Docs: [ascendancies](../docs/game/ascendancies.md) "Bloodlines".
 
 - Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player

@@ -86,6 +86,25 @@ public static partial class Game
         (Stat.EssenceAnguishSpawnMonsterOnDeathVariation, MapEssences.AnguishRubbleThird),
     ];
 
+    static readonly string[] MutilatorDeathWeapons =
+    [
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponSword",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponAxe",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponDagger",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponClaw",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponRapier",
+    ];
+
+    static EssenceDeathDefinition? MutilatorDeathDefinitionFor(int variation, Random random)
+    {
+        // This native death row names a weapon group instead of setting MonsterVarietiesKey.
+        if (variation <= 0 || ClientTables.Table("SummonedSpecificMonstersOnDeath").Row(variation - 1) is not { } row
+            || row.TextOrNull("Id") != "TormentMutilatorAnimatedWeapons") return null;
+        var weapons = MutilatorDeathWeapons.Select(Monsters.Find).OfType<MonsterCatalog.Variety>()
+            .Where(weapon => weapon.Supported).ToArray();
+        return weapons.Length == 0 ? null : new(weapons[random.Next(weapons.Length)].Row, Math.Max(1, row.Int("__col4")));
+    }
+
     public static EssenceDeathDefinition? EssenceDeathDefinitionFor(int variation, string? accept = null)
     {
         if (variation <= 0 || ClientTables.Table("SummonedSpecificMonstersOnDeath").Row(variation - 1) is not { } row
@@ -130,6 +149,9 @@ public static partial class Game
                 (definitions ??= []).Add(d);
         if (MapBossDuplicateOnDeath(player, id, source) is { } duplicate)
             (definitions ??= []).Add(duplicate);
+        if (source.Effects[Stat.TormentedMutilatorSpawnMonsterOnDeathVariation] is > 0 and var mutilator
+            && MutilatorDeathDefinitionFor(mutilator, AreaRng(player)) is { } weapon)
+            (definitions ??= []).Add(weapon);
         var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
         int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
         if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core

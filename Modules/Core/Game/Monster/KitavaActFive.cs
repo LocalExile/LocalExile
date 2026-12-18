@@ -15,8 +15,28 @@ static class KitavaActFive
     internal const string Complete = "a5q6-CompletedBoss";
     const ushort Emerge = 16641 & 0x3fff, SignBeam = 54; // ActionTypes.Emerge and MiscBeams.SignOfPurityBeam
     const ushort DestroySign = 33034 & 0x3fff, SinPickup = 24199 & 0x3fff; // ActionTypes basic skills
-    // pick_up_Sin_01 on all seven character rigs. Start fading at contact so the screen is black at clip end.
-    const double PickupContact = 5.466, PickupDuration = 5.666;
+    // SinPickup (0x1412bd2e0) runs two clips at speed 1.0:
+    // 1) Knockdown (0x62 → knock_down_01 / knocked_down_01: 600 ms on Str/Int/DexInt, 666 ms on the other four rigs),
+    // 2) DodgeBack (0x57 → pick_up_Sin_01 + attached Metadata/NPC/Act5/Sin.ao pick_up_Swordsman_01: 5666 ms, contact 5466 ms).
+    // Start a 0.25 s FadeMove (0.8 * 0.25 = 0.20 s darken) at contact (5.466 s) so full black and 0x01b7 land at 5.666 s;
+    // altClear (0x00cb bit 1, 0x141659f70) holds black through the post-clip Idle blend and dock load before a 1.5 s clear.
+    const double DefaultKnockdownSeconds = 0.666, PickupContactOffset = 5.466, PickupClipDuration = 5.666;
+    const float RescueFadeSeconds = 0.25f;
+    const double RescueTeleportDelay = 0.22, RescueHoldAfterClip = 0.50;
+    const double SignExplosionPeak = 1.299, SignExplosionDuration = 3.333, ArenaRadius = 240;
+    // Bit 15 (0x8000) bypasses Actor::CanStartAction (0x141e941a0) to preempt any active player action immediately;
+    // bit 0 (0x0001) runs in place (0x141e95400) so Lockstep clients skip approach pathing before Knockdown.
+    const ushort SinPickupFlags = 0x8001;
+    static (double FadeAt, double LockDuration) PickupTiming(Player p)
+    {
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
+            ?? Game.SkillsFor(p).ClassFor(p.Character.ClassRow).AnimatedObject;
+        double knockdown = (Animations.ClipLengthMs(ao, "knock_down_01")
+            ?? Animations.ClipLengthMs(ao, "knocked_down_01")) is int ms and > 0
+            ? ms / 1000d
+            : DefaultKnockdownSeconds;
+        return (knockdown + PickupContactOffset, knockdown + PickupClipDuration + RescueHoldAfterClip);
+    }
     static readonly int[] Effects = [6598, 6599, 6600, 6601, 6602, 6590, 6594, 6636, 6638, 6603, 6604, 6619, 6622, 6586];
     static readonly Store<InstanceState, Fight> Fights = new();
     static readonly Store<Player, Exposure> Exposures = new();
@@ -169,8 +189,11 @@ static class KitavaActFive
     internal sealed class Fight
     {
         internal readonly SemaphoreSlim Gate = new(1);
+        readonly GameArea area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
+        readonly HashSet<Player> rescued = [];
+        readonly HashSet<Player> frozen = [];
         readonly List<Hit> hits = [];
         readonly List<Patch> patches = [];
         readonly List<Visual> visuals = [];
@@ -196,6 +219,7 @@ static class KitavaActFive
         // 0 emerge, 1 first body, 2 change form, 3 second body, 4 expose, 5 heart, 6 recover, 7 enrage, 8 beam, 9 rescue, 10 complete, 11 second body exits.
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
+            area = c.Area;
             id = objectId; body = monster; var (x, y) = monster.Walk.Position(AreaTime(c));
             anchor = FixedAnchor(c) ?? new("force:mapboss", x, y);
             var sign = c.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == Sign);
@@ -236,24 +260,38 @@ static class KitavaActFive
                 finally { Program.ViewOf.Value = previousView; }
             }
         }
+        Player? SelectBroadcaster(bool requireAwake)
+        {
+            Player? fallback = null;
+            foreach (var p in players)
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                if (requireAwake && !Awake(p)) continue;
+                if (p.PlayerLife > 0 && !p.Paused) return p;
+                fallback ??= p;
+            }
+            return fallback;
+        }
         Task All(uint target, byte[] bytes, bool actor = false) => All(target, new[] { bytes }, actor);
         async Task All(uint target, byte[][] records, bool actor = false)
         {
-            if ((Present.Where(p => !actor || Awake(p)).ToArray()).FirstOrDefault() is { } p)
+            if (SelectBroadcaster(actor) is { } p)
             { await SendWorldRecords(p, target, () => records.Select(r => r.ToArray()).ToArray(), null,
                 still: () => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea); }
         }
         async Task AllRemoval(uint target)
         {
-            if ((Present.ToArray()).FirstOrDefault() is { } p)
+            if (SelectBroadcaster(false) is { } p)
             { await SendWorldRemoval(p, target); }
         }
-        async Task Basic(ushort skill, double now, double seconds, uint? target = null)
+        async Task Basic(Player c, ushort skill, double now, double seconds, uint? target = null)
         {
+            var actor = CampaignBossHelpers.ActionActor(c);
             body.ActionGeneration++; body.SwingGeneration = null; body.BusyUntil = now + seconds;
+            ushort seq = body.NextSequence();
             var start = skill == Emerge
-                ? InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, anchor.X, anchor.Y, skill, body.NextSequence(), 0x0800, id)
-                : InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, signAt.X, signAt.Y, skill, body.NextSequence(), 0x0408, targetObjectId: target);
+                ? InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, anchor.X, anchor.Y, skill, seq, 0x0800, id)
+                : InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, signAt.X, signAt.Y, skill, seq, actor.MonsterOrderFlags, targetObjectId: target);
             await All(id, [start, InstanceProtocol.ActionEnded(id)], true);
         }
         async Task ShowBar()
@@ -271,22 +309,37 @@ static class KitavaActFive
                 if (Awake(p) && component >= 0) { await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, body.States), null); }
             }
         }
-        async Task Swap(Player c, string type, double now)
+        async Task<bool> Swap(Player c, string type, double now)
         {
+            var v = Monsters.Find(type);
+            if (v is not { Supported: true } || !v.Id.Equals(type, StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine($"[Kitava A5] missing campaign Kitava form {type}");
+                return false;
+            }
             uint previous = id;
-            uint life = body.Life, maximum = body.MaxLife;
-            CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, previous, body, BossForms.CannotBeDamagedBuff);
+            var previousBody = body;
+            uint life = previousBody.Life, maximum = previousBody.MaxLife;
+            // Create the successor awake (owned spawn avoids the far-from-player sleep create path) before
+            // retiring the old body, so a failed spawn cannot leave the encounter without a boss.
+            uint nextId = await SpawnMonster(c, v, previousBody.Level, MonsterRarity.Unique,
+                anchor.X, anchor.Y, rotation: anchor.Angle, scripted: true, placement: MonsterPlacement.Established,
+                owned: (_, m) => { m.Aggro = true; });
+            if (nextId == 0 || !c.Area.Monsters.TryGetValue(nextId, out var nextBody))
+            {
+                Console.WriteLine($"[Kitava A5] could not create campaign Kitava form {type}");
+                return false;
+            }
+            nextBody.EntranceGrace = true;
+            CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, previous, previousBody, BossForms.CannotBeDamagedBuff);
             await CampaignBossHelpers.RetireMonsters(c, [previous]);
             foreach (var p in Present) { BossBars(p).Remove(previous); }
-            var v = Monsters.Find(type) ?? throw new InvalidOperationException("Missing campaign Kitava form");
-            id = await SpawnMonster(c, v, body.Level, MonsterRarity.Unique,
-                anchor.X, anchor.Y, rotation: anchor.Angle, scripted: true, placement: MonsterPlacement.Established);
-            if (id == 0) throw new InvalidOperationException("Could not create campaign Kitava form");
-            body = c.Area.Monsters[id]; body.EntranceGrace = true; bound.Clear();
-            body.Life = (uint)((ulong)body.MaxLife * life / maximum);
+            id = nextId; body = nextBody; bound.Clear();
+            if (maximum > 0) body.Life = (uint)((ulong)body.MaxLife * life / maximum);
             await All(id, InstanceProtocol.LifeUpdate(id, body.Life));
             await ShowBar();
             Console.WriteLine($"[Kitava A5] form {type.Split('/')[^1]} at ({anchor.X}, {anchor.Y})");
+            return true;
         }
         static void Protection(Player c, uint actor, SpawnedMonster monster)
         {
@@ -312,11 +365,9 @@ static class KitavaActFive
             if (beamId != 0 && now >= beamUntil) await EndSignBeam();
             if (stage == 10)
             {
-                foreach (var p in Present.Where(p => !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < 155)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(c, p, now);
                 return;
             }
-            var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p) && Distance(p.Walk.Position(now), signAt) < 155);
-            if (target is null) return;
             if (!initialized)
             {
                 initialized = true;
@@ -330,11 +381,11 @@ static class KitavaActFive
                     await All(id, InstanceProtocol.Teleport(id, anchor.X, anchor.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
                     body.Walk.Teleport(anchor.X, anchor.Y, now);
                     await CampaignBossHelpers.SetMonsterTransition(c, id, body, 2);
-                    await Basic(Emerge, now, 7.333); deadline = now + 7.333;
+                    await Basic(c, Emerge, now, 7.333); deadline = now + 7.333;
                 }
                 else if (stage == 4) { await Expose(c, now); }
                 else if (stage == 11) { await BeginEnrage(c, now); }
-                else if (stage == 7) { await Basic(Emerge, now, 7); deadline = now + 7; }
+                else if (stage == 7) { await Basic(c, Emerge, now, 7); deadline = now + 7; }
                 else if (stage == 6) deadline = now + 6;
             }
             if (stage == 0 && now >= deadline) { stage = 1; body.EntranceGrace = false; await ShowBar(); ready = now; }
@@ -342,11 +393,12 @@ static class KitavaActFive
             {
                 stage = 2; await Interrupt();
                 await StartSignBeam(c, now);
-                await Basic(9115, now, 7.5); deadline = now + 7.5; return;
+                await Basic(c, 9115, now, 7.5); deadline = now + 7.5; return;
             }
             if (stage == 2 && now >= deadline)
             {
-                await Swap(c, Second, now); await Basic(Emerge, now, 6); stage = 3; ready = now + 6;
+                if (!await Swap(c, Second, now)) { deadline = now + 2; return; }
+                await Basic(c, Emerge, now, 6); stage = 3; ready = now + 6;
                 Console.WriteLine("[Kitava A5] second combat form"); return;
             }
             if (stage == 3 && now >= ready && body.EntranceGrace) { body.EntranceGrace = false; await ShowBar(); }
@@ -358,6 +410,7 @@ static class KitavaActFive
             }
             if (stage == 4 && now >= deadline)
             {
+                if (!await EnsureHeart(c)) { deadline = now + 2; return; }
                 heart!.EntranceGrace = false;
                 stage = 5;
                 await SpawnWave(c, now);
@@ -365,32 +418,37 @@ static class KitavaActFive
             }
             if (stage == 5)
             {
-                if (heart!.LifePhases!.Begin(heart.Life, heart.MaxLife))
+                if (heart is null) { stage = 4; deadline = now + 2; return; }
+                if (heart.LifePhases!.Begin(heart.Life, heart.MaxLife))
                 {
                     heart.EntranceGrace = true; hits.Clear(); await RetireAdds(c);
                     await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y,
-                        9115, heart.NextSequence(), 0x0408), InstanceProtocol.ActionEnded(heartId)]);
-                    stage = 6; deadline = now + 6; await Basic(5831, now, 6); return;
+                        9115, heart.NextSequence(), CampaignBossHelpers.ActionActor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
+                    stage = 6; deadline = now + 6; await Basic(c, 5831, now, 6); return;
                 }
                 if (now >= nextAdds) await SpawnWave(c, now);
                 return;
             }
             if (stage == 6 && now >= deadline)
             {
-                CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, heartId, heart!, BossForms.CannotBeDamagedBuff);
-                await CampaignBossHelpers.RetireMonsters(c, [heartId]);
-                heart = null;
+                if (heart is not null)
+                {
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, heartId, heart, BossForms.CannotBeDamagedBuff);
+                    await CampaignBossHelpers.RetireMonsters(c, [heartId]);
+                    heart = null;
+                }
                 body.LifePhases!.Finish(); stage = 3; ready = now + 1; body.EntranceGrace = false;
                 await ShowBar(); Console.WriteLine("[Kitava A5] heart retracted; combat resumes"); return;
             }
             if (stage == 11 && now >= deadline)
             {
-                await Swap(c, Last, now); await Basic(Emerge, now, 7);
+                if (!await Swap(c, Last, now)) { deadline = now + 2; return; }
+                await Basic(c, Emerge, now, 7);
                 stage = 7; deadline = now + 7; return;
             }
             if (stage == 7 && now >= deadline)
             {
-                await Basic(DestroySign, now, 7.333, signId);
+                await Basic(c, DestroySign, now, 7.333, signId);
                 // Dance already attaches chargeup_rig. The beam ends at 5333 ms, 1299 ms into the Sign explosion.
                 stage = 8; deadline = now + 5.333 - 1.299;
                 Console.WriteLine("[Kitava A5] enraged; destroying the Sign of Purity"); return;
@@ -398,15 +456,16 @@ static class KitavaActFive
             if (stage == 8 && now >= deadline)
             {
                 await All(signId, InstanceProtocol.AnimationUpdate(signId, 0, 1));
-                await Fx(c, signAt, Art + "SignOfPurity_destruction/SignOfPurity_destruction_rig.ao", 0, now + 3.333);
-                stage = 9; deadline = now + 3.333; return;
+                for (int i = 0; i < visuals.Count; i++)
+                    if (visuals[i].Id == signId) visuals[i] = visuals[i] with { Until = now + SignExplosionDuration };
+                await Fx(c, signAt, Art + "SignOfPurity_destruction/SignOfPurity_destruction_rig.ao", 0, now + SignExplosionDuration);
+                // Knock players down at buildupend (1299 ms, peak shockwave / screen shake) while the Sign's 3.333 s shatter finishes.
+                stage = 9; deadline = now + SignExplosionPeak; return;
             }
             if (stage == 9 && now >= deadline)
             {
-                visuals.RemoveAll(f => f.Id == signId);
-                await AllRemoval(signId);
                 stage = 10; c.Instance.SetState(Flag("Complete"));
-                foreach (var p in Present.Where(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < 155)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(c, p, now);
                 return;
             }
             if (stage is not (1 or 3)) return;
@@ -426,7 +485,10 @@ static class KitavaActFive
                 }
                 foreach (var p in Present) await Damage(p, hit, now);
             }
-            if (now < ready || InGracePeriod(target)) return;
+            if (now < ready) return;
+            var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p)
+                && Distance(p.Walk.Position(now), signAt) < ArenaRadius);
+            if (target is null || InGracePeriod(target)) return;
             var aim = target.Walk.Position(now);
             int effect;
             if (stage == 3 && now >= nextDark) effect = portals++ % 2 == 0 ? 6619 : 6622;
@@ -473,7 +535,7 @@ static class KitavaActFive
             stage = 11;
             await Interrupt();
             await StartSignBeam(c, now);
-            await Basic(9115, now, 9.333);
+            await Basic(c, 9115, now, 9.333);
             deadline = now + 9.333;
         }
         async Task StartSignBeam(Player c, double now)
@@ -492,30 +554,50 @@ static class KitavaActFive
             beamId = 0;
             await All(signId, InstanceProtocol.AnimationUpdate(signId, 0, 3));
         }
+        async Task<bool> EnsureHeart(Player c)
+        {
+            if (heart is not null && heartId != 0 && c.Area.Monsters.TryGetValue(heartId, out var current)
+                && ReferenceEquals(current, heart) && !current.Dead && current.Life > 0)
+            {
+                heart.LifePhases ??= Phases(heart.Variety!);
+                return true;
+            }
+            var v = Monsters.Find(Heart);
+            if (v is not { Supported: true } || !v.Id.Equals(Heart, StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("[Kitava A5] missing Kitava's Heart variety");
+                return false;
+            }
+            uint hid = await SpawnMonster(c, v, body.Level, MonsterRarity.Unique,
+                heartAt.X, heartAt.Y, rotation: anchor.Angle, scripted: true, placement: MonsterPlacement.Established,
+                owned: (_, m) => { m.Aggro = true; });
+            if (hid == 0 || !c.Area.Monsters.TryGetValue(hid, out var spawned))
+            {
+                Console.WriteLine("[Kitava A5] could not create Kitava's Heart");
+                return false;
+            }
+            heartId = hid; heart = spawned;
+            heart.EntranceGrace = true;
+            heart.LifePhases ??= Phases(heart.Variety!);
+            if (body.LifePhases!.Completed > 0)
+            {
+                heart.Life = heart.MaxLife / 2;
+                heart.LifePhases!.Begin(heart.Life, heart.MaxLife); heart.LifePhases.Finish();
+                await All(heartId, InstanceProtocol.LifeUpdate(heartId, heart.Life));
+            }
+            return true;
+        }
         async Task Expose(Player c, double now)
         {
             stage = 4;
             championSpawned = false;
             await Interrupt();
-            if (heart is null)
-            {
-                var v = Monsters.Find(Heart)!;
-                heartId = await SpawnMonster(c, v, body.Level, MonsterRarity.Unique,
-                    heartAt.X, heartAt.Y, rotation: anchor.Angle, scripted: true, placement: MonsterPlacement.Established);
-                if (heartId == 0) throw new InvalidOperationException("Could not create Kitava's Heart");
-                heart = c.Area.Monsters[heartId];
-                if (body.LifePhases!.Completed > 0)
-                {
-                    heart.Life = heart.MaxLife / 2;
-                    heart.LifePhases!.Begin(heart.Life, heart.MaxLife); heart.LifePhases.Finish();
-                    await All(heartId, InstanceProtocol.LifeUpdate(heartId, heart.Life));
-                }
-            }
+            if (!await EnsureHeart(c)) { deadline = now + 2; return; }
             // Kitava2 and KitavaHeart share the same phase2_beamhit clock. Land before accepting hits.
-            heart.EntranceGrace = true;
+            heart!.EntranceGrace = true;
             heart.LifePhases ??= Phases(heart.Variety!);
             await StartSignBeam(c, now);
-            await Basic(5828, now, 5);
+            await Basic(c, 5828, now, 5);
             await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y,
                 Emerge, heart.NextSequence(), 0x0800, heartId), InstanceProtocol.ActionEnded(heartId)]);
             deadline = now + 5;
@@ -548,8 +630,9 @@ static class KitavaActFive
             await CampaignBossHelpers.RetireMonsters(c, adds);
             adds.Clear();
         }
-        async Task Finish(Player p, double now)
+        async Task Finish(Player runner, Player p, double now)
         {
+            if (!rescued.Add(p)) return;
             await Leaving(p);
             await SetQuestFlags(p, [Complete]);
             await ClearDock(p);
@@ -557,26 +640,79 @@ static class KitavaActFive
             if (point is null) return;
             var to = p.Layout.Near((point.X, point.Y));
             var targetArea = p.Area;
-            bool Current() => CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
+            var (fadeAt, lockDuration) = PickupTiming(p);
+            bool Current() => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
+            ushort channelSeq = 0;
+            (int X, int Y)? dashLanding = null;
+            if (p.ChannelSkill != 0)
+            {
+                channelSeq = p.ChannelSkillSequence;
+                dashLanding = EndChannel(p, Math.Max(now, ProjectileWorldTime(p)));
+            }
             (int X, int Y) at;
             using (ProjectileMutation(p))
             {
                 now = Math.Max(now, ProjectileWorldTime(p));
                 Interlocked.Increment(ref p.ActionCount);
+                p.HeldMove = null;
+                p.LockstepCastWindow = null;
+                p.LockstepHold.Clear();
+                p.LockstepSkill.Clear();
+                p.LockstepChannelAimPending = false;
+                p.LockstepUse = null;
                 at = p.Walk.Cancel(now);
-                p.Walk.BlockMovementUntil(now + PickupDuration, now);
-                p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + PickupDuration);
+                p.Walk.BlockMovementUntil(now + lockDuration, now);
+                p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + lockDuration);
             }
+            if (channelSeq != 0 && p.Connection.LockstepClient)
+                await SendWorldRecord(p, p.Id, ChannelFinishedRecord(p, channelSeq, dashLanding),
+                    $"[Kitava A5] 0x01ae channel 0x{channelSeq:x4} ended before SinPickup", still: Current);
+            ushort sequence = p.Connection.LockstepClient ? NextLockstepSequence(p) : p.NextActionSequence();
             // SinPickup belongs to the player actor (Character.ot), including each party member in the arena.
             await SendWorldRecords(p, p.Id, () => [
-                InstanceProtocol.ActionStarted(p.Id, at.X, at.Y, at.X, at.Y, SinPickup, p.NextActionSequence(), 0x0408),
+                InstanceProtocol.ActionStarted(p.Id, at.X, at.Y, at.X, at.Y, SinPickup, sequence, SinPickupFlags),
                 InstanceProtocol.ActionEnded(p.Id)], "[Kitava A5] SinPickup", still: Current);
             _ = AreaFrames.Start(async () =>
             {
+                // Rebind output guard and update state to the rescued player so a departing runner cannot abort or freeze them.
+                var sender = runner;
+                if (!ContinueMonsterAction(ref sender, p)) return;
                 try
                 {
-                    await AreaDelay(p, PickupContact);
-                    if (Current()) await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue", still: Current);
+                    await AreaDelay(p, fadeAt);
+                    if (!Current()) return;
+                    lock (frozen)
+                    {
+                        if (stopped) return;
+                        frozen.Add(p);
+                    }
+                    try
+                    {
+                        await Send(p, InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Kitava A5 Sin rescue");
+                        await Send(p, InstanceProtocol.FadeMove(p.Id, to.X, to.Y, RescueFadeSeconds, fade: true, altClear: true),
+                            $"0x00cb fade through Kitava A5 Sin rescue to ({to.X}, {to.Y}), {RescueFadeSeconds} s (altClear)");
+                        await AreaDelay(p, RescueTeleportDelay);
+                        if (!Current()) return;
+                        using (ProjectileMutation(p))
+                            p.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(p));
+                        await SendWorldRecord(p, p.Id, () => InstanceProtocol.Teleport(p.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                            $"0x01b7 player through Kitava A5 Sin rescue to ({to.X}, {to.Y})", still: Current);
+                        await AreaDelay(p, 0.05);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            Program.ProjectileOutputGuard.Value = null;
+                            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, targetArea))
+                                await PlayerOf(p).Send(InstanceProtocol.FreezeActions(false),
+                                    "0x00bb unfreeze actions after Kitava A5 Sin rescue");
+                        }
+                        finally
+                        {
+                            lock (frozen) frozen.Remove(p);
+                        }
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
@@ -593,7 +729,7 @@ static class KitavaActFive
             body.SwingGeneration = null;
             body.BusyUntil = ready = now + attack.Seconds + .3;
             if (ServerTrace.Combat) Console.WriteLine($"[Kitava A5] {effect} {clip?.Animation} at {aim}, duration {attack.Seconds:F3}");
-            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, 0x0408),
+            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, CampaignBossHelpers.ActionActor(c).MonsterOrderFlags),
                 InstanceProtocol.ActionEnded(id)], true);
             if (clip is not { LengthMs: > 0, ContactFraction: double fraction }) return;
             double contact = now + attack.Seconds * fraction;
@@ -756,7 +892,31 @@ static class KitavaActFive
         }
         public void Stop()
         {
-            stopped = true;
+            Player[] stillFrozen;
+            lock (frozen)
+            {
+                stopped = true;
+                stillFrozen = frozen.Count > 0 ? [.. frozen] : [];
+                frozen.Clear();
+            }
+            if (stillFrozen.Length > 0)
+            {
+                void ReleaseFrozen(GameArea unloadArea)
+                {
+                    var previousGuard = Program.ProjectileOutputGuard.Value;
+                    Program.ProjectileOutputGuard.Value = null;
+                    try
+                    {
+                        foreach (var member in stillFrozen)
+                            if (!member.Closed && !member.LeavingArea && ReferenceEquals(member.Area, unloadArea))
+                                _ = PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                                    "0x00bb unfreeze actions on Kitava A5 unload");
+                    }
+                    finally { Program.ProjectileOutputGuard.Value = previousGuard; }
+                }
+                if (area.Driven && !area.Owned) area.Defer(ReleaseFrozen);
+                else ReleaseFrozen(area);
+            }
             foreach (var p in Present.ToArray()) _ = Leaving(p);
             // The effects go once, for every client (the area's records).
             if (Present.FirstOrDefault() is { } any)

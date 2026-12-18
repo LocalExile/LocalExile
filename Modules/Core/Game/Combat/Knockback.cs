@@ -176,6 +176,22 @@ static partial class Game
         ref byte angle, out ushort u3c, out ushort u3e) =>
         ApplyNativeKnockback(TakeNativeKnockbackLocked(m), ref flags, ref kind, ref angle, out u3c, out u3e);
 
+    static SpawnedMonster.NativeKnockback? MercenaryCyclonePullLocked(Player player, SpawnedMonster source,
+        (int X, int Y) at, (int X, int Y) origin, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (player.Immune || stats.GetValueOrDefault(Stat.CannotBeKnockedBack) != 0
+            || ActiveSkillCannotBeKnockedBack(player, now)
+            || GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
+            return null;
+        int size = LivingCollision.PlayerSize, sourceSize = Math.Max(0, LivingCollision.Size(source));
+        double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + source.Effects[KnockbackDistanceStat] / 100d);
+        if (KnockbackDestination(origin, at, cells,
+            (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
+            reversed: true, minSeparation: size + sourceSize + 1) is not { } to) return null;
+        player.Walk.Teleport(to.X, to.Y, now);
+        return NativeKnockbackFor(at, to, size, reversed: true, attackerSize: sourceSize);
+    }
+
     static void PushVaalSweepOuterRingLocked(Player player, (int X, int Y) centre, double hitRadius, double pushRadius,
         double now, IReadOnlyDictionary<uint, int> skill)
     {
@@ -236,6 +252,14 @@ static partial class Game
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;
+        return CommitKnockbackDestinationLocked(player, m, from, at, cells, reversed, minSeparation, size,
+            effAttackerSize, attackerHasReversedStat, presentNativeHit, now);
+    }
+
+    static bool CommitKnockbackDestinationLocked(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) at,
+        double cells, bool reversed, int minSeparation, int size, int effAttackerSize, bool attackerHasReversedStat,
+        bool presentNativeHit, double now)
+    {
         if (KnockbackDestination(from, at, cells,
                 (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
                 reversed: reversed, minSeparation: minSeparation) is not { } to) return false;
