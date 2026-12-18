@@ -114,6 +114,9 @@ public static class ArenaHazards
             if (affectsMinions && ArenaHazardDarkEffigyHit(p, actorSource ? id : 0, source, attack, inside, contact, now))
                 minionHit = true;
             var bytes = new WorldRecordBuilder(p, admission);
+            if (affectsMinions && attack.Damage.MaxTotal > 0 && source.Hostile)
+                minionHit |= HostileAreaHitsMinesLocked(p, now,
+                    mine => inside(mine.At) && contact?.Invoke(mine.Id) != false ? attack.Damage : null);
             if (affectsMinions && attack.Damage.MaxTotal > 0)
                 foreach (var trap in p.Placed.All.Values.ToArray())
                     if (!trap.Mine && trap.Landed && now >= trap.TrapProtectedUntil && now < trap.Until && inside(trap.At))

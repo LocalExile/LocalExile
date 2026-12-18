@@ -972,10 +972,10 @@ public static partial class Game
         RecordDetonationPublished(player, detonation);
     }
 
-    static void HostileAreaHitsMinesLocked(Player player, double now, Func<PlacedSkills.Placed, DamagePacket?> damageAt)
+    internal static bool HostileAreaHitsMinesLocked(Player player, double now, Func<PlacedSkills.Placed, DamagePacket?> damageAt)
     {
         if (player.Placed.All.Count == 0 || CharacterPlayerStats(player).GetValueOrDefault(Stat.MinesInvulnerable) != 0)
-            return;
+            return false;
         List<MinionOwnershipChange>? removed = null;
         foreach (var mine in player.Placed.All.Values.Where(p => p.Mine && p.Landed && p.Armed <= now
             && now >= p.PlacedAt + 2 && now < p.Until).ToArray())
@@ -987,12 +987,13 @@ public static partial class Game
                     WorldId: mine.Id, RemovesObject: true));
             (removed ??= []).Add(new(mine.Id, 0, PlacedMinionType(true)));
         }
-        if (removed is null) return;
+        if (removed is null) return false;
         bool detonation = CanDetonateMines(player);
         player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removed, detonation),
             "destroyed mines removed from roster", WorldId: player.Id));
         RecordDetonationPublished(player, detonation);
         PlacedResourcesLocked(player);
+        return true;
     }
 
     // A trap or mine that has gone off stays for its activation to play, then is removed (0.6 s, a local value):
