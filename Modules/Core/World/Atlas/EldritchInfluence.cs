@@ -91,6 +91,7 @@ public static class EldritchInfluence
         public volatile IReadOnlyDictionary<uint, int>? PlayerDropSnapshot;
         public volatile IReadOnlyDictionary<uint, int>? MinionDropSnapshot;
         public volatile IReadOnlyDictionary<uint, int>? BossDropSnapshot;
+        internal uint? CompletingBossId;
         public int AltarsActivated;
         public int EldritchKills;
         internal int FirstInfluenceAltarRolled;

@@ -1135,6 +1135,12 @@ public static class EldritchAltars
             && AtlasProgress.CompletesMap(node, roll.Monster, roll.Player.Area);
         if (completesBossEncounter)
         {
+            // A sweep can remove every sibling before the first queued death pays out.
+            lock (ctx.Gate)
+            {
+                if (ctx.CompletingBossId.HasValue) return;
+                ctx.CompletingBossId = roll.Monster.ObjectId;
+            }
             foreach (var (statId, count) in bossDropStats!)
             {
                 if (count <= 0) continue;
