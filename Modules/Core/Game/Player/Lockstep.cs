@@ -752,7 +752,7 @@ public static partial class Game
         int precision = 1;
         if (skills.IsProjectile(gem.Effect))
         {
-            int variation = SkillArtVariation(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0);
+            int variation = ProjectileApproachArt(player, skills, skill, gem.Effect, stats);
             precision = (skills.SkillArtProjectile(gem.Effect, 0, variation) ?? skills.SkillArtProjectile(gem.Effect))
                 is { } art ? Math.Clamp(art.CollisionRadius + 2, 1, 5) : 3;
         }

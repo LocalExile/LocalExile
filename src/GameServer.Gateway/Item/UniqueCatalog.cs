@@ -108,6 +108,8 @@ public sealed partial class UniqueCatalog
         "Rigwald's Charge" => "Rigvald's Charge",
         "The Broken Elegy" => "Broken Elegy",
         "The Goddess Unleashed" => "The GoddessUnleashed",
+        "Utula's Hunger" => "Kitava's Hunger",
+        "Victario's Flight" => "Ondar's Flight",
         var key => key,
     };
 
@@ -416,7 +418,7 @@ public sealed partial class UniqueCatalog
         Identity(definition)?.Word;
 
     /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable. When
-    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Dissolution of the Flesh and
+    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Precursor's Emblem and
     /// other multi-base uniques), a random one is chosen so callers by name reach the whole base pool.</summary>
     public Item? Create(string name, Random random)
     {
@@ -512,15 +514,15 @@ public sealed partial class UniqueCatalog
             mods.AddRange(Rolled(definition, hidden, ModSection.Hidden, random));
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
-        if (definition.Name == "Rational Doctrine")
+        if (definition.Name is "Rational Doctrine" or "Nebulis")
         {
-            var pool = RationalDoctrinePool(definition).ToList();
+            var pool = SynthesisImplicitsFor(items.Mods, type.Class, definition.ItemLevel).ToList();
             mods.RemoveAll(m => m.Section == ModSection.Implicit);
             for (int i = 0; i < 3; i++)
             {
                 if (pool.Count == 0) return null;
                 var chosen = pool[random.Next(pool.Count)];
-                mods.Add(chosen.Roll(ModSection.Implicit, random));
+                mods.Add(RollOwn(chosen, ModSection.Implicit, random, null));
                 pool.RemoveAll(m => m.Stats.Any(s => chosen.Stats.Any(value => value.Id == s.Id)));
             }
             item = item with { Synthesised = true };

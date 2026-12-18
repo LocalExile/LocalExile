@@ -190,7 +190,7 @@ public sealed class PortalsModule : IModule
             if (effect != "Portal") return null;
             if (!PortalAllowed(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} Portal: not here"); return false; }
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
-            if (CastMs(player, gem.Effect) is not int castMs) return false;
+            if (CastMs(player, gem.Effect, skillId) is not int castMs) return false;
             _ = AreaFrames.Start(async () =>
             {
                 await AreaDelay(player, castMs / 1000.0);

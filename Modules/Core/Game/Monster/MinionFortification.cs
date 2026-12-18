@@ -22,7 +22,8 @@ public static partial class Game
     public static FortificationState.Value CompanionFortificationAtLocked(Player player, SpawnedMonster monster, double now)
     {
         int added = MonsterAddedMaxFortification(monster);
-        var ally = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now);
+        uint exclude = player.Companion is { } comp && ReferenceEquals(comp.Monster, monster) ? comp.EntityId : monster.ObjectId;
+        var ally = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now, excludeEntityId: exclude);
         int floor = ally.KingmakerFortify;
         int minimumOverride = ally.ChampionFortification;
         if (EnemyFortification.TryGetValue(monster, out var state))

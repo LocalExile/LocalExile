@@ -82,6 +82,9 @@ public static partial class Game
                 stats.TryAdd(Stat.Regenerate1RagePerXManaRegeneration, 25);
             stats[Stat.NoManaRegeneration] = 1;
         }
+        // From Below (Reclaimed Malevolence): "Insufficient Mana doesn't prevent your Spells / Cannot recover Mana".
+        if (stats.GetValueOrDefault(Stat.ReclaimedMalevolenceNotableAbyssHypnotic) != 0)
+            stats[Stat.NoManaRecovery] = 1;
     }
 
     static void SacrificeFullShield(Player player)

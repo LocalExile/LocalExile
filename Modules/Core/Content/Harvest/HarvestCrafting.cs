@@ -278,7 +278,7 @@ public sealed class HarvestCrafting
     // Unique weapons and body armours are permitted (client validator does not restrict rarity or socketed gems).
     Item? ApplyEnchant(Recipe recipe, Item item, Random rng)
     {
-        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || !item.Identified || !item.Components.Contains("Mods") ||
             recipe.EnchantModId is null) return null;
         var catalog = _catalog;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type ||
@@ -380,7 +380,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || item.Rarity == ItemRarity.Unique ||
             item.Synthesised || item.FracturedCount > 0 || HasSocketedGems(item) ||
             (item.Influences & ~AllClassicInfluences) != ItemInfluence.None ||
             !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) || rolls.HasEldritchImplicit(item) ||
@@ -428,7 +428,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (!item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Rarity != ItemRarity.Rare ||
+        if (!item.Corrupted || item.Mirrored || !item.Identified || item.Rarity != ItemRarity.Rare ||
             !item.Components.Contains("Mods") ||
             !_data.MapsByHash.TryGetValue(item.TypeHash, out var info) ||
             catalog.ByHash(item.TypeHash) is not { Supported: true } sourceType)

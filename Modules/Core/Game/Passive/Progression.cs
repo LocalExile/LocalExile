@@ -2590,12 +2590,10 @@ public static partial class Game
                 * Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand) / 100m),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
-        bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
-            && e.Item.Item.Sockets.All(s => s.Gem is null));
-        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && Gemless(PlayerInventories.Gloves))
+        if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && EquipmentSlotHasNoGems(player, PlayerInventories.Gloves))
             bonus = bonus with { LifePct = ActorScale.Saturate((long)bonus.LifePct + glovesLife) };
         if (EquipmentInput(Stat.ElementalResistancePctWhileNoGemsInHelmet) is int helmetResistance and not 0
-            && Gemless(PlayerInventories.Helmet))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.Helmet))
         {
             bonus = bonus with
             {
@@ -2605,7 +2603,7 @@ public static partial class Game
             };
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
-            && Gemless(PlayerInventories.BodyArmour))
+            && EquipmentSlotHasNoGems(player, PlayerInventories.BodyArmour))
             bonus = bonus with { DoubleBodyDefences = true };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
@@ -2620,12 +2618,19 @@ public static partial class Game
         if ((heraldColdResistance != 0 || heraldColdMaximum != 0) && AffectedByHeraldOfIce(auras))
             aura = aura with { ColdResistance = aura.ColdResistance + heraldColdResistance,
                 ColdMaxResistance = aura.ColdMaxResistance + heraldColdMaximum };
-        // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances"): applies to the caster
-        // even with zero active auras, deduplicated against any Commander resistance already counted by AuraCatalog.
+        // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances") and Loyalty ("You and
+        // nearby Allies have 30% increased Attack and Cast Speed"): apply to the caster even with zero active auras,
+        // deduplicated against any value already counted by AuraCatalog.
         int ownCommanderRes = Math.Max(0, sources.GetValueOrDefault(Stat.ElementalResistancesPlusPctForYouAndAlliesAffectedByYourAuras));
         int auraCommanderRes = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
             .Select(a => a.CommanderElementalResistancePct).DefaultIfEmpty(0).Max();
         int extraCommanderRes = Math.Max(0, ownCommanderRes - auraCommanderRes);
+        int ownAllySpeed = Math.Max(0, sources.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctForYouAndAlliesAffectedByYourAuras));
+        int auraAllySpeed = ownAllySpeed > 0
+            ? auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
+                .Select(a => a.AllyAuraAttackCastSpeedPct).DefaultIfEmpty(0).Max()
+            : 0;
+        int extraAllySpeed = Math.Max(0, ownAllySpeed - auraAllySpeed);
         int sentinelChaos = 0, sentinelCritMultiplier = 0;
         foreach (var sentinel in minionAuras)
         {
@@ -2719,7 +2724,7 @@ public static partial class Game
             SpellCriticalStrikeChancePct = spellIncrease,
             CriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.CriticalStrikeMultiplier + sentinelCritMultiplier),
             SpellCriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.SpellCriticalStrikeMultiplier + sentinelCritMultiplier),
-            AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + cat.AttackSpeedPct,
+            AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + extraAllySpeed + cat.AttackSpeedPct,
             BlockChance = bonus.BlockChance + ActiveHandStat(Stat.AdditionalBlockChancePctWhenInOffHand, ActiveOffHand),
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield
                 ? auras.Where(a => a.EffectId == "TempestShield").Select(a => ScaledTempestShieldSpellBlockPct(player, a, sources)).DefaultIfEmpty(0).Max() : 0),
@@ -2934,6 +2939,10 @@ public static partial class Game
                     if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
                         foreach (var (key, value) in stats)
                             if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
+            foreach (var sentinel in minionAuras)
+                if (sentinel.EffectId == AuraCatalog.TribunalAlly)
+                    foreach (var (key, value) in sentinel.Stats)
+                        if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
             rawAttack += tribunalBlock;
             int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
             int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
@@ -3300,6 +3309,8 @@ public static partial class Game
         lifeMorePct = (100m + lifeMorePct) * (100m + reservedBloodLifeMore) / 100m - 100m;
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        if (Get(Stat.KeystoneAbyssMurderous) != 0)
+            lifeMorePct = (100m + lifeMorePct) * 80m / 100m - 100m;
         lifeMorePct = DissolutionOfTheFlesh.CombineLifeMorePct(lifeMorePct,
             Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal));
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));
@@ -4433,10 +4444,13 @@ public static partial class Game
             // A gem already above the highest level the character meets keeps its experience and gains nothing.
             int level = type.Level(gem.GemExperience);
             if (level < 0) return null; // -1 is a corrupted gem over its cap (GemType.Level)
-            int allowed = Math.Min(skills.MaxLevelAt(type.Variant(gem.GemVariant).Effect, playerLevel), type.MaxLevel);
+            int effect = type.Variant(gem.GemVariant).Effect;
+            int allowed = Math.Min(skills.MaxLevelAt(effect, playerLevel), type.MaxLevel);
             int cap = type.ExperienceFor(Math.Min(level + 1, allowed + 1)) - 1;
             if (gem.GemExperience < 0 || gem.GemExperience >= cap) return null;
             long increased = gem.Corrupted ? corruptedBonus : 0;
+            if (gem.Quality > 0)
+                increased += skills.QualityStatValue(effect, gem.Quality, Stat.LocalGemExperienceGainPlusPct);
             if (socket.Colour == SocketColour.Blue)
             {
                 if (!ReferenceEquals(host, lastBlueHost))
@@ -4469,9 +4483,11 @@ public static partial class Game
                     int nextThreshold = type.ExperienceFor(level + 1) - 1;
                     if (gem.GemExperience >= 0 && gem.GemExperience < nextThreshold)
                     {
-                        if (type.MaxLevel <= 4 && gem.Quality > 0 || IsInactive(player, itemId))
+                        int effect = type.Variant(gem.GemVariant).Effect;
+                        if (type.MaxLevel <= 4 && gem.Quality > 0 || IsInactive(player, itemId)
+                            || gem.Quality > 0 && skills.QualityStatValue(effect, gem.Quality, Stat.LocalGemExperienceGainPlusPct) != 0)
                             gemDiverges = true;
-                        else if (Math.Min(skills.MaxLevelAt(type.Variant(gem.GemVariant).Effect, playerLevel), type.MaxLevel) < level)
+                        else if (Math.Min(skills.MaxLevelAt(effect, playerLevel), type.MaxLevel) < level)
                             gemDiverges = true;
                     }
                 }
@@ -4552,6 +4568,10 @@ public static partial class Game
             if (HasBlueSocketXpMod(swapItem.Item, catalog)) return false;
         return true;
     }
+
+    internal static bool EquipmentSlotHasNoGems(Player player, byte row) =>
+        ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
+            && e.Item.Item.Sockets.All(s => s.Gem is null));
 
     static bool HasBlueSocketXpMod(Item item, ItemCatalog catalog)
     {

@@ -94,6 +94,9 @@ public static partial class Game
                     TryReleaseAutomaticPayload(player, session, skillId, gem, support, aim, Current, now, SpellslingerEffect, out _);
                 continue;
             }
+            int castTimeCooldownMs = TriggeredSpellCastTimeCooldown(player, skillId, gem);
+            if (castTimeCooldownMs > 0)
+                cooldown = cooldown with { BaseMilliseconds = ActorScale.Saturate((long)cooldown.BaseMilliseconds + castTimeCooldownMs) };
             CooldownUseTicket? ticket = null;
             var release = PrepareTriggeredPayload(player, session, skillId, aim, Current, options: new()
             {

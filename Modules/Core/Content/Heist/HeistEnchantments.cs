@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -32,11 +33,16 @@ static class HeistEnchantments
     static bool Takes(ItemCatalog.BaseType type, bool weapon) =>
         weapon ? type.Components.Contains("Weapon") && type.Class != "FishingRod" : type.Class == "Body Armour";
 
-    static IEnumerable<ModCatalog.Mod> Pool(ModCatalog mods, bool weapon)
+    static readonly ConditionalWeakTable<ModCatalog, (IReadOnlyList<ModCatalog.Mod> Weapon, IReadOnlyList<ModCatalog.Mod> Armour)> Pools = new();
+
+    static IReadOnlyList<ModCatalog.Mod> Pool(ModCatalog mods, bool weapon)
     {
-        string prefix = weapon ? "WeaponEnchantmentHeist" : "ArmourEnchantmentHeist";
-        return mods.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
-            && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod));
+        var (weapons, armours) = Pools.GetValue(mods, static m => (
+            [.. m.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
+                && mod.Id.StartsWith("WeaponEnchantmentHeist", StringComparison.Ordinal) && !IsExcluded(mod))],
+            [.. m.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
+                && mod.Id.StartsWith("ArmourEnchantmentHeist", StringComparison.Ordinal) && !IsExcluded(mod))]));
+        return weapon ? weapons : armours;
     }
 
     /// <summary>What the orb for this item can give, for the item crafter's catalog.</summary>
@@ -51,7 +57,7 @@ static class HeistEnchantments
     {
         var mods = catalog.Mods;
         bool weapon = action == WeaponAction;
-        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || item.Vestigial || type.Unmodifiable) return null;
+        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || type.Unmodifiable) return null;
         if (!Takes(type, weapon)) return null;
         // Refuse items with socketed gems upfront so socket trimming, recolouring or relinking never corrupts them.
         if (item.Sockets.Any(s => s.Gem is not null)) return null;

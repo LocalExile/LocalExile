@@ -192,7 +192,7 @@ public static class DeepwaterDucats
     {
         if (ducatHash == ChangelingHash) return ApplyChangeling(catalog, random);
         if (target is null || targetType is null) return null;
-        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored || target.Vestigial || !target.Components.Contains("Mods") || targetType.Unmodifiable)
+        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored || !target.Components.Contains("Mods") || targetType.Unmodifiable)
             return null;
 
         if (ducatHash == BrinehookHash) return ApplyBrinehook(catalog, rolls, target, targetType, random);
@@ -213,7 +213,7 @@ public static class DeepwaterDucats
     {
         destroyed = false;
         bool lockedByCorruption = mods is null ? target.Corrupted : ItemModStats.IsLockedByCorruption(target, mods);
-        if (lockedByCorruption || target.Mirrored || target.Vestigial || target.Intangibility == 0) return null;
+        if (lockedByCorruption || target.Mirrored || target.Intangibility == 0) return null;
         if (random.Next(2) == 0)
             return ItemRolls.ClearForesee(target) with { Intangibility = 0 };
         destroyed = true;
@@ -466,7 +466,7 @@ public static class DeepwaterDucats
     //     Amulet with 1 T1-T4 Exarch or Eater amulet implicit.
     static Item? ApplyUkatoa(ItemCatalog catalog, ItemRolls rolls, Item target, ItemCatalog.BaseType targetType, Random random)
     {
-        if (targetType.Class != "Amulet" || target.Rarity == ItemRarity.Unique) return null;
+        if (target.Vestigial || targetType.Class != "Amulet" || target.Rarity == ItemRarity.Unique) return null;
         if (target.Influences != ItemInfluence.None || target.Synthesised || rolls.HasEldritchImplicit(target)) return null;
         if (!target.Mods.Any(m => m.Section == ModSection.Implicit)) return null;
         if (ItemModStats.LocalValue(target, catalog.Mods, ImmutableImplicitStat) != 0) return null;

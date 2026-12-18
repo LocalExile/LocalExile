@@ -138,7 +138,8 @@ public static partial class Game
             var raw = SupportedAttackDamage.Raw(weapon, Get, default, coefficient, effectiveness, melee: true);
             var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
             long increased = SupportedAttackDamage.WeaponIncrease(weapon, Get);
-            DamagePacket WithAdded(DamageRange added) => raw.Add(DamageType.Physical, added.Scale(effectiveness / 10000d));
+            var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
+            DamagePacket WithAdded(DamageRange added) => raw.Add(poacherType, added.Scale(effectiveness / 10000d));
             DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, Get, conversion, spell: false,
                 melee: true, area: true, additionalIncreased: increased,
                 additional: new()
@@ -209,8 +210,7 @@ public static partial class Game
                     bool critical = CanCritTarget(enemy, playerStats, now)
                         && RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
-                    bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
-                        Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+                    bool invert = rolls.InvertsResistance(random);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,
                         resistance, PenetrationAgainst(player, enemyId, now, penetration), invert, random);
                     double physical = rolled[DamageType.Physical].Min;

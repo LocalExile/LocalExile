@@ -929,7 +929,7 @@ public static class BlightAnointing
                 || GameEvents.HoldsItems(player, usedSpot.Row))) return null;
             if (targetSpot.Tab is null && (items.IsOffered(target.Id) || Worn(targetSpot) || PlayerInventories.IsMercenaryRow(targetSpot.Row)
                 || GameEvents.HoldsItems(player, targetSpot.Row))) return null;
-            if (target.Item.Vestigial || target.Item.MercenaryLocked) return null;
+            if (target.Item.MercenaryLocked) return null;
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return null;
             if (!TryExtractOil(target.Item, catalog, rng, out var extracted, out string reason) || extracted is null)
             {

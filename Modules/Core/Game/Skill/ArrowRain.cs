@@ -267,8 +267,7 @@ public static partial class Game
         int Own(uint stat) => own.GetValueOrDefault(stat);
         int Player(uint stat) => playerStats.GetValueOrDefault(stat);
         int Get(uint key) => Own(key) + Player(key);
-        int variation = SkillArtVariation(player, gem.Gem);
-        if (variation == 0) variation = Own(Stat.SkillArtVariation);
+        int variation = shot.ArtVariation;
         string? ArtOf(string key) => Art.Animated(key, variation) ?? Art.Animated(key, 0);
         bool toxic = IsToxicRain(id), blast = IsBlastRain(id), artillery = IsArtilleryBallista(id);
         int extraRain = Get(Stat.ModifiersToProjectileCountDoNotApply) != 0 ? 0

@@ -3,10 +3,10 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
 
 /// <summary>
-/// The six Legion timeless jewels: their unique name, base type, faction, mod row, real seed range and current
-/// conquerors. The item carries one <c>UniqueJewelAlternateTreeInRadius*</c> mod whose six values tell the client which
-/// alternate tree to build (see Agents/docs/game/timeless-jewels.md). Militant Faith also carries two random
-/// per-10-Devotion mods, as the real item does.
+/// The Legion timeless jewels (versions 1–6) and 3.29 Abyss Historic jewels (versions 7–11): their unique name, base
+/// type, faction, mod row, real seed range and current conquerors/keystones. Legion jewels carry one
+/// <c>UniqueJewelAlternateTreeInRadius*</c> mod; Abyss jewels carry one <c>UniqueJewelAlternateTreeAbyss*</c> mod
+/// (see Agents/docs/game/timeless-jewels.md). Militant Faith also carries two random per-10-Devotion mods.
 /// </summary>
 public static class TimelessJewelCatalog
 {
@@ -35,6 +35,7 @@ public static class TimelessJewelCatalog
         public int DisplayedMinSeed => MinSeed * DisplayMultiplier;
         public int DisplayedMaxSeed => MaxSeed * DisplayMultiplier;
         public bool IsElegantHubris => DisplayMultiplier > 1;
+        public bool IsAbyss => TreeVersion is >= 7 and <= 11;
     }
 
     public static Entry[] All => GameDataCatalog.TimelessJewels;
@@ -78,15 +79,19 @@ public static class TimelessJewelCatalog
         [.. mods.All.Where(m => m.GenerationType == 3 && m.Id.Contains("PerDevotion", StringComparison.Ordinal)
             && m.Id != "ReducedManaCostPerDevotion")];
 
-    /// <summary>Create a timeless jewel. <paramref name="displayedSeed"/> is what the tooltip or a calculator shows:
-    /// Elegant Hubris multiplies its stored 100..8000 seed by 20, the other jewels do not. <paramref name="random"/>
-    /// lets a caller (a test) make the seed and the Militant Faith devotion mods deterministic.</summary>
+    /// <summary>Create a timeless or Abyss Historic jewel. <paramref name="displayedSeed"/> is what the tooltip or a
+    /// calculator shows: Elegant Hubris multiplies its stored 100..8000 seed by 20, the other jewels do not.
+    /// <paramref name="random"/> lets a caller (a test) make the seed and the Militant Faith devotion mods deterministic.</summary>
     public static Item? Create(ItemCatalog items, string name, int? displayedSeed = null, int? conquerorIndex = null,
         string folder = "data", Random? random = null)
     {
         if (Find(name) is not { } entry) return null;
-        if (items.Find("Timeless Jewel") is not { } baseType) return null;
-        if (items.Mods.ById(entry.ModId) is not { Stats.Count: 6 } mod) return null;
+        ItemCatalog.BaseType? baseType = entry.IsAbyss
+            ? items.ById(AbyssBase + Abyss[entry.TreeVersion - 7].Base)
+            : items.Find("Timeless Jewel");
+        if (baseType is null) return null;
+        int expectedStats = entry.TreeVersion == 11 ? 7 : 6;
+        if (items.Mods.ById(entry.ModId) is not { } mod || mod.Stats.Count != expectedStats) return null;
         if (UniqueJewelVisuals.Of(entry.Name) is not ushort visual) return null;
         if (WordHash(entry.Name, folder) is not uint word) return null;
 
@@ -106,7 +111,7 @@ public static class TimelessJewelCatalog
             shown = real * entry.DisplayMultiplier;
         }
 
-        bool legacy = conquerorIndex is < 0;
+        bool legacy = !entry.IsAbyss && conquerorIndex is < 0;
         if (legacy)
         {
             if (conquerorIndex == int.MinValue || LegacyName(entry, -conquerorIndex!.Value) is null) return null;
@@ -114,16 +119,18 @@ public static class TimelessJewelCatalog
         }
         var conqueror = conquerorIndex is int index
             ? entry.Conquerors.FirstOrDefault(c => c.Index == index)
-            : entry.Conquerors[0];
+            : entry.Conquerors.FirstOrDefault();
         if (conqueror is null) return null;
 
-        var mods = new List<ItemMod>
+        int[] values = entry.TreeVersion switch
         {
+            11 => [11, real, conqueror.Index, 1, 1, 1, 1],
+            >= 7 and <= 10 => [entry.TreeVersion, real, conqueror.Index, 60, 1, 1],
             // The internal revision is the item-data generation, not the conqueror version: current items are 1.
             // The client picks the highest alternate keystone version <= this value (so v0-only conquerors still work).
-            new ItemMod(ModSection.Explicit, mod.Hash,
-                [entry.TreeVersion, real, conqueror.Index, 1500, 1, legacy ? 0 : 1]),
+            _ => [entry.TreeVersion, real, conqueror.Index, 1500, 1, legacy ? 0 : 1],
         };
+        var mods = new List<ItemMod> { new(ModSection.Explicit, mod.Hash, values) };
         if (entry.Name == "Militant Faith")
         {
             // Militant Faith also carries two distinct per-10-Devotion mods. The client keeps the pre-3.29.0
@@ -141,7 +148,7 @@ public static class TimelessJewelCatalog
         {
             Rarity = ItemRarity.Unique,
             Identified = true,
-            ItemLevel = 20,
+            ItemLevel = (byte)(entry.IsAbyss ? 86 : 20),
             VisualIdentity = visual,
             NameWords = [word],
             Mods = mods,
@@ -167,21 +174,29 @@ public static class TimelessJewelCatalog
                 || Value(Stat.LocalUniqueJewelAlternateTreeKeystone) is not int keystone) continue;
             if (version is >= 7 and <= 11)
             {
+                var entry = ForTreeVersion(version);
                 var abyss = Abyss[version - 7];
-                if (row.Id != AbyssMod + abyss.Mod || seed is < 100 or > 8000 || keystone != 1) continue;
-                return new TimelessSpec(abyss.Name, version, "Abyss", seed, seed, keystone, abyss.Keystone, 0, 0)
+                string expectedMod = entry?.ModId ?? AbyssMod + abyss.Mod;
+                int minSeed = entry?.MinSeed ?? 100;
+                int maxSeed = entry?.MaxSeed ?? 8000;
+                var conquerorMatch = entry?.Conquerors.FirstOrDefault(c => c.Index == keystone);
+                if (row.Id != expectedMod || seed < minSeed || seed > maxSeed
+                    || (entry is not null ? conquerorMatch is null : keystone != 1)) continue;
+                int ascendancyCount = Math.Max(0, Value(Stat.LocalUniqueJewelXAbyssAscendancyNotables) ?? 0);
+                return new TimelessSpec(entry?.Name ?? abyss.Name, version, entry?.Faction ?? "Abyss", seed, seed,
+                    keystone, conquerorMatch?.Name ?? abyss.Keystone, conquerorMatch?.Version ?? 0, 0)
                 {
                     AbyssSize = Value(Stat.LocalUniqueJewelPassiveTreeAbyssSize) ?? 0,
                     AbyssToCharacterStart = Value(Stat.LocalUniqueJewelPassiveTreeAbyssToCharacterStart) == 1,
-                    AbyssAscendancyNotable = Value(Stat.LocalUniqueJewelXAbyssAscendancyNotables) == 1,
+                    AbyssAscendancyCount = ascendancyCount,
                 };
             }
             if (Value(Stat.LocalJewelEffectBaseRadius) is not int radius) continue;
-            if (ForTreeVersion(version) is not { } entry || seed < entry.MinSeed || seed > entry.MaxSeed
-                || entry.Conquerors.FirstOrDefault(c => c.Index == keystone) is not { } conqueror) continue;
+            if (ForTreeVersion(version) is not { } legion || seed < legion.MinSeed || seed > legion.MaxSeed
+                || legion.Conquerors.FirstOrDefault(c => c.Index == keystone) is not { } conqueror) continue;
             int revision = Value(Stat.LocalUniqueJewelAlternateTreeInternalRevision) ?? 1;
-            string name = revision == 0 ? LegacyName(entry, keystone) ?? conqueror.Name : conqueror.Name;
-            return new TimelessSpec(entry.Name, version, entry.Faction, seed, seed * entry.DisplayMultiplier,
+            string name = revision == 0 ? LegacyName(legion, keystone) ?? conqueror.Name : conqueror.Name;
+            return new TimelessSpec(legion.Name, version, legion.Faction, seed, seed * legion.DisplayMultiplier,
                 keystone, name, revision == 0 ? 0 : conqueror.Version, RadiusJewelCatalogue.EffectRadius(radius));
         }
         return null;
@@ -223,5 +238,10 @@ public sealed record TimelessSpec(string Name, int TreeVersion, string Faction, 
     public bool IsAbyss => TreeVersion is >= 7 and <= 11;
     public int AbyssSize { get; init; }
     public bool AbyssToCharacterStart { get; init; }
-    public bool AbyssAscendancyNotable { get; init; }
+    public int AbyssAscendancyCount { get; init; }
+    public bool AbyssAscendancyNotable
+    {
+        get => AbyssAscendancyCount > 0;
+        init => AbyssAscendancyCount = value ? Math.Max(1, AbyssAscendancyCount) : 0;
+    }
 }

@@ -58,10 +58,11 @@ public static partial class Game
     static IEnumerable<SharedAura> SharedEquipmentAndAscendancyAuras(Player player)
     {
         if (player.PlayerLife == 0 || InTown(player)) yield break;
-        var (_, resistance, damage) = CommanderOfDarkness(StatSourceValues(player));
-        if (resistance > 0 || damage > 0)
+        var (_, resistance, damage, allySpeed) = CommanderAndAllyAuraBonuses(player, StatSourceValues(player), AreaTime(player));
+        if (resistance > 0 || damage > 0 || allySpeed > 0)
             yield return new(new(ushort.MaxValue, -1, AuraCatalog.CommanderProximity, "Commander of Darkness",
-                0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
+                0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage)
+                { AllyAuraAttackCastSpeedPct = allySpeed }, AuraCatalog.BaseRadius, 0);
 
         // Ambu's Charge: "Your nearby party members maximum Endurance Charges is equal to yours". The wearer's own
         // maximum is the panel row already computed from its stats (no charge maximum rebuild here).
@@ -251,6 +252,9 @@ public static partial class Game
             var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
             Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
             Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
+            if (AllyPerquilsToeSourceLocked(player, minion, at, auraTime) is not null
+                && values.GetValueOrDefault(Stat.BaseExtraDamageRolls) <= 0)
+                values[Stat.BaseExtraDamageRolls] = values.GetValueOrDefault(Stat.BaseExtraDamageRolls) + 1;
         }
         uint? actionFloorSource = immuneToAllyBuffs ? null : AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
         if (actionFloorSource is not null)
@@ -258,6 +262,7 @@ public static partial class Game
         if (minion.Monster is { } floorTarget)
             floorTarget.ReceivedActionFloor = actionFloorSource is not null;
         AddMinionSigilLightning(player, at, auraTime, values);
+        if (!immuneToAllyBuffs) AddAllyBannerAuraStats(player, at, auraTime, values);
         return values;
     }
 
@@ -277,21 +282,22 @@ public static partial class Game
     public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body,
         out List<(ushort Row, uint Source, ushort SkillId)> icons)
     {
-        // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
-        // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
+        bool linked = linkedOnly && player.Companion is { } linkedComp && linkedComp.EntityId == id
+            && ActiveCompanionLink(player, id, AreaTime(player)) is not null;
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
+        if (player.PlayerLife > 0 && !InTown(player) && (!linkedOnly || linked) && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
-                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
+                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && (linked || SharedAuraReaches(player, player.Id, a.SkillId, id)))
                     icons.Add((a.BuffRow, player.Id, a.SkillId));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
-        var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
+        var values = AllyAuraValues(player, id, body, linkedOnly, linked: linked, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
         AddMinionNecromancerCorpseAuras(player, body, values, auraTime);
+        AddAllyBannerAuraStats(player, at, auraTime, values, icons);
         if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
         {
             var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
@@ -300,6 +306,15 @@ public static partial class Game
             if (shield > 0) values[Stat.BaseMaximumEnergyShield] =
                 ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + shield);
         }
+        var fortAlly = MinionAllyFortificationLocked(player, golem: null, at, auraTime, excludeEntityId: id);
+        if (fortAlly.KingmakerCulling)
+            values[Stat.KillEnemyOnHitIfUnder10PctLife] = Math.Max(values.GetValueOrDefault(Stat.KillEnemyOnHitIfUnder10PctLife), 1);
+        if (fortAlly.KingmakerCritMulti != 0)
+            values[Stat.BaseCriticalStrikeMultiplierPlus] = ActorScale.Saturate(
+                (long)values.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + fortAlly.KingmakerCritMulti);
+        if (fortAlly.KingmakerIir != 0)
+            values[Stat.BaseItemFoundRarityPlusPct] = ActorScale.Saturate(
+                (long)values.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + fortAlly.KingmakerIir);
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
         if (actionFloorSource is uint floorSource)
         {
@@ -307,6 +322,13 @@ public static partial class Game
             icons.Add((GarbActionSpeedFloorBuffRow, floorSource, 0));
         }
         body.ReceivedActionFloor = actionFloorSource is not null;
+        uint? perquilsSource = AllyPerquilsToeSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
+        if (perquilsSource is uint luckySource)
+        {
+            if (values.GetValueOrDefault(Stat.BaseExtraDamageRolls) <= 0)
+                values[Stat.BaseExtraDamageRolls] = values.GetValueOrDefault(Stat.BaseExtraDamageRolls) + 1;
+            icons.Add((PerquilsToeBuffRow, luckySource, 0));
+        }
         return values;
     }
 
@@ -359,7 +381,7 @@ public static partial class Game
             }
         }
         WithTemporaryAuraStats(auras, 0, values);
-        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
+        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
         var bonus = AuraCatalog.Bonus(auras, 0, skills, Stats);
         bonus = WithTemporaryAuraBonus(auras, 0, bonus);
@@ -408,15 +430,17 @@ public static partial class Game
         if (!immuneToAllyBuffs && player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
-            var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(StatSourceValues(player));
-            if (ownCommanderRes > 0 || ownCommanderDamage > 0)
+            var (_, ownCommanderRes, ownCommanderDamage, ownAllySpeed) = CommanderAndAllyAuraBonuses(
+                player, StatSourceValues(player), auraTime);
+            if (ownCommanderRes > 0 || ownCommanderDamage > 0 || ownAllySpeed > 0)
             {
-                int auraRes = 0, auraDmg = 0;
+                int auraRes = 0, auraDmg = 0, auraAllySpeed = 0;
                 foreach (var a in auras)
                     if (AuraCatalog.CommanderEligible(a, skills))
                     {
                         auraRes = Math.Max(auraRes, a.CommanderElementalResistancePct);
                         auraDmg = Math.Max(auraDmg, a.CommanderDamagePct);
+                        auraAllySpeed = Math.Max(auraAllySpeed, a.AllyAuraAttackCastSpeedPct);
                     }
                 if (ownCommanderRes > auraRes)
                 {
@@ -426,6 +450,12 @@ public static partial class Game
                     Add(Stat.BaseLightningDamageResistancePct, extraRes);
                 }
                 if (ownCommanderDamage > auraDmg) Add(Stat.DamagePlusPct, ownCommanderDamage - auraDmg);
+                if (ownAllySpeed > auraAllySpeed)
+                {
+                    int extraSpeed = ownAllySpeed - auraAllySpeed;
+                    Add(Stat.AttackSpeedPlusPct, extraSpeed);
+                    Add(Stat.CastSpeedPlusPct, extraSpeed);
+                }
             }
         }
         if (!immuneToAllyBuffs)
