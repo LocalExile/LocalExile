@@ -884,7 +884,8 @@ public static partial class Game
             if (!splitDualStrike && !state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
                 && !m.AttackEvasion.Hits(hitChance, at, player.AttackAccuracyRandom))
                 return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, Evaded: true);
-            bool monsterBlocked = MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
+            // A Vaal Flicker wound is blocked once, when the combined hit settles.
+            bool monsterBlocked = overlay.FlickerCuts is null && MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
                 attacker: playerStats, playerId: player.Id, weaponClass: snap.SweepWeaponClass, weaponLocal: snap.WeaponLocal);
             if (monsterBlocked)
             {
