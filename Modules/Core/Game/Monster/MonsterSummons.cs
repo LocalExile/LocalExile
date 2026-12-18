@@ -155,18 +155,26 @@ public static partial class Game
 
     // A summoned minion whose skill carries remove_parent_life_on_death_permyriad: when the minion dies, the monster
     // that summoned it loses that share of its maximum life (the Harbinger minion rule, MapHarbinger.cs DrainKills).
+    // Applied at Game.MonsterKilled's convergence (Combat.cs), so every death route reaches it once: the player's own
+    // kill, the unowned dot / ignite / contagion / caustic kills (byMinion, no player-kill event), and the shared kills.
     // Retire paths (lifetime / parent ending, which EndMonsterSummonLocked clears and removes from the link) carry no
     // killer and no loss, as the brief's case 3.
-    static async Task KillsParentLifeLoss(MonsterKill kill)
+    public static async Task ApplyParentLifeLoss(Player player, uint id, SpawnedMonster child)
     {
-        if (!CurrentGameWork || kill.Player.Closed || kill.Player.LeavingArea) return;
-        if (kill.Monster.ObjectId == 0) return;
-        if (!kill.Player.Area.Monsters.TryGetValue(kill.Monster.ObjectId, out var child)) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var held) || !ReferenceEquals(held, child)) return;
         if (!MonsterSummonParents.TryGetValue(child, out var link) || link.RemoveParentLifeOnDeathPermyriad <= 0) return;
-        if (!kill.Player.Area.Monsters.TryGetValue(link.Id, out var body) || body.Dead || body.Life == 0) return;
+        if (!player.Area.Monsters.TryGetValue(link.Id, out var body) || body.Dead || body.Life == 0) return;
         uint loss = Math.Max(1u, (uint)Math.Ceiling((double)body.MaxLife * link.RemoveParentLifeOnDeathPermyriad / 10_000.0));
         body.Life = body.Life > loss ? body.Life - loss : 0;
-        if (body.Life == 0) await MonsterKilled(kill.Player, link.Id, body, byMinion: false, byHit: false);
+        if (body.Life == 0)
+            await MonsterKilled(player, link.Id, body, byMinion: false, byHit: false);
+        else
+            foreach (var viewer in player.Instance.PlayersExcept(player.Id).Concat([player]))
+                if (MonsterShown(viewer, link.Id))
+                    await SendWorldRecord(viewer, link.Id,
+                        InstanceProtocol.LifeUpdate(link.Id, body.Life),
+                        $"parent 0x{link.Id:x} life loss from minion 0x{id:x}");
     }
 
     public static IDisposable CleanupMonsterSummons() => new MonsterSummonCleanup();

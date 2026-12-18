@@ -1945,7 +1945,7 @@ public sealed class SkillCatalog
         public int ActorScalePct { get; init; }
         public bool FallsOnSpawn { get; init; }
         public int DamageMorePct { get; init; }
-        /// <summary>Per mille of the parent's maximum life the parent loses when each minion of this summon dies (the skill's
+        /// <summary>Per ten thousand (permyriad) of the parent's maximum life the parent loses when each minion of this summon dies (the skill's
         /// <c>remove_parent_life_on_death_permyriad</c>); 0 for a skill that names none.</summary>
         public int RemoveParentLifeOnDeathPermyriad { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>

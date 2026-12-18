@@ -28,7 +28,6 @@ public static partial class Game
         TotemSkins = LoadTotemSkins();
         LoadSpectreChildrenData();
         AfflictionSplitVarieties = LoadAfflictionSplitDemons();
-        GameEvents.MonsterKilled.Add("Game", KillsParentLifeLoss);
     }
 
     /// <summary>What a monster's skill summons at a level, or null for a skill that brings none the server can name.
