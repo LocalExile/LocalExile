@@ -1016,15 +1016,15 @@ public static partial class Game
         bool atlas = AtlasBosses.IsBoss(variety);
         // An owned kit is the whole of what the monster plays: its first entry is the default attack too, never the variety's own.
         bool hasOwnedKit = ownedKit is { Count: > 0 } && !scripted && !kingActor && !brine && !atlas;
-        bool uberMapCore = variety.Id == UberMapVolatileCore;
-        int kamikazeEffect = !uberMapCore && !hasOwnedKit && ChasingSuicideEffectFor(variety.Id) is { } suicideEffectId
+        int? mapCoreEffect = MapVolatileExplosion(variety.Id);
+        int kamikazeEffect = mapCoreEffect is null && !hasOwnedKit && ChasingSuicideEffectFor(variety.Id) is { } suicideEffectId
             ? catalog.EffectRow(suicideEffectId) : -1;
-        int effect = uberMapCore ? UberVolatileExplosion
+        int effect = mapCoreEffect is int explosion ? explosion
             : kamikazeEffect >= 0 ? kamikazeEffect
             : hasOwnedKit ? ownedKit![0].Effect
             : brine ? BrineKing.MeleeEffect : atlas ? AtlasBosses.BasicEffect(variety)
             : !kingActor ? MavenNucleus.CombatEffect(catalog, variety)
-            : variety.GrantedEffects is [int firstEffect, ..] ? firstEffect : -1;
+            : variety.GrantedEffects is [int firstEffect, ..] ? firstEffect : -1);
         bool rangedAttack = kingActor
             ? effect >= 0 && (catalog.IsRangedAttack(effect) || variety.RangedWeapon && catalog.IsAttack(effect))
             : MonsterAttackIsRanged(catalog, variety, effect);
@@ -1158,7 +1158,7 @@ public static partial class Game
                 || BossKits.IsDelayedBlast(effectId) || BossKits.ActionGround(effectId, ActionClasses.OfEffect(effect)) is not null)
                 attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
         }
-        if (uberMapCore) attack = UberMapCoreAttack(player, variety, level, skillId, mods.Effects);
+        if (mapCoreEffect is int coreEffect) attack = MapVolatileCoreAttack(player, variety, level, skillId, mods.Effects, coreEffect);
         else if (effect == MonsterCandidateCues.ViperCausticSpark && variety.Row == 7817)
         {
             // Stat set 921 scales only the cloud. A normal monster's fallback physical hit would be spurious.
@@ -1212,7 +1212,7 @@ public static partial class Game
             : BossKits.Kit(player, variety, level, effect, attack, unique: !friendly && rarity == MonsterRarity.Unique,
                 modifiers: mods.Effects, mapDamage: 1.0);
         bool fromOrdinaryKit = false;
-        if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && !IsChasingSuicideMonster(variety.Id)
+        if (kit.Count == 0 && !friendly && !scripted && mapCoreEffect is null && !IsChasingSuicideMonster(variety.Id)
             && scriptedSkills is null && extraKit is not { Count: > 0 })
         {
             var (ordinaryKit, ordinaryAuraStats, ordinaryAuraRows) = MonsterKits.ForOrdinary(player, variety, level, effect,
