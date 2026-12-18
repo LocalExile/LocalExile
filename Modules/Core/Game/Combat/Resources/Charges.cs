@@ -475,9 +475,11 @@ public static partial class Game
             }
             return reused;
         }
-        foreach (var (stat, value) in finalAdded.Select(kv => (Stat: kv.Key, kv.Value))
-            .Concat(ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t], t => minimumConverted[t], CountsAsMax)))
-            if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
+        foreach (var (stat, value) in finalAdded)
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
+        foreach (var (stat, value) in ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t],
+            t => minimumConverted[t], countsAsMaxMask == 0 ? null : CountsAsMax))
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
         return stats;
     }
 
