@@ -205,7 +205,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                             // Untouched cells must remain valid JSON during a column merge. A broken restriction or variant list
                             // must still fail validation, unlike an unrestricted empty array or SQL NULL.
                             if (json.IsEmpty && ValidateArtList(name, column.Name))
-                                json = column.Name is "BaseItemTypes" or "Variants" ? "null"u8 : "[]"u8;
+                                json = column.Name is "BaseItemTypes" or "ItemClasses" or "Variants" ? "null"u8 : "[]"u8;
                             lists[k]!.Add(row, json, strings);
                             break;
                     }
@@ -221,7 +221,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
 
     internal static bool ValidateArtList(string table, string column) => (table, column) is
         ("SkillArtVariations", "Variants" or "GrantedEffect" or "ActiveSkill" or "ProjectileArt" or "AnimatedArt" or "MonsterVarieties")
-        or ("SkillGems", "GemVariants") or ("ItemisedVisualEffect", "Stats" or "__col7" or "BaseItemTypes")
+        or ("SkillGems", "GemVariants") or ("ItemisedVisualEffect", "Stats" or "__col7" or "BaseItemTypes" or "ItemClasses")
         or ("MiscAnimatedArtVariations", "Animation") or ("ProjectilesArtVariations", "Projectiles");
 
     /// <summary>A list column being read: the items of every row so far, in one array per kind. A column whose items
@@ -375,7 +375,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             if (TakeDecoded(i, key))
                 return fields.Contains(key) ? decoded(i, key) : null;
             if (!stock!.HasColumn(key)) return decoded(i, key);
-            if (stock.Get(key) is { ItemKind: Items.Json } c && c.Texts![i] is { } raw)
+            if (stock.Get(key) is { ItemKind: Items.Json } c && !c.Nulls[i] && c.Texts![i] is { } raw)
                 return ValidateArtList(name, key) ? new RawArtList(raw) : JsonSerializer.Deserialize<JsonElement>(raw);
             return stock[i].Get(key);
         }
@@ -414,7 +414,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             for (int i = 0; i < count; i++)
             {
                 object? v = values[i];
-                if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool); continue; }
+                if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool, sqlNull: true); continue; }
                 switch (column.Kind)
                 {
                     case Kind.Boolean: column.SetInteger(i, (v is bool b ? b : Convert.ToInt64(v) != 0) ? 1 : 0); break;

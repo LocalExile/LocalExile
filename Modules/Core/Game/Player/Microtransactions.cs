@@ -460,14 +460,15 @@ public sealed class CosmeticEffects
             ushort effect = Int(row, "VisualEffect") is int ve && ve >= 0 && ve < weaponEffects.Count ? weaponEffects[ve] : (ushort)0;
             var stats = new List<(uint, int)>();
             foreach (var (stat, v) in SkillCatalog.ReadSkillArtLinks(row, "Stats").Zip(SkillCatalog.ReadCosmeticValues(row))) stats.Add(((uint)stat + 1, v));
+            if (SkillCatalog.ReadCosmeticClasses(row) is not { } classes) continue;
             effects.TryAdd(hash, new Effect(visual, effect, stats)
             {
-                ItemClasses = row.Ints("ItemClasses"),
+                ItemClasses = classes,
                 Finishers = row.Has("OnKillEffect") ? onKills.ReadAll(row.Ints("OnKillEffect")) : null,
                 Skill = skillEffects.Contains(hash) && row.Ints("__col8").Contains(27)
                     && Int(row, "EffectSlotType") is int slotType
                     && SkillCatalog.ReadSkillGemRestriction(row) is { } gems
-                    ? new(slotType, gems, row.Ints("ItemClasses")) : null,
+                    ? new(slotType, gems, classes) : null,
             });
         }
         // Pets have no ItemisedVisualEffect row; each Pet row names its MtxTypeGameSpecific row. The server spawns the

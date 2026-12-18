@@ -1150,6 +1150,8 @@ public sealed class SkillCatalog
     public static int[]? ReadSkillGemRestriction(ClientRow row) =>
         row.Has("BaseItemTypes") ? ReadArtIntegers(row, "BaseItemTypes", signed: false) : null;
 
+    public static int[]? ReadCosmeticClasses(ClientRow row) => ReadArtIntegers(row, "ItemClasses", signed: false);
+
     public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true) ?? [];
 
     static int[]? ReadArtIntegers(ClientRow row, string field, bool signed)
@@ -1193,7 +1195,7 @@ public sealed class SkillCatalog
         var byBase = new Dictionary<int, HashSet<int>>();
         foreach (var row in ClientTables.Table("ItemisedVisualEffect"))
         {
-            int at = Array.IndexOf(ReadSkillArtLinks(row, "Stats"), (int)Stat.SkillArtVariation - 1);
+            int at = Array.LastIndexOf(ReadSkillArtLinks(row, "Stats"), (int)Stat.SkillArtVariation - 1);
             if (at < 0) continue;
             var values = ReadCosmeticValues(row);
             if (at >= values.Length) continue;
