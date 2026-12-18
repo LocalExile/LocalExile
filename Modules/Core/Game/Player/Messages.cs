@@ -116,6 +116,15 @@ public static partial class Game
         state.NonInstantUntil = sameAction && !overwrite ? Math.Max(state.NonInstantUntil, until) : until;
     }
 
+    internal static void ClearNonInstantSkillBusyForActionLocked(Player player, int actionToken, int recoveryGeneration, int epoch)
+    {
+        if (WeaponSwapStates.TryGetValue(player, out var state)
+            && state.NonInstantAction == actionToken
+            && state.NonInstantRecovery == recoveryGeneration
+            && state.NonInstantEpoch == epoch)
+            state.NonInstantUntil = double.NegativeInfinity;
+    }
+
     /// <summary>Whether the player is currently performing a non-instant skill (channel, attack swing, or cast/placement windup).</summary>
     public static bool IsPerformingNonInstantSkillLocked(Player player, double now)
     {
@@ -497,6 +506,7 @@ public static partial class Game
                     double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start
                         : Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     delayActionAt = actionAt;
+                    bool movingChannelCast = cast && gem.Name is not null && IsMovingChannel(player, gem.Effect);
                     at = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     // A held Move replaces the previous path. Check its outstanding steps before
                     // the new start cell can be sampled inside a moving monster.
@@ -511,10 +521,15 @@ public static partial class Game
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
                         : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
                         : player.Walk.Order(use.X, use.Y, actionAt);
+                    // A moving channel (Cyclone) starts its own walk at frame start in SkillCastPipeline; cancelling
+                    // here stalled its first movement to Frame 1.
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (lockstep) player.Walk.Cancel(actionAt);
-                        else player.Walk.Order(px, py, at);
+                        if (!movingChannelCast)
+                        {
+                            if (lockstep) player.Walk.Cancel(actionAt);
+                            else player.Walk.Order(px, py, at);
+                        }
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
@@ -534,7 +549,7 @@ public static partial class Game
                                 if (PlayerActionCurrent(player, moving)) player.Walk.TeleportForSkill(fd.X, fd.Y, AreaTime(player));
                             });
                         }
-                        else player.Walk.TeleportForSkill(fd.X, fd.Y, at);
+                        else player.Walk.TeleportForSkill(fd.X, fd.Y, lockstep ? actionAt : at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
@@ -542,7 +557,7 @@ public static partial class Game
                     else if (landsAtAim && !IsDashMovementEffect(moveEffect))
                     {
                         var landing = MovementLanding(player, gem.Effect, (px, py), (use.X, use.Y), use.SkillId, use.Flags);
-                        player.Walk.TeleportForSkill(landing.X, landing.Y, at);
+                        player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : at);
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
@@ -554,7 +569,9 @@ public static partial class Game
                 (int X, int Y)? flickerFrom = null;
                 bool FlickerAdmit()
                 {
-                    double t = ProjectileWorldTime(player);
+                    // Lockstep samples the action frame's start for admission, stand capture, Walk.Cancel and the 0x01b7
+                    // send gate: ProjectileWorldTime can already be inside a later frame and choose a different cell.
+                    double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     // Predictive PlayerWalk runs on ClockAt (Move / ApplyMovementSpeed); match that clock for the
                     // player's cell while querying monster positions on AreaTime (swingAt stays clamped to AreaTime).
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
@@ -681,7 +698,7 @@ public static partial class Game
                                 using (ProjectileMutation(player, phase: "send"))
                                 {
                                     double t = ProjectileWorldTime(player);
-                                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                    double walkAt = player.Connection.LockstepClient ? delayActionAt : Math.Max(at, t);
                                     player.Walk.TeleportForSkill(to.Landing.X, to.Landing.Y, walkAt);
                                     player.Walk.Face(to.Landing, to.At);
                                 }
@@ -1166,7 +1183,12 @@ public static partial class Game
                 {
                     t = Math.Max(t, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     if (PlayerActionBlocked(player, t, AreaTime(player))) continue;
-                    if (ApplyChannelAim(player, cx, cy, t) && !player.Connection.LockstepClient)
+                    if (player.Connection.LockstepClient)
+                    {
+                        UpdateHeldChannelAim(player, (cx, cy));
+                        continue;
+                    }
+                    if (ApplyChannelAim(player, cx, cy, t))
                         changedAim = player.ChannelSkillSequence;
                     player.LastChannelUpdateAt = AreaTime(player);
                 }

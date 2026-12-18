@@ -1054,6 +1054,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public ushort HinderBuff;
     // Knocked back by a hit (Game.KnockbackOnHitLocked): the cell the AI tick presents with a Teleport, null when none.
     public (int X, int Y)? KnockbackPending;
+    // Pulled smoothly by Vaal Cyclone (Game.PullVaalCycloneTargets): presented with 0x01ba MoveTo by the area AI tick,
+    // independent of the caster's lifetime so co-op observers still see the committed slide if the caster transfers.
+    // Carries ActionGeneration so a later knockback or displacement supersedes both pending and already-planned slides.
+    public (int X, int Y, float Seconds, int Generation)? SlidePending;
     // Pending native 0x1af knockback presentation (Client/Game.exe 0x141e9d030) to fold into the hit's ActionHit packet.
     public readonly record struct NativeKnockback(byte Angle, short SpeedMod, short DistanceMod);
     public NativeKnockback? NativeKnockbackPending;
@@ -2373,8 +2377,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             ushort was = _channelSkill;
             _channelSkill = value;
             if (was == value || ChannelMovement.Skill == 0 || was != ChannelMovement.Skill) return;
+            // The speed change is applied by SetChannelSkill with the caller's frame time, not wall-clock here.
             ChannelMovement = default;
-            ApplyMovementSpeed();
         }
     }
     ushort _channelSkill;
@@ -2391,6 +2395,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LockstepChannelAimPending;
     /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
+    /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
+    public (int X, int Y)? LastLockstepChannelSentAim;
     /// <summary>The instance this connection is in (its number), for a portal back to it.</summary>
     public ulong InstanceNumber { get; init; }
     /// <summary>When Auth created that instance (Unix ms). A reused number has another time.</summary>

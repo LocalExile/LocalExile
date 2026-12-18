@@ -386,11 +386,12 @@ public static partial class Game
         RetireBladeFlurry(player, player.ChannelGeneration);
         MirageWarriorsRetire(player);
         player.RetireOwnedCombat();
-        player.ChannelSkill = 0;
+        double deathAt = AreaTime(player);
+        SetChannelSkill(player, 0, deathAt);
         player.ChannelGeneration++;
         lock (LevelUpdatesFor(player).Gate)
         {
-            StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
+            StartPaidChannelRecovery(player, player.PaidChannel, deathAt);
             ClearPaidChannel(player);
         }
         player.ChannelMovement = default;

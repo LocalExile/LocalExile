@@ -63,7 +63,9 @@ public static partial class Game
             if (key == RecentEnemyHits.VirtualChance) chance = value;
         }
         if (count is int c && chance is int h) player.PresentedRecentEnemyHits = (c, h);
-        return [.. stats.Where(s => StatCatalog.IsClientId(s.Key)).Select(s => (s.Key, s.Value))];
+        var client = stats.Where(s => StatCatalog.IsClientId(s.Key)).Select(s => (s.Key, s.Value)).ToList();
+        ApplyActiveChannelClientStats(player, client);
+        return client;
     }
 
     /// <summary>Some of the player's stats now (the Stats component writes the changed ones at the frame's start).</summary>

@@ -377,7 +377,8 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
-        // A dead body owns no action: release the executor entry so a later body with the same identity is free.
+        // A dead body owns no action or pending pull slide: release the executor entry so a later body with the same identity is free.
+        m.SlidePending = null;
         ForgetMonsterAction(area, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);

@@ -83,6 +83,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
+        global::Game.ClearAllLockstepPreFramesOnUnload();
         RuleTables.Empty();
     }
 
@@ -90,6 +91,7 @@ public sealed class GameModule : IModule, IDisposable
     /// Gateway's own (WorldLoader). Tests that use the module call it once.</summary>
     public static void LoadData()
     {
+        global::Game.ResetLockstepPreFramesOnLoad();
         Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
@@ -230,6 +232,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ClearLockstepPreFrames(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::Game.ForgetIntervalRules);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
         Rules.CombatLifetime = module.Lifetime;
@@ -828,6 +831,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.LeechOf(player).Clear(Rules.AreaTime(player));
         player.Rage.Clear();
         player.Rampage.Clear();
+        global::Game.ClearLockstepPreFrames(player);
         player.RetireOwnedCombat();
         player.RetireResourceEffects();
         player.VaalPreventionUntil = 0;

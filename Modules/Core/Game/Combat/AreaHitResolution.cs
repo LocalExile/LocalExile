@@ -1745,7 +1745,8 @@ public static partial class Game
                     {
                         var evadeOrder = HitOrder(player, player.Id);
                         var evadePacket = InstanceProtocol.ActionResultFlag(player.Id, state.FeedbackSequence, id, flag: false,
-                            actionByte: state.Context.ChannelActionByte, orderKey: evadeOrder.Key, checkpoint: evadeOrder.Hit);
+                            actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived,
+                            orderKey: evadeOrder.Key, checkpoint: evadeOrder.Hit);
                         if (overlay.ScheduledSession is { } scheduledEvade)
                             scheduledEvade.World(player.Id, evadePacket);
                         else
@@ -1762,7 +1763,8 @@ public static partial class Game
                         var blockPacket = MeleeHitFeedback(player.Id, state.FeedbackSequence, id, outcome.HitCode,
                             outcome.BlockedAngle, outcome.BlockedCritical, impactArt: null,
                             orderKey: blockOrder.Key, checkpoint: blockOrder.Hit,
-                            actionByte: state.Context.ChannelActionByte, stunMs: outcome.BlockedRecoveryMs, blocked: true);
+                            actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived,
+                            stunMs: outcome.BlockedRecoveryMs, blocked: true);
                         if (overlay.ScheduledSession is { } scheduledBlocked)
                             scheduledBlocked.World(player.Id, blockPacket);
                         else
@@ -1835,7 +1837,8 @@ public static partial class Game
                     : overlay.RetainedAttack is null ? gem.Name : $"{gem.Name} ({overlay.RetainedAttack.Phase})",
                 settleKill: overlay.SingleStrikeTarget is not null, hitCode: outcome.HitCode, knockback: outcome.NativeKnockback,
                 actionHit: overlay.InfernalBlast is null && state.PresentAttacker, proxyActor: overlay.RetainedAttack?.ProxyActor,
-                playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats);
+                playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats,
+                actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived);
             if (outcome.ImpaleReflected && state.PresentAttacker)
             {
                 double now = ProjectileWorldTime(player);
@@ -1871,7 +1874,7 @@ public static partial class Game
             hitCode: outcome.HitCode, stun: stun, critical: outcome.Critical,
             impactArt: state.ImpactArt, knockback: outcome.NativeKnockback,
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected,
-            stunEventsPossible: snap.StunEventsPossible);
+            stunEventsPossible: snap.StunEventsPossible, skillIndex: state.Context.FeedbackDerived);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,

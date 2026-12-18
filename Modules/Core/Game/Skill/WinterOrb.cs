@@ -92,7 +92,14 @@ static partial class Game
         }
         if (player.ChannelSkill != skill)
         {
+            bool clearedMovement = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
             player.ChannelSkill = skill;
+            if (clearedMovement)
+            {
+                // Re-publish the cleared moving-channel stats at the caller's frame time (not wall clock), so the
+                // 0x01b3 MovementVelocityPlusPct reset lands before the next 0x01ab on a lockstep client.
+                SyncCycloneMovementStats(player, at);
+            }
             SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
         }
     }
