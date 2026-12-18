@@ -642,7 +642,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vortex and Royale Vortex leave a timed damage and chill area after the hit on direct or placed casts.
 - Tectonic Slam uses a forward fissure with seeded branches.
   Contacts advance along each branch and one use can contact each target once.
-- Sunder and its variants time their wave segments and victim shockwaves.
+- Sunder and its variants step their wave on the client's 250 ms clock and time victim shockwaves.
   Earthbreaking keeps overlapping uses, and Trarthus can redirect at enemies and terrain.
 - Ice Crash lands in three timed circles with one contact per enemy.
   Cadence uses the swinging hand's radius and requires two compatible weapons.
@@ -1150,7 +1150,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mercenaries and Animate Guardians.
   Docs: [11](../docs/protocol/11-skills.md) Â§12, [Paladin](../docs/game/paladin.md).
 - Cyclone and Cyclone of Tumult convert extra melee strike range into increased area.
-  Tumult gains and loses stages on the area clock, with per-stage radius, attack speed and movement speed.
+  Tumult gains and loses stages on the area clock, with per-stage radius and attack speed; the per-stage movement
+  speed applies in lockstep only, as a predictive client does not slow down.
   Docs: [11](../docs/protocol/11-skills.md), "Cyclone area updates".
 - Player-cast Blade Flurry and Blade Flurry of Incision with aimed acquisition, paid stages, and release strikes.
   Docs: [11](../docs/protocol/11-skills.md#blade-flurry).

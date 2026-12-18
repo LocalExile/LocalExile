@@ -63,7 +63,7 @@ public static partial class Game
             }
             CycloneStages.AddOrUpdate(player, state);
             SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
-            player.ChannelMovement = (state.Skill, CycloneMovementPercent(state));
+            player.ChannelMovement = (state.Skill, CycloneMovementPercent(player, state));
             if (state.Stages < state.Maximum) ScheduleCycloneStep(player, state, held: true);
         }
     }
@@ -129,14 +129,17 @@ public static partial class Game
 
     static void ApplyCycloneMovement(Player player, CycloneStageState state, double at)
     {
-        int percent = CycloneMovementPercent(state);
+        int percent = CycloneMovementPercent(player, state);
         if (player.ChannelMovement == (state.Skill, percent)) return;
         player.ChannelMovement = (state.Skill, percent);
         player.ApplyMovementSpeedAt(at);
     }
 
-    static int CycloneMovementPercent(CycloneStageState state) =>
-        ActorScale.Saturate((long)state.BaseMovement + (long)state.MovementPerStage * state.Stages);
+    // A predictive client walks its own Cyclone without the per-stage slow-down (live: Cyclone of Tumult at 5 stages
+    // walked 84-88 cells/s, this walker 44), so the walker leaves it out too, or the client is pulled back.
+    static int CycloneMovementPercent(Player player, CycloneStageState state) =>
+        ActorScale.Saturate((long)state.BaseMovement
+            + (player.Connection.LockstepClient ? (long)state.MovementPerStage * state.Stages : 0));
 
     static void PublishCycloneStages(Player player, int count)
     {
