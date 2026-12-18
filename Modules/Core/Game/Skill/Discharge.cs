@@ -35,10 +35,18 @@ static partial class Game
 
     // The worn skill effect of the gem's base (one Cosmetics tab slot covers Discharge and its transfigured versions),
     // for the log: the client draws Discharge's art from the skill record's skill_art_variation (0: the default).
+    static uint DischargeSkinHash(Player player, uint gem)
+    {
+        foreach (var (key, worn) in CharacterSaves.SkillCosmetics(CharacterName(player)))
+            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record
+                && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is not null)
+                return record.MtxTypeHash;
+        return 0;
+    }
+
     static string DischargeSkin(Player player, uint gem) =>
-        CharacterSaves.SkillCosmetics(CharacterName(player)).Where(kv => CharacterSaves.SkillCosmeticGem(kv.Key) == gem)
-            .Select(kv => Mtx.Resolve(kv.Value)).FirstOrDefault(r => r is not null) is { } worn
-            ? $"mtx 0x{worn.MtxTypeHash:x8} art variation {SkillArtVariation(player, gem)}" : "none";
+        DischargeSkinHash(player, gem) is > 0 and var hash
+            ? $"mtx 0x{hash:x8} art variation {SkillArtVariation(player, gem)}" : "none";
 
     // A use landed: its first landed sweep spends the charges it counted, unless the gem's quality roll keeps them
     // (discharge_chance_not_to_consume_charges_%). The caster's own charges: only its connection spends them.
@@ -64,8 +72,7 @@ static partial class Game
     internal static async Task ShowTriggeredDischarge(Player player,
         uint gem, DischargeUse use, (int X, int Y) at, int radius)
     {
-        uint skin = CharacterSaves.SkillCosmetics(CharacterName(player)).Where(kv => CharacterSaves.SkillCosmeticGem(kv.Key) == gem)
-            .Select(kv => Mtx.Resolve(kv.Value)?.MtxTypeHash ?? 0).FirstOrDefault(h => h != 0);
+        uint skin = DischargeSkinHash(player, gem);
         var arts = new List<string>();
         foreach (var (type, count) in use.Charges)
             if (count > 0) arts.AddRange(DischargeArt(type, skin));

@@ -36,7 +36,7 @@ public static partial class Game
         // A cast time without a skill (SpellTimingFor of an effect alone), by effect; a skill's is its graph's.
         public readonly Dictionary<int, SpellCastTiming?> SpellTimings = [];
         // A gem's skill effect cosmetic (SkillArtVariation), by gem.
-        public readonly Dictionary<uint, (int? First, int? Last)> ArtVariations = [];
+        public readonly Dictionary<uint, int?> ArtVariations = [];
         // Why a gem's requirements are not met (GemRequirementsUnmet), by gem item.
         public readonly Dictionary<Item, string?> Requirements = new(ReferenceEqualityComparer.Instance);
         // Each skill's own graph (SupportedStats): kept while its gem and supports are, across the player's stat changes.

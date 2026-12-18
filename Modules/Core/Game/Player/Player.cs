@@ -1193,12 +1193,10 @@ public static partial class Game
 
     // The skill_art_variation of the skill effects worn in a gem type's Cosmetics tab slots (0: none), which picks the
     // skill's art (SkillArt).
-    public static int SkillArtVariation(Player player, uint gem) => WornSkillArts(player, gem).First ?? 0;
+    public static int SkillArtVariation(Player player, uint gem) => WornSkillArt(player, gem) ?? 0;
 
     // GemSkills applies cosmetic stats in saved dictionary order, with the last value winning.
-    static int? WornSkillArt(Player player, uint gem) => WornSkillArts(player, gem).Last;
-
-    static (int? First, int? Last) WornSkillArts(Player player, uint gem)
+    static int? WornSkillArt(Player player, uint gem)
     {
         // The gem's skill effect cosmetic: kept with the skills (ActiveSkills), not read from the save per use.
         if (CurrentActiveSkills(player) is { } current)
@@ -1208,15 +1206,11 @@ public static partial class Game
         }
         return Read();
 
-        (int? First, int? Last) Read()
+        int? Read()
         {
-            int? first = null, last = null;
-            foreach (var value in WornSkillCosmeticValues(player, gem, Stat.SkillArtVariation))
-            {
-                first ??= value;
-                last = value;
-            }
-            return (first, last);
+            int? last = null;
+            foreach (var value in WornSkillCosmeticValues(player, gem, Stat.SkillArtVariation)) last = value;
+            return last;
         }
     }
 
