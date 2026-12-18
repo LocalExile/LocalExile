@@ -36,6 +36,8 @@ public static partial class Game
         public double MoveOrderAt = double.NegativeInfinity;
         public bool Attacking;
         public int ContactsRemaining;
+        public DamageType? WildElement;
+        public int? HitElement;
         public double ContactGap;
         public SkillCriticalRoll Critical = null!;
         public bool Done;
@@ -209,7 +211,7 @@ public static partial class Game
                 for (int i = state.Active.Count - 1; i >= 0; i--)
                 {
                     var m = state.Active[i];
-                    if (m.Done || now >= m.ExpiresAt
+                    if (m.Done || (!m.Attacking && now >= m.ExpiresAt)
                         || !player.Area.Monsters.TryGetValue(m.Id, out var held) || !ReferenceEquals(held, m.Monster))
                     {
                         player.Area.Monsters.Remove(m.Id);
@@ -435,7 +437,7 @@ public static partial class Game
             DamageType? wildStrikeElement = null;
             if (IsWildStrike(gem.Effect))
             {
-                wildStrikeElement = SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
+                wildStrikeElement = chieftain.WildElement ??= SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
                 if (wildStrikeElement is not { } wildElementType) return;
                 wildStrikeFollowup = WildStrikeDamageSource(admittedGem, wildElementType, followup: true);
                 admittedGem = WildStrikeDamageSource(admittedGem, wildElementType, followup: false);
@@ -444,8 +446,13 @@ public static partial class Game
             int element = -1;
             if (elementalHit)
             {
-                if (MirageElementalHit(player, admittedGem, playerStats, out element) is not { } selected) return;
-                admittedGem = selected;
+                if (chieftain.HitElement is null)
+                {
+                    chieftain.HitElement = SelectMirageElement(player, admittedGem, playerStats);
+                }
+                element = chieftain.HitElement.Value;
+                if (element < 0) return;
+                admittedGem = WithMirageElement(admittedGem, element);
             }
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
