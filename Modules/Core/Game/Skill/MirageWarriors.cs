@@ -1286,6 +1286,8 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 bool pestilentStrike = IsPestilentStrike(effectId);
+                bool immolation = effectId == "InfernalBlowAltX";
+                bool gainedImmolation = false;
                 var offPen = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats,
                     Penetration.Of(playerStats, Stats, attack: true, skillStats, off?.LocalSources)) : default;
                 var (mainMore, dualMore) = splitDualStrike ? (handMain, handDual) : (1d, 1d);
@@ -1468,14 +1470,16 @@ public static partial class Game
                             HallowOnMeleeHit(player, m, skillStats, now, playerStats);
                         if (i == 0 && pestilentStrike)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);
-                        if (i == 0 && effectId == "InfernalBlow")
+                        if (i == 0 && effectId == "InfernalBlow" || immolation && !gainedImmolation && !splashMore.ContainsKey(id))
                         {
                             using var mutation = ProjectileMutation(player, advance: false);
                             var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon,
                                 null, factor, factor, "charge explosion") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                             var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, 0xffff, RuthlessUse.None, 0,
                                 Exerted: false, MirageAttack: attack);
-                            ApplyInfernalBlowContact(player, id, m, use, immolation: false, splash: false, playerStats, now);
+                            ApplyInfernalBlowContact(player, id, m, use, immolation, splash: false, playerStats, now,
+                                mirage: immolation ? w.Monster : null);
+                            gainedImmolation |= immolation;
                         }
                         ExcommunicateOnMeleeHit(player, m, skillStats, now);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
