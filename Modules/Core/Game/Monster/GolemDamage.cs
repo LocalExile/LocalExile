@@ -731,7 +731,7 @@ public static partial class Game
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
-        if (actorSource && !reflectedPhysical)
+        if (actorSource && !reflectedPhysical && (!blocked || partialBlock))
         {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
             if (attack.Effect == MercenaryAbsolutionEffect)
