@@ -243,6 +243,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
+  Atlas Runners show the running map's timer; reward icons follow their device; Rog's item and total timers agree.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`

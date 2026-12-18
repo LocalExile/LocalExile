@@ -32,7 +32,7 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
   - `0x01` `RecruitPool`: `u8 flag, u8 count, count * { WorkerCore, u32 hireCost }`.
   - `0x02` `ShipUpdate`: `u8 shipIdx, u8 portRow, u8 failureRow, u32[16] cargoExports`.
   - `0x03` `PortQuotas`: `u8 portIdx (0..5), 3 * u64` packed as `((exportRow & 0xF) << 56) | ((required & 0x0FFFFFFF) << 28) | (delivered & 0x0FFFFFFF)` (swapped relative to client memory at `0x1417685b0`).
-  - `0x04` `FullVillageState`: `u32[21] resources`, `u32[15] productionProgress`, `u32 goldInTreasury`, `u32 goldBurnRemainder`, `u8[6] farmPlotCrops (21=empty)`, `3*(u32 elapsed, u32 total)` ship timers, `3*MapDeviceState`, `(u32, u32)` disenchant timer, `u8 nibbleLo, u8 nibbleHi`, `u64 stateTimestamp`, `u8 shipKidnapSlot, u8 shipKidnapFlag, u8 mapKidnapSlot, u8 mapKidnapFlag`, trailing `u64 serverNowSeconds`.
+  - `0x04` `FullVillageState`: `u32[21] resources`, `u32[15] productionProgress`, `u32 goldInTreasury`, `u32 goldBurnRemainder`, `u8[6] farmPlotCrops (21=empty)`, `3*(u32 elapsed, u32 total)` ship timers, `3*MapDeviceState`, `(u32, u32)` disenchant timer, `u8 nibbleLo, u8 nibbleHi` (the x and y of the item being disenchanted; the client packs them as x | y << 4 at `0x1424c8190`), `u64 stateTimestamp`, `u8 shipKidnapSlot, u8 shipKidnapFlag, u8 mapKidnapSlot, u8 mapKidnapFlag`, trailing `u64 serverNowSeconds`.
   - `0x05` `AddWorker`, `0x06` `RemoveWorker`, `0x07` `SetWorkerJob`, `0x08` `ActiveRewardNotice`, `0x09` `ShippingRewardItems`, `0x0a` `MappingRewardItems`, `0x0b`/`0x0c` toasts (`u8 a, u8 b, u8 c`), `0x0d` `MapDeviceCurrentMapName` (`u8 idx, u32 byteLen, utf8`).
 - **C→S `0x02ca` (`0x1421a1960`, subtags `0x00..0x1d`, `0x1a` unused):** `0x00` RerollRecruits, `0x01` HireRecruit, `0x02` FireWorker, `0x03` AssignWorker, `0x04` AssignFarm, `0x05` BuyUpgrade, `0x06` SendShipment (68B), `0x07` CancelShipment, `0x08..0x0a` Rescue/Ransom/Abandon commandeered ship, `0x0b` RerollPortQuota, `0x0c..0x0e` Start/Stop/Suspend mapping, `0x0f..0x11` Rescue/Ransom/Abandon kidnapped mappers, `0x12..0x17` Open/Take/TakeAll/Discard rewards, `0x18`/`0x19` Deposit/Withdraw gold, `0x1b`/`0x1c` NPC notification acks, `0x1d` AckFailedMapRun.
 
@@ -40,7 +40,15 @@ Ctrl+click `0x13` sends three LE32 words (`pageIndex`, `itemId`, `extra`) at `0x
 The zero-based page selects a manager-1 inventory from the open `0x09` or `0x0a` list.
 On entry, `0x0d` clears each device name, idle ships use port 0 with failure `0xff` and empty cargo, and `0x08` clears the notice.
 The `0x04` disenchant timer covers the whole queue in work units. Worker power contributes 100 units per point per
-funded second (`0x1424c2e20`, `0x1424c5250`). Per-item durations remain estimates.
+funded second (`0x1424c2e20`, `0x1424c5250`).
+The window times the item in that cell (`0x141769310`) as (100 + 100 for a unique, else 25 per explicit
+modifier) * 240 * the dust formula's item level multiplier, minus the timer's elapsed; "Time to Disenchant all Items"
+(`0x141769650`) is the timer's total minus elapsed. Both divide by the workers' rate.
+`check_reward_icon_visibility` (`0x14176ad90`) re-reads the client's copy of `0x04`: each map device button
+(`globals.village_map_devices`, by its int `map_device_index`) gets `rewards_available` while that device's completed-map
+count is not 0, and Tujen's while a ship's timer is done; so the event must follow the `0x04` that changed them.
+The map a device is running needs item header flag bit 3 (`+0x2b`) in row 88: without it the Atlas Runners window
+(`0x14053d2f0`) shows no highlight, timer or "Map Completion" tooltip for that slot. Header flags are not saved.
 
 ## 3. Recombinator & Inventories
 

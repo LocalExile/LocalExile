@@ -93,6 +93,42 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
     // 0x1424c2e20 and 0x1424c5250 advance the client counter by 100 * worker power per second.
     static double WorkPerStoredSecond => VillageData.WorkerPower(5) * 100.0;
 
+    /// <summary>
+    /// The work an item takes, as the client counts it for the item being disenchanted (0x141769310, its time left; the
+    /// total's 0x141769650 divides the state's timer the same way): (100 + 100 for a unique, else 25 per explicit modifier)
+    /// * 240 * the item level multiplier of the dust formula (50 below 46, then up to 100 at 68 and 500).
+    /// </summary>
+    public static double RetailWork(Item item)
+    {
+        int bonus = item.Rarity == ItemRarity.Unique ? 100 : 25 * item.Mods.Count(m => m.Section == ModSection.Explicit);
+        int ilvl = item.ItemLevel;
+        int ilvlMult = ilvl < 46 ? 50
+            : ilvl < 68 ? ((ilvl * 50 - 2300) / 22) + 50
+            : Math.Min(500, ((ilvl * 100 - 6800) / 4) + 100);
+        return (100 + bonus) * 24000 / 100 * (double)ilvlMult;
+    }
+
+    /// <summary>
+    /// The state's two bytes after the disenchant timer: the cell of the item being disenchanted, x then y. The client
+    /// packs them into one byte (0x1424c8190: x &amp; 0xf | y &lt;&lt; 4, the village's +0x29e) and the window times the item in
+    /// that cell (0x141769310). Left at 0 it timed whatever lay at the top left, and nothing once that item was done.
+    /// </summary>
+    public static (byte X, byte Y) CurrentItemCell(IReadOnlyList<VillageStore.DisenchantQueueRow> queue,
+        IEnumerable<VillageSharedInventories.SavedSharedItem> items)
+    {
+        foreach (var row in queue)
+        {
+            if (row.DurationSeconds > 0 && row.ElapsedSeconds >= row.DurationSeconds) continue;
+            foreach (var item in items)
+                if (item.Id == row.ItemId) return ((byte)(item.X & 0x0f), (byte)(item.Y & 0x0f));
+            return (0, 0);
+        }
+        return (0, 0);
+    }
+
+    /// <summary>An item's work in stored seconds (of one rank-5 disenchanter).</summary>
+    static double DurationSeconds(Item item) => Math.Max(1.0, RetailWork(item) / WorkPerStoredSecond);
+
     public static InstanceVillage.TimerState BuildDisenchantTimer(VillageStore.TownSnapshot snap) =>
         BuildDisenchantTimer(snap.DisenchantQueue);
 
@@ -151,16 +187,24 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
             var byId = items.ToDictionary(i => (long)i.Id);
             var queue = new List<VillageStore.DisenchantQueueRow>(items.Count);
             foreach (var row in snap.DisenchantQueue)
-                if (byId.Remove(row.ItemId)) queue.Add(row with { SlotIndex = queue.Count });
+                if (byId.Remove(row.ItemId, out var held))
+                {
+                    // Rows queued under the old estimate take the client's work for their item (their progress kept).
+                    double duration = DurationSeconds(held.Item);
+                    queue.Add(row with
+                    {
+                        SlotIndex = queue.Count,
+                        DurationSeconds = duration,
+                        ElapsedSeconds = Math.Min(row.ElapsedSeconds, duration),
+                    });
+                }
 
             foreach (var item in byId.Values.OrderBy(i => i.Y).ThenBy(i => i.X))
             {
                 if (CheckEligibility(item.Item, catalog) is not null) continue;
                 long baseDust = Math.Max(1, ComputeDustValue(item.Item, catalog, hardMode));
                 long dust = Math.Max(1, (long)Math.Round(baseDust * Math.Max(0, host.Settings.DustYieldMultiplier)));
-                // Keep the local duration estimate independent of yield until per-item costs are known.
-                double duration = Math.Clamp(90.0 + Math.Sqrt(baseDust) * 3.5, 60.0, 1500.0);
-                queue.Add(new(queue.Count, item.Id, dust, 0, duration, 0));
+                queue.Add(new(queue.Count, item.Id, dust, 0, DurationSeconds(item.Item), 0));
             }
             return queue.SequenceEqual(snap.DisenchantQueue) ? (null, false) : (snap with { DisenchantQueue = queue }, true);
         });
