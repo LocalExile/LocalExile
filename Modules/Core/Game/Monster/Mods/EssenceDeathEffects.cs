@@ -19,6 +19,11 @@ public static partial class Game
     const string SpawnKamikazeEffect = "SpawnSuicideExplosion";
     const string BanditKamikazeEffect = "BanditSuicideExplosion";
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
+    const string BetrayalZombieSuicideEffect = "BetrayalZombieSuicideExplosion";
+    const string PyroSuicideEffect = "PyroSuicideExplosion";
+    const string BlightZombieSuicideEffect = "BlightZombieSuicideExplosion";
+    const string BlightCorpseWheelSuicideEffect = "BlightCorpseWheelSuicideExplosion";
+    const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
@@ -50,6 +55,14 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        "Metadata/Monsters/LeagueBetrayal/BetrayalZombie"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSpawned"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSiegeGuard"
+            or "Metadata/Monsters/LeagueNecropolis/BetrayalZombieNecropolis" => BetrayalZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Fire/BlightFirePyromaniac" => PyroSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BlightGenericZombieBossMinions" => BlightZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Lightning/BlightLightningVolatileCorpseWheel" => BlightCorpseWheelSuicideEffect,
+        "Metadata/Monsters/LeagueHarvest/Blue/HarvestShieldcrabT2VolatileSpitter" => HarvestSpitterSuicideEffect,
         _ => null,
     };
     public static bool IsChasingSuicideMonster(string? varietyId) =>
@@ -372,7 +385,11 @@ public static partial class Game
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         insect.DeathSkillsTriggered = true;
-        insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
+        // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
+        // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
+        int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(varietyId));
+        insect.NoRewards = suicideEffect < 0 || GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats
+            .GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
         int radius = MapVolatileExplosion(varietyId) is not null
@@ -399,6 +416,10 @@ public static partial class Game
         foreach (var member in members)
             await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                 () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
+        // grant_kill_to_target_when_exploding_self: the player the monster exploded on gets the kill through the
+        // ordinary hit-kill funnel (experience, flask charges, on-kill effects, drops), once, as Fact 4's player.
+        if (!insect.NoRewards)
+            await MonsterKilledBy(player, id, insect, playerKill: true, byHit: false);
         await SendRemainingMonsters(player);
     }
 }
