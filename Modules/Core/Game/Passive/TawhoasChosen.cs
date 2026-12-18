@@ -332,7 +332,7 @@ public static partial class Game
         MirageChieftainActor? actor = null;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
             spawnAt.X, spawnAt.Y, friendly: true, log: false, scripted: true, nonBlocking: true,
-            placement: MonsterPlacement.Established, movement: new MonsterMovement { ThroughBodies = true },
+            placement: MonsterPlacement.Established,
             extraStats: [(Stat.HideMiniLifeBar, 1)],
             ownedLooks: looks,
             ownedSkills: actorSkill is null ? [] : [actorSkill],
