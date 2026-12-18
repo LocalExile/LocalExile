@@ -1230,8 +1230,11 @@ public sealed class MonsterElementalAilments
             if (effects[i].Kind == kind && effects[i].AuraSource == source) effects.RemoveAt(i);
     }
 
-    public void RemoveAttachedChill(object attachment) =>
+    public void RemoveAttachedChill(object? attachment)
+    {
+        if (attachment is null) return;
         effects.RemoveAll(e => e.Kind == Kind.Chill && ReferenceEquals(e.Attachment, attachment));
+    }
 
     // Chill and shock without damage: 10% and 15% base unless the source states its own (wiki Chill and Shock), through
     // the effect modifiers, up to the cap.

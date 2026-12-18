@@ -116,6 +116,7 @@ public static partial class Game
 
     public sealed class ActiveBrand
     {
+        internal object? ChillSource;
         public required long Id;
         public required ushort SkillId;
         public required int Effect;
@@ -605,6 +606,10 @@ public static partial class Game
         public void Dispose()
         {
             Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+            foreach (var (_, state) in BrandStates)
+                foreach (var brand in state.Brands)
+                    if (brand.ChillSource is { } token)
+                        brand.AttachedMonster?.Ailments.RemoveAttachedChill(token);
             foreach (var (area, ids) in WintertidePresentedBuffs)
             {
                 uint[] snapshot;
@@ -1468,7 +1473,7 @@ public static partial class Game
         brand.SpreadRecipients.Clear();
 
         if (brand.AttachedMonster is not { } monster) return;
-        if (brand.Family == BrandFamily.Immolation) monster.Ailments.RemoveAttachedChill(brand);
+        if (brand.ChillSource is { } token) monster.Ailments.RemoveAttachedChill(token);
         if (!BrandMonsterMarks.TryGetValue(monster, out var mark)) return;
         mark.TakenPct -= brand.AttachedTakenPct;
         brand.AttachedTakenPct = 0;
@@ -1966,11 +1971,11 @@ public static partial class Game
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
         if (MonsterElementalAilments.CannotInflict("chill", Get)) return;
-        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats, brand);
+        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats, brand.ChillSource ??= new object());
     }
 
     static void WintertideChillLocked(Player player, ActiveBrand brand, SpawnedMonster target, double duration,
-        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats, ActiveBrand? attachment = null)
+        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats, object? attachment = null)
     {
         var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0,
             stated: null, rules: default, attachment: attachment);
