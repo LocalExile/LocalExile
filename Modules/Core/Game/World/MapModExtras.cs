@@ -39,6 +39,7 @@ public static partial class Game
         public bool GroundsLaid;
         public double NextFlaskCharge = -1;
         public double NextValdoMeteor = -1;
+        public MaddeningTentacles? Tentacles;
         public readonly List<PendingRevival> Rising = [];
         public readonly HashSet<uint> Risen = [];
 
@@ -139,6 +140,8 @@ public static partial class Game
         {
             BossIntroGrace(player, state, now);
             if (mods.Get(ValdoMeteorStat) > 0) StepValdoMeteor(player, state, now);
+            if (mods.Get(Stat.MapSupporterMaddeningTentacleDaemonSpawn) > 0)
+                await (state.Tentacles ??= new()).Step(player, now);
             if (!state.GroundsLaid)
             {
                 state.GroundsLaid = true;
