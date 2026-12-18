@@ -388,6 +388,11 @@ public static partial class Game
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
         if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);
+        if (player.Layout.Id == WaypointCatalog.MenagerieHub)
+        {
+            AddPath("Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate");
+            AddPath("Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate");
+        }
         bool town = InTown(player);
         bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         if (!town) AddPath(MapPortalObject.MetadataPath);

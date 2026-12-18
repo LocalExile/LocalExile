@@ -1183,6 +1183,11 @@ public static partial class Game
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
         bool hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
         bool inOwnHideout = OwnHideout(player);
+        // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
+        var granted = GameEvents.RunAreaQuestFlags(player);
+        // Delve_Main's embedded Hub sub-area (and the legacy Delve_Hub) is the player's own, like a hideout, via
+        // the Delve module's ThisIsMyHideout area grant.
+        bool delveHub = player.Layout.Hash == StashCatalog.DelveHub || granted?.Contains(Quests.ThisIsMyHideout) == true;
         if (hasHideout) own.Add(Quests.HideoutUnlocked);
         if (inOwnHideout)
         {
@@ -1190,7 +1195,7 @@ public static partial class Game
             own.Add(Quests.CanEditHideout);
             own.Add(Quests.ThisIsMyHideout);
         }
-        else if (player.Layout.Hash == StashCatalog.DelveHub)
+        else if (delveHub)
             own.Add(Quests.ThisIsMyHideout);
         if (!player.Character.Ssf && (HideoutCatalog.ByArea(player.Layout.Hash) is not null || InTown(player)))
             own.Add("HideoutAsyncTradeEnabled");
@@ -1200,13 +1205,11 @@ public static partial class Game
             && (MapRunOf(player) is not { } run || string.IsNullOrEmpty(run.Owner)
                 || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
             own.Add("IsMapOwner");
-        // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
-        var granted = GameEvents.RunAreaQuestFlags(player);
         if (granted is not null) own.UnionWith(granted);
         lock (player.Character.Waypoints)
             return [.. WaypointCatalog.Areas.Entries.Where(e => player.Character.Waypoints.Contains(e.Id)).SelectMany(e => e.AccessFlags ?? [])
                 .Concat(player.Character.Visited.Concat(player.Character.Waypoints).SelectMany(id => WaypointCatalog.Visits.For(id)))
-                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
+                .Concat(Quests.Rows(own.Where(f => inOwnHideout || delveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
                 .Distinct().Order()];
     }
 

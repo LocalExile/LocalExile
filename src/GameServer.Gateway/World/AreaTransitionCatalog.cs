@@ -27,6 +27,75 @@ public static class AreaTransitionCatalog
 
     static Dictionary<ushort, AtlasArea>? Atlas = default!;
 
+    /// <summary>Context passed to module-registered layout transition hooks before standard exit placement runs.
+    /// Exits added to <see cref="HandledExits"/> are skipped by standard exit placement; returning <c>true</c> skips
+    /// standard exit placement for the entire area.</summary>
+    public sealed class LayoutTransitionContext
+    {
+        readonly List<string> _notes;
+        internal LayoutTransitionContext(string areaId, ushort areaHash, ServerLevels.Level level, uint seed,
+            IReadOnlyList<PlacedExit> exits, List<AreaTransitionObject> placed, HashSet<PlacedExit> handledExits,
+            List<string> notes)
+        {
+            AreaId = areaId;
+            AreaHash = areaHash;
+            Level = level;
+            Seed = seed;
+            Exits = exits;
+            Placed = placed;
+            HandledExits = handledExits;
+            _notes = notes;
+        }
+
+        public string AreaId { get; }
+        public ushort AreaHash { get; }
+        public ServerLevels.Level Level { get; }
+        public uint Seed { get; }
+        public IReadOnlyList<PlacedExit> Exits { get; }
+        public List<AreaTransitionObject> Placed { get; }
+        public HashSet<PlacedExit> HandledExits { get; }
+        public List<string> Notes => _notes;
+        public string ResolveType(string? type, string what, out StateMachineData? stateMachine) =>
+            Resolve(type, what, _notes, out stateMachine);
+    }
+
+    sealed record LayoutTransitionHookEntry(string Owner, int Rank, Func<LayoutTransitionContext, bool> Hook);
+
+    static readonly Lock LayoutTransitionHooksLock = new();
+    static readonly List<LayoutTransitionHookEntry> LayoutTransitionHooks = [];
+
+    /// <summary>Registers a module hook for customizing generated-layout area transitions; dispose the returned token
+    /// on module unload. When <paramref name="owner"/> is provided, dispatch is league-scoped and isolated via
+    /// <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable RegisterLayoutTransitionHook(string owner, Func<LayoutTransitionContext, bool> hook)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        ArgumentNullException.ThrowIfNull(hook);
+        var entry = new LayoutTransitionHookEntry(owner, GameEventOwners.RankOf(owner), hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
+    }
+
+    /// <inheritdoc cref="RegisterLayoutTransitionHook(string, Func{LayoutTransitionContext, bool})"/>
+    public static IDisposable RegisterLayoutTransitionHook(Func<LayoutTransitionContext, bool> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        var entry = new LayoutTransitionHookEntry("", GameEventOwners.ModRank, hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
+    }
+
+    sealed class HookRegistration(LayoutTransitionHookEntry entry) : IDisposable
+    {
+        LayoutTransitionHookEntry? _entry = entry;
+        public void Dispose()
+        {
+            var e = Interlocked.Exchange(ref _entry, null);
+            if (e is null) return;
+            lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Remove(e);
+        }
+    }
+
     /// <summary>The HASH16 of a WorldAreas id or name (case-insensitive, from the atlas), or null.</summary>
     public static ushort? HashOf(string idOrName) =>
         Atlas?.Values.FirstOrDefault(a => a.Id.Equals(idOrName, StringComparison.OrdinalIgnoreCase)
@@ -352,8 +421,47 @@ public static class AreaTransitionCatalog
         var labyrinth = LabyrinthConnections(area.Id, seed, notes);
         // Izaro's arena's ways out (boss_portals.arm "entranceNdisabled", "teleportNdisabled") open when he falls: in a room
         // of today's Labyrinth they are created, marked LayoutDisabled, and shown by the fight (IzaroFights.Beaten).
-        var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
+        var prePlaced = new List<AreaTransitionObject>();
+        var handledExits = new HashSet<PlacedExit>();
+        bool skipStandardExits = false;
+        LayoutTransitionHookEntry[] hooks;
+        lock (LayoutTransitionHooksLock) hooks = LayoutTransitionHooks.Count > 0 ? [.. LayoutTransitionHooks] : [];
+        if (hooks.Length > 0)
+        {
+            var league = GameEvents.CurrentLeague();
+            foreach (var entry in hooks)
+            {
+                if (entry.Owner.Length > 0 && league is not null && !GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league))
+                    continue;
+                if (entry.Owner.Length > 0 && league is null && entry.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                    continue;
+                // Stage mutations on per-callback copies so a throwing hook leaves prePlaced, handledExits, and notes intact.
+                var stagedPlaced = new List<AreaTransitionObject>(prePlaced);
+                var stagedHandled = new HashSet<PlacedExit>(handledExits);
+                var stagedNotes = new List<string>();
+                var ctx = new LayoutTransitionContext(area.Id, area.Hash16, level, seed, level.Exits, stagedPlaced, stagedHandled, stagedNotes);
+                try
+                {
+                    bool skip = entry.Hook(ctx);
+                    prePlaced = stagedPlaced;
+                    handledExits = stagedHandled;
+                    if (stagedNotes.Count > 0) notes.AddRange(stagedNotes);
+                    if (skip) skipStandardExits = true;
+                }
+                catch (Exception ex)
+                {
+                    GameEventOwners.Failed(entry.Owner.Length > 0 ? entry.Owner : nameof(AreaTransitionCatalog),
+                        nameof(RegisterLayoutTransitionHook), ex);
+                }
+            }
+        }
+
+        IReadOnlyList<PlacedExit> remainingExits = skipStandardExits ? []
+            : handledExits.Count == 0 ? level.Exits
+            : level.Exits.Where(e => !handledExits.Contains(e)).ToArray();
+        var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], remainingExits, notes, level.Entrances,
             openDisabled: labyrinth is not null, seed: seed);
+        if (prePlaced.Count > 0) placed.InsertRange(0, prePlaced);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
             .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
@@ -592,6 +700,7 @@ public static class AreaTransitionCatalog
             .FirstOrDefault();
     }
 
+    /// <summary>Legacy captured-layout mapping for Delve_Hub (and captured Delve_Main fallback).</summary>
     public static bool TryDelveEntrance(string area, string? model, out ushort destination)
     {
         destination = 0;

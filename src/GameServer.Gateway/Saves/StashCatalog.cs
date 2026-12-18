@@ -25,10 +25,9 @@ public static class StashCatalog
         // Act 6 Lioneye's Watch: part2_beach_town.arm has Act 1's Stash line (134, 313) 1.85272; its room is 552 x 690,
         // placed with code 3 at (0, 0) (TownNpcs), so the cell is (313, 417). The guild stash line is Act 1's too.
         [LioneyesWatchAct6] = new(313, 417, 1.85272f - MathF.PI / 2),
-        // The Menagerie (Menagerie_Hub): entrance.arm's own Stash line (262, 255) -1.0472. The room stands turned 180
-        // degrees, (717 - x, 739 - y), as its Einhar line (222, 254) gives his live-placed cell (495, 485) and its altar
-        // line BestiaryAltar's: the cell (455, 484), the angle -1.0472 + pi. The room has no guild stash line.
-        [MenagerieHub] = new(455, 484, -1.0472f + MathF.PI),
+        // The Menagerie (Menagerie_Hub): entrance.arm at (0,0) rotation 0 offset +(230,230), placing stash line
+        // (262,255) -1.0472 at (492,485) 5.235988.
+        [MenagerieHub] = new(492, 485, 5.235988f),
         // Oriath Docks (2_10_town): dock_town.arm's own object line, at its room cell. The room's placement code is 0 with
         // its origin at (0, 0) (TownNpcs), so a room cell is an area cell: the stash (532, 296), the guild stash (542,
         // 276) and the crafting bench (507, 300) stand as the client's room puts them, left to right on screen.
@@ -69,7 +68,7 @@ public static class StashCatalog
     public static Placement? GuildIn(ushort areaHash) => areaHash switch
     {
         DelveHub => new(347, 292, -1.49085f + 3 * MathF.PI / 2),
-        MenagerieHub => new(440, 480, 0),
+        // Menagerie_Hub's entrance.arm has no GuildStash line: no phantom guild stash.
         SanctumHub => new(105, 193, 0.279523f),
         // Kingsmarch: kingsmarch.arm's guild stash line (420, 641) -1.5708, the room cell (558, 779).
         Kingsmarch => new(558, 779, 2 * MathF.PI - 1.5708f),

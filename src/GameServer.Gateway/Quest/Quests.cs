@@ -803,8 +803,12 @@ public static partial class Quests
         public const int Count = 0x776;
 
         /// <summary>Niko's Delve league quest flags (NPCTalk columns 15-18: 16 required, 18 refused).</summary>
-        public const int DelveCraftedDynamite = 19, DelveCraftedFlares = 20, DelveSulphiteUnlocked = 23,
-            DelveEncounterComplete = 68;
+        public const int DelveDynamiteUnlocked = 16, NikoFlaresDynamiteTalked = 17, NikoDestroyedWall = 18,
+            DelveCraftedDynamite = 19, DelveCraftedFlares = 20, NikoFracturedWallsTalked = 21,
+            DelveSulphiteUnlocked = 23, DelveEncounterComplete = 68;
+        /// <summary>Einhar's Bestiary league quest flags (Act 2 bestiary1, bestiary2 completion, Menagerie unlock).</summary>
+        public const int EinharUnlockedSaqawal = 113, EinharUnlockedFarrul = 114, EinharUnlockedCraiceann = 115, EinharUnlockedFenumus = 116,
+            EinharUsedBloodAltar = 121, EinharMissionReceived = 125, EinharCapturedRedBeast = 134;
 
         /// <summary>World panel special pins are unlocked per league/account via gameplay progression (empty at start).</summary>
         public static readonly int[] WorldPanelPins = [];
