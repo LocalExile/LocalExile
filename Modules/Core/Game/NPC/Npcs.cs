@@ -144,6 +144,7 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         player.TalkingTo = id;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
@@ -193,6 +194,9 @@ public static partial class Game
                 player.NpcFinishLeagueFlag = null;
                 if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
             }
+            // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close
+            // only for the original speaker NPC.
+            await RunPendingTalk534(player, id);
             // The row's script decides what follows its talk: the next page, or the end of the dialogue.
             if (player.NpcTalkScript is { } script)
             {
@@ -228,6 +232,7 @@ public static partial class Game
             ReturnToNpcList(player, id, NpcWindowCloseSeconds);
             return;
         }
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
 

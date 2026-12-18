@@ -565,6 +565,8 @@ public static partial class Game
         "Metadata/Monsters/Bandits/BanditRangedTornadoShotPetrified",
         "Metadata/Monsters/Bandits/BanditSwordShieldPetrified",
         "Metadata/Monsters/LeagueHeist/Robot/RobotMannequinRefinery",
+        "Metadata/Monsters/EyeSpawner/EyeSpawnerEmergePiety",
+        "Metadata/Monsters/Malachai/BeastHeartSubArea",
     };
 
     static readonly HashSet<string> AllowedBanditCampGuards = new(StringComparer.OrdinalIgnoreCase)

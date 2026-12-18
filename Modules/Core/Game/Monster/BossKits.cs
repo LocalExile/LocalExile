@@ -18,6 +18,10 @@ public static class BossKits
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
     internal const int BloodwingShieldThrow = 6278;
+    // Overseer Krow (The Slave Pens 1_5_1, MV 5199): the five granted effects of the boss's own kit.
+    internal const string KrowVariety = "Metadata/Monsters/TemplarSlaveDriver/TemplarSlaveDriverBoss";
+    internal const int KrowSlaverTaunt = 5585, KrowMainHandAttack = 602, KrowOffHandAttack = 603,
+        KrowStormBurst = 6786, KrowStormWhip = 6884;
     /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
     /// a 0.15 s delay before the impact, impact art for 3.5 s), his chain hook (ranged 30-80, its hit resolved by
     /// BrutusHookPolish) and his ground slam (ranged so he casts it from afar instead of walking into the player).
@@ -200,6 +204,10 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        // Overseer Krow (The Slave Pens 1_5_1): SlaverTaunt is a taunt rather than an attack/spell, but it is part of
+        // the MV 5199 kit [5585, 602, 603, 6786, 6884] and must be played alongside the attacks and storm skills.
+        if (variety.Id == KrowVariety && effect is KrowSlaverTaunt or KrowMainHandAttack or KrowOffHandAttack or KrowStormBurst or KrowStormWhip)
+            return true;
         if (IsStagedCast(variety, effect) || variety.Row == 9262 && effect == ExpeditionIceQuake)
             return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
@@ -560,6 +568,19 @@ public static class BossKits
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+            if (variety.Id == KrowVariety && effect == KrowSlaverTaunt)
+            {
+                var tauntStats = GolemData.Skill(catalog, effect, level).Stats;
+                double cast = Math.Max(0.5, catalog.CastTimeMs(effect) / 1000d);
+                var taunt = AttackFor(player, variety, level, effect, (ushort)(0x4000 + kit.Count)) with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Spell = true, Ranged = true,
+                    Range = 55, Seconds = cast,
+                    Use = new(MonsterSkillShape.TargetDebuff, 0, cast, tauntStats),
+                };
+                kit.Add(new(effect, taunt, Math.Max(cooldown, 6.0)));
+                continue;
+            }
             if (DistantMemory.IsPhaseEffect(variety, effect))
             {
                 if (!DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)) continue;
@@ -2790,6 +2811,20 @@ public static class BossKits
         : variety.Id is "Metadata/Monsters/Seawitch/SeaWitchBossSpark"
             or "Metadata/Monsters/Seawitch/SeaWitchBossFirestorm"
             ? (byte)2
+        : variety.Id is "Metadata/Monsters/Axis/PietyBeastBoss"
+            or "Metadata/Monsters/Doedre/Doedre"
+            or "Metadata/Monsters/Maligaro/Maligaro"
+            or "Metadata/Monsters/Shavronne/Shavronne"
+            or "Metadata/Monsters/Malachai/MalachaiBoss"
+            or "Metadata/Monsters/Malachai/MalachaiBossGauntlet"
+            or "Metadata/Monsters/Malachai/MalachaiBoss2"
+            or "Metadata/Monsters/Malachai/MalachaiBoss2Gauntlet"
+            or "Metadata/Monsters/Axis/PietyMalachaiAlly"
+            or "Metadata/Monsters/Malachai/BeastHeartSubArea"
+            or "Metadata/Monsters/Malachai/BeastHeart1"
+            or "Metadata/Monsters/Malachai/BeastHeart2"
+            or "Metadata/Monsters/Malachai/BeastHeart3"
+            ? (byte)1
         : otherwise;
 
     /// <summary>Shared StateMachine overrides for kit bosses at spawn: Brutus's <c>brute.ot</c> gates his chain-hook

@@ -5672,7 +5672,6 @@ public static partial class Game
     {
         "Metadata/Monsters/Maligaro/Maligaro" => [881, 882, 883],      // MaligaroFightIntroRandom, 2, 3
         "Metadata/Monsters/Shavronne/Shavronne" => [887, 888, 889],    // ShavronneFightIntroRandom, 2, 3
-        "Metadata/Monsters/Daresso/DaressoBoss" => [896],              // Daresso3Intro
         _ => null,
     };
 

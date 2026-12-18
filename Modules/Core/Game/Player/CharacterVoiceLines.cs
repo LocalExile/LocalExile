@@ -68,10 +68,8 @@ public static class CharacterVoiceLines
         ["Metadata/Monsters/Dominusdemon/Dominusdemon"] = [("1_3_18_2", "AudioEventKilledDominus")],
 
         // Act 4
-        // Corrupted Piety in Belly 2: a4q1-KilledPiety has no TextAudio rows, whereas a4q1-PietySacrifice
-        // (EventPietySacrifice) has lines for all 7 classes + Goddess; sending it here in the post-kill
-        // GameEvents.Kill step guarantees a separate 0x2bc update after a4q1-KilledPiety.
-        ["Metadata/Monsters/Axis/PietyBeastBoss"] = [("1_4_6_2", "a4q1-PietySacrifice")],
+        // Corrupted Piety in Belly 2 sets a4q1-KilledPiety (which has no TextAudio rows); a4q1-PietySacrifice
+        // (EventPietySacrifice) is granted separately during the Malachai Phase 1 encounter in MalachaiEncounter.cs.
         ["Metadata/Monsters/Maligaro/Maligaro"] = [("1_4_6_3", "AudioEventKilledMaligaro")],
         ["Metadata/Monsters/Shavronne/Shavronne"] = [("1_4_6_3", "AudioEventKilledShavronne")],
         ["Metadata/Monsters/Doedre/Doedre"] = [("1_4_6_3", "AudioEventKilledDoedre")],

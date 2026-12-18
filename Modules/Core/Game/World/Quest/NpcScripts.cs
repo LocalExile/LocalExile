@@ -85,10 +85,279 @@ public static partial class Game
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
     // the objects of the named types transition (Quests.OnScriptTransition), DropQuestItem drops the named quest item
     // at the NPC, and SetMavenRegionFlag dispatches the general "set_maven_region_flag" ruleset event.
-    public static async Task RunTalkWorldScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk)
+    internal sealed class PendingTalkScript(uint npcId, NpcCatalog.Talk? talk, int talkRow, InstanceState? instance, string area, HashSet<string> deferrableFlags)
     {
-        if (talk.TransitionsSelf || talk.IncrementsCounter)
+        public uint NpcId { get; } = npcId;
+        public NpcCatalog.Talk? Talk { get; set; } = talk;
+        public int TalkRow { get; } = talkRow;
+        public InstanceState? Instance { get; } = instance;
+        public string Area { get; } = area;
+        public HashSet<string> DeferrableFlags { get; } = deferrableFlags;
+        public readonly HashSet<string> DeferredEffective = [];
+    }
+    sealed record PersistedTalk534State(uint NpcId, int TalkRow, string Area, string[] DeferrableFlags, string[] DeferredEffective);
+
+    static readonly RuleTable<Player, PendingTalkScript> PendingTalk534 = new();
+
+    static string PendingTalk534Key(uint playerId) => $"PendingTalk534/{playerId}";
+
+    static void PersistPendingTalk534(Player player, PendingTalkScript pending)
+    {
+        if (pending.Instance is not { } instance) return;
+        var saved = new PersistedTalk534State(
+            pending.NpcId,
+            pending.TalkRow,
+            pending.Area,
+            [.. pending.DeferrableFlags],
+            [.. pending.DeferredEffective]);
+        instance.ContentState[PendingTalk534Key(player.Id)] = System.Text.Json.JsonSerializer.Serialize(saved);
+    }
+
+    static void RemovePersistedPendingTalk534(Player player, InstanceState? instance = null)
+    {
+        string key = PendingTalk534Key(player.Id);
+        (instance ?? player.Instance)?.ContentState.TryRemove(key, out _);
+        if (instance is not null && !ReferenceEquals(instance, player.Instance))
+            player.Instance?.ContentState.TryRemove(key, out _);
+    }
+
+    static NpcCatalog.Talk? ResolveTalkRowForNpc(Player player, uint npcId, int talkRow)
+    {
+        SpawnedNpc? npc;
+        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(npcId);
+        return npc is null ? null : Npcs.TalksOf(npc.Npc).FirstOrDefault(t => t.Row == talkRow);
+    }
+
+    internal static PendingTalkScript? GetOrRestorePendingTalk534(Player player)
+    {
+        if (PendingTalk534.TryGetValue(player, out var existing)) return existing;
+        if (player.Instance is not { } instance) return null;
+        if (!instance.ContentState.TryGetValue(PendingTalk534Key(player.Id), out var raw)) return null;
+        PersistedTalk534State? saved;
+        try { saved = System.Text.Json.JsonSerializer.Deserialize<PersistedTalk534State>(raw); }
+        catch (System.Text.Json.JsonException)
+        {
+            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            return null;
+        }
+        if (saved is null)
+        {
+            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            return null;
+        }
+        var talk = ResolveTalkRowForNpc(player, saved.NpcId, saved.TalkRow);
+        var restored = new PendingTalkScript(
+            saved.NpcId,
+            talk,
+            saved.TalkRow,
+            instance,
+            saved.Area,
+            new HashSet<string>(saved.DeferrableFlags, StringComparer.Ordinal));
+        restored.DeferredEffective.UnionWith(saved.DeferredEffective);
+        PendingTalk534.AddOrUpdate(player, restored);
+        return restored;
+    }
+
+    internal static bool HasPersistedTalk534NeedingReconcile(Player player, InstanceState instance)
+    {
+        if (!PendingTalk534.TryGetValue(player, out var pending))
+        {
+            if (!instance.ContentState.ContainsKey(PendingTalk534Key(player.Id))) return false;
+            pending = GetOrRestorePendingTalk534(player);
+            if (pending is null) return false;
+        }
+        bool stillActive = !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, pending.Instance)
+            && player.Layout.Id == pending.Area
+            && player.TalkingTo == pending.NpcId;
+        return !stillActive;
+    }
+
+    internal static async Task ReconcileStalePendingTalk534(Player player)
+    {
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null) return;
+        bool stillActive = !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, pending.Instance)
+            && player.Layout.Id == pending.Area
+            && player.TalkingTo == pending.NpcId;
+        if (stillActive) return;
+        PendingTalk534.Remove(player);
+        RemovePersistedPendingTalk534(player, pending.Instance);
+        if (pending.DeferredEffective.Count == 0
+            || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || !ReferenceEquals(player.Instance, pending.Instance) || player.Layout.Id != pending.Area)
+            return;
+        await ReconcileDeferredTalk534Flags(player, [.. pending.DeferredEffective]);
+    }
+
+    static HashSet<string> TalkDeferrableFlags(Player player, NpcCatalog.Talk talk)
+    {
+        HashSet<string> flags = new(StringComparer.Ordinal);
+        if (TalkStartFlag(player, talk) is { Length: > 0 } start) flags.Add(start);
+        if (QuestsOf(player).OnTalkRow(talk.Row) is { Count: > 0 } byRow) flags.UnionWith(byRow);
+        if (talk.ScriptSets is { Count: > 0 } sets) flags.UnionWith(sets);
+        if (talk.ScriptClears is { Count: > 0 } clears) flags.UnionWith(clears);
+        return flags;
+    }
+
+    // Only defer the row 534 talk's own flags while that talk is open in the same area/instance; unrelated quest
+    // updates proceed immediately, and area transfer or interrupted dialogue clears stale deferral state while
+    // reconciling any already-committed deferred flags so a committed gate is never left closed.
+    internal static bool TryDeferTalk534Flags(Player player, List<string> effective, out List<string> remaining,
+        out string[]? staleDeferredFlags)
+    {
+        remaining = effective;
+        staleDeferredFlags = null;
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null) return false;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
+            || player.Layout.Id != pending.Area || player.TalkingTo != pending.NpcId)
+        {
+            PendingTalk534.Remove(player);
+            RemovePersistedPendingTalk534(player, pending.Instance);
+            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, pending.Instance)
+                && player.Layout.Id == pending.Area && pending.DeferredEffective.Count > 0)
+                staleDeferredFlags = [.. pending.DeferredEffective];
+            return false;
+        }
+        List<string>? immediate = null;
+        bool deferredAny = false;
+        foreach (string flag in effective)
+        {
+            if (pending.DeferrableFlags.Contains(flag))
+            {
+                pending.DeferredEffective.Add(flag);
+                deferredAny = true;
+            }
+            else (immediate ??= []).Add(flag);
+        }
+        if (!deferredAny) return false;
+        PersistPendingTalk534(player, pending);
+        remaining = immediate ?? [];
+        return true;
+    }
+
+    static async Task ReconcileDeferredTalk534Flags(Player player, string[] deferredFlags)
+    {
+        if (deferredFlags.Length == 0 || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent || player.Instance is null)
+            return;
+        string why = "quest flags " + string.Join(", ", deferredFlags);
+        await SyncCampaignTransitionsForFlags(player, deferredFlags);
+        await UpdateShownTransitions(player, why);
+        await UpdateQuestNpcs(player, why);
+        await UpdateQuestObjectStates(player, deferredFlags);
+    }
+
+    /// <summary>Clears any pending row 534 deferral on dialogue close, interruption, or area transfer, reconciling any
+    /// already-committed flags (such as <c>a4q1-RaptureActivated</c>) when the player is still in the same area.</summary>
+    internal static void ClearPendingTalk534(Player player, bool reconcile = true)
+    {
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null) return;
+        PendingTalk534.Remove(player);
+        RemovePersistedPendingTalk534(player, pending.Instance);
+        if (!reconcile || pending.DeferredEffective.Count == 0
+            || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || !ReferenceEquals(player.Instance, pending.Instance) || player.Layout.Id != pending.Area)
+            return;
+        string[] deferredFlags = [.. pending.DeferredEffective];
+        var instance = pending.Instance;
+        string area = pending.Area;
+        _ = AreaFrames.Start(async () =>
+        {
+            try
+            {
+                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                    || !ReferenceEquals(player.Instance, instance) || player.Layout.Id != area)
+                    return;
+                await ReconcileDeferredTalk534Flags(player, deferredFlags);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
+    }
+
+    internal sealed record PendingTalk534Reconcile(InstanceState? Instance, string Area, string[] Flags);
+
+    internal static PendingTalk534Reconcile? TakePendingTalk534ForTeardown(Player player)
+    {
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null) return null;
+        PendingTalk534.Remove(player);
+        RemovePersistedPendingTalk534(player, pending.Instance);
+        if (pending.DeferredEffective.Count == 0) return null;
+        return new(pending.Instance, pending.Area, [.. pending.DeferredEffective]);
+    }
+
+    internal static async Task ReconcilePendingTalk534(Player player, PendingTalk534Reconcile pending)
+    {
+        if (pending.Flags.Length == 0
+            || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || !ReferenceEquals(player.Instance, pending.Instance) || player.Layout.Id != pending.Area)
+            return;
+        await ReconcileDeferredTalk534Flags(player, pending.Flags);
+    }
+
+    internal static async Task FlushPendingTalk534OnTeardown(Player player)
+    {
+        if (TakePendingTalk534ForTeardown(player) is { } pending)
+            await ReconcilePendingTalk534(player, pending);
+    }
+
+    // NPCTalk 534 (DiallaRapture at the Rapture Device): the row's world transitions run on the dialogue close (C→S
+    // 0x85 / retail 0x8b) rather than at the choice, matching retail seq 674525..674542. The row's quest flag
+    // a4q1-RaptureActivated is set on the choice as usual (TalkStartFlag / ScriptSets); the self transition jumps
+    // DiallaRapture to state 3 (hides/disables her permanently) and the doors/devices step to 2 on close.
+    public static void DeferTalkWorldScript(Player player, uint npcId, NpcCatalog.Talk talk)
+    {
+        var existing = GetOrRestorePendingTalk534(player);
+        if (existing is null
+            || existing.NpcId != npcId || existing.TalkRow != talk.Row
+            || !ReferenceEquals(existing.Instance, player.Instance) || existing.Area != player.Layout.Id)
+        {
+            var created = new PendingTalkScript(npcId, talk, talk.Row, player.Instance, player.Layout.Id, TalkDeferrableFlags(player, talk));
+            PendingTalk534.AddOrUpdate(player, created);
+            PersistPendingTalk534(player, created);
+        }
+        else if (existing.Talk is null)
+        {
+            existing.Talk = talk;
+        }
+    }
+
+    public static async Task RunPendingTalk534(Player player, uint speakerNpcId)
+    {
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null || pending.NpcId != speakerNpcId) return;
+        PendingTalk534.Remove(player);
+        RemovePersistedPendingTalk534(player, pending.Instance);
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
+            || player.Layout.Id != pending.Area)
+            return;
+        await ReconcileDeferredTalk534Flags(player, [.. pending.DeferredEffective]);
+        uint npcId = pending.NpcId;
+        SpawnedNpc? npc;
+        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(npcId);
+        var talk = pending.Talk ?? ResolveTalkRowForNpc(player, npcId, pending.TalkRow);
+        if (npc is not null && talk is not null)
+            await RunTalkWorldScript(player, npcId, npc, talk, deferred: true);
+    }
+
+    public static Task RunTalkWorldScript(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        RunTalkWorldScript(player, npcId, npc, talk, deferred: false);
+
+    public static async Task RunTalkWorldScript(Player player, uint npcId,
+        SpawnedNpc npc, NpcCatalog.Talk talk, bool deferred)
+    {
+        if (!deferred && talk.Row == 534)
+        {
+            DeferTalkWorldScript(player, npcId, talk);
+            return;
+        }
+        // Row 534's flag-driven transitions were applied together in RunPendingTalk534; do not send them twice.
+        bool flagDriven534 = deferred && talk.Row == 534;
+        if (!flagDriven534 && (talk.TransitionsSelf || talk.IncrementsCounter))
             await StepNpcTransition(player, npcId, npc, $"{talk.Option} (NPCTalk {talk.Row})");
         if (talk.StartsTimer && npc.Npc.Id == "Metadata/NPC/Act3/Fairgraves" && !ClientHasQuestFlag(player, "AudioEventFairgraves2Dead"))
         {
@@ -106,8 +375,9 @@ public static partial class Game
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
         }
-        foreach (string type in talk.TransitionsTypes)
-            await TransitionObjectsOfType(player, type, $"{npc.Npc.Name}: {talk.Option} (NPCTalk {talk.Row})");
+        if (!flagDriven534)
+            foreach (string type in talk.TransitionsTypes)
+                await TransitionObjectsOfType(player, type, $"{npc.Npc.Name}: {talk.Option} (NPCTalk {talk.Row})");
         foreach (string itemId in talk.DropQuestItems)
             await DropQuestItem(player, itemId, (npc.X, npc.Y), $"{npc.Npc.Name} (NPCTalk {talk.Row})");
         if (talk.SetsMavenRegionFlag)
@@ -153,6 +423,7 @@ public static partial class Game
 
     public static async Task ApplyQuestConversationStart(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk, bool applyRowRules)
     {
+        if (talk.Row == 534) DeferTalkWorldScript(player, npcId, talk);
         if (TalkStartFlag(player, talk) is { } start) await SetQuestFlags(player, [start]);
         if (!applyRowRules && talk.StartLeagueFlag is int startLeague && GameEvents.UsesNpcLeagueFlags(player, npc.Npc))
         {

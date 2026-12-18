@@ -37,7 +37,11 @@ public static partial class VaalSideAreas
         public float Rotation;
         public float? Z;
         public bool Placed;
-        public bool Shown;
+        public volatile bool Shown;
+        public volatile bool Unlocked;
+        public volatile TaskCompletionSource<bool>? CreateCompletion;
+        public readonly HashSet<Guid> UnlockedDelivered = [];
+        public readonly HashSet<Guid> UnlockInFlight = [];
     }
 
     sealed class EntranceState
@@ -52,6 +56,8 @@ public static partial class VaalSideAreas
     static VesselDef? CachedVesselDef;
     static bool VesselDefLoaded;
     static Dictionary<string, (IReadOnlyList<string> Components, StateMachineData? StateMachine)>? CachedObjectTypes;
+    static Dictionary<string, HashSet<string>>? CachedSideBosses;
+    static readonly string SideBossDefeatedState = Quests.InstanceFlag("vaal-side-boss-defeated");
 
     /// <summary>Refreshes cached Vaal Vessel and transition object-type metadata on game-data load/reload.</summary>
     public static void LoadGameData()
@@ -61,6 +67,7 @@ public static partial class VaalSideAreas
             CachedVesselDef = null;
             VesselDefLoaded = false;
             CachedObjectTypes = null;
+            CachedSideBosses = null;
         }
         if (ClientTables.Has("Chests")) _ = ResolveVesselDef();
         if (ClientTables.Has("ObjectTypes")) _ = ResolveTransitionType(AreaTransitionObject.MetadataPath);
@@ -114,12 +121,102 @@ public static partial class VaalSideAreas
                 map = CachedObjectTypes;
             }
         }
-        if (!map.TryGetValue(rawType, out var info) || !AreaTransitionObject.CanSerialize(info.Components))
+        if (!map.TryGetValue(rawType, out var info)
+            || !AreaTransitionObject.CanSerialize(info.Components, AreaTransitionCatalog.HasTransitionable(rawType), allowCustomOrder: false))
             return (AreaTransitionObject.MetadataPath, null);
         StateMachineData? sm = info.Components.Contains("StateMachine")
             ? info.StateMachine ?? new StateMachineData([], 0)
             : null;
         return (rawType, sm);
+    }
+
+    static HashSet<string> DesignatedBosses(string areaId)
+    {
+        var cache = CachedSideBosses;
+        if (cache is null)
+        {
+            lock (LookupLock)
+            {
+                if (CachedSideBosses is null)
+                {
+                    var built = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                    if (ClientTables.Has("WorldAreas") && ClientTables.Has("MonsterVarieties"))
+                    {
+                        var varieties = ClientTables.Table("MonsterVarieties");
+                        foreach (var area in ClientTables.Table("WorldAreas"))
+                        {
+                            if (area.Text("Id") is not { Length: > 0 } id) continue;
+                            var set = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (int row in area.Ints("Bosses_MonsterVarietiesKeys"))
+                                if (row >= 0 && row < varieties.Count
+                                    && varieties[row].Text("Id") is { Length: > 0 } vid)
+                                    set.Add(vid);
+                            if (set.Count > 0) built[id] = set;
+                        }
+                    }
+                    CachedSideBosses = built;
+                }
+                cache = CachedSideBosses;
+            }
+        }
+        return cache!.TryGetValue(areaId, out var bosses) ? bosses : [];
+    }
+
+    static bool IsDesignatedSideBoss(string areaId, MonsterCatalog.Variety variety, MapMods? mods)
+    {
+        if (mods is not null && mods.Get(Stat.MapBossReplacedWithAtziri) > 0)
+            return variety.Id == Atziri;
+        return (mods is not null && IsBoss(areaId, variety, mods))
+            || DesignatedBosses(areaId).Contains(variety.Id);
+    }
+
+    static bool DesignatedBossDefeated(InstanceState instance, GameArea area, string areaId, MapMods? mods)
+    {
+        if (instance.HasState(SideBossDefeatedState)) return true;
+        bool replacedWithAtziri = mods is not null && mods.Get(Stat.MapBossReplacedWithAtziri) > 0;
+        var ids = replacedWithAtziri ? null : DesignatedBosses(areaId);
+        if (!replacedWithAtziri && ids!.Count == 0 && Packs.For(areaId)?.Bosses.Count is null or 0) return false;
+        bool found = false;
+        foreach (var m in area.Monsters.Values)
+        {
+            if (!m.Hostile || m.Variety is not { } v || !IsDesignatedSideBoss(areaId, v, mods)) continue;
+            found = true;
+            if (!m.Dead && m.Life > 0) return false;
+        }
+        if (!found) return false; // a missing designated boss must not open the vessel early
+        instance.SetState(SideBossDefeatedState);
+        return true;
+    }
+
+    public static void OnKill(KillContext kill)
+    {
+        var player = kill.Player;
+        if (player.Instance is not { } instance || !AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
+            return;
+        var mods = MapModsOf(player);
+        bool matches = kill.Monster.Variety is { } variety
+            ? IsDesignatedSideBoss(player.Layout.Id, variety, mods)
+            : (mods?.Get(Stat.MapBossReplacedWithAtziri) > 0
+                ? kill.VarietyId == Atziri
+                : DesignatedBosses(player.Layout.Id).Contains(kill.VarietyId));
+        if (matches)
+            instance.SetState(SideBossDefeatedState);
+    }
+
+    public static Task OnMonsterKilled(MonsterKill kill)
+    {
+        var player = kill.Player;
+        if (player.Instance is not { } instance || !AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
+            return Task.CompletedTask;
+        var mods = MapModsOf(player);
+        bool matches = Monsters.Find(kill.Monster.VarietyId) is { } variety
+            ? IsDesignatedSideBoss(player.Layout.Id, variety, mods)
+            : (mods?.Get(Stat.MapBossReplacedWithAtziri) > 0
+                ? kill.Monster.VarietyId == Atziri
+                : DesignatedBosses(player.Layout.Id).Contains(kill.Monster.VarietyId));
+        if (matches)
+            instance.SetState(SideBossDefeatedState);
+        return Task.CompletedTask;
     }
 
     static ((int X, int Y) Cell, float Rotation, float? Z) FindVesselSpot(AreaLayout layout)
@@ -145,37 +242,132 @@ public static partial class VaalSideAreas
         return (layout.Near((layout.SpawnX + 10, layout.SpawnY)), 0f, null);
     }
 
+    static async Task FinishVesselCreate(VesselState state, Player player, bool admitted, bool unlocked)
+    {
+        TaskCompletionSource<bool>? completion;
+        await state.Gate.WaitAsync();
+        try
+        {
+            state.Shown = admitted;
+            if (admitted && unlocked) state.UnlockedDelivered.Add(player.VitalsSessionId);
+            completion = state.CreateCompletion;
+            state.CreateCompletion = null;
+        }
+        finally { state.Gate.Release(); }
+        completion?.TrySetResult(admitted);
+    }
+
     static async Task EnsureVessel(Player player)
     {
         if (player.Instance is not { } instance || ResolveVesselDef() is not { } def) return;
         var state = Vessels.GetOrCreateValue(instance);
+        bool create = false, waitCreate = false, opened = false, unlocked = false;
+        uint id;
+        int x, y;
+        float rotation;
+        float? z;
+        Task<bool>? createTask = null;
         await state.Gate.WaitAsync();
         try
         {
             if (!state.Placed)
             {
-                var (cell, rotation, z) = FindVesselSpot(player.Layout);
+                var (cell, rotation0, z0) = FindVesselSpot(player.Layout);
                 state.X = cell.X;
                 state.Y = cell.Y;
-                state.Rotation = rotation;
-                state.Z = z;
-                state.Id = instance.World.TakeObjectId();
+                state.Rotation = rotation0;
+                state.Z = z0;
+                // The shared create outlives the module's RuleTable. Adopt the retained chest on reload
+                // so the clients' existing object and blocker keep the same interaction id.
+                uint vesselType = InstanceEntities.ObjectTypeHash(def.Id);
+                uint retained = player.Area.Objects.SnapshotCreates().FirstOrDefault(c => c.TypeHash == vesselType).Id;
+                state.Shown = retained != 0;
+                state.Id = state.Shown ? retained : instance.World.TakeObjectId();
                 state.Placed = true;
             }
-            bool opened = instance.ChestOpened(state.X, state.Y);
+            x = state.X; y = state.Y; rotation = state.Rotation; z = state.Z; id = state.Id;
+            opened = instance.ChestOpened(x, y);
+            bool bossDefeated = DesignatedBossDefeated(instance, player.Area, player.Layout.Id, MapModsOf(player));
+            if (opened || bossDefeated) state.Unlocked = true;
+            unlocked = state.Unlocked;
             if (!state.Shown)
             {
-                var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
-                    TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
-                if (await SendWorldCreate(player, state.Id,
-                    () => InstanceEntities.CreateObject(state.Id, InstanceEntities.ObjectTypeHash(def.Id), blob),
-                    $"0x02bb Vaal Vessel 0x{state.Id:x} at ({state.X}, {state.Y})", wake: true, awaitBirth: false))
-                    state.Shown = true;
+                if (state.CreateCompletion is null)
+                {
+                    state.CreateCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    create = true;
+                }
+                else
+                {
+                    waitCreate = true;
+                    createTask = state.CreateCompletion.Task;
+                }
             }
-            player.SetBlocker(state.Id, state.X, state.Y, 1);
-            if (opened) await EndPortal(player, state);
+            player.SetBlocker(id, x, y, 1);
         }
         finally { state.Gate.Release(); }
+
+        while (true)
+        {
+            if (create)
+            {
+                bool ok = false;
+                try
+                {
+                    var blob = new QuestObject(x, y, def.Components, rotation, z, def.Model,
+                        TransitionState: (byte)(opened ? def.States : 1), Opened: opened)
+                        { InteractionFlags = !opened && unlocked ? (byte)1 : (byte)0 }.Blob();
+                    ok = await SendWorldCreate(player, id,
+                        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Id), blob),
+                        $"0x02bb Vaal Vessel 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
+                }
+                finally { await FinishVesselCreate(state, player, ok, unlocked); }
+                if (!ok) return;
+                break;
+            }
+            if (!waitCreate || createTask is null) break;
+            if (await createTask) break;
+            // The winning creator's SendWorldCreate was rejected (e.g. closing/unready connection); if this entrant is
+            // still eligible, take over creation immediately instead of stranding until a later tick.
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || !ReferenceEquals(player.Instance, instance))
+                return;
+            create = false;
+            waitCreate = false;
+            createTask = null;
+            await state.Gate.WaitAsync();
+            try
+            {
+                opened = instance.ChestOpened(x, y);
+                bool bossDefeated = DesignatedBossDefeated(instance, player.Area, player.Layout.Id, MapModsOf(player));
+                if (opened || bossDefeated) state.Unlocked = true;
+                unlocked = state.Unlocked;
+                if (state.Shown) break;
+                if (state.CreateCompletion is null)
+                {
+                    state.CreateCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    create = true;
+                }
+                else
+                {
+                    waitCreate = true;
+                    createTask = state.CreateCompletion.Task;
+                }
+            }
+            finally { state.Gate.Release(); }
+        }
+        if (opened) await EndPortal(player, state);
+        bool shouldUnlock;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (!state.Unlocked && (instance.ChestOpened(x, y) || DesignatedBossDefeated(instance, player.Area, player.Layout.Id, MapModsOf(player))))
+                state.Unlocked = true;
+            shouldUnlock = state.Unlocked;
+        }
+        finally { state.Gate.Release(); }
+        if (shouldUnlock)
+            await GrantAndBroadcastVesselUnlocked(instance, state);
     }
 
     /// <summary><see cref="GameEvents.PlayerEntered"/>: spawns the shared Vaal Vessel reward chest and the
@@ -194,10 +386,16 @@ public static partial class VaalSideAreas
         (int X, int Y) at = exit is { } placed ? (placed.X, placed.Y) : player.Layout.Near((player.Layout.SpawnX + 6, player.Layout.SpawnY));
         float? height = exit is { } withHeight && !float.IsNaN(withHeight.Z) ? withHeight.Z : null;
         var (resolvedType, sm) = ResolveTransitionType(exit?.Type);
+        var components = AreaTransitionCatalog.ComponentsOf(resolvedType);
         var gate = new AreaTransitionObject(at.X, at.Y, origin.Area, exit?.Model, Rotation: exit?.Rotation ?? 0, Height: height, Type: resolvedType)
         {
             Kind = 3,
             SourceType = exit?.Type,
+            Components = components,
+            // A retained unmanaged return-portal Transitionable is opened at its final state; state 1 disables
+            // targetable on many transition types.
+            TransitionState = components?.Contains("Transitionable") == true ? (byte)2 : null,
+            InteractionState = components?.Contains("InteractionAction") == true ? (byte)1 : (byte)0,
             StateMachine = sm,
         };
         await ShowGate(player, gate);
@@ -207,19 +405,159 @@ public static partial class VaalSideAreas
     {
         uint id = player.TakeObjectId();
         player.AddAreaTransition(id, gate);
-        // The entry's own transitions are recorded as shown when they are created (Player.SendPlayer): a gate that is
-        // not would be created a second time by the next UpdateShownTransitions.
-        lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
-        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(gate.Type), TransitionBlob(player, gate)),
-            $"0x02bb Vaal side area portal 0x{id:x} at ({gate.GridX}, {gate.GridY}) → {AreaTransitionCatalog.IdOf(gate.DestinationHash16)}",
-            wake: true, awaitBirth: false));
+        // The normal private transition path rolls back ShownTransitions on rejected output.
+        await UpdateShownTransitions(player, "Vaal side area portal");
+    }
+
+    static bool HasUnsentReturnGate(Player player)
+    {
+        lock (player.Connection.ShownTransitions)
+            foreach (var (id, gate) in player.Layout.AreaTransitions)
+                if ((gate.Kind == 3 || gate.Type == EndPortalType) && !player.Connection.ShownTransitions.Contains(id))
+                    return true;
+        return false;
+    }
+
+    /// <summary>A side-area unique boss or a map boss still stands: the Vaal Vessel (SideAreaChest) stays sealed until
+    /// it dies (3.6.5; retail unlocks it with an in-place component update, 3.29 0x02bc comp 3).</summary>
+    static bool SideBossAlive(Player player) =>
+        player.Instance is not { } instance || !DesignatedBossDefeated(instance, player.Area, player.Layout.Id, MapModsOf(player));
+
+    static bool HasPendingVesselUnlockDeliveries(InstanceState instance, VesselState state)
+    {
+        foreach (var member in instance.PlayersSnapshot)
+        {
+            if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
+            if (!HardcoreProgressBlocked(member) && !ClientHasQuestFlag(member, "DefeatedBoss")) return true;
+            if (!state.UnlockedDelivered.Contains(member.VitalsSessionId) && !state.UnlockInFlight.Contains(member.VitalsSessionId)) return true;
+        }
+        return false;
+    }
+
+    // Claim only the current viewer. If one send fails, no later session is left permanently in flight.
+    static async Task GrantAndBroadcastVesselUnlocked(InstanceState instance, VesselState state)
+    {
+        foreach (var member in instance.PlayersSnapshot)
+        {
+            if (!CurrentViewer(member, instance)) continue;
+            Guid session = member.VitalsSessionId;
+            bool notify;
+            uint vesselId;
+            await state.Gate.WaitAsync();
+            try
+            {
+                vesselId = state.Id;
+                notify = !state.UnlockedDelivered.Contains(session) && state.UnlockInFlight.Add(session);
+            }
+            finally { state.Gate.Release(); }
+            bool delivered = false;
+            try
+            {
+                if (CurrentViewer(member, instance) && !HardcoreProgressBlocked(member)
+                    && !ClientHasQuestFlag(member, "DefeatedBoss"))
+                    await SetQuestFlags(member, ["DefeatedBoss"]);
+                if (!notify || !CurrentViewer(member, instance) || state.Id != vesselId) continue;
+                bool openedNow = instance.ChestOpened(state.X, state.Y);
+                if (openedNow)
+                {
+                    // An already-opened vessel must stay opened with interaction disabled for late viewers.
+                    bool chestOk = await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, 3, [1, 0, 0]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} already opened (late viewer)"));
+                    bool interactionOk = chestOk && await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, 6, [0]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 0 (already opened)"));
+                    delivered = interactionOk;
+                }
+                else
+                {
+                    // 3.29 0x02bc component 3 (Chest: no-op/synchronises the chest) and component 6 (InteractionAction = 1).
+                    bool chestOk = await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, 3, [0, 0, 0]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} unlocked (side-area boss defeated)"));
+                    bool interactionOk = chestOk && await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, 6, [1]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 1"));
+                    delivered = interactionOk;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
+                or System.Net.Sockets.SocketException or OperationCanceledException)
+            {
+                if (GameServer.Core.Diagnostics.ServerTrace.Packets)
+                    Console.WriteLine($"[gateway] Vaal Vessel unlock for {member.Connection.Remote}: {ex.Message}");
+            }
+            finally
+            {
+                if (notify)
+                {
+                    await state.Gate.WaitAsync();
+                    try
+                    {
+                        state.UnlockInFlight.Remove(session);
+                        if (delivered && state.Id == vesselId) state.UnlockedDelivered.Add(session);
+                    }
+                    finally { state.Gate.Release(); }
+                }
+            }
+        }
+    }
+
+    static bool CurrentViewer(Player player, InstanceState instance) =>
+        ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent;
+
+    static async Task<bool> PrivateResult(Player player, Func<Task<bool>> send)
+    {
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try { return await send(); }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    public static async Task Tick(Player player)
+    {
+        if (!AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) || player.Instance is not { } instance
+            || player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
+            return;
+        if (HasUnsentReturnGate(player)) await UpdateShownTransitions(player, "Vaal side area portal retry");
+        if (!Vessels.TryGetValue(instance, out var state) || !state.Shown)
+        {
+            if (state?.CreateCompletion is not null) return;
+            await EnsureVessel(player);
+            if (!Vessels.TryGetValue(instance, out state) || !state.Shown) return;
+        }
+        if (state.Unlocked)
+        {
+            bool hasPending;
+            await state.Gate.WaitAsync();
+            try { hasPending = HasPendingVesselUnlockDeliveries(instance, state); }
+            finally { state.Gate.Release(); }
+            if (!hasPending) return;
+            await GrantAndBroadcastVesselUnlocked(instance, state);
+            return;
+        }
+        if (SideBossAlive(player)) return;
+        bool newlyUnlocked = false;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (SideBossAlive(player)) return;
+            if (!state.Unlocked)
+            {
+                state.Unlocked = true;
+                newlyUnlocked = true;
+            }
+        }
+        finally { state.Gate.Release(); }
+        if (newlyUnlocked && GameServer.Core.Diagnostics.ServerTrace.Packets)
+            Console.WriteLine($"[gateway] Vaal Vessel 0x{state.Id:x} unlocked: side-area unique boss defeated");
+        await GrantAndBroadcastVesselUnlocked(instance, state);
     }
 
     static async Task<bool> TryUseVessel(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance || !Vessels.TryGetValue(instance, out var state)
-            || !state.Placed || state.Id != use.TargetId || ResolveVesselDef() is not { } def)
+            || !state.Shown || state.Id != use.TargetId || ResolveVesselDef() is not { } def)
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (instance.ChestOpened(state.X, state.Y))
@@ -229,6 +567,14 @@ public static partial class VaalSideAreas
                 still: () => PlayerActionCurrent(player, current));
             return true;
         }
+        if (SideBossAlive(player) && !instance.ChestOpened(state.X, state.Y))
+        {
+            int blocked = player.ActionCount;
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, blocked));
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Vaal Vessel 0x{state.Id:x}: sealed until the side-area boss dies");
+            return true;
+        }
         if (!TryBeginObjectWalk(player, requestedAt, state.X, state.Y, 1, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -236,24 +582,39 @@ public static partial class VaalSideAreas
                 InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, state.X, state.Y, use.SkillId, use.Sequence, use.Flags,
                     targetObjectId: state.Id), null, still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        await state.Gate.WaitAsync();
+        uint oldId, openedId;
         try
         {
-            if (state.Id != use.TargetId || !PlayerActionCurrent(player, action)
-                || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-                || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.X, state.Y), 1))
-                return true;
-            if (!instance.OpenChest(state.X, state.Y)) return true;
-            RecordOpenedChest(player);
-            uint oldId = state.Id;
-            uint openedId = instance.World.TakeObjectId();
-            state.Id = openedId;
-            await SendWorldRemoval(player, oldId, null);
-            var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
-                TransitionState: (byte)def.States, Opened: true).Blob();
-            await SendWorldCreate(player, openedId,
-                () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(def.Id), blob),
-                $"0x02bb Vaal Vessel 0x{openedId:x} opened at ({state.X}, {state.Y})", wake: true, awaitBirth: false);
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (!CurrentViewer(player, instance) || state.Id != use.TargetId || !PlayerActionCurrent(player, action)
+                    || player.PlayerLife == 0
+                    || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.X, state.Y), 1))
+                    return true;
+                // Recheck the designated boss after the walk-up; a missing/unknown boss keeps the chest sealed.
+                if (SideBossAlive(player)) return true;
+                if (!instance.OpenChest(state.X, state.Y)) return true;
+                RecordOpenedChest(player);
+                oldId = state.Id;
+                openedId = instance.World.TakeObjectId();
+                state.Id = openedId;
+                state.Shown = false;
+                state.CreateCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            finally { state.Gate.Release(); }
+            // The instance already owns the open receipt. Retrying its visual replacement must never roll loot twice.
+            bool admitted = false;
+            try
+            {
+                await SendWorldRemoval(player, oldId, null);
+                var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
+                    TransitionState: (byte)def.States, Opened: true) { InteractionFlags = 0 }.Blob();
+                admitted = await SendWorldCreate(player, openedId,
+                    () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(def.Id), blob),
+                    $"0x02bb Vaal Vessel 0x{openedId:x} opened at ({state.X}, {state.Y})", wake: true, awaitBirth: false);
+            }
+            finally { await FinishVesselCreate(state, player, admitted, unlocked: true); }
             foreach (var member in Program.InGame.Keys)
             {
                 if (!ReferenceEquals(member.Instance, instance)) continue;
@@ -261,14 +622,13 @@ public static partial class VaalSideAreas
                 member.SetBlocker(openedId, state.X, state.Y, 1);
             }
             await DropVesselLoot(player, state, def);
-            if (def.Components.Contains("Animated"))
+            if (admitted && def.Components.Contains("Animated"))
                 await ChestAnimations.PlayOpen(player, openedId, 0);
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
                 if (member.Instance == instance) await EndPortal(member, state);
         }
         finally
         {
-            state.Gate.Release();
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, action));
         }
