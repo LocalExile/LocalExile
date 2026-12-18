@@ -977,6 +977,8 @@ public static partial class Game
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
                 ? HandWeaponCritical(player, AttackHand.Off) : null;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
+            criticalRoll.MirageWarcryExerted = !w.Repeating;
+            long exertedIncreased = ExertedAttackIncreasedDamage(playerStats, skillStats, criticalRoll.MirageWarcryExerted ? 1 : 0);
             if (w.CorruptedBlood is { } blood)
             {
                 w.AttackCritical = criticalRoll;
@@ -1161,7 +1163,7 @@ public static partial class Game
                 DamagePacket WeaponHit(SupportedHitInputs main, SupportedHitInputs? second, DamageRange addedPhysical)
                 {
                     DamagePacket Contact(SupportedHitInputs source) =>
-                        SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical);
+                        SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased);
                     return (second is not null
                         ? SupportedSwingHit(player, skillId, w.Hand, hand => Contact(hand is not null ? second : main))
                         : Contact(main)).Scale(factor);
@@ -1171,17 +1173,17 @@ public static partial class Game
                 var (handMain, handDual) = offInputs is null ? (1d, 1d) : HandDamageMore(player, skillStats);
                 MonsterIgnites.Settings Ignite(SupportedHitInputs main, SupportedHitInputs? second) =>
                     ScaleSnipeIgnite(MergeSwingAilment(
-                        SupportedHandIgnite(player, skillId, false, hand, playerStats, main, 0),
-                        second is null ? null : SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, second, 0),
+                        SupportedHandIgnite(player, skillId, false, hand, playerStats, main, exertedIncreased),
+                        second is null ? null : SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, second, exertedIncreased),
                         handMain, handDual), factor);
                 var ignite = Ignite(capturedInputs, offInputs);
                 var bleed = ScaleSnipeIgnite(MergeSwingAilment(
-                    SupportedHandBleed(player, skillId, false, hand, playerStats, weapon, true, capturedInputs, 0),
-                    offInputs is null ? null : SupportedHandBleed(player, skillId, false, "off_hand", playerStats, off, true, offInputs, 0),
+                    SupportedHandBleed(player, skillId, false, hand, playerStats, weapon, true, capturedInputs, exertedIncreased),
+                    offInputs is null ? null : SupportedHandBleed(player, skillId, false, "off_hand", playerStats, off, true, offInputs, exertedIncreased),
                     handMain, handDual), factor);
                 var poison = ScaleSnipePoison(MergeSwingPoison(
-                    SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, capturedInputs, 0),
-                    offInputs is null ? null : SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offInputs, 0),
+                    SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, capturedInputs, exertedIncreased),
+                    offInputs is null ? null : SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offInputs, exertedIncreased),
                     handMain, handDual), factor);
                 var accuracy = SupportedAccuracy(player, skillId, splitDualStrike ? AttackHand.Main : w.Hand);
                 AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
@@ -1376,19 +1378,19 @@ public static partial class Game
                     if (splitDualStrike)
                     {
                         hitIgniteSettings = ScaleSnipeIgnite(MergeSwingAilment(
-                            mainHit ? SupportedHandIgnite(player, skillId, false, hand, playerStats, hitInputs, 0) : MonsterIgnites.Settings.None,
+                            mainHit ? SupportedHandIgnite(player, skillId, false, hand, playerStats, hitInputs, exertedIncreased) : MonsterIgnites.Settings.None,
                             offHit && offHitInputs is not null
-                                ? SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, offHitInputs, 0) : null,
+                                ? SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, offHitInputs, exertedIncreased) : null,
                             handMain, handDual), factor);
                         hitBleedSettings = ScaleSnipeIgnite(MergeSwingAilment(
-                            mainHit ? SupportedHandBleed(player, skillId, false, hand, playerStats, weapon, true, hitInputs, 0) : MonsterIgnites.Settings.None,
+                            mainHit ? SupportedHandBleed(player, skillId, false, hand, playerStats, weapon, true, hitInputs, exertedIncreased) : MonsterIgnites.Settings.None,
                             offHit && offHitInputs is not null
-                                ? SupportedHandBleed(player, skillId, false, "off_hand", playerStats, off, true, offHitInputs, 0) : null,
+                                ? SupportedHandBleed(player, skillId, false, "off_hand", playerStats, off, true, offHitInputs, exertedIncreased) : null,
                             handMain, handDual), factor);
                         hitPoisonSettings = ScaleSnipePoison(MergeSwingPoison(
-                            mainHit ? SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, hitInputs, 0) : MonsterPoisons.Settings.None,
+                            mainHit ? SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, hitInputs, exertedIncreased) : MonsterPoisons.Settings.None,
                             offHit && offHitInputs is not null
-                                ? SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offHitInputs, 0) : null,
+                                ? SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offHitInputs, exertedIncreased) : null,
                             handMain, handDual), factor);
                     }
                     DamagePacket mainRolled = DamagePacket.Empty, offRolled = DamagePacket.Empty;
@@ -1397,10 +1399,10 @@ public static partial class Game
                     {
                         double scale = factor * damageMore * dualMore * proximityMore;
                         var mainPacket = mainHit
-                            ? SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(scale * mainMore)
+                            ? SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased).Scale(scale * mainMore)
                             : DamagePacket.Empty;
                         var offPacket = offHit && offHitInputs is not null
-                            ? SupportedHitFrom(offHitInputs, suppress: false, addedPhysical: addedPhysical).Scale(scale)
+                            ? SupportedHitFrom(offHitInputs, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased).Scale(scale)
                             : DamagePacket.Empty;
                         int offSourceMultiplier = offHit && off is not null
                             ? CriticalMultiplierWithWeapon(SupportedCriticalMultiplier(player, skillId, off, AttackHand.Off), m, off.LocalSources)

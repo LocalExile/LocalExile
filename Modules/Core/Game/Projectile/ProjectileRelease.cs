@@ -820,7 +820,8 @@ public static partial class Game
         string poisonHand = hitInputs?.Secondary == true ? "secondary" : hand;
         if (!spell) otherWarcryExertions += MeleeWarcryTriggersFor(criticalRoll)?.Count ?? 0;
         int totalExertWarcries = spell ? 0 : (cryExerted ? 1 : 0) + otherWarcryExertions + (rallyingDamage.HasValue ? 1 : 0);
-        long exertedIncreased = spell ? 0 : ExertedAttackIncreasedDamage(playerStats, own, totalExertWarcries, seismicExerted, ancestralExerted);
+        long exertedIncreased = spell ? 0 : ExertedAttackIncreasedDamage(playerStats, own,
+            criticalRoll.MirageWarcryExerted ? Math.Max(1, totalExertWarcries) : totalExertWarcries, seismicExerted, ancestralExerted);
         int exertedBaseCrit = spell ? 0 : ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, own)
             + criticalRoll.AmbushBaseCrit);
         long exertedAccuracyIncrease = spell ? 0 : ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, own);
