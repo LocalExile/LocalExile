@@ -470,6 +470,20 @@ public static partial class Game
                 return;
             }
         }
+        if (g.Definition.Kind == "Reaper"
+            && g.Abilities.FirstOrDefault(a => a.Effect == 10583) is { } reaperDash && GolemReady(g, reaperDash, now)
+            && g.Abilities.FirstOrDefault(a => a.Effect == 590) is { } reaperStrike
+            && distance > reaperStrike.Attack.Range + LivingCollision.Size(target.M) && distance <= reaperDash.Attack.Range)
+        {
+            double fraction = Math.Max(0, reaperStrike.Attack.Range - 1) / distance;
+            var landing = ((int)Math.Round(target.At.X + (here.X - target.At.X) * fraction),
+                (int)Math.Round(target.At.Y + (here.Y - target.At.Y) * fraction));
+            if (GolemDashPath(player, m, here, landing))
+            {
+                GolemReserveLocked(player, g, reaperDash, target.Key, target.M, landing, now);
+                return;
+            }
+        }
         bool spectre = g.Definition.Kind == "Spectre";
         bool pairedCannibal = spectre && CannibalEmpowered(player, g, now);
         KeyValuePair<uint, SpawnedMonster> cremationCorpse = default;
@@ -579,7 +593,7 @@ public static partial class Game
             _ => a.Effect == 406,
         } : a.Effect switch
     {
-        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 or >= 7273 and <= 7277 => false,
+        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10583 or 10584 or >= 7273 and <= 7279 => false,
         3347 => !g.Definition.Special,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
@@ -1203,6 +1217,27 @@ public static partial class Game
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
                 player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(g.Id, g.Monster, end));
             }
+            return;
+        }
+        if (a.Effect == 10583 && g.Definition.Kind == "Reaper")
+        {
+            if (!GolemDashPath(player, g.Monster, at, action.Aim)) return;
+            var end = action.Aim;
+            var facing = GroundSlamWave.Direction(at, end);
+            double length = Dist(at, end);
+            bool Path((int X, int Y) target, int size)
+            {
+                double dx = target.X - at.X, dy = target.Y - at.Y;
+                double along = Math.Clamp(dx * facing.X + dy * facing.Y, 0, length);
+                double x = dx - along * facing.X, y = dy - along * facing.Y;
+                double radius = 10.5 + size;
+                return x * x + y * y <= radius * radius;
+            }
+            ReaperStrikeLocked(player, g, 7279, at, now, Path);
+            g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y), null, g.Id, g.Monster, WorldId: g.Id));
+            QueueReaperStrike(player, g, action, 7278, end, .33,
+                (target, size) => GroundSlamWave.Covers(facing, end, target, 90, 24 + size));
             return;
         }
         if (a.Effect == 8231 && g.Definition.Kind == "Reaper")
