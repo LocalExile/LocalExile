@@ -1158,10 +1158,11 @@ public static partial class Game
     }
 
     static void ReaperStrikeLocked(Player player, GolemState.Golem g, int effect, (int X, int Y) centre,
-        double now, Func<(int X, int Y), int, bool> covers)
+        double now, Func<(int X, int Y), int, bool> covers, double maxRadius = 40)
     {
         if (g.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } strike) return;
-        foreach (var (id, target) in player.Area.Monsters.ToArray())
+        // The longest stationary strike is a 39 by 7 half-strip. The dash supplies its actual length.
+        foreach (var (id, target) in player.Area.MonstersNear(centre, maxRadius))
         {
             if (!target.Hostile || target.Dead || target.Life == 0) continue;
             var at = target.Walk.Position(now);
@@ -1240,7 +1241,7 @@ public static partial class Game
                 double radius = 10.5 + size;
                 return x * x + y * y <= radius * radius;
             }
-            ReaperStrikeLocked(player, g, 7279, at, now, Path);
+            ReaperStrikeLocked(player, g, 7279, at, now, Path, length + 10.5);
             g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y), null, g.Id, g.Monster, WorldId: g.Id));
             QueueReaperStrike(player, g, action, 7278, end, .33,
