@@ -597,8 +597,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 {
                     // This emission has already hit the actor. A Once rule cannot reopen while the
                     // flight lives, even when many sibling arrows still overlap the same target.
-                    if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                        p.Phase, "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
+                    if (skipDenied && !ledger.CanHit(HitGroup(p, directRule.Scope), p.DirectHitPhase,
+                        "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
                     earliest = entry;
                 }
             }
@@ -629,8 +629,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.Contacts.Add(actor.Key);
                 return;
             }
-            if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
+            if (skipDenied && !ledger.CanHit(HitGroup(p, directRule.Scope), p.DirectHitPhase,
+                "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At || at == hit.Value.At && hit.Value.Target is { } previous
                 && world.ContactScanOrder(actor, at).CompareTo(world.ContactScanOrder(previous, at)) < 0)
             {
