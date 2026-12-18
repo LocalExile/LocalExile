@@ -33,7 +33,9 @@ public static partial class Game
         public double ContactAt;
         public double FinishAt;
         public double ExpiresAt;
-        public bool Struck;
+        public int ContactsRemaining;
+        public double ContactGap;
+        public SkillCriticalRoll Critical = null!;
         public bool Done;
     }
 
@@ -213,12 +215,13 @@ public static partial class Game
                         state.Active.RemoveAt(i);
                         continue;
                     }
-                    if (!m.Struck && now >= m.ContactAt)
+                    if (m.ContactsRemaining > 0 && now >= m.ContactAt)
                     {
-                        m.Struck = true;
+                        m.ContactsRemaining--;
+                        m.ContactAt += m.ContactGap;
                         toStrike.Add(m);
                     }
-                    if (m.Struck && now >= m.FinishAt)
+                    if (m.ContactsRemaining == 0 && now >= m.FinishAt)
                     {
                         m.Done = true;
                         packets.Add((m.Id, InstanceProtocol.ActionEnded(m.Id)));
@@ -229,11 +232,11 @@ public static partial class Game
 
         if (retireAll) { ClearTawhoasChosen(player); return; }
 
-        foreach (var (id, pkt) in packets)
-            await SendWorldRecord(player, id, pkt, null);
-
         foreach (var chieftain in toStrike)
             await ExecuteMirageChieftainStrikeAsync(player, chieftain);
+
+        foreach (var (id, pkt) in packets)
+            await SendWorldRecord(player, id, pkt, null);
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage chieftain 0x{id:x} dissipated");
@@ -261,7 +264,11 @@ public static partial class Game
         double duration = Math.Max(0.5, durationMs / 1000.0);
         double damageFactor = TawhoaDamageFactor(playerStats, own);
         double attackSeconds = Math.Max(0.15, SupportedAttackSecondsFor(player, skillId, null, selfUsed: false));
-        double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out _, out _);
+        double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out var contactClip, out _);
+        int contacts = SkillMultiStrike.StrikeCount(SkillsFor(player).EffectId(gem.Effect),
+            gem.Stats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits),
+            immediate: false, channelled: false, spell: false, wave: false);
+        double contactGap = contacts > 1 ? GemAttackStrikeGap(player, contactClip).Gap * attackSeconds : 0;
 
         var spawnAt = player.Layout.WalkableFor(from.X, from.Y, 0) ? from : player.Walk.Position(AreaTime(player));
         var actorSkill = BuildMirageWarriorSkill(player, skillId, gem, out int artVariation);
@@ -294,7 +301,10 @@ public static partial class Game
                     TargetId = targetId,
                     DamageFactor = damageFactor,
                     ContactAt = now + contact,
-                    FinishAt = now + Math.Max(attackSeconds, contact + 0.05),
+                    ContactsRemaining = contacts,
+                    ContactGap = contactGap,
+                    Critical = CaptureSkillCriticalRoll(player, skillId),
+                    FinishAt = now + Math.Max(attackSeconds, contact + (contacts - 1) * contactGap + 0.05),
                     ExpiresAt = now + duration,
                 };
                 state.Active.Add(actor);
@@ -383,7 +393,7 @@ public static partial class Game
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
-            var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+            var criticalRoll = chieftain.Critical;
             double factor = chieftain.DamageFactor;
             var catalog = SkillsFor(player);
             var action = catalog.ActionHash(gem.Effect);
