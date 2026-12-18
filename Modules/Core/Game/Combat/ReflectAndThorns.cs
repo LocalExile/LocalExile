@@ -85,6 +85,7 @@ public static partial class Game
         uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
         int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, now);
         uint before = m.Life;
         bool stageStarts = false;

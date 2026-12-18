@@ -1920,7 +1920,10 @@ public static partial class Game
         }
         var pantheon = MapPantheonMods(player, admitted, level);
         var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
-        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
+        // Treant Horde: a rare's mods are rolled here, so the pack minions of one that has it are placed as saplings.
+        var treant = TreantHordeMods(player, admitted, level, s => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s));
+        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s)
+            ?? treant?.GetValueOrDefault(s);
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {

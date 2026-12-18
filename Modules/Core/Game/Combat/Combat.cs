@@ -997,6 +997,7 @@ public static partial class Game
                     chaosDamage, defaultTaken, null, contactAt);
                 int afterShell = AbsorbSomaticShell(m, afterAegis, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
+                afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
                 var hitCull = StunCullsLocked(ref stun,
@@ -4724,6 +4725,7 @@ public static partial class Game
             : damage;
         int afterShell = dot ? damage : AbsorbSomaticShell(m, afterAegis, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = dot ? afterShell : AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
+        if (!dot) afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;

@@ -24,7 +24,7 @@ public static partial class Game
     {
         MonsterModRolls = new MonsterModCatalog(Items.Mods)
         {
-            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp" },
+            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
         LoadMonsterChargesData();
         LoadMonsterAurasData();
@@ -865,6 +865,7 @@ public static partial class Game
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterShell = AbsorbSomaticShell(monster, damage, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, monster, afterWard, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);
         if (lifeDamage <= 0) return;
