@@ -40,21 +40,31 @@ public static partial class Game
         {
             while (kills.TryDequeue(out var kill))
             {
-                try
+                if (kill.Overkill > 0) await RunEffect(MercenaryHeraldAsh);
+                if (kill.Shattered) await RunEffect(MercenaryHeraldIce);
+                if (kill.Purity) await RunEffect(MercenaryHeraldPurity);
+
+                async Task RunEffect(Func<GameArea, uint, SpawnedMonster, MercenaryHeraldKill, Task> effect)
                 {
-                    var player = kill.Player;
-                    if (!ReferenceEquals(player.Area, area) || !MonsterSummonerCurrentLocked(player, id, source)) continue;
-                    if (kill.Overkill > 0) await MercenaryHeraldAsh(area, id, source, kill);
-                    if (kill.Shattered) await MercenaryHeraldIce(area, id, source, kill);
-                    if (kill.Purity) await MercenaryHeraldPurity(area, id, source, kill);
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[mercenary] Herald kill {kill.Target} failed: {ex}");
+                    try
+                    {
+                        if (HeraldViewer(kill.Player, area, id, source) is { } viewer)
+                            await effect(area, id, source, kill with { Player = viewer });
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[mercenary] Herald effect on {kill.Target} failed: {ex}");
+                    }
                 }
             }
         }
         finally { MercenaryHeraldKills.Remove(source); }
+    }
+
+    static Player? HeraldViewer(Player player, GameArea area, uint id, SpawnedMonster source)
+    {
+        bool Current(Player peer) => ReferenceEquals(peer.Area, area) && MonsterSummonerCurrentLocked(peer, id, source);
+        return Current(player) ? player : Program.InGame.Keys.FirstOrDefault(Current);
     }
 
     static async Task MercenaryHeraldAsh(GameArea area, uint id, SpawnedMonster source, MercenaryHeraldKill kill)
@@ -70,10 +80,11 @@ public static partial class Game
         if (perMinute <= 0 || seconds <= 0) return;
         if (Art.Animated("herald_of_ash_impact", 0) is { } art)
             await SpawnMonsterAreaEffect(player, area, id, source, kill.At, art, radius, 2);
+        if (HeraldViewer(player, area, id, source) is not { } viewer) return;
         var burn = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = perMinute };
-        foreach (var peer in AreaPlayers(player).Where(peer => source.CanFight(peer)).ToArray())
+        foreach (var peer in AreaPlayers(viewer).Where(peer => ReferenceEquals(peer.Area, area) && source.CanFight(peer)).ToArray())
             if (peer.PlayerUpdatesState is PlayerUpdatesState updates)
-                await AsPlayer(peer, updates, () => ReferenceEquals(peer.Area, area)
+                await AsPlayer(peer, updates, () => ReferenceEquals(peer.Area, area) && MonsterSummonerCurrentLocked(peer, id, source)
                     && Dist(kill.At, peer.Walk.Position(AreaTime(peer))) <= radius
                     ? AddPlayerDebuff(peer, MercenaryHeraldAshBurn, id, burn, seconds, endsOnDeath: true)
                     : Task.CompletedTask);
@@ -90,13 +101,13 @@ public static partial class Game
         if (radius <= 0 || damage.IsZero) return;
         if (Art.Animated("herald_of_ice_impact", 0) is { } art)
             await SpawnMonsterAreaEffect(player, area, id, source, kill.At, art, radius, 2);
-        if (!ReferenceEquals(player.Area, area) || !MonsterSummonerCurrentLocked(player, id, source)) return;
+        if (HeraldViewer(player, area, id, source) is not { } viewer) return;
         var burst = new MonsterAttack(0, 0, radius, damage)
         {
             Effect = MercenaryHeraldOfIce, AreaRadius = radius, Secondary = true,
         };
         var struck = new HashSet<uint> { kill.Target };
-        foreach (var peer in AreaPlayers(player).Where(peer => source.CanFight(peer)).ToArray())
+        foreach (var peer in AreaPlayers(viewer).Where(peer => ReferenceEquals(peer.Area, area) && source.CanFight(peer)).ToArray())
             await MonsterPeerAreaHit(peer, area, id, source, burst, kill.At, radius, peer.NextActionSequence(), hitOnce: struck);
     }
 
@@ -118,7 +129,8 @@ public static partial class Game
             var (target, sentinel) = sentinels[0];
             sentinel.ExpiresAt = now + lifetime;
             sentinel.Life = sentinel.MaxLife;
-            await SendWorldRecord(player, target, InstanceProtocol.LifeUpdate(target, sentinel.Life), "Purity sentinel refreshed");
+            await SendWorldRecord(player, target, InstanceProtocol.LifeUpdate(target, sentinel.Life), "Purity sentinel refreshed",
+                still: () => ReferenceEquals(player.Area, area) && MonsterSummonerCurrentLocked(player, id, source));
             return;
         }
 
