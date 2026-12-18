@@ -93,6 +93,12 @@ public sealed class ItemDrops
         _ => new(0.0006, 0.02, 0.18),
     };
 
+    /// <summary>Natural item rarity chances for Strongbox contents: a low, normal-monster-like base (community
+    /// observation: most strongbox items are normal/magic unless the box has rarity modifiers). The exact retail
+    /// chest table is unpublished; using the rare-monster table made a rare Ornate box fully rare/unique after its
+    /// hidden rarity. Other containers keep their existing default until each is investigated.</summary>
+    public static Chances ContainerRarityChances => RarityChances(MonsterRarity.Normal);
+
     static readonly string[] IiqInputs = ["raw_pct"];
     static readonly string[] PenaltyInputs = ["enabled", "char_level", "area_level", "level_cap", "level_offset", "per_level_pct"];
     static readonly string[] RarityFactorInputs = ["increased", "multiplier"];
@@ -1092,13 +1098,21 @@ public sealed class ItemDrops
     /// (fewer than <paramref name="count"/> if the attempts ran out).</summary>
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier = 1.0,
-        double uniqueMultiplier = 1.0)
+        double uniqueMultiplier = 1.0) =>
+        Container(level, count, increasedRarity, rng, accepts, context, out regular, rarityMultiplier, uniqueMultiplier,
+            RarityChances(MonsterRarity.Rare));
+
+    /// <summary>As above with an explicit base rarity table (Strongbox contents use
+    /// <see cref="ContainerRarityChances"/>).</summary>
+    public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
+        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier,
+        double uniqueMultiplier, Chances baseChances)
     {
         if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
+        var chances = KillChances(baseChances, increasedRarity, rarityMultiplier, uniqueMultiplier);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
@@ -1374,12 +1388,15 @@ public sealed class ItemDrops
     }
 
     // A kill's chances: item rarity, then the server's unique multipliers and the party's (extraUniqueMultiplier).
-    static Chances KillChances(MonsterRarity rarity, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0)
+    static Chances KillChances(MonsterRarity rarity, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0) =>
+        KillChances(RarityChances(rarity), increasedRarity, rarityMultiplier, extraUniqueMultiplier);
+
+    static Chances KillChances(Chances baseChances, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0)
     {
         double mult = SystemSettings.Default.DropUniqueChanceMultiplier
             * SystemSettings.Default.DropMultiplier("unique_rarity")
             * (double.IsFinite(extraUniqueMultiplier) && extraUniqueMultiplier > 0 ? extraUniqueMultiplier : 1.0);
-        return WithRarity(RarityChances(rarity), increasedRarity, rarityMultiplier, mult);
+        return WithRarity(baseChances, increasedRarity, rarityMultiplier, mult);
     }
 
     LootConstant FirstKillActRares => _firstKillActRares ??= new("boss_first_kill.act.rares", 3, _dropDataProvider);
