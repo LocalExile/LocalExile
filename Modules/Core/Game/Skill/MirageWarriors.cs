@@ -763,7 +763,7 @@ public static partial class Game
             if (action == SunderWave.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                ScheduleMirageSunder(player, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                ScheduleMirageSunder(player, w.Id, gem, w.Hand, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == IceCrashUse.Action

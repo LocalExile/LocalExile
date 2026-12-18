@@ -362,6 +362,12 @@ public static partial class Game
                     mirage: chieftain.Id);
                 return;
             }
+            if (action == SunderWave.Action)
+            {
+                ScheduleMirageSunder(player, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
+                    criticalRoll, origin, aim, now, factor);
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
