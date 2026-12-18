@@ -352,7 +352,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             if (now >= nextTornado && tornadoes.Count < 4)
             {
                 nextTornado = now + 7.5;
-                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now, speed: await TornadoSpeed(runner, GarukhanKiraEncounter.GarukhanTornadoEffect, boss.Level));
+                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now, speed: TornadoSpeed(runner, GarukhanTornadoEffect, boss.Level));
             }
 
             if (now >= nextAddWave)
@@ -420,11 +420,11 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             {
                 double angle = facing + i * 0.42;
                 var dirGoal = (pos.X + (int)Math.Round(Math.Cos(angle) * 40), pos.Y + (int)Math.Round(Math.Sin(angle) * 40));
-                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: await TornadoSpeed(runner, GarukhanKiraEncounter.GarukhanTornadoForCascadeEffect, boss.Level));
+                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: TornadoSpeed(runner, GarukhanTornadoForCascadeEffect, boss.Level));
             }
         }
 
-        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double duration = 9.0, double speed = 0)
+        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double speed, double duration = 9.0)
         {
             double angle = Math.Atan2(toward.Y - start.Y, toward.X - start.X);
             uint fxId = await SpawnTimedEffect(runner, effects, start, TornadoArt, now + 1.6, scale: 1.15f);
@@ -433,16 +433,6 @@ internal sealed class GarukhanKiraEncounter : IEncounter
                 NextHitAt = now + 0.4,
                 NextVisualAt = now + 1.2,
             });
-        }
-
-        async Task<double> TornadoSpeed(Player runner, int effect, byte level)
-        {
-            var actor = ActionActor(runner);
-            var catalog = global::Game.SkillsFor(actor);
-            var stats = global::Game.GolemData.Skill(catalog, effect, level).Stats;
-            double pct = stats.GetValueOrDefault(Stat.TornadoMovementVelocityPlusPct, 0);
-            double baseSpeed = global::Game.Monsters.Find("Metadata/Monsters/Tornado/Tornado")?.MovementSpeed ?? 0;
-            return baseSpeed * Math.Max(.01, 1 + pct / 100d);
         }
 
         async Task StepTornadoes(Player runner, uint bossId, SpawnedMonster boss, double now)

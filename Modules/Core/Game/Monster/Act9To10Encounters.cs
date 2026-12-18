@@ -102,6 +102,14 @@ public static class Act9To10Encounters
 
     internal static readonly IReadOnlyDictionary<uint, int> EmptyStats = new Dictionary<uint, int>();
 
+    internal static double TornadoSpeed(Player runner, int effect, byte level)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(ActionActor(runner)), effect, level);
+        int pct = NativeMonsterStat(stats, Stat.TornadoMovementVelocityPlusPct);
+        double speed = Monsters.Find("Metadata/Monsters/Tornado/Tornado")?.MovementSpeed ?? 0;
+        return speed * Math.Max(.01, 1 + pct / 100d);
+    }
+
     internal static ushort SkillSlot(int[] effects, int effect)
     {
         int idx = Array.IndexOf(effects, effect);

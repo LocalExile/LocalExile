@@ -414,7 +414,9 @@ internal sealed class GruthkulEncounter : IEncounter
             }
             var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
-            double upheaval = boss.Effects.OverTime(ArenaHazards.Stat(runner, 6763, boss.Level, Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute), DamageType.Physical) / 60d;
+            double upheaval = boss.Effects.OverTime(Game.NativeMonsterStat(
+                Game.NativeMonsterSkillStats(Game.SkillsFor(runner), 6763, boss.Level),
+                Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute), DamageType.Physical) / 60d;
             foreach (var p in ActivePlayers(runner))
             {
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
@@ -435,11 +437,18 @@ internal sealed class GruthkulEncounter : IEncounter
                 var exp = encounter.FissureExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
                 {
-                    var under = fissures.Where(f => now >= f.Starts && Distance(at, f.At) <= f.Radius).ToList();
+                    bool regular = false, onUpheaval = false;
+                    foreach (var f in fissures)
+                    {
+                        if (now < f.Starts || Distance(at, f.At) > f.Radius) continue;
+                        if (f.Upheaval) onUpheaval = true;
+                        else regular = true;
+                        if (regular && onUpheaval) break;
+                    }
                     var packet = DamagePacket.Empty;
-                    if (under.Any(f => !f.Upheaval))
+                    if (regular)
                         packet = packet.Add(DamageType.Chaos, new(dps * 0.6, dps * 0.6)).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4));
-                    if (upheaval > 0 && under.Any(f => f.Upheaval))
+                    if (upheaval > 0 && onUpheaval)
                         packet = packet.Add(DamageType.Physical, new(upheaval, upheaval));
                     return packet;
                 },

@@ -1355,7 +1355,7 @@ public static partial class MonsterSkills
     /// stood there: the skill's own damage per minute, duration and radius (GrantedEffects 834 to 845).</summary>
     static async Task LeaveLeapSlamGround(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
     {
-        var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level) is not { } own) return;
         int fire = own.GetValueOrDefault(Stat.LeapSlamBaseGroundFireDamageToDealPerMinute);
         int caustic = own.GetValueOrDefault(Stat.LeapSlamBaseCausticCloudDamageToDealPerMinute);
         if (fire <= 0 && caustic <= 0) return;
