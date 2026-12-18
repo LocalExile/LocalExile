@@ -554,9 +554,9 @@ public sealed class BreachEncounter
         && AllowsRandomLeagueEncounters(player)
         && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
 
-    /// <summary>Where Unstable Breaches are placed and announced: <see cref="Eligible"/> minus act areas that hold a campaign Hive
+    /// <summary>Where Unstable Breaches are placed and announced: <see cref="Eligible"/> minus areas with a ground Hive room
     /// (those run the Hive defence instead; the area tick still binds there).</summary>
-    static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsCampaignHive(player.Layout);
+    static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsRoomHive(player.Layout);
 
     /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
     /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>

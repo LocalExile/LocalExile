@@ -478,7 +478,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fortress escape packs drop no loot, and Vruun never spawns in a Hive or Fortress; Hive Colony is unchanged.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
-  Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).
+  Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).

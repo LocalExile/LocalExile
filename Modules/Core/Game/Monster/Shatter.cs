@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -47,14 +48,23 @@ public static partial class Game
         int effectEpoch = viewer.ProjectileEpoch;
         // shortcut: the official facing looks random; this spreads it by object id, upgrade if the facing is ever decoded.
         var shatter = new ShatterObject(id, at.X, at.Y, id % 628 / 100f, m.Variety?.ShatterSize ?? 2);
-        bool created = await SendWorldCreate(viewer, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(shatter.TypePath),
-                shatter.Blob()),
-            $"0x02bb create {shatter.TypePath} 0x{effect:x} at ({at.X}, {at.Y}) (0x{id:x} {m.Label} shattered)",
-            wake: true, awaitBirth: false);
-        if (CurrentGameWork && LiveViewer() is { } removalViewer)
-            await SendWorldRemoval(removalViewer, id, $"0x02bd monster 0x{id:x} ({m.Label}) shattered");
-        else
+        bool created = false;
+        try
+        {
+            created = await SendWorldCreate(viewer, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(shatter.TypePath),
+                    shatter.Blob()),
+                $"0x02bb create {shatter.TypePath} 0x{effect:x} at ({at.X}, {at.Y}) (0x{id:x} {m.Label} shattered)",
+                wake: true, awaitBirth: false);
+            if (CurrentGameWork && LiveViewer() is { } removalViewer)
+                await SendWorldRemoval(removalViewer, id, $"0x02bd monster 0x{id:x} ({m.Label}) shattered");
+            else
+                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or OperationCanceledException)
+        {
+            // Presentation only: a failed burst/removal write must not abort the kill settlement that follows.
             area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+        }
         if (created)
             RemoveSharedEffectAfter(viewer, area, instance, effectEpoch, effect, ShatterArtSeconds);
     }

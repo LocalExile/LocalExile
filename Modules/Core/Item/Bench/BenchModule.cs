@@ -61,6 +61,9 @@ public sealed class BenchModule : IModule
 
 static class BenchFeature
 {
+    /// <summary>The Bestiary module's id (Modules/Core/Content/Bestiary/module.json), whose Blood Altar is the Menagerie's bench line.</summary>
+    const string BestiaryModuleId = "Bestiary";
+
     // A town's bench (TownBench): the room's own line places it, next to the stash. The hideout's comes from its decoration
     // (SpawnHideoutBench) and a hideout has no TownBench entry.
     internal static async Task SpawnTownBench(Player player)
@@ -68,6 +71,9 @@ static class BenchFeature
         if (!LeagueFor(player).Rules.CraftingBench || player.CurrentHideoutScene is not null) return;
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
         if (TownBench.In(player.Layout) is not { } bench) return;
+        // The Menagerie's MenagerieCraftingBench line is the Blood Altar: where the league runs the Bestiary, its altar
+        // stands there and a bench on the same object would take the altar's clicks.
+        if (bench.Type == TownBench.MenagerieType && LeagueFor(player).Modules.Contains(BestiaryModuleId)) return;
         byte[]? blob = TownBenchBlob(bench);
         if (blob is null)
         {

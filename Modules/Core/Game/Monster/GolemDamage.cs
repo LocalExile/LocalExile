@@ -731,7 +731,7 @@ public static partial class Game
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
-        if (actorSource && !reflectedPhysical)
+        if (actorSource && !reflectedPhysical && (!blocked || partialBlock))
         {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
             if (attack.Effect == MercenaryAbsolutionEffect)
@@ -743,6 +743,16 @@ public static partial class Game
                 - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
+        if (!reflectedPhysical && actorSource && attack.Effect == MercenaryColdElementalHit && !attack.Damage.IsZero
+            && !MonsterDamageSuppressed(source, now))
+        {
+            var ailments = ElementalHitAilmentsOn(m, now);
+            var skillStats = NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, source.Level);
+            if ((!blocked || partialBlock) && !area && attack.AreaRadius <= 0)
+                ReleaseMercenaryElementalHit(player, attacker, source, attack, g.Id, m.Walk.Position(now),
+                    MonsterActionSequence, skillStats, ailments);
+            attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
+        }
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m, hitChance,
                 RollHitAgainstAlly(player, source, attack, m, random, now, g), random, now, CriticalReduction, out critical)
@@ -935,6 +945,10 @@ public static partial class Game
                 }
             }
         }
+        // A type-specific block exception must actually pass some of this hit.
+        if (actorSource && !reflectedPhysical && attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero
+            && (!blocked || partialBlock && !mitigated.IsZero))
+            MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
         if (blocked && !partialBlock)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
@@ -1004,6 +1018,7 @@ public static partial class Game
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
+        uint lifeBefore = m.Life;
         if (damageAfterInterception > 0 && checkRecoup)
             RecoupMinionHit(g, damageAfterInterception < mitigated.MinTotal ? retainedHit : mitigated,
                 now, suppressed, critical, actorSource && source.Hostile && !reflectedPhysical);
@@ -1093,6 +1108,9 @@ public static partial class Game
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
+            if (actorSource)
+                QueueMercenaryHeraldKill(player, attacker, source, g.Id, to, now, (long)damage - lifeBefore,
+                    m.Ailments.FrozenAtDeath(now));
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
@@ -1396,7 +1414,9 @@ public static partial class Game
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
+        ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);
+        ClearMinionPestilentLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         ClearGuardianBootEffectsLocked(g);
         SyncGuardianTyrantResistance(player, g, 0, now);

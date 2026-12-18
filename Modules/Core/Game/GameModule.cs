@@ -40,6 +40,7 @@ public sealed class GameModule : IModule, IDisposable
         // The arena barriers a fight gave a player go when the player leaves (ArenaBarriers); the Moment of Reverence's
         // standing walls are given to every player there, the fight over or not.
         GameEvents.PlayerLeaving.Add(id, ArenaBarriers.Leaving);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Game.ClearMercenaryPestilentMark(player); return Task.CompletedTask; });
         GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.Area, ArenaBarriers.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.UberArea, ArenaBarriers.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));

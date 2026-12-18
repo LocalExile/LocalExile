@@ -4520,23 +4520,23 @@ public static partial class Game
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
         bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
         int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
-        SplitWeaponResistance? weaponResistance = null) =>
+        SplitWeaponResistance? weaponResistance = null, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _, suppressed);
 
     internal static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitWithTaken(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken) =>
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken, suppressed);
 
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitCore(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken)
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null)
     {
         List<string>? described = null;
         mods = MonsterHitResistanceRules(m, now, mods);
@@ -4604,7 +4604,7 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
         var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress);
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
@@ -5854,6 +5854,8 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
@@ -5990,7 +5992,7 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient);
+        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
         if (gravebindRecipient is null)
             await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage

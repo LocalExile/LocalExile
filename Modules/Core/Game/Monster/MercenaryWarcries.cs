@@ -121,9 +121,9 @@ public static partial class Game
                 });
     }
 
-    static SpawnedMonster? MercenaryCryTaunter(SpawnedMonster target, double now) =>
+    public static SpawnedMonster? MercenaryCryTaunter(SpawnedMonster target, double now) =>
         MercenaryCryTaunts.TryGetValue(target, out var taunt) && taunt.Until > now
-        && taunt.Source is { Hostile: true, Dead: false, Life: > 0 } ? taunt.Source : null;
+        && taunt.Source is { Hostile: true, Dead: false, Life: > 0 } && taunt.Source.ExpiresAt > now ? taunt.Source : null;
 
     static int HostileCryMovement(SpawnedMonster monster, double now)
     {

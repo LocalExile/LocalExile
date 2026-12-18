@@ -3,17 +3,19 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal const int MercenaryTectonicSlam = 8976;
+    const int MercenaryPhysicalTectonicSlam = 8975, MercenaryTectonicSlam = 8976;
+    internal static bool IsMercenaryTectonicSlam(int? effect) => effect is MercenaryPhysicalTectonicSlam or MercenaryTectonicSlam;
+
 
     static readonly RuleTable<SpawnedMonster, TectonicCadence> MercenarySlamCadences = new();
 
     static async Task ReleaseMercenaryTectonicSlam(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
-        int action, ushort sequence, (int X, int Y) from, (int X, int Y) aim)
+        int effect, int action, ushort sequence, (int X, int Y) from, (int X, int Y) aim)
     {
         var area = player.Area;
         bool Current() => ReferenceEquals(player.Area, area) && source.Hostile && MonsterPresent(player, id, source)
             && !MonsterDamageSuppressed(source, AreaTime(player));
-        var stats = GolemData.Skill(SkillsFor(player), MercenaryTectonicSlam, source.Level).Stats;
+        var stats = GolemData.Skill(SkillsFor(player), effect, source.Level).Stats;
         int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         var paths = new List<TectonicFissures.Path>();
         double start = 0;

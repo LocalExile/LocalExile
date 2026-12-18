@@ -658,6 +658,11 @@ public static class GameEvents
     /// True: this subscriber owned and removed that buff.</summary>
     public static readonly GameEvent<Func<Player, ushort, Task<bool>>> BuffCancel = new();
 
+    /// <summary>A lockstep client pressed a built-in, non-gem skill (C→S 0x018e without the Move skill): its skill id
+    /// and the game cell it aimed at. Modules use this for the Delve Flare and Dynamite buttons, which the client sends
+    /// this way rather than through 0x0190.</summary>
+    public static readonly GameEvent<Func<Player, ushort, int, int, Task>> LockstepBuiltinSkill = new();
+
     /// <summary>Whether this subscriber fills the sub-area of an ExtraTerrainFeatures row (by its Id). A gate the layout links
     /// to such a sub-area (<see cref="AreaTransitionObject.Feature"/>) stands only where a subscriber answers true.</summary>
     public static readonly GameEvent<Func<Player, string, bool>> FeatureFilled = new();
@@ -1485,6 +1490,8 @@ public static class GameEvents
     /// <summary>Whether an item is accepted by the Volatile Vaal Orb (the item crafter catalog's "volatile" flag): a
     /// module decides the rule; the first subscriber answers, and null means no subscriber has an answer.</summary>
     public static readonly GameEvent<Func<ItemCatalog, Item, bool>> ItemVolatileCorruptionAccepted = new();
+    /// <summary>The methods of a module that can enchant an item, for the item crafter's catalog; every subscriber's are listed.</summary>
+    public static readonly GameEvent<Func<ItemCatalog, Item, IEnumerable<ItemEnchanting>>> ItemEnchantingQuery = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -1696,6 +1703,19 @@ public static class GameEvents
     {
         foreach (var run in NpcTalk.For(player)) if (await run(player, id, npc)) return true;
         return false;
+    }
+
+    public static async Task RunLockstepBuiltinSkill(Player player, ushort skill, int x, int y)
+    {
+        var snapshot = LockstepBuiltinSkill.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { await subscriber.Run(player, skill, x, y); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(LockstepBuiltinSkill), ex); }
+        }
     }
 
     public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)
@@ -2240,6 +2260,15 @@ public static class GameEvents
                 return accepted;
         }
         return null;
+    }
+
+    /// <summary>Every loaded module's methods that can enchant the item.</summary>
+    public static IReadOnlyList<ItemEnchanting> ResolveItemEnchantings(ItemCatalog catalog, Item item)
+    {
+        var found = new List<ItemEnchanting>();
+        foreach (var subscriber in ItemEnchantingQuery.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(ItemEnchantingQuery), () => found.AddRange(subscriber.Run(catalog, item).ToList()));
+        return found;
     }
 
     public static Task<bool> RunCurrencyUse(CurrencyUseContext context) =>

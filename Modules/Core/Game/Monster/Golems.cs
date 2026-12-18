@@ -284,6 +284,7 @@ public static partial class Game
             replacement.DeathsOathUntil = oldGolem.DeathsOathUntil;
             replacement.DeathsOathDps = oldGolem.DeathsOathDps;
             replacement.DeathsOathCarry = oldGolem.DeathsOathCarry;
+            ClearMinionPestilentLocked(player, oldGolem);
             ClearGuardianDeathsOathLocked(player, oldGolem);
             player.Area.Buffs.Set(replacement.Id, new(DeathsOathDebuffRow, replacement.Id,
                 U68: Buff.Seconds(replacement.DeathsOathUntil - now)));
@@ -660,6 +661,7 @@ public static partial class Game
     {
         bool shown = golem.Monster.Dead || golem.Monster.Life == 0;
         ClearMinionAfflictionLocked(player, golem);
+        ClearMinionPestilentLocked(player, golem);
         ClearGuardianDeathsOathLocked(player, golem);
         ClearGuardianBootEffectsLocked(golem);
         SyncGuardianTyrantResistance(player, golem, 0, now);

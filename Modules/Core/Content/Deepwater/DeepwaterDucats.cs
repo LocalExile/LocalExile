@@ -283,13 +283,17 @@ public static class DeepwaterDucats
         return rolls.Roll(target, ItemRarity.Rare, random, guaranteed: picked) with { Identified = true };
     }
 
-    // 4. Katakohi's Ducat (#5444): replaces Gloves enchants with 1-3 Carved in Jade enchants (by base attribute alignment)
-    //    and trims sockets to Math.Min(sockets, 4 - k) since each enchant applies local_maximum_sockets_+(-1).
-    static Item? ApplyKatakohi(ItemCatalog catalog, Item target, ItemCatalog.BaseType targetType, Random random)
+    /// <summary>Katakohi's Ducat's enchantments for this item, for the item crafter's catalog.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog catalog, Item item)
     {
-        if (targetType.Class != "Gloves" || target.Rarity == ItemRarity.Unique) return null;
-        if (target.Sockets.Any(s => s.Gem is not null)) return null;
-        var pools = PoolsOf(catalog.Mods);
+        if (catalog.ByHash(item.TypeHash) is { Class: "Gloves", Unmodifiable: false } type && item.Rarity != ItemRarity.Unique)
+            yield return new("Katakohi's Ducat", CarvedInJade(catalog.Mods, type), Maximum: 3);
+    }
+
+    /// <summary>The Carved in Jade enchantments for the gloves' base attributes.</summary>
+    static List<ModCatalog.Mod> CarvedInJade(ModCatalog mods, ItemCatalog.BaseType targetType)
+    {
+        var pools = PoolsOf(mods);
 
         var tags = targetType.Tags;
         bool wantStr = tags.Contains("str_armour") || tags.Contains("str_dex_armour") || tags.Contains("str_int_armour");
@@ -302,6 +306,16 @@ public static class DeepwaterDucats
         if (wantStr) candidates.AddRange(pools.KatakohiStr);
         if (wantDex) candidates.AddRange(pools.KatakohiDex);
         if (wantInt) candidates.AddRange(pools.KatakohiInt);
+        return candidates;
+    }
+
+    // 4. Katakohi's Ducat (#5444): replaces Gloves enchants with 1-3 Carved in Jade enchants (by base attribute alignment)
+    //    and trims sockets to Math.Min(sockets, 4 - k) since each enchant applies local_maximum_sockets_+(-1).
+    static Item? ApplyKatakohi(ItemCatalog catalog, Item target, ItemCatalog.BaseType targetType, Random random)
+    {
+        if (targetType.Class != "Gloves" || target.Rarity == ItemRarity.Unique) return null;
+        if (target.Sockets.Any(s => s.Gem is not null)) return null;
+        var candidates = CarvedInJade(catalog.Mods, targetType);
         if (candidates.Count == 0) return null;
 
         int wantCount = Math.Min(random.Next(1, 4), candidates.Count);
