@@ -79,7 +79,9 @@ public static partial class Game
         var ability = action.Ability;
         if (action.Victim is not { Hostile: true, Dead: false } current
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(action.Target), current)) return;
-        int chains = GolemStat(minion.Own, Stat.NumberOfChains);
+        int chains = FinalChainCount(GolemStat(minion.Own, Stat.NumberOfChains),
+            GolemStat(minion.Own, Stat.SupportChainCountPlusPctFinal));
+        double chainRange = ability.Attack.Range * Math.Max(0, 1 + GolemStat(minion.Own, Stat.ChainingRangePlusPct) / 100d);
         uint id = action.Target;
         var visited = new HashSet<uint>();
         for (int jump = 0; jump <= chains; jump++)
@@ -89,9 +91,9 @@ public static partial class Game
                 GolemMeleeSplashLocked(player, minion, ability, id, current, now);
             if (jump == chains) break;
             var last = current.Walk.Position(now);
-            var next = player.Area.MonstersNear(last, ability.Attack.Range)
+            var next = player.Area.MonstersNear(last, chainRange)
                 .Where(m => !visited.Contains(m.Key) && m.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
-                    && Dist(m.Value.Walk.Position(now), last) <= ability.Attack.Range)
+                    && Dist(m.Value.Walk.Position(now), last) <= chainRange)
                 .OrderBy(m => Dist(m.Value.Walk.Position(now), last)).ThenBy(m => m.Key).FirstOrDefault();
             if (next.Value is null) break;
             (id, current) = (next.Key, next.Value);

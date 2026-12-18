@@ -320,9 +320,12 @@ public static partial class Game
         }
         if (MinionSoulEaterStacksLocked(golem, now) is > 0 and int souls)
         {
-            AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
-            AddStat(Stat.CastSpeedPlusPct, 5 * souls);
-            AddStat(Stat.CappedActorScalePlusPct, Math.Min(souls, 50));
+            int inherited = InheritedSoulEaterStacks(golem, now);
+            int other = souls - inherited;
+            var inheritance = golem.InheritedMods.Effects;
+            AddStat(Stat.AttackSpeedPlusPct, 5 * other + inherited * inheritance[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath]);
+            AddStat(Stat.CastSpeedPlusPct, 5 * other + inherited * inheritance[Stat.GrantCastSpeedPlusPctToAuraOwnerOnDeath]);
+            AddStat(Stat.CappedActorScalePlusPct, Math.Min(other + inherited * inheritance[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath], 50));
         }
         if (link.MainHandCrit is int linkedCrit)
         {
@@ -1298,6 +1301,7 @@ public static partial class Game
                 if (Raw(Stat.MainHandBaseMaximumAttackDistance) is > 0 and var baseDist) range = baseDist;
                 if (!variety.RangedWeapon && Raw(Stat.MeleeWeaponRangePlus) is > 0 and var extraRange) range += extraRange;
             }
+            if (!spell && catalog.IsStrike(effect)) range += Own(Stat.MeleeRangePlus);
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == EldritchEyeChannel) range = EldritchEyeBeamLength;
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));

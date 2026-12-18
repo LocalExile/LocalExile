@@ -220,6 +220,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   depend on cost. The reward weights and price bands remain estimates.
 - Ritual favours have 39–46 offers (cost floor 29, 1 with
   Variable Costs), and `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
+- Ritual favours sort deferred offers first and then by current Tribute cost (highest first) into the 12×10 grid
+  column-major, roll 18-24 base offers scaled by `map_ritual_reward_count_+%` (overflow drops the lowest-cost
+  tail), reveal tier-1 at 0/4 and 100% at 3/4, have cost floor 29 (1 with Variable Costs), and send
+  `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and

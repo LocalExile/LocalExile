@@ -4341,7 +4341,7 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, HolySweepHammers.Settings hammers,
         IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) centre, (int X, int Y) facing, int sweepRadius,
         List<(uint Id, (int X, int Y) At)> struck, double damageMore, ushort sequence, int repeat, SkillCriticalRoll? criticalRoll,
-        bool cryExerted, double hitAndAilmentMore = 1)
+        bool cryExerted, double hitAndAilmentMore = 1, RetainedAreaAttack? mirage = null)
     {
         try
         {
@@ -4352,18 +4352,20 @@ public static partial class Game
             int radius = SkillArea.Radius(hammers.BaseRadius, Area, spell: false);
             var waves = new List<(double At, List<(int X, int Y)> Points)>();
             // The swings this use repeats after this one (Multistrike), which the client's keys carry (HolySweepHammers).
-            int repeatsLeft = Math.Max(0, MeleeAttackRepeats(player, skillId) - repeat);
+            int repeatsLeft = mirage is null ? Math.Max(0, MeleeAttackRepeats(player, skillId) - repeat) : 0;
+            uint source = mirage?.ProxyActor?.Id ?? player.Id;
             if (!hammers.Hammerfall)
             {
                 List<(uint Id, (int X, int Y) At)> ordered;
                 ordered = ClientEntityGrid.Ordered(player, struck, s => s.Id, s => s.At);
-                var picked = HolySweepHammers.Pick(ordered, hammers.Count, sequence, player.Id,
+                var picked = HolySweepHammers.Pick(ordered, hammers.Count, sequence, source,
                     s => HolySweepHammers.SweepAngle(centre, facing, s.At), repeatsLeft);
                 if (picked.Count == 0) return;
                 waves.Add((HolySweepHammers.FallSeconds, [.. picked.Select(p => p.At)]));
-                Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {picked.Count} holy hammer(s) of "
-                    + $"{hammers.Count} fall on {string.Join(", ", picked.Select(p => $"0x{p.Id:x}"))} of {struck.Count} struck, "
-                    + $"{radius} cells each, {hammers.More:0.##}x damage{(hammers.CannotBeEvaded ? ", cannot be evaded" : "")}");
+                if (GameServer.Core.Diagnostics.ServerTrace.Skills)
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {picked.Count} holy hammer(s) of "
+                        + $"{hammers.Count} fall on {string.Join(", ", picked.Select(p => $"0x{p.Id:x}"))} of {struck.Count} struck, "
+                        + $"{radius} cells each, {hammers.More:0.##}x damage{(hammers.CannotBeEvaded ? ", cannot be evaded" : "")}");
             }
             else
             {
@@ -4408,7 +4410,7 @@ public static partial class Game
                             Immediate = true, Sequence = sequence, Repeat = repeat,
                             UseOverlay = new()
                             {
-                                Melee = false, DamageMore = damageMore * hammers.More, HitAndAilmentMore = hitAndAilmentMore,
+                                Melee = false, DamageMore = mirage is null ? damageMore * hammers.More : 1, RetainedAttack = mirage, HitAndAilmentMore = hitAndAilmentMore,
                                 CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                             },
                         });
@@ -4425,7 +4427,7 @@ public static partial class Game
                         Immediate = true, Sequence = sequence, Repeat = repeat,
                         UseOverlay = new()
                         {
-                            Melee = false, DamageMore = damageMore * hammers.More, HitAndAilmentMore = hitAndAilmentMore,
+                            Melee = false, DamageMore = mirage is null ? damageMore * hammers.More : 1, RetainedAttack = mirage, HitAndAilmentMore = hitAndAilmentMore,
                             CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                         },
                     });
@@ -5336,6 +5338,14 @@ public static partial class Game
             && windup.Recovery == player.ActionInterruptionGeneration && windup.Epoch == player.ProjectileEpoch;
 
     // Cancellation belongs to the hit boundary; the native animation is a projection of that committed interval.
+    static int HitRecoveryStat(IReadOnlyDictionary<uint, int> stats, uint key) =>
+        key switch
+        {
+            Stat.AvoidStunPct => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + stats.GetValueOrDefault(Stat.BaseAvoidStunPct)),
+            Stat.BaseAvoidStunPct => 0, // Already included above, even when opposing modifiers cancel.
+            _ => stats.GetValueOrDefault(key),
+        };
+
     public static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now) =>
         CommitPlayerHitRecoveryLocked(player, damage, now, attacker: 0);
 
@@ -5345,7 +5355,7 @@ public static partial class Game
     {
         if (damage <= 0 || RetaliationPreventsStun(player, now) || KiaraImmunityAt(player, now)) return null;
         var stats = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => HitRecoveryStat(stats, key);
         void Trace(string reason)
         {
             if (Get(WardBreakEffects.StunRecoverySource) > 0)

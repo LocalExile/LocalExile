@@ -1217,8 +1217,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Sacred Wisps take their lifetime from the linked summon skill and preserve their shared limit when switching attacks.
 - Snipe (`channelled_snipe` gem and Assailum) charges stages and fires on release. Interrupting the channel clears the
   stages.
-  General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
-  scaling) to summon non-blocking Mirage Warriors (not checked live). Docs: [11](../docs/protocol/11-skills.md).
+- General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
+  scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
+  debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.

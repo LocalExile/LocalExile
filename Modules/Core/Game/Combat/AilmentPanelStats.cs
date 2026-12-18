@@ -140,6 +140,8 @@ public static class AilmentPanelStats
         new(Stat.SupportGemElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
         new(Stat.EssenceSupportElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
         new(Stat.SupportAttackSkillsElementalDamagePlusPctFinal, DamageTypeHistory.Elemental, Attack: true),
+        new(Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills, DamageTypeHistory.Physical, Only: ["bleeding"],
+            MeleeHit: true, Attack: true),
         new(Stat.SupportChanceToBleedBleedingDamagePlusPctFinal, Only: ["bleeding"]),
         new(Stat.SupportPhysChaosProjectilePhysicalDamageOverTimePlusPctFinal, Only: ["bleeding"]),
         new(Stat.SupportDebilitatePoisonDamagePlusPctFinal, Only: ["poison"]),

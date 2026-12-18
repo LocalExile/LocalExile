@@ -1,4 +1,5 @@
 using System.Numerics;
+using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
@@ -114,6 +115,52 @@ public static partial class Game
         }
     }
 
+    static List<TectonicFissures.Path> PlanTectonicFissures(Player player, IReadOnlyDictionary<uint, int> stats,
+        int effect, (int X, int Y) from, (int X, int Y) aim, ushort sequence, uint source, uint repeatsLeft,
+        int branchChance, bool extraBranch, double radiusFactor)
+    {
+        var area = SkillAreaStats(player, stats, effect);
+        int GetArea(uint key) => area.GetValueOrDefault(key);
+        double increased = 1 + SkillArea.Increased(GetArea, spell: false) / 100d;
+        double ordinaryArea = SkillArea.Modifier(GetArea, spell: false);
+        double size = radiusFactor * Math.Max(0, 1 + GetArea(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+        float Scale(int otherIncreased) => increased <= 0 ? 0
+            : (float)(Math.Floor(100 * Math.Sqrt(ordinaryArea / increased
+                * Math.Max(0, increased + otherIncreased / 100d))) / 100 * size);
+        return TectonicFissures.Plan(from, aim, sequence, source, repeatsLeft, branchChance, extraBranch, Scale);
+    }
+
+    static void ScheduleMirageTectonicSlam(Player player, ProjectileSession session, MirageWarrior warrior,
+        SupportedGem gem, SkillCatalog.Unarmed weapon, SkillCriticalRoll critical,
+        (int X, int Y) from, (int X, int Y) aim, double now, double factor)
+    {
+        const ushort sequence = 0xffff;
+        int chance = gem.Stats.GetValueOrDefault(Stat.TectonicSlamSideCrackAdditionalChancePct)
+            + gem.Stats.GetValueOrDefault(Stat.TectonicSlamSideCrackAdditionalChance1PctPer2StatValue) / 2;
+        var paths = PlanTectonicFissures(player, gem.Stats, gem.Effect, from, aim, sequence, warrior.Id,
+            repeatsLeft: 0, branchChance: chance, extraBranch: false, radiusFactor: 1);
+        var use = new TectonicFissureUse(player, paths, now, player.ProjectileEpoch, 0, null, null, null);
+        var attack = CaptureAreaAttack(player, warrior.LinkedSkillId, gem, warrior.Hand, weapon, null,
+            factor, factor, "Tectonic Slam") with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        bool Current() => session.Active && player.PlayerLife > 0 && !player.LeavingArea && !player.Closed;
+        void Frame()
+        {
+            List<(uint Id, SpawnedMonster M)> targets = [];
+            use.AppendFrameContacts(targets, ProjectileWorldTime(player));
+            if (targets.Count > 0)
+            {
+                var hit = AreaSkillHitForUse(RuthlessUse.None, player, warrior.LinkedSkillId, warrior.LinkedEffect, from, from,
+                    immediate: true, sequence: sequence, criticalRoll: critical, triggeredCurrent: Current,
+                    scheduledSession: session, retainedAttack: attack, allowMeleeSplash: false,
+                    contactTargets: [.. targets.Select(target => target.Id)]);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Tectonic Slam contact must not yield.");
+                hit.GetAwaiter().GetResult();
+            }
+            if (use.Active) session.ScheduleContact(ProjectileRuntime.Time(use.NextAt), Current, Frame);
+        }
+        session.ScheduleContact(ProjectileRuntime.Time(use.NextAt), Current, Frame);
+    }
+
     sealed class TectonicFissureUse
     {
         readonly Player player;
@@ -142,39 +189,47 @@ public static partial class Game
             duration = paths.Max(path => path.Ends);
         }
 
+        internal bool Active => elapsed < duration;
+        internal double NextAt => start + Math.Min(elapsed + TickSeconds, duration);
+
+        internal void AppendFrameContacts(List<(uint Id, SpawnedMonster M)> targets, double now)
+        {
+            double previous = elapsed;
+            elapsed = Math.Min(elapsed + TickSeconds, duration);
+            foreach (var path in paths)
+            {
+                if (path.Starts > elapsed || path.Ends < previous || path.ScanWidth <= 0) continue;
+                float beginning = path.DistanceAt(previous) - path.SectionLength / 2;
+                float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
+                float halfWidth = path.ScanWidth / 2f;
+                var query = path.Origin + (beginning + end) / 2 * path.Direction;
+                int search = (int)Math.Ceiling((end - beginning) / 2 + halfWidth);
+                foreach (var (id, monster) in player.Area.MonstersNear(((int)query.X, (int)query.Y), search))
+                {
+                    if (id == excluded || (onlyTarget is uint target && id != target)
+                        || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                        || attempted.Contains(id) || once?.Contains(id) == true) continue;
+                    var at = monster.Walk.Position(now);
+                    if (!TectonicFissures.Covers(path, previous, elapsed, at, LivingCollision.Size(monster))
+                        || filter?.Invoke(id, at) == false) continue;
+                    attempted.Add(id);
+                    once?.Add(id);
+                    targets.Add((id, monster));
+                }
+            }
+        }
+
         internal async Task<bool> AppendContacts(List<(uint Id, SpawnedMonster M)> targets)
         {
             int before = targets.Count;
-            while (elapsed < duration)
+            while (Active)
             {
-                double previous = elapsed;
-                elapsed = Math.Min(elapsed + TickSeconds, duration);
-                if (!CurrentGameWork || !await WaitProjectileTime(player, start + elapsed, epoch)) return false;
+                if (!CurrentGameWork || !await WaitProjectileTime(player, NextAt, epoch)) return false;
                 using (ProjectileMutation(player))
                 {
                     if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.PlayerLife == 0) return false;
                     double now = ProjectileWorldTime(player);
-                    foreach (var path in paths)
-                    {
-                        if (path.Starts > elapsed || path.Ends < previous || path.ScanWidth <= 0) continue;
-                        float beginning = path.DistanceAt(previous) - path.SectionLength / 2;
-                        float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
-                        float halfWidth = path.ScanWidth / 2f;
-                        var query = path.Origin + (beginning + end) / 2 * path.Direction;
-                        int search = (int)Math.Ceiling((end - beginning) / 2 + halfWidth);
-                        foreach (var (id, monster) in player.Area.MonstersNear(((int)query.X, (int)query.Y), search))
-                        {
-                            if (id == excluded || (onlyTarget is uint target && id != target)
-                                || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
-                                || attempted.Contains(id) || once?.Contains(id) == true) continue;
-                            var at = monster.Walk.Position(now);
-                            if (!TectonicFissures.Covers(path, previous, elapsed, at, LivingCollision.Size(monster))
-                                || filter?.Invoke(id, at) == false) continue;
-                            attempted.Add(id);
-                            once?.Add(id);
-                            targets.Add((id, monster));
-                        }
-                    }
+                    AppendFrameContacts(targets, now);
                 }
                 if (targets.Count > before) return true;
             }

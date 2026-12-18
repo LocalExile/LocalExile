@@ -11,8 +11,9 @@ public static partial class Game
 
     sealed record PlacedBanner(Player Owner, ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
-        bool AffectsOwner, double ValourSpent, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
+        bool AffectsOwner, double ValourSpent, (double Interval, int BaseDamagePerMinute, KillLootSupport Loot) CorruptedBlood)
     {
+        public bool LinksOnly;
         public readonly HashSet<Player> Recipients = [];
         public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
         public Zone? EnemyZone;
@@ -80,10 +81,16 @@ public static partial class Game
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
         && Dist(recipient.Walk.Position(now), banner.At) <= banner.Radius;
 
-    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now) =>
-        BannerReaches(recipient, banner, now)
-        && (ReferenceEquals(banner.Owner, recipient) ? banner.AffectsOwner
-            : !banner.Owner.Pools.BuffAurasDoNotReachAllies && !recipient.Pools.ImmuneToAllyBuffAuras);
+    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now)
+    {
+        var owner = banner.Owner;
+        if (ReferenceEquals(recipient, owner)) return banner.AffectsOwner && BannerReaches(owner, banner, now);
+        if (owner.Pools.BuffAurasDoNotReachAllies || recipient.Pools.ImmuneToAllyBuffAuras) return false;
+        if (!banner.LinksOnly) return BannerReaches(recipient, banner, now);
+        return now < banner.Until && !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0
+            && recipient.Links.Incoming is { } incoming && ReferenceEquals(incoming.Source, owner)
+            && ActivePlayerLink(owner, recipient, incoming.Link, now);
+    }
 
     static void AddBannerAuraStats(Player player, Dictionary<uint, int> stats)
     {
@@ -98,56 +105,49 @@ public static partial class Game
         int receivedEffect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
         foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
-            double earliest = double.PositiveInfinity;
-            var strongest = new Dictionary<uint, int>();
-            foreach (var (banner, until) in group)
-            {
-                if (until < earliest) earliest = until;
-                foreach (var (id, value) in banner.Stats)
-                {
-                    if (!strongest.TryGetValue(id, out int current) || Math.Abs(value) > Math.Abs(current)
-                        || Math.Abs(value) == Math.Abs(current) && value > current)
-                        strongest[id] = value;
-                }
-            }
-            if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
-            foreach (var (id, value) in strongest)
+            var (strongest, until) = StrongestBanner(group);
+            if (double.IsFinite(until)) StatsChangeIn(until - now);
+            foreach (var (id, value) in strongest.Stats)
                 stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), ScaleReceivedBuff(value, receivedEffect));
         }
     }
 
+    static (PlacedBanner Banner, double Until) StrongestBanner(IEnumerable<(PlacedBanner Banner, double Until)> group)
+    {
+        uint primaryStat = group.First().Banner.Row switch
+        {
+            WarBannerAuraRow => Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills,
+            DreadBannerAuraRow => Stat.AdditionalBlockPct,
+            _ => Stat.BaseSpellSuppressionChancePct,
+        };
+        return group
+            .OrderByDescending(entry => entry.Banner.Stats.GetValueOrDefault(primaryStat))
+            .ThenByDescending(entry => entry.Banner.AuraEffect)
+            .ThenByDescending(entry => entry.Until)
+            .First();
+    }
+
     static void AddAllyBannerAuraStats(Player player, (int X, int Y) at, double now, Dictionary<uint, int> values,
-        List<(ushort Row, uint Source, ushort SkillId)>? icons = null)
+        List<(ushort Row, uint Source, ushort SkillId)>? icons = null, GolemState.Golem? minion = null,
+        uint? companionId = null)
     {
         if (player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed) || placed.Count == 0)
             return;
-        AddPlacedBannerStats(placed, at, now, values, icons);
-    }
-
-    static void AddPlacedBannerStats(Dictionary<uint, PlacedBanner> placed, (int X, int Y) at, double now,
-        Dictionary<uint, int> values, List<(ushort Row, uint Source, ushort SkillId)>? icons)
-    {
         foreach (var group in placed.Values
-            .Where(b => now < b.Until && Dist(at, b.At) <= b.Radius
-                && !b.Owner.Pools.BuffAurasDoNotReachAllies
+            .Where(b => now < b.Until && !b.Owner.Pools.BuffAurasDoNotReachAllies
+                && (b.LinksOnly
+                    ? ReferenceEquals(player, b.Owner) && (companionId is uint id
+                        ? ActiveCompanionLink(player, id, now) is not null
+                        : minion?.Monster is not null && ActiveMinionLink(player, minion, now) is not null)
+                    : Dist(at, b.At) <= b.Radius)
                 && !(SkillsFor(b.Owner).IsAura(b.Gem.Effect)
                     && CharacterPlayerStats(b.Owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0))
             .GroupBy(b => b.Row))
         {
-            var strongest = new Dictionary<uint, int>();
-            PlacedBanner? primary = null;
-            foreach (var banner in group)
-            {
-                if (primary is null || banner.AuraEffect > primary.AuraEffect) primary = banner;
-                foreach (var (id, value) in banner.Stats)
-                    if (!strongest.TryGetValue(id, out int current) || Math.Abs(value) > Math.Abs(current)
-                        || Math.Abs(value) == Math.Abs(current) && value > current)
-                        strongest[id] = value;
-            }
-            foreach (var (id, value) in strongest)
+            var (strongest, _) = StrongestBanner(group.Select(b => (b, b.Until)));
+            foreach (var (id, value) in strongest.Stats)
                 values[id] = ActorScale.Add(id, values.GetValueOrDefault(id), value);
-            if (icons is not null && primary is not null)
-                icons.Add((primary.Row, primary.Object, 0));
+            icons?.Add((strongest.Row, strongest.Object, 0));
         }
     }
 
@@ -176,6 +176,7 @@ public static partial class Game
 
     static void StepBannerAuraLocked(Player owner, PlacedBanner banner, double now)
     {
+        banner.LinksOnly = NonCurseAurasOnlyReachLinks(owner);
         bool selfOnly = SkillsFor(owner).IsAura(banner.Gem.Effect)
             && CharacterPlayerStats(owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0;
         bool Eligible(Player recipient) => (!selfOnly || ReferenceEquals(owner, recipient))
@@ -251,10 +252,16 @@ public static partial class Game
 
     static void StepBannerCorruptedBloodLocked(Player owner, PlacedBanner banner, double now)
     {
-        var (interval, dps, duration, loot) = banner.CorruptedBlood;
-        if (interval <= 0 || now < banner.NextCorruptedBloodAt || dps <= 0 || duration <= 0) return;
+        var (interval, baseDamagePerMinute, loot) = banner.CorruptedBlood;
+        if (interval <= 0 || now < banner.NextCorruptedBloodAt) return;
         // Keep the placement cadence. After a late tick, apply once to the targets currently in range.
         banner.NextCorruptedBloodAt += (1 + Math.Floor((now - banner.NextCorruptedBloodAt) / interval)) * interval;
+        var stats = CharacterPlayerStats(owner);
+        int Own(uint id) => banner.Gem.Stats.GetValueOrDefault(id);
+        double dps = CorruptedBloodDps(owner, stats, banner.Gem.Stats, baseDamagePerMinute, now);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodDurationMs),
+            stats.GetValueOrDefault, Own, DurationKinds(owner, banner.Gem.Effect) | SkillDurationModifiers.Kinds.Buff);
+        if (dps <= 0 || duration <= 0) return;
         foreach (var (id, target) in owner.Area.MonstersNear(banner.At, banner.Radius))
             if (CanInflictAreaCorruptedBlood(target) && Dist(banner.At, target.Walk.Position(now)) <= banner.Radius)
                 ApplyMonsterCorruptedBloodLocked(owner, id, target, banner.Skill, 1, dps, duration, now, loot);
@@ -412,6 +419,7 @@ public static partial class Game
                     : row == DefianceBannerAuraRow ? Stat.DefianceBannerAuraEffectPlusPct : 0;
                 double auraEffectPct = (double)Combined(Stat.NonCurseAuraEffectPlusPct)
                     + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
+                    + (Combined(Stat.NumberOfActiveLinks) > 0 ? Combined(Stat.NonCurseAuraEffectPlusPctWhileLinked) : 0)
                     + (bannerEffect == 0 ? 0 : Combined(bannerEffect));
                 double perValourPct = Own(Stat.BannerBuffEffectPlusPctFinalPerResource);
                 double effect = Math.Max(0, 1 + auraEffectPct / 100) * Math.Max(0, 1 + valour * perValourPct / 100);
@@ -437,16 +445,8 @@ public static partial class Game
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
                 double interval = Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodEveryXMs) / 1000d;
-                (double Interval, double Dps, double Duration, KillLootSupport Loot) blood = default;
-                if (interval > 0)
-                {
-                    int rate = Own(Stat.SupportBloodstainedBannerCorruptedBloodBasePhysicalDamageToDealPerMinutePerValour);
-                    double dps = CorruptedBloodDps(player, stats, gem.Stats, ActorScale.Saturate((long)(valour * rate)), now);
-                    double debuffDuration = SkillDurationModifiers.Seconds(
-                        Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodDurationMs), stats.GetValueOrDefault, Own,
-                        DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
-                    blood = (interval, dps, debuffDuration, KillLootSupport.Read(gem.Stats));
-                }
+                int rate = Own(Stat.SupportBloodstainedBannerCorruptedBloodBasePhysicalDamageToDealPerMinutePerValour);
+                var blood = (interval, ActorScale.Saturate((long)(valour * rate)), KillLootSupport.Read(gem.Stats));
                 var banner = new PlacedBanner(player, skill, gem, source, id, row, at, radius, now + duration, values, effect,
                     Own(Stat.AuraCannotAffectSelf) == 0, valour, blood) { NextCorruptedBloodAt = now + interval };
                 state.Active = banner;
