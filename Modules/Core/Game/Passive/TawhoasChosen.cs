@@ -357,7 +357,7 @@ public static partial class Game
     {
         ushort skillId = chieftain.SkillId;
         var gem = chieftain.SkillEffect;
-        var hits = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, byte HitCode, (int X, int Y) TargetAt, bool Critical, StunHit Stun)>();
+        var hits = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, byte HitCode, (int X, int Y) TargetAt, bool Critical, StunHit Stun, SpawnedMonster.NativeKnockback? Knockback)>();
         var dotPackets = new List<byte[]>();
         (int X, int Y) origin = default;
 
@@ -605,6 +605,7 @@ public static partial class Game
                         CommitBossStage(player, id, m, now);
                         applied = applied with { StageStarts = false };
                     }
+                    SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
                         if (i == 0 && effect == "InfernalBlow")
@@ -620,7 +621,9 @@ public static partial class Game
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
+                            hitOrigin: origin, attackerSize: LivingCollision.Size(chieftain.Monster),
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                        knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
@@ -641,7 +644,7 @@ public static partial class Game
                         wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
-                    hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun));
+                    hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
                     if (i != 0 || !elementalHit || m.Invulnerable) continue;
                     int burstRadius = elementalRadiusBonus
                         ? ElementalHitRadius(elementalRadius, element, priorAilments) : elementalRadius;
@@ -707,12 +710,14 @@ public static partial class Game
             await Send(player, pkt, null);
 
         var deaths = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, stun) in hits)
+        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, stun, knockback) in hits)
         {
+            ushort flags = MonsterHitFlags(blocked: false, critical: critical);
+            byte kind = 0x03, angle = HitAngle(targetAt.X - origin.X, targetAt.Y - origin.Y);
+            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
             await SendWorldRecord(player, chieftain.Id,
                 InstanceProtocol.ActionHit(chieftain.Id, 0xffff, id,
-                    flags: MonsterHitFlags(blocked: false, critical: critical),
-                    kind: 0x03, code: hitCode, angle: HitAngle(targetAt.X - origin.X, targetAt.Y - origin.Y)),
+                    flags: flags, kind: kind, code: hitCode, angle: angle, u3c: speed, u3e: distance),
                 null);
             await NotifyMonsterHit(player, id, m, hit, damage,
                 $"Tawhoa's Chosen ({gem.Name})", deaths: deaths, stun: stun);
