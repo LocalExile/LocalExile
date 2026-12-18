@@ -255,8 +255,8 @@ public sealed partial class DelveModule
             {
                 var next = journey.At(Math.Min(journey.Length, journey.Travelled + 40)).At;
                 int defenders;
-                defenders = journey.DestinationMonsters.Count(id => player.Area.Monsters.TryGetValue(id, out var m)
-                    && m.Hostile && !m.Dead && m.Life > 0);
+                lock (journey.EncounterMonsters)
+                    defenders = journey.DestinationMonsters.Count(id => DefenderAlive(player.Area, id));
                 json["delveTrip"] = JsonSerializer.SerializeToNode(new { journey.Depth, journey.Travelled, journey.Length,
                     journey.Cost, journey.Charged, journey.Started, journey.Completed, FinishDefendersAlive = defenders,
                     ZoneMonsterLevel = DelveMine.MonsterLevel(journey.Depth), journey.WavesScheduled, journey.WavesSpawned, journey.FinaleElapsed,
@@ -280,13 +280,8 @@ public sealed partial class DelveModule
             if (state.Journey is { } journey)
             {
                 var player = PlayerOf(modPlayer); uint[] monsters;
-                monsters = journey.EncounterMonsters.ToArray();
-                foreach (uint id in monsters)
-                {
-                    if (player.Area.Monsters.Remove(id, out var m)) { m.Life = 0; m.Dead = true; m.ActionGeneration++; }
-
-                    player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-                }
+                lock (journey.EncounterMonsters) monsters = [.. journey.EncounterMonsters];
+                foreach (uint id in monsters) RetireEncounterMonster(player.Area, player.Instance, id);
                 state.Journey = null;
                 if (!player.Closed && !player.LeavingArea)
                     foreach (uint id in monsters) await RemoveSceneObject(modPlayer, id);

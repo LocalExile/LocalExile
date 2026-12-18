@@ -83,16 +83,6 @@ public sealed partial class DelveModule
             state.AzuriteVeins.Clear();
         }
         bool completed = player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
-        foreach (var o in objects.Where(o => o.Type == AzuriteSpawnerPath))
-        {
-            uint id = player.TakeObjectId();
-            var obj = new QuestObject(o.X, o.Y, AzuriteSpawnerComponents, o.Rotation,
-                Model: string.IsNullOrWhiteSpace(o.Model) ? null : o.Model, TransitionState: (byte)(completed ? 3 : 1)) { Awake = true };
-            await global::Game.SendWorldCreate(player, id,
-                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AzuriteSpawnerPath), obj.Blob()),
-                $"0x02bb AzuriteSpawnerEffect 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 1)}");
-            state.AzuriteSpawners.Add(id);
-        }
         {
             uint id = player.TakeObjectId();
             var obj = new QuestObject(site.X, site.Y, AzuriteControllerComponents, site.Rotation,
@@ -100,11 +90,21 @@ public sealed partial class DelveModule
             {
                 Awake = true, InteractionFlags = 1, StateMachine = new StateMachineData([], 0),
             };
-            await global::Game.SendWorldCreate(player, id,
+            if (!await global::Game.SendWorldCreate(player, id,
                 InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AzuriteControllerPath), obj.Blob()),
-                $"0x02bb AzuriteEncounterControllerQuest 0x{id:x} at ({site.X}, {site.Y}) state {(completed ? 4 : 1)}");
+                $"0x02bb AzuriteEncounterControllerQuest 0x{id:x} at ({site.X}, {site.Y}) state {(completed ? 4 : 1)}")) return;
             state.AzuriteController = id;
             state.AzuriteControllerCell = (site.X, site.Y);
+        }
+        foreach (var o in objects.Where(o => o.Type == AzuriteSpawnerPath))
+        {
+            uint id = player.TakeObjectId();
+            var obj = new QuestObject(o.X, o.Y, AzuriteSpawnerComponents, o.Rotation,
+                Model: string.IsNullOrWhiteSpace(o.Model) ? null : o.Model, TransitionState: (byte)(completed ? 3 : 1)) { Awake = true };
+            if (!await global::Game.SendWorldCreate(player, id,
+                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AzuriteSpawnerPath), obj.Blob()),
+                $"0x02bb AzuriteSpawnerEffect 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 1)}")) continue;
+            state.AzuriteSpawners.Add(id);
         }
         foreach (var o in objects.Where(o => o.Type is AzuriteVeinQuestPath or AzuriteVeinNoDropsPath))
         {
@@ -114,9 +114,9 @@ public sealed partial class DelveModule
             {
                 Awake = true, StateMachine = new StateMachineData([0], 0, ["delve_chest_open"]),
             };
-            await global::Game.SendWorldCreate(player, id,
+            if (!await global::Game.SendWorldCreate(player, id,
                 InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), obj.Blob()),
-                $"0x02bb {o.Type.Split('/')[^1]} 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 2)}");
+                $"0x02bb {o.Type.Split('/')[^1]} 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 2)}")) continue;
             state.AzuriteVeins.Add(id);
         }
         if (state.MineNodes.Count > 0)
@@ -132,13 +132,18 @@ public sealed partial class DelveModule
         DelveJourney trip, Attempt attempt, Func<bool> valid)
     {
         var player = PlayerOf(modPlayer);
-        if (state.AzuriteController == 0) return false;
+        if (!valid() || player.PlayerLife == 0) return false;
+        if (state.AzuriteController == 0)
+            await global::Game.Private(player, () => EnsureAzuriteOneQ(module, modPlayer, state, reset: false));
+        if (!valid() || player.PlayerLife == 0 || state.AzuriteController == 0) return false;
         if (state.AzuriteState == 1)
         {
+            uint controller = state.AzuriteController;
+            if (!await global::Game.SendWorldRecord(player, controller,
+                () => InstanceEntities.TransitionableUpdate(controller, 5, 2),
+                "0x02bc Azurite1_Q controller state 1->2 on Crawler arrival", valid)) return false;
+            if (!valid() || player.PlayerLife == 0 || controller != state.AzuriteController) return false;
             state.AzuriteState = 2;
-            await global::Game.SendWorldRecord(player, state.AzuriteController,
-                InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 2),
-                "0x02bc Azurite1_Q controller state 1->2 on Crawler arrival");
             await global::Game.SendWorldRecord(player, state.Crawler,
                 InstanceDelve.DelveRobotLightUpdate(state.Crawler, 100f),
                 "0x02bc Delve Crawler light radius 60->100");
@@ -160,23 +165,7 @@ public sealed partial class DelveModule
             if (!valid() || player.PlayerLife == 0) return 0;
             uint id = await global::Game.SpawnMonster(player, variety, level, rarity, x, y,
                 rotation: rotation, extraMods: null);
-            if (id == 0) return 0;
-            if (!valid() || player.PlayerLife == 0)
-            {
-                if (area.Monsters.Remove(id, out var retired) || area.DormantMonsters.Remove(id, out retired))
-                {
-                    retired.Life = 0;
-                    retired.Dead = true;
-                    retired.ActionGeneration++;
-                }
-                instance.World.MonsterOrigins.TryRemove(id, out _);
-                if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance))
-                    await RemoveSceneObject(modPlayer, id);
-                return 0;
-            }
-            trip.EncounterMonsters.Add(id);
-            trip.DestinationMonsters.Add(id);
-            return id;
+            return await TrackTripMonster(modPlayer, area, instance, trip, id, true, valid) ? id : 0;
         }
         for (int w = 0; w < DelveJourney.FinaleWaveCount; w++)
         {
@@ -307,13 +296,7 @@ public sealed partial class DelveModule
             double radius = 8 + (i % 5) * 3.5;
             var spot = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
                 centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
-            uint shardId = player.TakeObjectId();
-            float rot = (float)(rng.NextDouble() * Math.PI * 2);
-            await global::Game.SendWorldCreate(player, shardId, InstanceEntities.CreateObject(shardId,
-                InstanceEntities.ObjectTypeHash(DelveAzuriteShardObject.MetadataPath),
-                new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
-                $"0x02bb DelveAzuriteShard 0x{shardId:x} (+{value} azurite) at {spot}", valid);
-            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value, true));
+            if (!await TryPlaceShard(modPlayer, state, spot, value, intro: true, valid)) break;
             spawned++;
         }
         uint remaining = (uint)(count - spawned) * value;

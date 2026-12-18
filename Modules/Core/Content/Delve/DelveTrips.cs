@@ -167,12 +167,52 @@ public sealed partial class DelveModule
         _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt);
     }
 
+    // Leaving the wake radius does not defeat a defender.
+    static bool DefenderAlive(GameArea area, uint id) =>
+        (area.Monsters.TryGetValue(id, out var monster) || area.DormantMonsters.TryGetValue(id, out monster))
+        && monster.OriginallyHostile && !monster.Dead && monster.Life > 0;
+
+    static void RetireEncounterMonster(GameArea area, InstanceState instance, uint id)
+    {
+        if (area.Monsters.Remove(id, out var monster) || area.DormantMonsters.Remove(id, out monster))
+        {
+            monster.Life = 0;
+            monster.Dead = true;
+            monster.ActionGeneration++;
+        }
+        instance.World.MonsterOrigins.TryRemove(id, out _);
+    }
+
+    // Cancellation takes its snapshot under the same lock. A late spawn either belongs to that
+    // snapshot or is retired here, even if the actor has already gone dormant.
+    static async Task<bool> TrackTripMonster(IPlayer modPlayer, GameArea area, InstanceState instance,
+        DelveJourney trip, uint id, bool destination, Func<bool> valid)
+    {
+        if (id == 0) return false;
+        var player = PlayerOf(modPlayer);
+        lock (trip.EncounterMonsters)
+        {
+            if (valid() && player.PlayerLife > 0 && ReferenceEquals(instance, player.Instance))
+            {
+                trip.EncounterMonsters.Add(id);
+                if (destination) trip.DestinationMonsters.Add(id);
+                return true;
+            }
+        }
+        RetireEncounterMonster(area, instance, id);
+        if (Current(player) && ReferenceEquals(instance, player.Instance))
+            await RemoveSceneObject(modPlayer, id);
+        return false;
+    }
+
     async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
         DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt)
     {
         byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
         var sulphite = SulphiteAccount(player, WorldOf(modPlayer));
+        var area = player.Area;
+        var instance = player.Instance;
         int epoch = player.ProjectileEpoch;
         var spawned = new HashSet<int>();
         bool vaultDestination = IsAzuriteVault(attempt.Plan.DestinationFeature);
@@ -316,18 +356,10 @@ public sealed partial class DelveModule
                 async Task<bool> TrackEncounterSpawn(MonsterCatalog.Variety variety, (int X, int Y) cell, bool destination,
                     float rotation = 0, MonsterRarity rarity = MonsterRarity.Normal)
                 {
+                    if (!valid() || player.PlayerLife == 0) return false;
                     uint monster = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
                         rotation: rotation, extraMods: depthScale.EncounterMods);
-                    if (monster == 0) return false;
-                    trip.EncounterMonsters.Add(monster);
-                    if (destination) trip.DestinationMonsters.Add(monster);
-                    if (!valid())
-                    {
-                        if (player.Area.Monsters.Remove(monster, out var retired)) { retired.Life = 0; retired.Dead = true; retired.ActionGeneration++; }
-                        player.Instance.World.MonsterOrigins.TryRemove(monster, out _);
-                        if (!player.Closed && !player.LeavingArea) await RemoveSceneObject(modPlayer, monster);
-                    }
-                    return true;
+                    return await TrackTripMonster(modPlayer, area, instance, trip, monster, destination, valid);
                 }
                 if (trip.Finished)
                 {
@@ -409,9 +441,7 @@ public sealed partial class DelveModule
                                 }
                             }
                         }
-                        bool alive;
-                        alive = !trip.DestinationCleared(id => player.Area.Monsters.TryGetValue(id, out var m)
-                            && m.Hostile && !m.Dead && m.Life > 0);
+                        bool alive = !trip.DestinationCleared(id => DefenderAlive(area, id));
                         // A menu may pause combat after the last kill. Committing an already won encounter must
                         // still refresh the chart while it is open; no movement or combat advances here.
                         if (!alive)
@@ -450,8 +480,7 @@ public sealed partial class DelveModule
             : DropsFor(player).Container(level, delveCount, reward.Rarity, AreaRng(player));
         var groundItems = new List<(uint Id, WorldItemObject Ground)>();
         if (!valid() || player.PlayerLife == 0 || trip.Completed || !trip.Finished
-            || !trip.DestinationCleared(id => player.Area.Monsters.TryGetValue(id, out var m)
-                && m.Hostile && !m.Dead && m.Life > 0)) return;
+            || !trip.DestinationCleared(id => DefenderAlive(player.Area, id))) return;
         if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null)) return;
         WorldOf(modPlayer).CharacterData.Change(DepthKey,
             text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
@@ -476,6 +505,9 @@ public sealed partial class DelveModule
             var ground = new WorldItemObject(position.X, position.Y, drops[i].Item);
             groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
         }
+        // Settle the committed reward before any cosmetic or chart send can fail.
+        if (totalAzurite > 0)
+            await SpawnAzuriteShards(modPlayer, state, at, totalAzurite, valid);
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
 
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
@@ -497,8 +529,6 @@ public sealed partial class DelveModule
             $"0x022c Delve chart delta ({attempt.Plan.Route.Count} point(s) to depth {trip.Depth})");
         await modPlayer.Send(InstanceDelve.EncounterComplete(), "0x022e Delve encounter complete ack");
         await modPlayer.Send(DelveData(modPlayer, flag: 2), "0x0228 Delve completion resource resync (flag=2)");
-        if (totalAzurite > 0)
-            await SpawnAzuriteShards(modPlayer, state, at, totalAzurite, valid);
         foreach (var (id, ground) in groundItems)
         {
             await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
@@ -508,30 +538,67 @@ public sealed partial class DelveModule
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve depth {trip.Depth} completed: {groundItems.Count} items, {totalAzurite} azurite shards, +{reward.QuantityPercent}% quantity, +{reward.Rarity}% rarity");
     }
 
+    static async Task<bool> TryPlaceShard(IPlayer modPlayer, State state, (int X, int Y) spot,
+        uint value, bool intro, Func<bool> valid)
+    {
+        var player = PlayerOf(modPlayer);
+        var instance = player.Instance;
+        uint id = player.TakeObjectId();
+        float rot = (float)(AreaRng(player).NextDouble() * Math.PI * 2);
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(DelveAzuriteShardObject.MetadataPath),
+            new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
+            $"0x02bb DelveAzuriteShard 0x{id:x} (+{value} azurite) at {spot}", valid)) return false;
+        lock (state.AzuriteShards)
+        {
+            if (valid() && ReferenceEquals(instance, player.Instance))
+            {
+                state.AzuriteShards.Add((id, spot.X, spot.Y, value, intro));
+                return true;
+            }
+        }
+        if (Current(player) && ReferenceEquals(instance, player.Instance))
+            await RemoveSceneObject(modPlayer, id);
+        return false;
+    }
+
     static async Task SpawnAzuriteShards(IPlayer modPlayer, State state, (int X, int Y) centre, uint totalAzurite, Func<bool> valid)
     {
         var player = PlayerOf(modPlayer);
         var rng = AreaRng(player);
+        var instance = player.Instance;
+        var account = WorldOf(modPlayer).AccountData;
         // Split total Azurite into retail-like 5..10 Azurite physical shards (capped at 24 shards for deep delves).
         int shardCount = (int)Math.Clamp((totalAzurite + 6) / 7, 1, 24);
         uint baseValue = totalAzurite / (uint)shardCount;
         uint remainder = totalAzurite % (uint)shardCount;
-        for (int i = 0; i < shardCount; i++)
+        uint remaining = totalAzurite;
+        try
         {
-            if (!valid()) return;
-            uint value = baseValue + (i < remainder ? 1u : 0u);
-            if (value == 0) continue;
-            double angle = i * 2.399963229728653 + rng.NextDouble() * 0.4;
-            double radius = 6 + (i % 5) * 3.5;
-            var spot = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
-                centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
-            uint shardId = player.TakeObjectId();
-            float rot = (float)(rng.NextDouble() * Math.PI * 2);
-            await global::Game.SendWorldCreate(player, shardId, InstanceEntities.CreateObject(shardId,
-                InstanceEntities.ObjectTypeHash(DelveAzuriteShardObject.MetadataPath),
-                new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
-                $"0x02bb DelveAzuriteShard 0x{shardId:x} (+{value} azurite) at {spot}", valid);
-            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value, false));
+            for (int i = 0; i < shardCount && valid(); i++)
+            {
+                uint value = baseValue + (i < remainder ? 1u : 0u);
+                if (value == 0) continue;
+                double angle = i * 2.399963229728653 + rng.NextDouble() * 0.4;
+                double radius = 6 + (i % 5) * 3.5;
+                var spot = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
+                    centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
+                if (!await TryPlaceShard(modPlayer, state, spot, value, intro: false, valid)) break;
+                remaining -= value;
+            }
+        }
+        finally
+        {
+            // The trip already committed. Only successfully tracked shards can pay out on pickup or exit.
+            if (remaining > 0)
+            {
+                var (_, _, balance) = CommitAzuriteCredit(account, remaining, null, debitIntro: false);
+                if (Current(player) && ReferenceEquals(instance, player.Instance))
+                {
+                    await modPlayer.Send(InstanceDelve.AzuriteChanged(balance), "Delve unplaced shards");
+                    await SyncNikoAzuriteFlag(modPlayer);
+                }
+            }
         }
     }
 

@@ -590,9 +590,10 @@ public sealed partial class DelveModule : IModule
             }
             if (state.AzuriteController != 0 && use.TargetId == state.AzuriteController)
             {
-                if (state.AzuriteState == 2
+                if (state.AzuriteState == 2 && state.Journey is { } journey
                     && await world.WalkUpTo(state.AzuriteControllerCell.X, state.AzuriteControllerCell.Y, ObjectReach, at)
-                    && state.AzuriteState == 2 && Current(player))
+                    && state.AzuriteState == 2 && Current(player) && player.PlayerLife > 0
+                    && use.TargetId == state.AzuriteController && ReferenceEquals(state.Journey, journey))
                 {
                     state.AzuriteState = 3;
                     await global::Game.SendWorldRecord(player, state.AzuriteController,
@@ -1203,4 +1204,3 @@ public sealed partial class DelveModule : IModule
         return null;
     }
 }
-
