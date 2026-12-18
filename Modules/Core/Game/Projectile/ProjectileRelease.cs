@@ -1065,7 +1065,8 @@ public static partial class Game
             shot = shot.ScaleDamage(reoccurrenceMore);
         if (totem is not null)
         {
-            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
             shot = shot with
             {
                 DotProfileMore = shot.DotProfileMore * totemDotMore,
