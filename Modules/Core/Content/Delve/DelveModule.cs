@@ -576,15 +576,17 @@ public sealed partial class DelveModule : IModule
         {
             if (!_states.TryGetValue(PlayerOf(player), out var state)) return false;
             var world = WorldOf(PlayerOf(player));
-            if (player.Layout.Id == MineId && player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId) is { } localGate
-                && (localGate.Transition.Model?.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase) == true
-                    || localGate.Transition.Model?.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase) == true))
+            if (player.Layout.Id == MineId
+                && player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition is { Model: { } model } gate
+                && (model.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase)
+                    || model.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase)))
             {
-                if (await world.WalkUpTo(localGate.Transition.GridX, localGate.Transition.GridY, ObjectReach, at))
+                if (await world.WalkUpTo(gate.GridX, gate.GridY, ObjectReach, at) && Current(player)
+                    && player.PlayerLife > 0 && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate)))
                 {
                     int action = player.ActionCount;
-                    var target = global::Game.GateArrival(player.Layout, localGate.Transition);
-                    await LocalDelveTeleport(player, target, localGate.Transition.Model ?? "Delve gate", action);
+                    var target = global::Game.GateArrival(player.Layout, gate);
+                    await LocalDelveTeleport(player, target, model, action);
                 }
                 return true;
             }
@@ -608,8 +610,12 @@ public sealed partial class DelveModule : IModule
             }
             if (state.HubViewer != 0 && use.TargetId == state.HubViewer)
             {
-                if (await world.WalkUpTo(state.HubViewerCell.X, state.HubViewerCell.Y, ObjectReach, at))
-                    await OpenChart(module, PlayerOf(player));
+                // The hub viewer's Targetable requires DelveEncounterComplete. The mine's
+                // intro uses a different object and must remain accessible before this flag.
+                bool Available() => Current(player) && player.PlayerLife > 0 && state.HubViewer == use.TargetId
+                    && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
+                if (Available() && await world.WalkUpTo(state.HubViewerCell.X, state.HubViewerCell.Y, ObjectReach, at)
+                    && Available()) await OpenChart(module, PlayerOf(player));
                 return true;
             }
             if (state.MineNodes.ContainsKey(use.TargetId))
@@ -781,15 +787,15 @@ public sealed partial class DelveModule : IModule
         var (cx, cy) = cable is { } c ? (c.X, c.Y) : (382, 370);
         state.GeneratorCell = (x, y);
         uint id = world.NewObjectId();
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveGeneratorObject.MetadataPath),
+            new DelveGeneratorObject(x, y, bench?.Rotation ?? 5.12494f).Blob()), $"Voltaxic Generator 0x{id:x} at ({x}, {y})")) return;
         state.Generator = id;
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveGeneratorObject.MetadataPath),
-            new DelveGeneratorObject(x, y, bench?.Rotation ?? 5.12494f).Blob()), $"Voltaxic Generator 0x{id:x} at ({x}, {y})");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
         world.SetBlocker(id, x, y, ObjectReach);
         uint cables = world.NewObjectId();
-        await global::Game.SendWorldCreate(player, cables, InstanceEntities.CreateObject(cables, InstanceEntities.ObjectTypeHash(DelveGeneratorCablesObject.MetadataPath),
-            new DelveGeneratorCablesObject(cx, cy, cable?.Rotation ?? 5.15258f).Blob()), "Voltaxic Generator cables");
-        await global::Game.SendWorldRecord(player, cables, InstanceProtocol.EnterWakeZone(cables));
+        if (await global::Game.SendWorldCreate(player, cables, InstanceEntities.CreateObject(cables, InstanceEntities.ObjectTypeHash(DelveGeneratorCablesObject.MetadataPath),
+            new DelveGeneratorCablesObject(cx, cy, cable?.Rotation ?? 5.15258f).Blob()), "Voltaxic Generator cables"))
+            await global::Game.SendWorldRecord(player, cables, InstanceProtocol.EnterWakeZone(cables));
         await SyncExclamation(player, state);
     }
 

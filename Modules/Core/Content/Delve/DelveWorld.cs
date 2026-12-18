@@ -158,9 +158,9 @@ public sealed partial class DelveModule
             uint id = player.TakeObjectId();
             var components = new[] { "Positioned", "BaseEvents", "Animated", "Transitionable", "MinimapIcon", "InteractionAction" };
             var obj = new QuestObject(x, y, components, rot, TransitionState: 1) { Awake = true, InteractionFlags = 1 };
-            await global::Game.SendWorldCreate(player, id,
+            if (!await global::Game.SendWorldCreate(player, id,
                 InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveMapViewerObject.MetadataPath), obj.Blob()),
-                $"0x02bb create Delve hub map viewer 0x{id:x} at ({x}, {y})");
+                $"0x02bb create Delve hub map viewer 0x{id:x} at ({x}, {y})")) return;
             state.HubViewer = id;
             state.HubViewerCell = (x, y);
         }
