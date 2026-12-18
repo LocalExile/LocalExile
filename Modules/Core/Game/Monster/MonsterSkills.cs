@@ -1211,6 +1211,15 @@ public static partial class MonsterSkills
                     if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     ApplyBuff(player, id, m, id, use, a.Effect);
+                    // A warcry's buff also reaches the hostile monsters allied to the howler within the warcry's
+                    // radius (the warcry page: warcries buff the user and nearby allies). The radius is the warcry
+                    // base 60 scaled by the monster's own area stats, as the mercenary warcries read it.
+                    if (a.Effect is int warcry && SkillsFor(player).IsWarcry(warcry))
+                    {
+                        var own = GolemData.Skill(SkillsFor(player), warcry, m.Level).Stats;
+                        double radius = NonPlayerSkillRadius(player, Game.WarcryRadius, own, spell: false, warcry, m.Effects.Stats);
+                        BuffNearbyAllies(player, id, m, use, warcry, radius);
+                    }
                     if (a.Effect is int auraEffect && TemporaryExileAura(auraEffect))
                     {
                         var allyUse = use;
@@ -1972,10 +1981,14 @@ public static partial class MonsterSkills
         double buffEffect = Math.Max(0, 1 + (source.Effects[Stat.WarcryBuffEffectPlusPct]
             + source.Effects[Stat.BattlemagesCryBuffEffectPlusPct] + Get(Stat.SkillBuffEffectPlusPct)) / 100d);
         if (seconds <= 0 || WarcryBuffStats("BattlemagesCry", power, buffEffect, Get) is not { } stats) return;
-        ApplyBuff(player, id, source, id, use with
+        var cryUse = use with
         {
             BuffRow = BattlemagesCryBuffRow, Seconds = seconds, Stats = stats.ToDictionary(stat => stat.Key, stat => stat.Value),
-        }, MercenaryBattlemagesCry);
+        };
+        ApplyBuff(player, id, source, id, cryUse, MercenaryBattlemagesCry);
+        // The cry also empowers the caster's hostile allies within its warcry radius (the wiki: grants the user and
+        // allies a critical strike chance buff), through the same BuffNearbyAllies the Empowering Howl uses.
+        BuffNearbyAllies(player, id, source, cryUse, MercenaryBattlemagesCry, radius);
     }
 
     static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
