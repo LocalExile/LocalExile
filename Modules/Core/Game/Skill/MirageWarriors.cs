@@ -975,9 +975,10 @@ public static partial class Game
             var shieldWeapon = ShieldWeapon(player, skillId);
             if (shieldWeapon is null && SkillsFor(player).EffectId(gem.Effect) is "ShieldCrush" or "ShieldCharge")
                 return;
-            var weapon = shieldWeapon ?? (slash is not null ? HandWeapon(player, slash.Hand) : HandWeapon(player, w.Hand));
+            var swingHand = slash?.Hand ?? w.Hand;
+            var weapon = shieldWeapon ?? HandWeapon(player, swingHand);
             var local = weapon.LocalSources;
-            int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+            int? offCritical = swingHand != AttackHand.Main && OffhandWeaponFor(player) is not null
                 ? HandWeaponCritical(player, AttackHand.Off) : null;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
             criticalRoll.MirageWarcryExerted = !w.Repeating;
@@ -1005,7 +1006,7 @@ public static partial class Game
             {
                 using var mutation = ProjectileMutation(player, advance: false);
                 if (targetMonster is not null && !releaseChannel) flurry.Aim = aim;
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "Blade Flurry")
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, weapon, null, factor, factor, "Blade Flurry")
                     with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 bool Current() => session.Active && player.PlayerLife > 0 && !w.Replaced && !player.Closed && !player.LeavingArea;
                 void Hit()
@@ -1039,7 +1040,7 @@ public static partial class Game
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null,
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, weapon, null,
                     factor, factor, "strike") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
                 session.Runtime.Schedule(due, () =>
@@ -1055,7 +1056,7 @@ public static partial class Game
             if (SkillsFor(player).EffectId(gem.Effect) == "Earthshatter")
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, warriorPos, aim, 0xffff, repeats: 0, w.Hand,
+                ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, warriorPos, aim, 0xffff, repeats: 0, swingHand,
                     weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor, RuthlessUse.None,
                     exerted: false, seismicExerted: false, rallyingDamage: null, contactAt: now, mirage: w.Id);
                 return;
@@ -1063,7 +1064,7 @@ public static partial class Game
             if (SkillsFor(player).EffectId(gem.Effect) == "VolcanicFissureAltX" && action is ushort fissureAction)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "fissure")
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, weapon, null, factor, factor, "fissure")
                     with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 ScheduleSnakingFissureLocked(player, skillId, gem, attack, null, false, warriorPos, aim, now, fissureAction,
                     sequence: 0xffff, repeat: 0, radiusMore: 1, criticalRoll, RuthlessUse.None,
@@ -1073,7 +1074,7 @@ public static partial class Game
             if (IsTrarthusChainHook(SkillsFor(player).EffectId(gem.Effect)))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                AttachTrarthusLocked(player, gem, admittedGem, aim, targetId, now, w.Hand, weapon, offCritical: null,
+                AttachTrarthusLocked(player, gem, admittedGem, aim, targetId, now, swingHand, weapon, offCritical: null,
                     criticalRoll, sequence: 0xffff, radiusMore: 1, damageMore: factor, RuthlessUse.None,
                     cryExerted: false, rallyingDamage: null, mirage: (w.Id, warriorPos));
                 return;
@@ -1088,7 +1089,7 @@ public static partial class Game
             {
                 using var mutation = ProjectileMutation(player, advance: false);
                 int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
-                ScheduleHolyHammersLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, w.Hand,
+                ScheduleHolyHammersLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, swingHand,
                     weapon, offCritical: null, criticalRoll, radius, factor, RuthlessUse.None, exerted: false,
                     now, rallyingDamage: null, mirage: w.Id);
                 return;
@@ -1115,13 +1116,13 @@ public static partial class Game
                 && IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect)))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                ScheduleMirageIceCrash(player, w.Id, gem, w.Hand, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                ScheduleMirageIceCrash(player, w.Id, gem, swingHand, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == PerforateAction)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                SchedulePerforateLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, w.Hand,
+                SchedulePerforateLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, swingHand,
                     weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor, ruthless: RuthlessUse.None,
                     exerted: false, seismicExerted: false, now, mirage: w.Id);
                 return;
@@ -1130,15 +1131,15 @@ public static partial class Game
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
             if (IsSmite(gem.Effect))
             {
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, HandWeapon(player, swingHand), offCritical,
                     factor, factor, "mirage smite") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 ReleaseSmite(player, session, skillId, gem, warriorPos, aim, targetId, criticalRoll, 0xffff,
                     repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
                 return;
             }
             if (IsBladestorm(SkillsFor(player).EffectId(gem.Effect)))
-                CreateBladestormLocked(player, gem, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
-                    warriorPos, aim, SupportedAttackSeconds(player, skillId, w.Hand), 0xffff, now,
+                CreateBladestormLocked(player, gem, admittedGem, swingHand, HandWeapon(player, swingHand), offCritical,
+                    warriorPos, aim, SupportedAttackSeconds(player, skillId, swingHand), 0xffff, now,
                     radiusMore: 1, damageMore: factor, ruthless: RuthlessUse.None, cryExerted: false,
                     rallyingDamage: null, otherWarcries: 0, critical: criticalRoll, proxyId: w.Id);
 
@@ -1158,7 +1159,7 @@ public static partial class Game
                 && SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
-                var off = shieldWeapon is null && w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
+                var off = shieldWeapon is null && swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                 var offInputs = off is null ? null
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
@@ -1168,11 +1169,11 @@ public static partial class Game
                     DamagePacket Contact(SupportedHitInputs source) =>
                         SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased);
                     return (second is not null
-                        ? SupportedSwingHit(player, skillId, w.Hand, hand => Contact(hand is not null ? second : main))
+                        ? SupportedSwingHit(player, skillId, swingHand, hand => Contact(hand is not null ? second : main))
                         : Contact(main)).Scale(factor);
                 }
                 var hitPacket = WeaponHit(capturedInputs, offInputs, default);
-                string hand = w.Hand == AttackHand.Off ? "off_hand" : "main_hand";
+                string hand = swingHand == AttackHand.Off ? "off_hand" : "main_hand";
                 var (handMain, handDual) = offInputs is null ? (1d, 1d) : HandDamageMore(player, skillStats);
                 MonsterIgnites.Settings Ignite(SupportedHitInputs main, SupportedHitInputs? second) =>
                     ScaleSnipeIgnite(MergeSwingAilment(
@@ -1188,8 +1189,8 @@ public static partial class Game
                     SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, capturedInputs, exertedIncreased),
                     offInputs is null ? null : SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offInputs, exertedIncreased),
                     handMain, handDual), factor);
-                var accuracy = SupportedAccuracy(player, skillId, splitDualStrike ? AttackHand.Main : w.Hand);
-                AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
+                var accuracy = SupportedAccuracy(player, skillId, splitDualStrike ? AttackHand.Main : swingHand);
+                AttackAccuracyProfile? offAccuracy = swingHand == AttackHand.Both && off is not null
                     ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var mainPen = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats, pen) : pen;
@@ -1342,7 +1343,7 @@ public static partial class Game
                     var targetRoll = damageRoll.Against(m, now);
                     bool critical;
                     bool mainCritical = false, offHandCritical = false;
-                    if (w.Hand == AttackHand.Both && off is not null)
+                    if (swingHand == AttackHand.Both && off is not null)
                     {
                         int offWeaponCrit = HandWeaponCritical(player, AttackHand.Off, playerStats);
                         int mainCrit = fullLifeStrike.CriticalChance(CriticalChanceOn(player, id,
@@ -1370,8 +1371,8 @@ public static partial class Game
                     }
                     else
                     {
-                        int? swingCrit = SwingWeaponCritical(player, w.Hand, playerStats);
-                        int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId, w.Hand),
+                        int? swingCrit = SwingWeaponCritical(player, swingHand, playerStats);
+                        int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId, swingHand),
                             SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCrit),
                             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCrit));
                         critical = CanCritTarget(m, playerStats, now) && RollCriticalStrike(player,
@@ -1554,7 +1555,7 @@ public static partial class Game
 
             if (staticStrikeContact && IsStaticStrike(gem.Effect) && !IsGatheringLightning(gem.Effect) && w.Cry is { } cry)
             {
-                var attack = CaptureExertedAreaAttack(player, skillId, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
+                var attack = CaptureExertedAreaAttack(player, skillId, admittedGem, swingHand, HandWeapon(player, swingHand), offCritical,
                     factor, factor, "static strike beam", cryExerted: true, otherWarcries: 0, rallyingDamage: null)
                     with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 StartProxyStaticStrike(player, session, gem, attack, warriorPos, () =>
@@ -1564,7 +1565,7 @@ public static partial class Game
             if (hits.Count > 0 && HolySweepHammers.For(skillStats.GetValueOrDefault) is { Hammerfall: false } hammers)
             {
                 double more = factor * hammers.More;
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, more, more, "holy hammer")
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, weapon, null, more, more, "holy hammer")
                     with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
                 _ = RunHolyHammers(player, skillId, gem, hammers, skillStats, warriorPos, aim, radius,
@@ -1614,14 +1615,14 @@ public static partial class Game
                     EmitMoltenStrikeBallsLocked(player, session, skillId, gem, warriorPos, aim, criticalRoll,
                         sequence: 0xffff, repeatsLeft: 0, releaseDelay: 0, repeatMore: 1, moltenContacts, AreaRng(player),
                         fifthAttack: false, cryExerted: false, otherWarcryExertions: 0, rallyingDamage: null,
-                        ancestralExerted: false, weaponHand: w.Hand, prepared: volley);
+                        ancestralExerted: false, weaponHand: swingHand, prepared: volley);
                 }
                 else if (fissure)
                 {
                     int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
                     var end = VolcanicFissureSweep.End(player.Layout, warriorPos, aim, radius);
                     using var mutation = ProjectileMutation(player, advance: false);
-                    var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "fissure path")
+                    var attack = CaptureAreaAttack(player, skillId, admittedGem, swingHand, weapon, null, factor, factor, "fissure path")
                         with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                     bool Current() => session.Active && player.PlayerLife > 0 && !player.LeavingArea && !player.Closed;
                     ScheduleVolcanicFissureSweep(player, session, warriorPos, end, radius, now, Current,
