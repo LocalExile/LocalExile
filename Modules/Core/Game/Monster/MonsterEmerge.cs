@@ -42,6 +42,7 @@ public sealed class MonsterEmerge
     {
         this.folder = folder;
         _types = LoadTypes();
+        _rowKinds = LoadRowTypes();
         _clips = LoadClips();
         _action = LoadAction(folder);
     }
@@ -59,6 +60,7 @@ public sealed class MonsterEmerge
     public const byte UnrisenState = 1;
 
     private readonly Dictionary<string, EmergeKind> _types;
+    private readonly Dictionary<string, EmergeKind> _rowKinds;
     private readonly Dictionary<string, (double Seconds, int Index)> _clips;
     private readonly ushort? _action;
 
@@ -74,7 +76,7 @@ public sealed class MonsterEmerge
     /// <see cref="EmergeKind.Buried"/> (except scripted encounter actors), because buried types start untargetable or
     /// with rendering disabled until transitioned.</summary>
     public EmergeKind Kind(MonsterCatalog.Variety v, MonsterRarity rarity = MonsterRarity.Normal) =>
-        DropBearAmbush.IsUrsa(v) && v.ComponentsOrBase.Contains("Transitionable") ? EmergeKind.Buried :
+        DropBearAmbush.IsUrsa(v) && _rowKinds.TryGetValue(v.BaseType, out var bear) ? bear :
         v.TransitionStates <= 1 && v.ComponentsOrBase.Contains("Transitionable") && SkillId is not null
             && _types.TryGetValue(v.BaseType, out var kind)
             && (rarity != MonsterRarity.Unique || (kind == EmergeKind.Buried && !IsScriptedUniqueEmerge(v)))
@@ -337,10 +339,18 @@ public sealed class MonsterEmerge
     /// In the area's frame.</summary>
     public static bool Waiting(Player player, uint id) => player.Area.EmergeGround.Lurking.Contains(id);
 
-    /// <summary>The kind of one object_types row (see <see cref="EmergeKind"/>); used by the loader and tests.</summary>
+    /// <summary>The kind of one object_types row (see <see cref="EmergeKind"/>); used by the loader and tests. Requires
+    /// the type to carry the Emerge basic action.</summary>
     public static EmergeKind KindOf(ClientRow t)
     {
         if (!t.Texts("basic_actions").Contains("Emerge")) return EmergeKind.None;
+        return KindOfRow(t);
+    }
+
+    /// <summary>The kind of one object_types row without the Emerge basic-action gate, used by <see cref="LoadRowTypes"/>
+    /// so the falling-bear rows (no Emerge action) still get their kind.</summary>
+    public static EmergeKind KindOfRow(ClientRow t)
+    {
         if (!ObjectTypes.Components(t).Contains("Transitionable")) return EmergeKind.None;
         if (t.IntOrNull("transitionable_num_states") > 1) return EmergeKind.None;
         string start = t.TextOrNull("client_transitionable_create_untransitioned") ?? "";
@@ -357,6 +367,17 @@ public sealed class MonsterEmerge
         var types = new Dictionary<string, EmergeKind>();
         foreach (var (type, t) in ObjectTypes.All())
             if (KindOf(t) is var kind and not EmergeKind.None)
+                types[type] = kind;
+        return types;
+    }
+
+    /// <summary>The kind of every object_types row, without the Emerge basic-action gate (falling bears have no Emerge
+    /// action); used for the bears.</summary>
+    static Dictionary<string, EmergeKind> LoadRowTypes()
+    {
+        var types = new Dictionary<string, EmergeKind>();
+        foreach (var (type, t) in ObjectTypes.All())
+            if (KindOfRow(t) is var kind and not EmergeKind.None)
                 types[type] = kind;
         return types;
     }
