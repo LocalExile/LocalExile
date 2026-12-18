@@ -979,9 +979,9 @@ public static partial class Game
     {
         statsOut = null;
         var (id, effect, name, _, quality, gem) = gemInfo;
-        var supported = SupportedSkill(player, id);
-        // Keep the base, never a cast's Intensity, Momentum, flask or Celestial projection.
-        if (build is { Building: true }) build.Supported[id] = BaseSupportedSkill(player, id);
+        var resolvedGem = BaseSupportedSkill(player, id);
+        if (build is { Building: true }) build.Supported[id] = resolvedGem;
+        var supported = ProjectSupportedSkill(player, id, resolvedGem);
         int level = supported.Level;
         UnleashSeals(player, id, supported, ProjectileWorldTime(player));
         var skills = SkillsFor(player);

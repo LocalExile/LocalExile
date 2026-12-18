@@ -116,9 +116,11 @@ public static partial class Game
     const string QuickstepEffect = "QuickstepHardMode";
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
-    public static SupportedGem SupportedSkill(Player player, ushort skillId)
+    public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
+        ProjectSupportedSkill(player, skillId, BaseSupportedSkill(player, skillId));
+
+    static SupportedGem ProjectSupportedSkill(Player player, ushort skillId, SupportedGem gem)
     {
-        var gem = BaseSupportedSkill(player, skillId);
         if (gem.AppliedCruelty is int applied && CrueltyActivePct(player, skillId) is int pct && pct != applied)
         {
             var stats = new Dictionary<uint, int>(gem.Stats);

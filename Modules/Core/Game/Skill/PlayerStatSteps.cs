@@ -77,7 +77,40 @@ public static partial class Game
         internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
             int TattooRevision, int Level, PlayerInventories Items, long ItemChanges, long GemContent, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
-        public IReadOnlyDictionary<uint, int>? Sources => Volatile.Read(ref SourcesState)?.Sources;
+        internal IReadOnlyDictionary<uint, int>? PlainSources;
+        public IReadOnlyDictionary<uint, int>? Sources => PlainSources ?? Volatile.Read(ref SourcesState)?.Sources;
+    }
+
+    static IReadOnlyDictionary<uint, int> PublishFrameSources(Player player, PlayerStepOutputs outputs)
+    {
+        // Seqlock validation: a provider changed while the sources were built cannot publish those sources under
+        // the newer revision/clock. Retry a few times, then leave the cache invalid so CurrentFrameStatSources
+        // rebuilds and mark Sources for the next Stats phase.
+        for (int attempt = 0; ; attempt++)
+        {
+            long beforeClock = SourceRevisionClock.Value;
+            long beforeRevision = PlayerSourceInputRevision(player);
+            int beforeTattoo = player.Character.TattooRevision, passives = player.PassiveRevision;
+            int level = player.Pools.Level;
+            var items = ItemsOfUnread(player);
+            long itemChanges = items.Changes, gemContent = items.GemContent;
+            long outsideRuns = GameEventOwners.OutsideRuns;
+            var sources = CharacterStatSources(player).Stats;
+            if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
+                && player.Character.TattooRevision == beforeTattoo && player.PassiveRevision == passives)
+            {
+                Volatile.Write(ref outputs.SourcesState,
+                    new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, level,
+                        items, itemChanges, gemContent, Environment.CurrentManagedThreadId, outsideRuns));
+                return sources;
+            }
+            if (attempt >= 2)
+            {
+                Volatile.Write(ref outputs.SourcesState, null);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                return sources;
+            }
+        }
     }
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
@@ -93,37 +126,9 @@ public static partial class Game
         // The character's own stats (BaseStats): every stat of the allocated passives and the active items, summed.
         Step(PlayerStatStep.Sources, (player, stats, outputs) =>
         {
-            List<ushort> nodes;
-            nodes = [.. player.Character.Passives];
-            IReadOnlyDictionary<uint, int> sources;
-            // Seqlock validation: a provider changed while the sources were built cannot publish those sources under
-            // the newer revision/clock. Retry a few times, then leave the cache invalid so CurrentFrameStatSources
-            // rebuilds and mark Sources for the next Stats phase.
-            for (int attempt = 0; ; attempt++)
-            {
-                long beforeClock = SourceRevisionClock.Value;
-                long beforeRevision = PlayerSourceInputRevision(player);
-                int beforeTattoo = player.Character.TattooRevision;
-                int level = player.Pools.Level;
-                var items = ItemsOfUnread(player);
-                long itemChanges = items.Changes, gemContent = items.GemContent;
-                long outsideRuns = GameEventOwners.OutsideRuns;
-                sources = CharacterStatSources(player, nodes).Stats;
-                if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
-                    && player.Character.TattooRevision == beforeTattoo)
-                {
-                    Volatile.Write(ref outputs.SourcesState,
-                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, level,
-                            items, itemChanges, gemContent, Environment.CurrentManagedThreadId, outsideRuns));
-                    break;
-                }
-                if (attempt >= 2)
-                {
-                    Volatile.Write(ref outputs.SourcesState, null);
-                    MarkPlayerStats(player, PlayerStatStep.Sources);
-                    break;
-                }
-            }
+            var sources = ReferenceEquals(outputs, runningFrame?.Outputs)
+                ? PublishFrameSources(player, outputs)
+                : outputs.PlainSources = CharacterStatSources(player).Stats;
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)
