@@ -6,9 +6,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Viridian Wildwood (`AzmeriPlugin` terrain + `AzmeriRules` `0x91` darkness/fuel/wisps): T16+ maps roll Twisted
-  Burrows that open on approach, enter `AzmeriLeagueArea`, burn Sacred Wisp fuel, collect wisps, trigger clearing
-  phenomena, seal one-way on exit, and disperse wisps into `MapWisps` (verified live in Predictive and Lockstep;
-  [wildwood.md](../docs/game/wildwood.md)).
+  Burrows near the start portal (~75 cells), awake and clickable, that open on approach, enter `AzmeriLeagueArea`,
+  burn Sacred Wisp fuel, collect wisps, trigger clearing phenomena, seal one-way on exit, and disperse wisps into
+  `MapWisps` (verified live in Predictive and Lockstep; [wildwood.md](../docs/game/wildwood.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
