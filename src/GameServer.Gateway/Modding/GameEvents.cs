@@ -1576,6 +1576,12 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>A monster attack the player avoided or partly prevented, under the combat lock. <paramref name="How"/> is
+    /// "evaded" or "dodged" (the attack or spell never lands; <paramref name="Incoming"/> is empty, as no damage is rolled),
+    /// "suppressed" (spell suppression prevents part of the hit; <paramref name="Incoming"/> is the damage prevented and
+    /// <see cref="MonsterHitTaken"/> still fires for the rest) or "blocked" (<paramref name="Incoming"/> is the hit as it
+    /// would have landed; <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
+    public static readonly GameEvent<Action<PlayerHitAvoided>> PlayerHitAvoided = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
@@ -1677,6 +1683,21 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunPlayerHitAvoided(Player player, uint attackerId, SpawnedMonster attacker, string how,
+        GameServer.Core.World.DamagePacket incoming, double now)
+    {
+        var snapshot = PlayerHitAvoided.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var hit = new PlayerHitAvoided(player, attackerId, attacker, how, incoming, now);
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerHitAvoided), ex); }
         }
     }
 

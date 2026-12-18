@@ -6000,7 +6000,16 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} missed: the player is {Dist(here, from):0.0} away");
             return null;
         }
-        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0) return null;
+        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player))
+        {
+            GameEvents.RunPlayerHitAvoided(player, id, m, "dodged", DamagePacket.Empty, now);
+            return null;
+        }
+        if (attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        {
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
+            return null;
+        }
         if (StatOf(Stat.CannotBeDamagedByThingsOutsideRadius) is > 0 and var shieldRadius
             && Dist(here, m.Walk.Position(now)) > shieldRadius)
             return null;
@@ -6014,6 +6023,7 @@ public static partial class Game
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) evaded: accuracy {monsterAccuracy} " +
                     $"vs evasion {evasion}, {hitChance}% chance to hit, entropy {player.EvasionEntropy:0}");
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
             return null;
         }
         // Retail PoE: avoiding a projectile prevents the hit entirely (before Ghost Shrouds, culling, resource/flask
@@ -6023,6 +6033,7 @@ public static partial class Game
         {
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) projectile avoided");
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
             return null;
         }
         const int mercenaryDualStrike = 314;
@@ -6202,6 +6213,7 @@ public static partial class Game
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
+        var suppressedAway = DamagePacket.Empty;
         bool elementalHeals = StatOf(Stat.BaseElementalDamageHeals) != 0;
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
@@ -6277,7 +6289,9 @@ public static partial class Game
             // belongs to that hit too (as in the synthetic spell-hit path).
             if (suppressed)
             {
+                int beforeSuppression = value;
                 value = DamageModel.Suppress(value, suppression.Effect);
+                suppressedAway = suppressedAway.Add(type, new(beforeSuppression - value, beforeSuppression - value));
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
@@ -6496,6 +6510,8 @@ public static partial class Game
             GainEnemyTraumaLocked(player, id, m, a, now);
             GainMercenaryChainRage(player, id, m, a, player.Id, here, now);
         }
+        if (suppressed) GameEvents.RunPlayerHitAvoided(player, id, m, "suppressed", suppressedAway, now);
+        if (blocked) GameEvents.RunPlayerHitAvoided(player, id, m, "blocked", shifted, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         int debilitateMs = StatOf(Stat.DebilitateWhenHitMs);

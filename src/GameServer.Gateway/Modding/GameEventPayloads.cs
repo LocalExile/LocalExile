@@ -17,6 +17,11 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 
+/// <summary>A monster attack the player avoided or partly prevented (<see cref="GameEvents.PlayerHitAvoided"/>). <paramref name="How"/>
+/// is "evaded", "dodged", "suppressed" or "blocked"; <paramref name="Incoming"/> is per type as described there.</summary>
+public sealed record PlayerHitAvoided(Player Player, uint AttackerId, SpawnedMonster Attacker, string How,
+    GameServer.Core.World.DamagePacket Incoming, double Now);
+
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
 /// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
