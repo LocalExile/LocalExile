@@ -53,7 +53,8 @@ public static partial class Game
         }
         if (SourceRevisionClock.Value != snapshot.Clock) return null;
         var items = ItemsOfUnread(player);
-        return ReferenceEquals(items, snapshot.Items) && items.Changes == snapshot.ItemChanges ? snapshot.Sources : null;
+        return ReferenceEquals(items, snapshot.Items) && items.Changes == snapshot.ItemChanges
+            && items.GemLayout == snapshot.GemLayout ? snapshot.Sources : null;
     }
 
     // Stat rules and off-frame reads always build from current inputs.
@@ -165,7 +166,7 @@ public static partial class Game
         public PlayerInventories? Items;
         public Action? ItemsChangedHandler;
         public Action? RuleAilmentsChangedHandler;
-        public long ItemChanges;
+        public long ItemChanges, GemLayout;
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
         public int WorldRevision;
@@ -456,7 +457,9 @@ public static partial class Game
         bool effectsChanged = frame.Items is not null && frame.EffectRulesRevision != effectRevision;
         bool fxChanged = frame.Items is not null
             && (frame.FxOverlayRevision != fxOverlayRev || frame.StatConditionsRevision != condRev || frame.ChargeEffectsRevision != chargeRev);
-        bool itemsChanged = !ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges;
+        // A batch level-up can change supports without persisting the inventory. Ordinary gem XP keeps its layout.
+        bool itemsChanged = !ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
+            || items.GemLayout != frame.GemLayout;
         if (itemsChanged || frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
@@ -469,9 +472,9 @@ public static partial class Game
             }
             // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
             if (frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged) frame.Updated = true;
-            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
+            (frame.Items, frame.ItemChanges, frame.GemLayout, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
                 frame.FxOverlayRevision, frame.StatConditionsRevision, frame.ChargeEffectsRevision) =
-                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev, chargeRev);
+                (items, items.Changes, items.GemLayout, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev, chargeRev);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)

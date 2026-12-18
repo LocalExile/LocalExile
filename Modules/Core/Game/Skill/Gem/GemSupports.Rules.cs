@@ -133,6 +133,7 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         if (!scope.Building)
         {
+            scope.CheckGemInputs(ItemsOf(player), InactiveItems.GetValueOrDefault(CharacterName(player)));
             if (!scope.Supported.TryGetValue(skillId, out var kept))
                 scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
             return kept;

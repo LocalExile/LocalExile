@@ -366,8 +366,8 @@ public static partial class Game
         return true;
     }
 
-    // ActiveSkillSet already guards inventory identity and Changes, stat values, hooks and timed skill inputs.
-    // Only Autoexertion also prices a reservation from raw sources. Never reuse a price across a pending change.
+    // The plan follows the published skills until the next Stats phase or an equipment change.
+    // Autoexertion also needs the raw sources used to price its reservation.
     static bool CurrentCooldownPlan(Player player, CooldownTriggerState state, CooldownTriggerPlan plan, ActiveSkillSet? skills)
     {
         if (!ReferenceEquals(plan.Skills, skills) || player.PlayerLife == 0

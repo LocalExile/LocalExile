@@ -1071,7 +1071,7 @@ static class PerfBench
         var first = Game.PlayerSkills(p);
         Game.RecordPlayerSkills(p, first);
         p.ClientSkillIds = [.. first.Select(s => s.Id)];
-        int bolts = 0, automated = 0, hits = 0, heraldHits = 0, shattered = 0;
+        int bolts = 0, automationActions = 0, hits = 0, heraldHits = 0, shattered = 0;
         // Keep Lightning Bolt damaging but nonlethal. Only the pierced line and Herald can kill.
         using var damage = GameEvents.OutgoingDamage.Add("Game", (player, _, _, rolled) =>
         {
@@ -1103,7 +1103,7 @@ static class PerfBench
                 if (player != p || packet.Length < 14 || BinaryPrimitives.ReadUInt16BigEndian(packet) != InstanceProtocol.InstantActionId) return;
                 ushort id = BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(12));
                 if (id == bolt.Id) bolts++;
-                if (children.Contains(id)) automated++;
+                if (children.Contains(id)) automationActions++;
             };
             p.Frames.Attach(p, inbox, reading);
             area = StartArea(p);
@@ -1124,6 +1124,9 @@ static class PerfBench
                 if (!(await toggle(p, automation.Id, () => true)).Activated)
                     throw new InvalidOperationException("could not activate Automation");
                 for (int i = 0; i < 12; i++) await WaitFrame();
+                // Both self-buffs commit a native cooldown. Lockstep publishes their progress without a 0x1ce.
+                int automated = effects.Count(g => children.Contains(g.Id)
+                    && Game.SingleUseState(p, g.Effect, g.Id) is { UseVersion: 1 } state && state.NativeSkillId == g.Id);
                 var supported = Game.SupportedSkill(p, attack.Id);
                 if (!supported.RequirementsMet || supported.Stats.GetValueOrDefault(Stat.AddPowerChargeOnCriticalStrikePct) <= 0)
                     throw new InvalidOperationException("Lightning Strike missing Power Charge On Critical");
@@ -1212,10 +1215,11 @@ static class PerfBench
                 var budgets = p.Frames.Budget().Where(b => b.Frame >= firstFrame && b.Frame < firstFrame + Frames).ToArray();
                 if (budgets.Length != Frames || timers.Any(ms => ms <= 0) || systems.Any(ms => ms <= 0)
                     || burstHits != direct || hits != direct || deaths != (kill ? count : 0) || bolts != 1
-                    || automated != 2 || power != 3 || p.Auras.Count != 5 || burstMarks == 0
+                    || automated != 2 || automationActions != 0 || power != 3 || p.Auras.Count != 5 || burstMarks == 0
                     || kill && (shattered != count || heraldHits != count - direct || gemGain <= 0))
                     throw new InvalidOperationException($"killburst {phase}: {budgets.Length} frames, {burstHits}/{hits} contacts, {deaths} dead, " +
-                        $"{shattered} shattered, {heraldHits} herald hits, {gemGain} gem XP, {bolts} bolts, {automated} automated, " +
+                        $"{shattered} shattered, {heraldHits} herald hits, {gemGain} gem XP, {bolts} bolts, " +
+                        $"{automated} automated, {automationActions} Automation actions, " +
                         $"{power} power charges, {p.Auras.Count} auras, {burstMarks} burst dynamic marks");
                 if (warm) return;
 
@@ -1236,6 +1240,7 @@ static class PerfBench
                 Report("gem XP across sockets", gemGain);
                 Report("dynamic marks", dynamicChanges);
                 Report("Automation casts during setup", automated);
+                Report("Automation instant actions", automationActions);
                 Report("burst dynamic marks", burstMarks);
                 Report("burst Sources pending", pending ? 1 : 0);
                 Report("burst CharacterStatSources calls", burstCalls);

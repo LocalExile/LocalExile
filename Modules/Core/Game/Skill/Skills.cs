@@ -235,20 +235,20 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
-        long itemChanges = items.Changes;
-        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges
+        long itemChanges = items.Changes, gemLayout = items.GemLayout;
+        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemLayout != frame.GemLayout
             || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
         // MatchesNonStat validated the equipment. A new inventory revision can leave that equipment identical,
         // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
-        if (!ActiveSkillSets.TryGetValue(player, out var set) || !ReferenceEquals(items, set.Items)
-            || itemChanges != set.ItemChanges || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)
+        if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesItems(items)
+            || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)
         {
             var supported = new Dictionary<ushort, SupportedGem>();
             foreach (var entry in entries)
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, itemChanges,
+            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, itemChanges, gemLayout,
                 state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
@@ -424,11 +424,40 @@ public static partial class Game
         internal GemSkillInfo[]? GemInfos;
         internal List<GemSkillResult>? CapturedGems;
         internal PlayerInventories? GemsItems;
-        internal long GemsItemChanges;
+        internal long GemsItemChanges, GemsLayout, GemsHooks;
         internal IReadOnlySet<uint>? GemsInactive;
         internal int GemsPassivesCount;
         internal int GemsAscendancyCount;
         internal int GemsDescendancyCount;
+
+        // A projectile or reservation batch can span an equipment edit. The fallback skill list,
+        // resolved supports and socketed curses all belong to the same inputs.
+        internal void CheckGemInputs(PlayerInventories items, IReadOnlySet<uint>? inactive)
+        {
+            var character = Player.Character;
+            // CharacterStatSources replaces the inactive set even on a cache hit.
+            if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsLayout == items.GemLayout
+                && GemsHooks == GameHooks.SkillHooksRevision
+                && (ReferenceEquals(GemsInactive, inactive)
+                    || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
+                && GemsPassivesCount == character.Passives.Count && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
+                && GemsDescendancyCount == character.DescendancyNodes.Count) return;
+            if (GemsItems is not null)
+            {
+                Gems = null;
+                Supported.Clear();
+                ScopedHitHexes.Remove(this);
+            }
+            GemsItems = items;
+            GemsItemChanges = items.Changes;
+            GemsLayout = items.GemLayout;
+            GemsHooks = GameHooks.SkillHooksRevision;
+            GemsInactive = inactive;
+            GemsPassivesCount = character.Passives.Count;
+            GemsAscendancyCount = character.MainAscendancy.Allocated.Count;
+            GemsDescendancyCount = character.DescendancyNodes.Count;
+        }
+
         /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
         /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
         public int? OwnAuraRestriction;
@@ -2366,28 +2395,15 @@ public static partial class Game
         string name = CharacterName(player);
         var items = ItemsOf(player);
         var inactive = InactiveItems.GetValueOrDefault(name);
-        if (scope is { Building: false, Gems: { } scoped }
-            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
-            && ReferenceEquals(scope.GemsInactive, inactive)
-            && scope.GemsPassivesCount == player.Character.Passives.Count
-            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
-            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
-            return scoped;
+        if (scope is { Building: false })
+        {
+            scope.CheckGemInputs(items, inactive);
+            if (scope.Gems is { } scoped) return scoped;
+        }
         var equipment = items.EquipmentSnapshot();
         var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
-        if (scope is { Building: false })
-        {
-            var cached = effects.ToArray();
-            scope.GemsItems = items;
-            scope.GemsItemChanges = items.Changes;
-            scope.GemsInactive = inactive;
-            scope.GemsPassivesCount = player.Character.Passives.Count;
-            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
-            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
-            scope.Gems = cached;
-            return cached;
-        }
+        if (scope is { Building: false }) return scope.Gems = effects.ToArray();
         return effects;
     }
 

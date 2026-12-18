@@ -117,9 +117,9 @@ public static partial class Game
     {
         if (CurrentActiveSkills(player) is { } active)
             return active.HitHexes ??= CaptureSocketedHitHexes(player, active);
-        return BuildScopeOf(player) is { Building: false } scope
-            ? ScopedHitHexes.GetValue(scope, static s => CaptureSocketedHitHexes(s.Player, null))
-            : CaptureSocketedHitHexes(player, null);
+        if (BuildScopeOf(player) is not { Building: false } scope) return CaptureSocketedHitHexes(player, null);
+        scope.CheckGemInputs(ItemsOf(player), InactiveItems.GetValueOrDefault(CharacterName(player)));
+        return ScopedHitHexes.GetValue(scope, static s => CaptureSocketedHitHexes(s.Player, null));
     }
 
     static void ApplySocketedHitHexesLocked(Player player, SpawnedMonster target, double now,
