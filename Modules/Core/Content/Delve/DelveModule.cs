@@ -102,25 +102,19 @@ public sealed partial class DelveModule : IModule
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
         public readonly Dictionary<uint, (int X, int Y)> Checkpoints = [];
-        public uint StartCheckpoint;
-        public uint EndCheckpoint;
         public uint Generator;
         public bool GeneratorOpen;
         public (int X, int Y) GeneratorCell = GeneratorAt;
-        public (int X, int Y) CablesCell = (382, 370);
         public uint HubViewer;
         public (int X, int Y) HubViewerCell = (379, 310);
         public uint Exclamation;
         public uint MinerHubNpc, MinerMineNpc;
         public readonly Dictionary<uint, (int X, int Y, bool IsNode)> MineNodes = [];
         public uint AzuriteController, AzuriteNode;
-        public (int X, int Y) AzuriteControllerCell, AzuriteNodeCell;
+        public (int X, int Y) AzuriteControllerCell;
         public readonly List<uint> AzuriteSpawners = [];
-        public readonly List<(int X, int Y)> AzuriteSpawnerCells = [];
         public readonly List<uint> AzuriteVeins = [];
-        public readonly List<(int X, int Y)> AzuriteVeinCells = [];
         public int AzuriteState;
-        public bool AzuriteRunStarted;
         public float CrawlerLightRadius = 60;
         public DelveJourney? Journey;
         public VaultEncounter? Vault;
@@ -131,6 +125,7 @@ public sealed partial class DelveModule : IModule
         public uint CompletionEffect;
         public bool ResetNeeded;
         public readonly List<uint> Trail = [];
+
         public bool PublishingIntroAzurite;
         public readonly List<(uint Id, int X, int Y, uint Value, bool IsIntro)> AzuriteShards = [];
         public readonly List<(uint Id, double FinishAt)> CollectingAzuriteShards = [];
@@ -413,6 +408,8 @@ public sealed partial class DelveModule : IModule
         });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
+        module.Lifetime.Own(AreaTransitionCatalog.RegisterLayoutTransitionHook(HandleDelveAreaTransitions));
+        module.Lifetime.Own(new DarknessCleanup(() => _charactersWithoutPendingIntro.Clear()));
         RegisterSulphite(module);
         RegisterTrips(module);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
@@ -584,8 +581,9 @@ public sealed partial class DelveModule : IModule
             {
                 if (await world.WalkUpTo(localGate.Transition.GridX, localGate.Transition.GridY, ObjectReach, at))
                 {
+                    int action = player.ActionCount;
                     var target = global::Game.GateArrival(player.Layout, localGate.Transition);
-                    await LocalDelveTeleport(player, target, localGate.Transition.Model ?? "Delve gate");
+                    await LocalDelveTeleport(player, target, localGate.Transition.Model ?? "Delve gate", action);
                 }
                 return true;
             }
@@ -780,7 +778,6 @@ public sealed partial class DelveModule : IModule
         var (x, y) = bench is { } b ? (b.X, b.Y) : GeneratorAt;
         var (cx, cy) = cable is { } c ? (c.X, c.Y) : (382, 370);
         state.GeneratorCell = (x, y);
-        state.CablesCell = (cx, cy);
         uint id = world.NewObjectId();
         state.Generator = id;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveGeneratorObject.MetadataPath),
@@ -820,8 +817,26 @@ public sealed partial class DelveModule : IModule
             var equipment = Equipment(world.AccountData);
             await player.Send(InstanceDelve.AzuriteChanged(equipment.Azurite), $"0x0227 Delve azurite: {equipment.Azurite}");
             await world.RefreshStats();
-            if (id == InstanceDelve.UpgradeId && upgradeType == 0)
-                await RefreshGauge(player, world);
+            if (id == InstanceDelve.UpgradeId)
+            {
+                state.LightStats = null;
+                if (world.AreaHash == InstanceDelve.MineArea && state.CrawlerLight != 0)
+                {
+                    var p = PlayerOf(player);
+                    var (crawlerRadius, flareRadius, _) = DelveLightStats(p, player, state);
+                    AttachLightSourceAuras(p, state.CrawlerLight, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
+                    uint[] trails, flares;
+                    lock (state.LightLock)
+                    {
+                        trails = [.. state.TrailLights.Keys];
+                        flares = [.. state.FlareLights.Keys];
+                    }
+                    foreach (uint tid in trails) AttachLightSourceAuras(p, tid, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
+                    foreach (uint fid in flares) AttachLightSourceAuras(p, fid, (byte)Math.Clamp(flareRadius, 1, byte.MaxValue));
+                }
+                if (upgradeType == 0)
+                    await RefreshGauge(player, world);
+            }
             if (id == InstanceDelve.PurchaseId)
             {
                 var p = PlayerOf(player);
@@ -1089,4 +1104,100 @@ public sealed partial class DelveModule : IModule
         }
         await world.PushOutOfCollision();
     }
+
+    static bool HandleDelveAreaTransitions(AreaTransitionCatalog.LayoutTransitionContext context)
+    {
+        if (context.AreaId != MineId) return false;
+        const string hubModelSuffix = "foothills_DelveEntrance01_area_transition.ao";
+        const string mineModelSuffix = "delvemine_areatransition_v01_01_area_transition.ao";
+        const string mineModel = "Metadata/Terrain/Mountain/Mines/Features/Delve/delvemine_areatransition_v01_01_area_transition.ao";
+        var hubGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
+        var mineGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
+        if (hubGate is null && mineGate is null) return false;
+        (int X, int Y)? fallback = hubGate is not null && mineGate is null ? DelveMineStartFallback(context.Level, context.Seed) : null;
+        foreach (var e in context.Exits)
+        {
+            var o = e.Object;
+            bool isHub = o.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true;
+            bool isMine = o.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true;
+            if (!isHub && !isMine) continue;
+            string what = $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})";
+            float? height = float.IsNaN(o.Z) ? null : o.Z;
+            var counterpart = isHub ? mineGate : hubGate;
+            var pair = counterpart is not null ? (counterpart.Object.X, counterpart.Object.Y)
+                : isHub && fallback is { } fb ? fb : ((int X, int Y)?)null;
+            if (pair is not { } target)
+            {
+                context.Notes.Add($"{what}: paired Delve gate has no counterpart, not created");
+                context.HandledExits.Add(e);
+                continue;
+            }
+            var pairType = context.ResolveType(o.Type, what, out var pairSm);
+            context.Placed.Add(new AreaTransitionObject(o.X, o.Y, context.AreaHash, o.Model, Rotation: o.Rotation, Height: height,
+                Type: pairType)
+            {
+                TeleportTo = target, Kind = 1, SourceType = o.Type,
+                LayoutDisabled = !e.Enabled, StateMachine = pairSm,
+            });
+            context.HandledExits.Add(e);
+            context.Notes.Add(counterpart is null
+                ? $"{what}: Delve local teleport to current mine start at ({target.X}, {target.Y})"
+                : $"{what}: Delve local teleport to paired gate at ({target.X}, {target.Y})");
+        }
+        if (hubGate is not null && mineGate is null && fallback is { } mine
+            && context.Placed.FirstOrDefault(t => t.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true) is { } placedHub)
+        {
+            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, mineModel, Type: AreaTransitionObject.MetadataPath)
+            {
+                TeleportTo = (placedHub.GridX, placedHub.GridY), Kind = 1,
+                SourceType = AreaTransitionObject.MetadataPath,
+            });
+            context.Notes.Add($"{mineModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
+        }
+        return false;
+    }
+
+    /// <summary>Route-generated Delve_Main windows have no feature-1 MineEntrance room, so their first cell has no
+    /// <c>delvemine_areatransition</c> object. Find the start room's DelveNode in the start terrain cell and return a
+    /// nearby floor cell for a synthetic mine-side gate paired with the hub's <c>foothills_DelveEntrance01</c>.</summary>
+    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed)
+    {
+        (int X, int Y)? node = null;
+        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveStartAnchor(terrain) is { } cell)
+            node = level.RoomObjects
+                .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
+                .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
+                .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        node ??= level.RoomObjects.Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
+            .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        if (node is not { } n) return null;
+        int preferredY = n.Y + 30;
+        if (WalkableCell(level, n.X, preferredY)) return (n.X, preferredY);
+        for (int r = 1; r <= 40; r++)
+            for (int dy = -r; dy <= r; dy++)
+                foreach (int dx in new[] { -r, r })
+                {
+                    if (WalkableCell(level, n.X + dx, preferredY + dy)) return (n.X + dx, preferredY + dy);
+                    if (WalkableCell(level, n.X + dy, preferredY + dx)) return (n.X + dy, preferredY + dx);
+                }
+        return (n.X, n.Y);
+    }
+
+    static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
+        x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 2;
+
+    static (int X, int Y)? DelveStartAnchor(byte[] terrain)
+    {
+        if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int at = cellsOffset + (y * w + x) * 5;
+                bool start = (terrain[at + 4] & 1) != 0 || terrain[at] == 1;
+                if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) == 1 && start)
+                    return ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
+            }
+        return null;
+    }
 }
+

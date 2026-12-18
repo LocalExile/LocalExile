@@ -9,7 +9,8 @@ namespace GameServer.Modules.Delve;
 sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOnlyList<DelveMine.Point> Opened, DelveMine.Plan? Pending = null,
     IReadOnlyList<DelveMine.Edge>? Links = null, IReadOnlyList<uint>? SeenTerrain = null,
     IReadOnlyList<string>? SeenRoutes = null, DelveMine.Plan? LastScene = null, IReadOnlyList<uint>? SceneSeeds = null,
-    int NikoDepth = 0, uint PendingIntroAzurite = 0, int PendingIntroProgressionDepth = 0)
+    int NikoDepth = 0, uint PendingIntroAzurite = 0, int PendingIntroProgressionDepth = 0,
+    string? PendingIntroProgressionCharacter = null)
 {
     static readonly string[] DelvePackMultiplierInputs = ["depth"];
 
@@ -52,8 +53,14 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static DelveMine Fresh(uint seed = 0) => new(1, seed, new(2, 0), [new(2, 0)]);
     public static DelveMine Load(ISavedData account) => Parse(account.Get(Key));
     static DelveMine Parse(string? text) => text is null ? Fresh() : JsonSerializer.Deserialize<DelveMine>(text) ?? Fresh();
-    public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change) => account.Change(Key, old =>
-        change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
+    public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change)
+    {
+        bool changed = account.Change(Key, old =>
+            change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
+        if (changed) DelveModule.MarkPendingIntroCheckNeeded(account);
+        return changed;
+    }
+
 
     public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods,
         int DarknessResistance = 0, int LightRadius = 0);

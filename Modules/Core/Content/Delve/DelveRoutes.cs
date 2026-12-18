@@ -30,7 +30,16 @@ public sealed partial class DelveModule
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
     static Dictionary<int, int> CatchupDepths = [];
+    static readonly ConcurrentDictionary<string, byte> _charactersWithoutPendingIntro = new(StringComparer.OrdinalIgnoreCase);
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
+
+    internal static void MarkPendingIntroCheckNeeded(ISavedData _) => _charactersWithoutPendingIntro.Clear();
+
+    static string PendingIntroCacheKey(Player player) =>
+        $"{player.Character.Account ?? CharacterName(player)}|{player.Character.League ?? ""}|{CharacterIdentity(player)}";
+
+    static string CharacterIdentity(Player player) =>
+        player.Character.Id?.ToString("N") ?? CharacterName(player);
 
     static void PrepareNikoTunnel(IPlayer player)
     {
@@ -139,11 +148,26 @@ public sealed partial class DelveModule
                         || areaState.CollectingAzuriteShards.Count > 0;
                 if (!publishingOrLiveShards)
                 {
-                    var mine = MineOf(modPlayer);
-                    if (mine.PendingIntroProgressionDepth > 0)
-                        await ReconcilePendingIntroProgression(modPlayer);
-                    if (mine.PendingIntroAzurite > 0)
-                        await ReconcilePendingIntroAzurite(modPlayer, maxCredit: null, notifyClient: true);
+                    string cacheKey = PendingIntroCacheKey(player);
+                    if (!_charactersWithoutPendingIntro.ContainsKey(cacheKey))
+                    {
+                        var mine = MineOf(modPlayer);
+                        bool hasPendingProgression = mine.PendingIntroProgressionDepth > 0;
+                        bool hasPendingAzurite = mine.PendingIntroAzurite > 0;
+                        if (hasPendingProgression)
+                            await ReconcilePendingIntroProgression(modPlayer);
+                        if (hasPendingAzurite)
+                            await ReconcilePendingIntroAzurite(modPlayer, maxCredit: null, notifyClient: true);
+                        var after = hasPendingProgression || hasPendingAzurite ? MineOf(modPlayer) : mine;
+                        string currentCharacter = CharacterIdentity(player);
+                        bool progressionPendingForThisCharacter = after.PendingIntroProgressionDepth > 0
+                            && (after.PendingIntroProgressionCharacter is null
+                                || string.Equals(after.PendingIntroProgressionCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase));
+                        bool leagueFlagPending = after.PendingIntroProgressionDepth > 0
+                            && !player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
+                        if (!progressionPendingForThisCharacter && !leagueFlagPending && after.PendingIntroAzurite == 0)
+                            _charactersWithoutPendingIntro.TryAdd(cacheKey, 0);
+                    }
                 }
                 await SyncMinerMine(player, areaState);
                 await SyncExclamation(modPlayer, areaState);
@@ -303,13 +327,10 @@ public sealed partial class DelveModule
         uint normalAdded = 0;
         foreach (var shard in leftover)
             if (!shard.IsIntro) normalAdded += shard.Value;
-        uint pendingDebited = DebitPendingIntroAzurite(WorldOf(modPlayer).AccountData, maxDebit: null);
-        uint effectiveAdded = normalAdded + pendingDebited;
+        var account = WorldOf(modPlayer).AccountData;
+        var (_, effectiveAdded, finalBalance) = CommitAzuriteCredit(account, normalAdded, maxIntroDebit: null);
         if (leftover.Length == 0 && inFlight.Length == 0 && effectiveAdded == 0) return;
         var player = PlayerOf(modPlayer);
-        uint finalBalance = Equipment(WorldOf(modPlayer).AccountData).Azurite;
-        if (effectiveAdded > 0)
-            ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + effectiveAdded; return p with { Azurite = finalBalance }; });
         if (!player.Closed)
         {
             foreach (uint id in inFlight) await RemoveSceneObject(modPlayer, id);
@@ -321,44 +342,84 @@ public sealed partial class DelveModule
         await SyncNikoAzuriteFlag(modPlayer);
     }
 
-    static uint DebitPendingIntroAzurite(ISavedData account, uint? maxDebit)
+    /// <summary>Atomically debits up to <paramref name="maxIntroDebit"/> from <c>PendingIntroAzurite</c> (when requested)
+    /// and credits <paramref name="normalAdded"/> + the debited intro amount to <c>DelveEquipment.Azurite</c> inside one
+    /// <see cref="Saves.Atomically{T}"/> transaction so a failed second write can never lose pending Azurite.</summary>
+    static (uint IntroClaimed, uint TotalAdded, uint FinalBalance) CommitAzuriteCredit(
+        ISavedData account, uint normalAdded, uint? maxIntroDebit, bool debitIntro = true)
     {
-        uint debited = 0;
-        DelveMine.Change(account, m =>
+        return Saves.Atomically(() =>
         {
-            if (m.PendingIntroAzurite == 0) return null;
-            debited = maxDebit is { } cap ? Math.Min(m.PendingIntroAzurite, cap) : m.PendingIntroAzurite;
-            return debited == 0 ? null : m with { PendingIntroAzurite = m.PendingIntroAzurite - debited };
+            uint introClaimed = 0;
+            if (debitIntro && (maxIntroDebit is null || maxIntroDebit.Value > 0))
+            {
+                DelveMine.Change(account, m =>
+                {
+                    if (m.PendingIntroAzurite == 0) return null;
+                    introClaimed = maxIntroDebit is { } cap
+                        ? Math.Min(m.PendingIntroAzurite, cap)
+                        : m.PendingIntroAzurite;
+                    return introClaimed == 0
+                        ? null
+                        : m with { PendingIntroAzurite = m.PendingIntroAzurite - introClaimed };
+                });
+            }
+            uint totalAdded = normalAdded + introClaimed;
+            uint finalBalance = Equipment(account).Azurite;
+            if (totalAdded > 0)
+                ChangeEquipment(account, p =>
+                {
+                    finalBalance = p.Azurite + totalAdded;
+                    return p with { Azurite = finalBalance };
+                });
+            return (introClaimed, totalAdded, finalBalance);
         });
-        return debited;
     }
 
     static async Task ReconcilePendingIntroProgression(IPlayer modPlayer)
     {
         var account = WorldOf(modPlayer).AccountData;
-        int pendingDepth = DelveMine.Load(account).PendingIntroProgressionDepth;
+        var mine = DelveMine.Load(account);
+        int pendingDepth = mine.PendingIntroProgressionDepth;
         if (pendingDepth <= 0) return;
         var player = PlayerOf(modPlayer);
         if (player.Closed || player.LeavingArea) return;
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
-        WorldOf(modPlayer).CharacterData.Change(DepthKey,
-            text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, pendingDepth).ToString());
-        DelveMine.Change(account, m => m.PendingIntroProgressionDepth > 0
-            ? m with { PendingIntroProgressionDepth = 0 } : null);
+        string currentCharacter = CharacterIdentity(player);
+        string? pendingCharacter = mine.PendingIntroProgressionCharacter;
+        if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
+            return;
+        Saves.Atomically(() =>
+        {
+            int depthToApply = 0;
+            bool cleared = DelveMine.Change(account, m =>
+            {
+                if (m.PendingIntroProgressionDepth <= 0) return null;
+                if (m.PendingIntroProgressionCharacter is { } owner
+                    && !string.Equals(owner, currentCharacter, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                depthToApply = m.PendingIntroProgressionDepth;
+                return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
+            });
+            if (cleared && depthToApply > 0)
+                WorldOf(modPlayer).CharacterData.Change(DepthKey,
+                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, depthToApply).ToString());
+            return cleared;
+        });
+
     }
 
     static async Task ReconcilePendingIntroAzurite(IPlayer modPlayer, uint? maxCredit, bool notifyClient)
     {
         var account = WorldOf(modPlayer).AccountData;
-        uint credited = DebitPendingIntroAzurite(account, maxCredit);
+        var (credited, _, finalBalance) = CommitAzuriteCredit(account, normalAdded: 0, maxIntroDebit: maxCredit);
         if (credited == 0) return;
-        uint finalBalance = Equipment(account).Azurite;
-        ChangeEquipment(account, p => { finalBalance = p.Azurite + credited; return p with { Azurite = finalBalance }; });
         var player = PlayerOf(modPlayer);
         if (notifyClient && !player.Closed && !player.LeavingArea)
             await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
                 $"0x0227 Delve reconciled pending intro azurite (+{credited}) -> {finalBalance}");
         await SyncNikoAzuriteFlag(modPlayer);
     }
+
 }

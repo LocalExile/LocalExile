@@ -7,7 +7,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Guarded Hoards adds guards around map deposits and awards sulphite on each guard kill.
 - Delve_Main embeds Hub/Azurite1_Q and real nodes; Menagerie Blood Altar uses native gates, sealing and species-gated
-  recipes (implemented; live-client combat/progression verification pending).
+  recipes (live-client verification pending).
 - Idols (Legacy of Phrecia; the mod `idols` in LocalExile-Mods): they drop in maps, the 41 unique ones too, can be gambled at Faustus, lie in the Atlas screen's side panel and add their modifiers to the maps opened.
   The 3.29.3 clients have no Idol panel, so the Idol inventory is the map device's storage grid: 4 by 5 cells, one loadout.
   Docs: [Idols](../docs/game/idols.md).
@@ -675,8 +675,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the client's screen table); its data request C→S 0x23f is answered with S→C 0x240, and one entry draws the
   first mine section (the other fields are being worked out with `/delve_chart`).
   Visit Mine Encampment goes to `Delve_Main` (with `Delve_Hub` as its embedded sub-area), which places its waypoint
-  (drawn inactive: no 0x4c bit), `DelveMinerHub` Niko (`DelveOwner`, Act 4 `NpcClose`), stash, and guild stash when
-  applicable; intro and reward Azurite trips are implemented (live-client combat/progression verification pending).
+  (drawn inactive: no 0x4c bit), `DelveMinerHub` Niko (`DelveOwner`, Act 4 `NpcClose`), stash, and guild stash;
+  intro and reward Azurite trips are implemented (live-client verification pending).
   The World panel's special pins are all shown (league quest flags for every character, the Labyrinth's waypoint
   always activated). The Hideout, Menagerie, Mine Encampment, Forbidden Sanctum, Kingsmarch, Rogue Harbour and
   Monastery of the Keepers pins lead to their hubs, which have a clickable waypoint back, a stash, a guild stash and

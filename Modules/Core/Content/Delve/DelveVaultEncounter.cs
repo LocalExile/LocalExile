@@ -80,9 +80,7 @@ public sealed partial class DelveModule
             state.AzuriteController = 0;
             state.AzuriteNode = 0;
             state.AzuriteSpawners.Clear();
-            state.AzuriteSpawnerCells.Clear();
             state.AzuriteVeins.Clear();
-            state.AzuriteVeinCells.Clear();
         }
         bool completed = player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
         foreach (var o in objects.Where(o => o.Type == AzuriteSpawnerPath))
@@ -94,7 +92,6 @@ public sealed partial class DelveModule
                 InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AzuriteSpawnerPath), obj.Blob()),
                 $"0x02bb AzuriteSpawnerEffect 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 1)}");
             state.AzuriteSpawners.Add(id);
-            state.AzuriteSpawnerCells.Add((o.X, o.Y));
         }
         {
             uint id = player.TakeObjectId();
@@ -121,16 +118,12 @@ public sealed partial class DelveModule
                 InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), obj.Blob()),
                 $"0x02bb {o.Type.Split('/')[^1]} 0x{id:x} at ({o.X}, {o.Y}) state {(completed ? 3 : 2)}");
             state.AzuriteVeins.Add(id);
-            state.AzuriteVeinCells.Add((o.X, o.Y));
         }
         if (state.MineNodes.Count > 0)
         {
             var nearest = state.MineNodes.OrderBy(n => DelveRailRoute.Distance((site.X, site.Y), (n.Value.X, n.Value.Y))).First();
             if (nearest.Value.IsNode)
-            {
                 state.AzuriteNode = nearest.Key;
-                state.AzuriteNodeCell = (nearest.Value.X, nearest.Value.Y);
-            }
         }
         state.AzuriteState = completed ? 4 : 1;
     }
@@ -216,11 +209,13 @@ public sealed partial class DelveModule
         if (!valid() || player.PlayerLife == 0) return false;
         if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;
         const uint introAzuriteTotal = 15 * 2;
+        string earningCharacter = CharacterIdentity(player);
         if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id
             ? m.Finish(attempt.Plan.Id) with
             {
                 PendingIntroAzurite = m.PendingIntroAzurite + introAzuriteTotal,
                 PendingIntroProgressionDepth = Math.Max(m.PendingIntroProgressionDepth, trip.Depth),
+                PendingIntroProgressionCharacter = earningCharacter,
             } : null))
         {
             state.Journey = null;
@@ -251,10 +246,17 @@ public sealed partial class DelveModule
                         new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                     "0x02bc DelveNode encounter_complete=1");
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
-            WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
-            DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
-                ? m with { PendingIntroProgressionDepth = 0 } : null);
+            Saves.Atomically(() =>
+            {
+                WorldOf(modPlayer).CharacterData.Change(DepthKey,
+                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
+                DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
+                    && (m.PendingIntroProgressionCharacter is null
+                        || string.Equals(m.PendingIntroProgressionCharacter, earningCharacter, StringComparison.OrdinalIgnoreCase))
+                    ? m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null } : null);
+                return true;
+            });
+
             player.Instance.SetState(DestinationFlag(modPlayer));
             List<string>? clear = null;
             if (ClientHasQuestFlag(player, DelveInProgressFlag)) (clear ??= []).Add(DelveInProgressFlag);

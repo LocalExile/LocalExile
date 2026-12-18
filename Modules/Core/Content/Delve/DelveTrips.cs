@@ -476,10 +476,8 @@ public sealed partial class DelveModule
             var ground = new WorldItemObject(position.X, position.Y, drops[i].Item);
             groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
         }
-        if (state.EndCheckpoint != 0)
-            await global::Game.SendWorldRecord(player, state.EndCheckpoint, InstanceEntities.TransitionableUpdate(state.EndCheckpoint, 3, 2),
-                "Activate completed Delve checkpoint", valid);
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
+
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
         if (state.MineNodes.Where(n => n.Value.IsNode).OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y))).FirstOrDefault() is { Key: not 0 } nearest)
@@ -594,12 +592,10 @@ public sealed partial class DelveModule
             else normalAdded += value;
         }
         var account = WorldOf(modPlayer).AccountData;
-        uint introClaimed = introRequested > 0 ? DebitPendingIntroAzurite(account, introRequested) : 0;
-        uint totalAdded = normalAdded + introClaimed;
-        uint finalBalance = Equipment(account).Azurite;
-        if (totalAdded > 0)
-            ChangeEquipment(account, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
+        var (introClaimed, totalAdded, finalBalance) = CommitAzuriteCredit(
+            account, normalAdded, maxIntroDebit: introRequested, debitIntro: introRequested > 0);
         uint runningBalance = finalBalance - totalAdded;
+
         uint introRemaining = introClaimed;
         foreach (var (shardId, value, isIntro, speed, flight) in collected)
         {

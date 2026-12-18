@@ -31,6 +31,7 @@ public sealed partial class DelveModule
     sealed class SulphiteState
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        public readonly SemaphoreSlim NikoGate = new(1, 1);
         public volatile bool Checked;
         public SulphiteEncounter? Encounter;
     }
@@ -114,15 +115,8 @@ public sealed partial class DelveModule
                 }
                 // Wild Niko now appears as the player approaches (or clicks) the deposit rather than at area entry.
                 if (nearDeposit is { } approach && Volatile.Read(ref encounter.NikoAt) < 0)
-                {
-                    await state.Gate.WaitAsync();
-                    try
-                    {
-                        if (Volatile.Read(ref encounter.NikoAt) < 0 && !player.Closed && !player.LeavingArea)
-                            await MoveNiko(p, encounter, approach);
-                    }
-                    finally { state.Gate.Release(); }
-                }
+                    await MoveNikoGuarded(p, state, encounter, approach,
+                        () => Volatile.Read(ref encounter.NikoAt) < 0 && !player.Closed && !player.LeavingArea);
             }
             // A different member may have left after committing the sulphite award.
             foreach (var deposit in encounter.Deposits)
@@ -292,19 +286,65 @@ public sealed partial class DelveModule
 
     static async Task ShowMined(IPlayer miner, SulphiteState state, SulphiteEncounter encounter, Deposit deposit)
     {
-        // Serialize Niko's departure and arrival with other mining actions and late joiners.
-        await state.Gate.WaitAsync();
+        var player = PlayerOf(miner);
+        if (player.Closed || player.LeavingArea || encounter.Depleted.ContainsKey(deposit.Id)) return;
+        await CloseNikoDialoguePeers(player, encounter);
+        // Serialize Niko's visual movement and depletion separately from the claim semaphore.
+        await state.NikoGate.WaitAsync();
         try
         {
-            var player = PlayerOf(miner);
             if (player.Closed || player.LeavingArea || encounter.Depleted.ContainsKey(deposit.Id)) return;
             await Deplete(miner, encounter, deposit);
-            await MoveNiko(miner, encounter, deposit);
+            await MoveNikoLocked(miner, encounter, deposit);
+            if (player.Closed || player.LeavingArea) return;
             await global::Game.SendWorldRecord(miner, encounter.NikoId, InstanceProtocol.AnimationUpdate(encounter.NikoId, 0,
                 deposit.Type == MapSulphite.Chest ? 7u : 2u, 1), "Niko mines the sulphite");
             encounter.Depleted.TryAdd(deposit.Id, 0);
         }
-        finally { state.Gate.Release(); }
+        finally { state.NikoGate.Release(); }
+    }
+
+    static async Task MoveNikoGuarded(IPlayer modPlayer, SulphiteState state, SulphiteEncounter encounter, Deposit deposit, Func<bool> stillValid)
+    {
+        var player = PlayerOf(modPlayer);
+        if (!stillValid()) return;
+        await CloseNikoDialoguePeers(player, encounter);
+        if (!stillValid()) return;
+        await state.NikoGate.WaitAsync();
+        try
+        {
+            if (!stillValid() || Volatile.Read(ref encounter.NikoAt) == deposit.Index) return;
+            await MoveNikoLocked(modPlayer, encounter, deposit);
+        }
+        finally { state.NikoGate.Release(); }
+    }
+
+    static async Task CloseNikoDialoguePeers(Player player, SulphiteEncounter encounter)
+    {
+        var instance = player.Instance;
+        if (instance is null) return;
+        var peers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, instance) && !p.Closed && !p.LeavingArea).ToList();
+        if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
+        List<Player>? closeTalkPeers = null;
+        foreach (var peer in peers)
+        {
+            lock (peer.Npcs)
+            {
+                if (peer.TalkingTo == encounter.NikoId)
+                {
+                    peer.TalkingTo = 0;
+                    peer.InNpcTalk = false;
+                    if (!peer.Closed && !peer.LeavingArea) (closeTalkPeers ??= []).Add(peer);
+                }
+            }
+        }
+        if (closeTalkPeers is null) return;
+        foreach (var peer in closeTalkPeers)
+        {
+            if (peer.Closed || peer.LeavingArea) continue;
+            try { await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
 
     // Keep Wild Niko (blocker size 2) clear of the deposit's blocker (size 4), terrain walls, and nearby players so
@@ -338,7 +378,7 @@ public sealed partial class DelveModule
         return layout.Near((deposit.X + 9, deposit.Y));
     }
 
-    static async Task MoveNiko(IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit)
+    static async Task MoveNikoLocked(IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit)
     {
         if (Volatile.Read(ref encounter.NikoAt) == deposit.Index) return;
         var player = PlayerOf(modPlayer);
@@ -351,7 +391,6 @@ public sealed partial class DelveModule
         if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
         foreach (var peer in peers)
         {
-            bool closeNiko = false;
             lock (peer.Npcs)
             {
                 peer.Npcs.Remove(encounter.NikoId);
@@ -359,16 +398,11 @@ public sealed partial class DelveModule
                 {
                     peer.TalkingTo = 0;
                     peer.InNpcTalk = false;
-                    closeNiko = true;
                 }
-            }
-            if (closeNiko && !peer.Closed && !peer.LeavingArea)
-            {
-                try { await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move"); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
             }
             peer.RemoveBlocker(encounter.NikoId);
         }
+
         if (replace)
         {
             byte? minimapIdx = null;
@@ -408,17 +442,26 @@ public sealed partial class DelveModule
         if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt) || player.Instance != instance) return true;
         List<(Player Player, ushort Before, ushort After)> awards = [];
         List<Player> oreIntercepted = [];
+        bool ClaimValid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Instance, instance) && ReferenceEquals(state.Encounter, encounter)
+            && !instance.HasState(MinedKey(deposit.Index)) && !encounter.Depleted.ContainsKey(deposit.Id);
+
+        if (!ClaimValid()) return true;
+        // Move Wild Niko outside the claim semaphore (and close talking peers outside NikoGate) so slow peer sends
+        // never block concurrent claims; re-check all claim preconditions after awaiting.
+        if (Volatile.Read(ref encounter.NikoAt) != deposit.Index)
+            await MoveNikoGuarded(PlayerOf(player), state, encounter, deposit, ClaimValid);
+        if (!ClaimValid()) return true;
+
         // Serialize the claim even when uses arrive outside the normal instance message loop.
         await state.Gate.WaitAsync();
         try
         {
-            if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PlayerLife == 0
-                || player.Instance != instance || instance.HasState(MinedKey(deposit.Index))) return true;
-            if (Volatile.Read(ref encounter.NikoAt) != deposit.Index)
-                await MoveNiko(PlayerOf(player), encounter, deposit);
-            var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
+            if (!ClaimValid()) return true;
+            var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
                 && LeagueFor(p).Modules.Contains(module.Manifest.Id) && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), (deposit.X, deposit.Y)) <= 150).ToList();
             if (!recipients.Contains(player)) recipients.Add(player);
+
             var accounts = recipients.GroupBy(PersonalStashOf).ToArray();
             List<(Player[] Account, int Gain)> intercepted = [];
             bool interceptSulphite = encounter.Mods.Get(Stat.MapSulphiteGrantsRandomOreInstead) > 0;

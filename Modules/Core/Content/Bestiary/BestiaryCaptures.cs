@@ -91,7 +91,9 @@ public static class BestiaryCaptures
     });
 
     /// <summary>Atomically debits the non-spared beasts and records a durable per-account/league reservation keyed by
-    /// <paramref name="ritualId"/> so failed spawns, disconnects, or reloads can refund only the paying owner.</summary>
+    /// <paramref name="ritualId"/> so failed spawns, disconnects, or reloads can refund only the paying owner. Even when
+    /// every beast is spared, an empty reservation is recorded so final settlement still verifies the ritual was not
+    /// already settled or aborted.</summary>
     public static bool ReserveConsume(ISavedData account, Guid ritualId, IReadOnlyCollection<ulong> ids,
         IReadOnlySet<ulong>? spared = null) => account.Change(StorageKey, text =>
     {
@@ -100,11 +102,12 @@ public static class BestiaryCaptures
         var spent = store.Beasts.Where(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true).ToList();
         store.Beasts.RemoveAll(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true);
         var reservations = store.Reservations is { Count: > 0 } existing ? new List<Reservation>(existing) : [];
-        if (spent.Count > 0) reservations.Add(new(ritualId, spent));
-        return JsonSerializer.Serialize(store with { Reservations = reservations.Count > 0 ? reservations : null });
+        reservations.Add(new(ritualId, spent));
+        return JsonSerializer.Serialize(store with { Reservations = reservations });
     });
 
-    /// <summary>Clears a committed ritual reservation without refunding its beasts.</summary>
+    /// <summary>Clears a committed ritual reservation without refunding its beasts; returns false when the reservation
+    /// was already settled or refunded.</summary>
     public static bool ClearReservation(ISavedData account, Guid ritualId) => account.Change(StorageKey, text =>
     {
         var store = Read(text);
@@ -113,6 +116,10 @@ public static class BestiaryCaptures
         if (remaining.Count == existing.Count) return null;
         return JsonSerializer.Serialize(store with { Reservations = remaining.Count > 0 ? remaining : null });
     });
+
+    /// <summary>Returns whether a pending reservation for <paramref name="ritualId"/> is still present.</summary>
+    public static bool HasReservation(ISavedData account, Guid ritualId) =>
+        Read(account.Get(StorageKey)).Reservations?.Any(r => r.RitualId == ritualId) == true;
 
     /// <summary>Idempotently refunds one ritual reservation to the paying owner without evicting existing captures.</summary>
     public static IReadOnlyList<Beast> RefundReservation(ISavedData account, Guid ritualId)

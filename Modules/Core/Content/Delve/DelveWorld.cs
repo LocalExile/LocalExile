@@ -67,9 +67,8 @@ public sealed partial class DelveModule
         state.Attachments.Clear();
         state.Blockers.Clear();
         state.Checkpoints.Clear();
-        state.StartCheckpoint = 0;
-        state.EndCheckpoint = 0;
         state.Generator = 0;
+
         state.GeneratorOpen = false;
         state.HubViewer = 0;
         state.Exclamation = 0;
@@ -79,11 +78,8 @@ public sealed partial class DelveModule
         state.AzuriteController = 0;
         state.AzuriteNode = 0;
         state.AzuriteSpawners.Clear();
-        state.AzuriteSpawnerCells.Clear();
         state.AzuriteVeins.Clear();
-        state.AzuriteVeinCells.Clear();
         state.AzuriteState = 0;
-        state.AzuriteRunStarted = false;
         state.StartTrigger = 0;
         state.StartTriggerAt = null;
         state.Vault = null;
@@ -93,22 +89,33 @@ public sealed partial class DelveModule
         state.ResetNeeded = false;
     }
 
-    async Task LocalDelveTeleport(Player player, (int X, int Y) to, string why)
+    async Task LocalDelveTeleport(Player player, (int X, int Y) to, string why, int? actionToken = null)
     {
-        if (player.Closed || player.LeavingArea) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        int action = actionToken ?? Interlocked.Increment(ref player.ActionCount);
+        bool StillValid() => !player.Closed && !player.LeavingArea && player.PendingTransfer is null
+            && player.PlayerLife > 0 && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && player.ActionCount == action;
+        if (!StillValid()) return;
         await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
             $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");
         double until = AreaTime(player) + 0.2;
-        while (!player.Closed && !player.LeavingArea && AreaTime(player) < until) await AreaDelay(player, 0.016);
-        if (player.Closed || player.LeavingArea) return;
+        while (StillValid() && AreaTime(player) < until) await AreaDelay(player, 0.016);
+        if (!StillValid()) return;
         using (global::Game.ProjectileMutation(player))
+        {
+            if (!StillValid()) return;
             player.Walk.Teleport(to.X, to.Y, global::Game.ProjectileWorldTime(player));
+        }
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActorAnimation(player.Id, 0.033333f, 7),
-            $"0x01d1 Delve through-gate ActorAnimation ({why})");
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})");
+            $"0x01d1 Delve through-gate ActorAnimation ({why})", still: StillValid);
+        if (await global::Game.SendWorldRecord(player, player.Id,
+            () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+            $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})", still: StillValid))
+            await GameEvents.RunLocalGateUsed(player);
     }
+
 
     static (int X, int Y) DelveHubArrival(Player player)
     {

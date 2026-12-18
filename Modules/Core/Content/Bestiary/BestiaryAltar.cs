@@ -60,6 +60,9 @@ public static class BestiaryAltar
         /// <summary>The six arena gate fixtures (ArenaGate, 4 ArenaSpawnerGate, PitGateTransition), parallel to MenagerieFixtures.</summary>
         public uint[] FixtureIds = new uint[MenagerieFixtures.Length];
         public List<uint> LegacyRetireIds = [];
+        /// <summary>True when restoring a legacy sealed base snapshot whose clickable altar object had been removed
+        /// and replaced by a plain Stand doodad.</summary>
+        public bool NeedsAltarCreate;
         public Ritual? Active;
     }
 
@@ -138,18 +141,40 @@ public static class BestiaryAltar
         return kept;
     }
 
-    static async Task RecoverIdleAltar(Player player, Altar altar)
+    static async Task TryWorldRemoval(Player player, uint id, string log)
     {
-        if (altar.Active is not null) return;
+        try { await SendWorldRemoval(player, id, log); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
+
+    static async Task MigrateLegacyAltar(Player player, Altar altar)
+    {
         if (altar.LegacyRetireIds.Count > 0)
         {
+            var clients = Clients(player);
             foreach (uint legacyId in altar.LegacyRetireIds)
-                await SendWorldRemoval(player, legacyId, $"[bestiary] retire legacy Blood Altar/gate object 0x{legacyId:x}");
+            {
+                foreach (var c in clients) c.RemoveBlocker(legacyId);
+                player.RemoveBlocker(legacyId);
+                await TryWorldRemoval(player, legacyId, $"[bestiary] retire legacy Blood Altar/gate object 0x{legacyId:x}");
+            }
             altar.LegacyRetireIds.Clear();
             Keep(player, altar);
         }
+        if (altar.NeedsAltarCreate || altar.Id == 0)
+        {
+            altar.NeedsAltarCreate = false;
+            altar.Sealed = false;
+            await CreateAltarObject(player, altar);
+        }
         if (altar.FixtureIds.Any(id => id == 0))
             await CreateArenaFixtures(player, altar);
+    }
+
+    static async Task RecoverIdleAltar(Player player, Altar altar)
+    {
+        if (altar.Active is not null) return;
+        await MigrateLegacyAltar(player, altar);
         await RefundPersistedReservation(player);
         if (!altar.Sealed && !altar.GatesActive && !altar.PresentationActive) return;
         if (altar.Sealed) await SetSealed(player, altar, false);
@@ -180,7 +205,7 @@ public static class BestiaryAltar
                 area.DormantMonsters.Remove(id);
                 player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
                 if (!player.Closed && player.Connection.PlayerSent)
-                    _ = SendWorldRemoval(player, id, "[bestiary] Blood Altar preview removed on module unload");
+                    _ = TryWorldRemoval(player, id, "[bestiary] Blood Altar preview removed on module unload");
             }
         }
         Altars.Clear();
@@ -201,15 +226,7 @@ public static class BestiaryAltar
         if (Restore(player) is { } kept)
         {
             Altars.AddOrUpdate(player.Area, kept);
-            if (kept.LegacyRetireIds.Count > 0)
-            {
-                foreach (uint legacyId in kept.LegacyRetireIds)
-                    await SendWorldRemoval(player, legacyId, $"[bestiary] retire legacy Blood Altar/gate object 0x{legacyId:x}");
-                kept.LegacyRetireIds.Clear();
-                Keep(player, kept);
-            }
-            if (kept.FixtureIds.Any(id => id == 0))
-                await CreateArenaFixtures(player, kept);
+            await MigrateLegacyAltar(player, kept);
             if (kept.Sealed || kept.GatesActive || kept.PresentationActive)
                 await RecoverIdleAltar(player, kept);
             Console.WriteLine($"[bestiary] Blood Altar 0x{kept.Id:x} taken back from the instance ({kept.Ids.Count} object(s))");
@@ -250,13 +267,29 @@ public static class BestiaryAltar
     sealed record KeptAltar(uint Id, uint[] Ids, int X, int Y, float Rotation, string Model, string[] Components,
         int States, byte InteractionIndex, byte TransitionIndex, int[][] Gates, uint[]? FixtureIds = null,
         bool Sealed = false, bool GatesActive = false, bool PresentationActive = false,
-        uint Stand = 0, uint[]? ArenaGates = null);
+        uint Stand = 0, JsonElement? ArenaGates = null);
 
     static void Keep(Player player, Altar altar) =>
         player.Instance.ContentState[AltarStateKey] = JsonSerializer.Serialize(new KeptAltar(altar.Id, [.. altar.Ids],
             altar.X, altar.Y, altar.Rotation, altar.Model, [.. altar.Components], altar.States, altar.InteractionIndex,
             altar.TransitionIndex, [.. altar.Gates.Select(g => new[] { g.X, g.Y })], [.. altar.FixtureIds], altar.Sealed, altar.GatesActive,
             altar.PresentationActive));
+
+    static IEnumerable<uint> ParseLegacyArenaGates(JsonElement? element)
+    {
+        if (element is not { ValueKind: JsonValueKind.Array } arr) yield break;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetUInt32(out uint flatId) && flatId != 0)
+                yield return flatId;
+            else if (item.ValueKind == JsonValueKind.Array)
+            {
+                using var e = item.EnumerateArray();
+                if (e.MoveNext() && e.Current.ValueKind == JsonValueKind.Number && e.Current.TryGetUInt32(out uint tripleId) && tripleId != 0)
+                    yield return tripleId;
+            }
+        }
+    }
 
     static Altar? Restore(Player player)
     {
@@ -278,18 +311,19 @@ public static class BestiaryAltar
                 ? [.. k.FixtureIds]
                 : new uint[MenagerieFixtures.Length];
             var legacyRetire = new List<uint>();
-            if (k.Stand != 0 && k.Stand != k.Id) legacyRetire.Add(k.Stand);
-            if (k.ArenaGates is { Length: > 0 } oldGates)
-                foreach (uint g in oldGates)
-                    if (g != 0 && !fixtureIds.Contains(g)) legacyRetire.Add(g);
+            bool legacySealedStand = k.Stand != 0;
+            if (legacySealedStand) legacyRetire.Add(k.Stand);
+            foreach (uint g in ParseLegacyArenaGates(k.ArenaGates))
+                if (g != 0 && !fixtureIds.Contains(g) && !legacyRetire.Contains(g)) legacyRetire.Add(g);
             return new Altar
             {
-                Id = k.Id, Ids = [.. k.Ids], X = k.X, Y = k.Y, Rotation = k.Rotation, Model = k.Model,
+                Id = legacySealedStand ? 0 : k.Id, Ids = [.. k.Ids], X = k.X, Y = k.Y, Rotation = k.Rotation, Model = k.Model,
                 Components = k.Components, States = k.States, InteractionIndex = interactionIndex,
                 TransitionIndex = transitionIndex, Sealed = k.Sealed, GatesActive = k.GatesActive,
                 PresentationActive = k.PresentationActive,
                 Gates = [.. k.Gates.Select(g => (g[0], g[1]))], FixtureIds = fixtureIds,
                 LegacyRetireIds = legacyRetire,
+                NeedsAltarCreate = legacySealedStand || k.Id == 0,
             };
         }
         catch (JsonException) { return null; }
@@ -681,6 +715,31 @@ public static class BestiaryAltar
         }
 
         var made = result.Made;
+        bool portalOnly = result.PortalArea is not null && made.Count == 0
+            && (slot is null || ReferenceEquals(result.Kept, slot.Item));
+        if (portalOnly)
+        {
+            if (!BestiaryCaptures.HasReservation(account, ritualId))
+            {
+                await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
+                return;
+            }
+            if (!await OpenPortal(player, altar, result.PortalArea!, recipe))
+            {
+                await RefundReservedBeasts(player, account, ritualId);
+                return;
+            }
+            if (!BestiaryCaptures.ClearReservation(account, ritualId))
+            {
+                await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
+                return;
+            }
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
+                await world.SetLeagueQuestFlagsAsync([Quests.League.EinharUsedBloodAltar]);
+            module.Log($"{modPlayer.Character} crafted {recipe.Id} ({recipe.Text}) with beasts [{string.Join(", ", picked.Select(b => $"{b.Variety}@{b.Level}"))}] (portal {result.PortalArea})");
+            return;
+        }
+
         var (committed, commitRefusal) = Saves.Atomically<(Commit?, string?)>(() =>
         {
             // Validate the slot item before mutating so a moved/offered item never throws and rolls back caches/lifetimes.
@@ -690,6 +749,10 @@ public static class BestiaryAltar
                 if (current is null || !ReferenceEquals(current.Item, slot.Item) || items.IsOffered(slot.Id))
                     return (null, "The item in the Blood Altar moved before the craft completed.");
             }
+            // Settle the reservation inside the same SQLite transaction as the inventory mutation so an interruption
+            // can never leave both the crafted item and an orphaned reservation that refunds on reload.
+            if (!BestiaryCaptures.ClearReservation(account, ritualId))
+                return (null, "The beasts for this recipe are no longer in your Menagerie.");
             InventoryItem? changed = null, placed = null;
             bool removed = false;
             if (slot is not null)
@@ -717,10 +780,6 @@ public static class BestiaryAltar
             await modPlayer.Tell(commitRefusal ?? "The beasts for this recipe are no longer in your Menagerie.");
             return;
         }
-        bool portalOnly = result.PortalArea is not null
-            && committed.Changed is null && !committed.Removed && committed.Placed is null && committed.Ground.Count == 0;
-        if (!portalOnly)
-            BestiaryCaptures.ClearReservation(account, ritualId);
 
         uint inventory = PlayerInventories.InventoryId(Slot);
         if (committed.Removed && slot is not null)
@@ -741,18 +800,7 @@ public static class BestiaryAltar
         foreach (var item in committed.Ground)
             await DropBeside(player, altar, item, n++, $"Blood Altar {recipe.Id}");
         if (result.PortalArea is { } area)
-        {
-            bool opened = await OpenPortal(player, altar, area, recipe);
-            if (portalOnly)
-            {
-                if (!opened)
-                {
-                    await RefundReservedBeasts(player, account, ritualId);
-                    return;
-                }
-                BestiaryCaptures.ClearReservation(account, ritualId);
-            }
-        }
+            await OpenPortal(player, altar, area, recipe);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
             await world.SetLeagueQuestFlagsAsync([Quests.League.EinharUsedBloodAltar]);
         module.Log($"{modPlayer.Character} crafted {recipe.Id} ({recipe.Text}) with beasts [{string.Join(", ", picked.Select(b => $"{b.Variety}@{b.Level}"))}]"
@@ -1221,28 +1269,36 @@ public static class BestiaryAltar
         await ClearHub(carrier);
     }
 
-    /// <summary>Removes a monster (alive, dormant, or a corpse) from the instance and the client.</summary>
+    /// <summary>Removes a monster (alive, dormant, or a corpse) from the instance and the client. Network failures on
+    /// individual removals are isolated so subsequent actor removals, gate reopening, and settlement always run.</summary>
     static async Task RemoveMonster(Player player, uint id, string why)
     {
         bool shown = player.Area.Monsters.Remove(id, out var m);
+        bool dormant = player.Area.DormantMonsters.Remove(id, out var dm);
         if (m is not null) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
-        player.Area.DormantMonsters.Remove(id);
-        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-        if (shown) await SendWorldRemoval(player, id, $"[bestiary] 0x{id:x} removed: {why}");
+        if (dm is not null) { dm.Dead = true; dm.Life = 0; ++dm.ActionGeneration; }
+        player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+        if (shown || dormant) await TryWorldRemoval(player, id, $"[bestiary] 0x{id:x} removed: {why}");
     }
 
     static async Task RemoveSummons(Player player, uint owner)
     {
-        foreach (var id in player.Area.Monsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key).ToList())
+        var ids = player.Area.Monsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key)
+            .Concat(player.Area.DormantMonsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key))
+            .Distinct().ToList();
+        foreach (var id in ids)
             await RemoveMonster(player, id, $"summoned by released beast 0x{owner:x}");
     }
 
     /// <summary>The Menagerie hub has no hostile monsters of its own: after a ritual, whatever the released beasts left
-    /// (bodies, whirlwinds, their minions) goes. Players' minions and mercenaries (owned, or never hostile) stay.</summary>
+    /// (bodies, whirlwinds, their minions, active or dormant) goes. Players' minions and mercenaries stay.</summary>
     static async Task ClearHub(Player player)
     {
         if (!InMenagerie(player)) return;
-        foreach (var id in player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key).ToList())
+        var ids = player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key)
+            .Concat(player.Area.DormantMonsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key))
+            .Distinct().ToList();
+        foreach (var id in ids)
             await RemoveMonster(player, id, "the Blood Altar's ritual is over");
     }
 
