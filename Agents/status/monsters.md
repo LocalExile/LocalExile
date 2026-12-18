@@ -36,7 +36,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
   Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
 - A hit that a monster lays over an area is area damage for the player's defences, whether or not its skill names a
-  radius (`MonsterAttack.AreaHit`).
+  radius (`CommitMonsterHitLocked`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.

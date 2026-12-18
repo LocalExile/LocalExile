@@ -347,8 +347,8 @@ abstract class AtlasBossFight
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 ||
                 InGracePeriod(player) || boss.Dead) return null;
             double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-            outcome = CommitMonsterHitLocked(player, id, boss, attack with { AreaHit = true }, now, player.Walk.Position(now), from, false,
-                player.NextActionSequence());
+            outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
+                player.NextActionSequence(), areaHit: true);
             return outcome?.HitPacket;
         });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);

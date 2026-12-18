@@ -5253,7 +5253,7 @@ public static partial class Game
                     var here = player.Walk.Position(hitNow);
                     if (!InSweptBeam(origin, here, hitFrom, hitTo, Length, HalfWidth)) return null;
                     nextPlayerHit = hitNow + HitCooldown;
-                    outcome = CommitMonsterHitLocked(player, id, m, a with { AreaHit = true }, hitNow, here, origin, checkRange: false, sequence: sequence);
+                    outcome = CommitMonsterHitLocked(player, id, m, a, hitNow, here, origin, checkRange: false, sequence: sequence, areaHit: true);
                     return outcome?.HitPacket;
                 }, $"0x01af monster 0x{id:x} ({m.Label}) beam hit on the player") && outcome is not null)
                     await PresentMonsterHit(player, id, outcome);
@@ -5679,8 +5679,8 @@ public static partial class Game
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
             && TryContact(player.Id))
-            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id) with { AreaHit = true }, now, here,
-                reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
+            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
+                reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence, areaHit: true);
         RegisterHit(player.Id, here, outcome is { Blocked: false });
         bool hit = allyHit || outcome is { Blocked: false };
         if (reaveCap > 0 && hit) GainMonsterReaveStage(m, now, reaveStages, reaveCap);
@@ -5974,7 +5974,12 @@ public static partial class Game
     // evasion, the mod-rolled packet, block, armour, resistances, ailments, recovery and death. Null when it misses or is
     // evaded. `from` is where the hit comes from: the monster for a swing, the shot's contact point for a projectile.
     public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence = MonsterActionSequence)
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence = MonsterActionSequence) =>
+        CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange, sequence, areaHit: false);
+
+    // A caller that tested a circle, cone or beam already knows this even when the skill has no radius.
+    public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit)
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork || !m.CanFight(player)) return null;
@@ -6218,7 +6223,7 @@ public static partial class Game
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
             : StatOf(Stat.ElementalDamageTakenPlusPctIfNotHitRecently);
-        bool isAreaHit = a.AreaHit || a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
+        bool isAreaHit = areaHit || a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
         bool halfAreaDamage = isAreaHit && StatOf(Stat.TakeHalfAreaDamageFromHitPctChance) is int halfAreaChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         int areaTaken = isAreaHit ? StatOf(Stat.AreaDamageTakenFromHitsPlusPct) : 0;

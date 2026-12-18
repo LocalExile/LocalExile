@@ -120,8 +120,8 @@ public static class ArenaHazards
                         RemovePlacedLocked(p, trap, bytes);
             if (p.PlayerLife > 0 && inside(p.Walk.Position(now)) && contact?.Invoke(p.Id) != false)
             {
-                outcome = CommitMonsterHitLocked(p, id, source, attack with { AreaHit = true }, now, p.Walk.Position(now),
-                    source.Walk.Position(now), false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
+                    source.Walk.Position(now), false, p.NextActionSequence(), areaHit: true);
                 if (actorSource && outcome is not null) bytes.World(id, outcome.HitPacket);
             }
             return bytes.Count > 0 ? bytes.Build() : null;

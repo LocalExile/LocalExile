@@ -333,9 +333,6 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The area is around the user (a nova: ActiveSkillTypes Nova), not where the action aims.</summary>
     public bool AreaAtSelf { get; init; }
     public bool AreaHitsAllPlayers { get; init; }
-    /// <summary>The hit lands on all that stand in an area its caller tests, whether or not the skill names a radius:
-    /// the player's defences against area damage count.</summary>
-    public bool AreaHit { get; init; }
     /// <summary>A trap skill (ActiveSkillTypes Trapped): the action throws a trap at its aim, and the trap, set off,
     /// plays this attack from where it lies (Game.MonsterTraps). Null for any other skill.</summary>
     public MonsterAttack? Trap { get; init; }

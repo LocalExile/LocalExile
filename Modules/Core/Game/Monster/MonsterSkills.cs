@@ -638,12 +638,12 @@ public static partial class MonsterSkills
     static async Task HitFrom(Player player, uint id, SpawnedMonster m, int action, ushort seq, MonsterAttack a, (int X, int Y) from, double reach)
     {
         MonsterHitOutcome? outcome = null;
-        var hit = a with { Range = reach, Use = null, AreaHit = true };
+        var hit = a with { Range = reach, Use = null };
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             if (InGracePeriod(player) || m.Dead) return null;
             double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-            outcome = CommitMonsterHitLocked(player, id, m, hit, now, player.Walk.Position(now), from, checkRange: true, sequence: seq);
+            outcome = CommitMonsterHitLocked(player, id, m, hit, now, player.Walk.Position(now), from, checkRange: true, sequence: seq, areaHit: true);
             return outcome?.HitPacket;
         }, $"0x01af monster 0x{id:x} hit on the player from ({from.X}, {from.Y})")) return;
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
