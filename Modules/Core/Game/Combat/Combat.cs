@@ -588,7 +588,7 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
         if (m.OwnerId is not null) return;
-        using var _scope = DamageSourceScope.Enter(SkillDamageSource(player, use.SkillId));
+        using var _scope = EnterSkillDamageSource(player, use.SkillId);
         int projectileEpoch;
         projectileEpoch = player.ProjectileEpoch;
         // Dual wielding: this use's hand (AttackHands, from the client's sequence) gives its weapon, time and hit.
@@ -2179,6 +2179,16 @@ public static partial class Game
     static DamageSource SkillDamageSource(Player player, ushort skillId) =>
         new("hit", SkillsFor(player).ActionName(skillId) ?? skillId.ToString("x4"));
 
+    // Each player's most recent skill use: the damage source of hits no scope covers (deferred from the cast's flow).
+    static readonly RuleTable<Player, string> LastSkillName = new();
+
+    static IDisposable EnterSkillDamageSource(Player player, ushort skillId)
+    {
+        var source = SkillDamageSource(player, skillId);
+        LastSkillName.AddOrUpdate(player, source.Skill!);
+        return DamageSourceScope.Enter(source);
+    }
+
     static Task<bool> CastGemSkillWithAdmission(Player player, Action<Action>? onShieldChargeReady,
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
@@ -2186,7 +2196,7 @@ public static partial class Game
         bool movedByCast = false, bool deferMineDetonation = false, ushort flags = 0)
     {
         // Scope the skill's damage source; the cast task copies this context, so delayed projectiles keep it.
-        using var _scope = DamageSourceScope.Enter(SkillDamageSource(player, skillId));
+        using var _scope = EnterSkillDamageSource(player, skillId);
         return ExecuteGemSkillCastAsync(new SkillCastContext
         {
             Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence, Flags = flags,
@@ -4914,16 +4924,19 @@ public static partial class Game
             player, targetId, m, damage, lifeLost, shieldLost,
             phys, fire, cold, lightning, chaos,
             critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now,
-            ResolveDamageSource(source ?? (directPlayerHit || reflected ? null : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
+            ResolveDamageSource(player, source ?? (directPlayerHit || reflected ? null : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
                 reflected ? "reflect" : null)));
     }
 
     // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown.
-    static DamageSource ResolveDamageSource(DamageSource? source, string? kind = null)
+    // Without an ambient scope the player's last used skill names the hit.
+    static DamageSource ResolveDamageSource(Player player, DamageSource? source, string? kind = null)
     {
         if (source is { } given) return given;
-        if (kind is not null) return new DamageSource(kind);
-        return DamageSourceScope.Current ?? DamageSource.Unknown;
+        var ambient = DamageSourceScope.Current
+            ?? (LastSkillName.TryGetValue(player, out var last) ? new DamageSource("hit", last) : null);
+        if (kind is not null) return new DamageSource(kind, ambient?.Skill);
+        return ambient ?? DamageSource.Unknown;
     }
 
     static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
@@ -4938,7 +4951,7 @@ public static partial class Game
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
             player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now,
-            ResolveDamageSource(source, "dot")));
+            ResolveDamageSource(player, source, "dot")));
     }
 
     static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();
