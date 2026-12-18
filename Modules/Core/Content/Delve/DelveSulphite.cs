@@ -88,21 +88,19 @@ public sealed partial class DelveModule
                 await p.Send(InstanceDelve.SulphiteChanged(amount < ushort.MaxValue ? (ushort)(amount + 1) : amount, amount));
                 ps.GaugeAt = now + 3;
             }
-            if (!ps.DiscoveredAudioSent && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             {
                 var pos = player.Walk.Position(now);
-                bool nearUnmined = false;
+                Deposit? nearDeposit = null;
+                double nearest = double.MaxValue;
                 for (int i = 0; i < encounter.Deposits.Length; i++)
                 {
                     var dep = encounter.Deposits[i];
-                    if (!player.Instance.HasState(MinedKey(dep.Index))
-                        && MapSulphite.Distance(pos, (dep.X, dep.Y)) <= Quests.SightRange)
-                    {
-                        nearUnmined = true;
-                        break;
-                    }
+                    if (player.Instance.HasState(MinedKey(dep.Index))) continue;
+                    double distance = MapSulphite.Distance(pos, (dep.X, dep.Y));
+                    if (distance <= Quests.SightRange && distance < nearest) { nearest = distance; nearDeposit = dep; }
                 }
-                if (nearUnmined)
+                if (nearDeposit is { } near && !ps.DiscoveredAudioSent)
                 {
                     ps.DiscoveredAudioSent = true;
                     if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite)
@@ -113,6 +111,17 @@ public sealed partial class DelveModule
                         && NikoFirstOreFoundAudio is var (npcRow2, audioRow2))
                         await p.Send(InstanceNpcs.TextAudio(0, npcRow2, audioRow2),
                             $"0x01c7 Niko NikoFirstOreFound (NPCs {npcRow2}, NPCTextAudio {audioRow2})");
+                }
+                // Wild Niko now appears as the player approaches (or clicks) the deposit rather than at area entry.
+                if (nearDeposit is { } approach && Volatile.Read(ref encounter.NikoAt) < 0)
+                {
+                    await state.Gate.WaitAsync();
+                    try
+                    {
+                        if (Volatile.Read(ref encounter.NikoAt) < 0 && !player.Closed && !player.LeavingArea)
+                            await MoveNiko(p, encounter, approach);
+                    }
+                    finally { state.Gate.Release(); }
                 }
             }
             // A different member may have left after committing the sulphite award.
@@ -209,7 +218,6 @@ public sealed partial class DelveModule
                         if (packs > 0) await SpawnHoard(player, encounter, deposit, packs);
                     }
                 }
-                if (encounter.Deposits.Length > 0) await MoveNiko(modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
                 await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
                 await SyncNikoMissionFlags(player, encounter);
@@ -391,6 +399,8 @@ public sealed partial class DelveModule
         if (player.PlayerLife == 0 || player.LeavingArea || player.Closed || !module.Lifetime.IsActive) return true;
         var instance = player.Instance;
         var world = WorldOf(PlayerOf(player));
+        if (Volatile.Read(ref encounter.NikoAt) != deposit.Index)
+            await MoveNiko(PlayerOf(player), encounter, deposit);
         if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt) || player.Instance != instance) return true;
         List<(Player Player, ushort Before, ushort After)> awards = [];
         List<Player> oreIntercepted = [];

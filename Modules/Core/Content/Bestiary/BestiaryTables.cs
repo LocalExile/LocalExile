@@ -38,6 +38,7 @@ public static partial class BestiaryTables
     const int MinHarvestLevel = 81;
     static IReadOnlyList<RedKind> redPool = [];
     static HashSet<ushort> capturable = [];
+    static Dictionary<uint, string> modDaemons = [];
     static IReadOnlyList<(ushort Row, int Weight)> fallback = [];
 
     /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
@@ -124,6 +125,11 @@ public static partial class BestiaryTables
             .SelectMany(pack => entries.GetValueOrDefault(pack) ?? [])
             .Where(m => m.Flag == 1 && m.Weight > 0 && capturable.Contains(m.Row))
             .GroupBy(m => m.Row).Select(g => (g.Key, g.Sum(m => m.Weight)))];
+        modDaemons = [];
+        foreach (var r in ClientTables.TableOrEmpty("Mods"))
+            if (r.LongOrNull("HASH32") is long hash and >= 0 and <= uint.MaxValue
+                && r.TextOrNull("MonsterMetadata") is { Length: > 0 } daemon)
+                modDaemons[(uint)hash] = daemon;
         LoadVoices();
         LoadScarabData();
     }
@@ -188,6 +194,12 @@ public static partial class BestiaryTables
 
     /// <summary>The red beast kinds the server can write.</summary>
     public static IReadOnlyList<RedKind> RedKinds => redPool;
+
+    /// <summary>The red beast kind for a MonsterVarieties row, or null.</summary>
+    public static RedKind? RedKindFor(ushort varietyRow) => redPool.FirstOrDefault(k => k.Row == varietyRow);
+
+    /// <summary>The daemon MonsterVarieties path a Bestiary modifier's MonsterMetadata names, or null.</summary>
+    public static string? DaemonMetadata(uint modHash) => modDaemons.GetValueOrDefault(modHash);
 
     /// <summary>Whether a variety row is in BestiaryCapturableMonsters (and not disabled).</summary>
     public static bool IsCapturable(ushort variety) => capturable.Contains(variety);

@@ -138,7 +138,7 @@ public static partial class Game
     }
 
     // Shared by generation and the last skin's removal. A restored chest gets one area id for every viewer.
-    internal static async Task SpawnStash(Player player, int x, int y, float rotation, bool guild, bool hideout)
+    public static async Task SpawnStash(Player player, int x, int y, float rotation, bool guild, bool hideout)
     {
         string type = guild ? StashObject.GuildMetadataPath : StashObject.MetadataPath;
         string key = guild ? "guild-stash" : "stash";

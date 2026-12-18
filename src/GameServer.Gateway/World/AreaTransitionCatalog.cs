@@ -443,11 +443,36 @@ public static class AreaTransitionCatalog
         IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed)
     {
         var placed = new List<AreaTransitionObject>();
+        PlacedExit? delveHubGate = areaId == "Delve_Main"
+            ? exits.FirstOrDefault(e => e.Object.Model?.EndsWith("foothills_DelveEntrance01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true) : null;
+        PlacedExit? delveMineGate = areaId == "Delve_Main"
+            ? exits.FirstOrDefault(e => e.Object.Model?.EndsWith("delvemine_areatransition_v01_01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true) : null;
         foreach (var e in exits)
         {
             var o = e.Object;
             string what = $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})";
             float? height = float.IsNaN(o.Z) ? null : o.Z;
+            // Delve_Main keeps Hub as sub-area 1: the hub/mine gates are paired local teleports in the same instance.
+            bool isHubGate = areaId == "Delve_Main" && o.Model?.EndsWith("foothills_DelveEntrance01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true;
+            bool isMineGate = areaId == "Delve_Main" && o.Model?.EndsWith("delvemine_areatransition_v01_01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true;
+            if (isHubGate || isMineGate)
+            {
+                var counterpart = isHubGate ? delveMineGate : delveHubGate;
+                if (counterpart is null)
+                {
+                    notes.Add($"{what}: paired Delve gate has no counterpart, not created");
+                    continue;
+                }
+                var pairType = Resolve(o.Type, what, notes, out var pairSm);
+                placed.Add(new AreaTransitionObject(o.X, o.Y, areaHash, o.Model, Rotation: o.Rotation, Height: height,
+                    Type: pairType)
+                {
+                    TeleportTo = (counterpart.Object.X, counterpart.Object.Y), Kind = 1, SourceType = o.Type,
+                    LayoutDisabled = !e.Enabled, StateMachine = pairSm,
+                });
+                notes.Add($"{what}: Delve local teleport to paired gate at ({counterpart.Object.X}, {counterpart.Object.Y})");
+                continue;
+            }
             // Delve's mine entrance and exit lead to areas no graph node names (Delve_Hub's hub.arm names no exit).
             if (TryDelveEntrance(areaId, o.Model, out ushort delveDestination))
             {

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using GameServer.Core;
 using GameServer.Storage;
@@ -103,6 +104,22 @@ public sealed partial class DelveModule : IModule
         public uint EndCheckpoint;
         public uint Generator;
         public bool GeneratorOpen;
+        public (int X, int Y) GeneratorCell = GeneratorAt;
+        public (int X, int Y) CablesCell = (382, 370);
+        public uint HubViewer;
+        public (int X, int Y) HubViewerCell = (379, 310);
+        public uint Exclamation;
+        public uint MinerHubNpc, MinerMineNpc;
+        public readonly Dictionary<uint, (int X, int Y, bool IsNode)> MineNodes = [];
+        public uint AzuriteController, AzuriteNode;
+        public (int X, int Y) AzuriteControllerCell, AzuriteNodeCell;
+        public readonly List<uint> AzuriteSpawners = [];
+        public readonly List<(int X, int Y)> AzuriteSpawnerCells = [];
+        public readonly List<uint> AzuriteVeins = [];
+        public readonly List<(int X, int Y)> AzuriteVeinCells = [];
+        public int AzuriteState;
+        public bool AzuriteRunStarted;
+        public float CrawlerLightRadius = 60;
         public DelveJourney? Journey;
         public VaultEncounter? Vault;
         public uint StartTrigger;
@@ -163,16 +180,41 @@ public sealed partial class DelveModule : IModule
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+        if (player.Layout.Hash == InstanceDelve.MineArea)
+        {
+            await LocalDelveTeleport(player, DelveHubArrival(player), why);
+            return;
+        }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
         {
             await PlayerOf(player).Tell("You must complete Niko's quests to unlock the Mine Encampment.");
             return;
         }
         if (player.Layout.Hash == Hub) return;
+        // Delve_Main is the only mine area now: Hub is its sub-area 1. Register the terrain window before the transfer
+        // ticket so the Gateway builds the hub waypoint layout instead of an empty captured 0x0 grid.
+        var modPlayer = PlayerOf(player);
+        var mine = MineOf(modPlayer);
+        uint seed;
+        byte[] terrain;
+        if (mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene)
+        {
+            seed = scene.SceneSeed;
+            terrain = saved;
+        }
+        else
+        {
+            seed = 1;
+            terrain = DelveTerrain.InitialWindow(mine);
+        }
         RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-        await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
-            { TransitionType = InstanceTransfer.TransitionWaypoint }, why);
+        ServerLevels.RegisterDelveTerrain(seed, terrain);
+        await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, true, AtWaypoint: true)
+            { Seed = seed, TransitionType = InstanceTransfer.TransitionWaypoint }, why);
     }
+
+    /// <summary>The account's Delve mine, parsed without the route cleanup side effects.</summary>
+    static DelveMine MineOf(IPlayer player) => DelveMine.Load(WorldOf(player).AccountData);
 
     /// <summary>The account's equipment, in the league.</summary>
     public static DelveProgress Equipment(ISavedData account) =>
@@ -343,9 +385,6 @@ public sealed partial class DelveModule : IModule
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
         GameEvents.ExtraTownNpcs.Add(module.Manifest.Id, ExtraTownNpcs);
-        // A generated mine can contain a beach tile waypoint. Only the encampment offers waypoint travel.
-        InstanceEvents.AreaWaypoint.Add(module.Manifest.Id, (player, waypoint) =>
-            player.Layout.Id == MineId ? null : waypoint);
         GameEvents.PortalBlocked.Add(module.Manifest.Id, player => player.Layout.Id is MineId or HubId);
         GameEvents.CheckpointResurrectBlocked.Add(module.Manifest.Id, player => player.Layout.Id == MineId);
         GameEvents.ResurrectDestination.Add(module.Manifest.Id, (player, _) =>
@@ -462,15 +501,28 @@ public sealed partial class DelveModule : IModule
                     (enterFlags ??= []).Add(NikoEnoughSulphiteFlag);
                 if (enterFlags is not null) await SetQuestFlags(player, enterFlags);
             }
-            if (modPlayer.AreaId == HubId && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
+            if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
                 await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
-            _states.GetOrCreateValue(modPlayer).GaugePending = true;
+            var state = _states.GetOrCreateValue(modPlayer);
+            state.GaugePending = true;
             Program.ViewOf.Value = player;
             try
             {
-                await SpawnCrawler(module, modPlayer);
-                await SpawnGenerator(module, modPlayer);
-                await CreateWalls(player);
+                if (modPlayer.AreaId == HubId)
+                {
+                    await SpawnCrawler(module, modPlayer);
+                    await SpawnGenerator(module, modPlayer);
+                }
+                else if (modPlayer.AreaId == MineId)
+                {
+                    ResetSceneRefs(state);
+                    await SpawnHubEntities(module, player, state);
+                    await SpawnGenerator(module, modPlayer);
+                    await SpawnMineEntities(module, player, state);
+                    await CreateWalls(player);
+                    await EnsureAzuriteOneQ(module, modPlayer, state, reset: false);
+                    await SyncExclamation(modPlayer, state);
+                }
             }
             finally { Program.ViewOf.Value = null; }
             await StartPendingTrip(module, modPlayer);
@@ -479,6 +531,47 @@ public sealed partial class DelveModule : IModule
         {
             if (!_states.TryGetValue(PlayerOf(player), out var state)) return false;
             var world = WorldOf(PlayerOf(player));
+            if (player.Layout.Id == MineId && player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId) is { } localGate
+                && (localGate.Transition.Model?.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase) == true
+                    || localGate.Transition.Model?.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase) == true))
+            {
+                if (await world.WalkUpTo(localGate.Transition.GridX, localGate.Transition.GridY, ObjectReach, at))
+                {
+                    var target = global::Game.GateArrival(player.Layout, localGate.Transition);
+                    await LocalDelveTeleport(player, target, localGate.Transition.Model ?? "Delve gate");
+                }
+                return true;
+            }
+            if (state.AzuriteController != 0 && use.TargetId == state.AzuriteController)
+            {
+                if (state.AzuriteState == 2
+                    && await world.WalkUpTo(state.AzuriteControllerCell.X, state.AzuriteControllerCell.Y, ObjectReach, at)
+                    && state.AzuriteState == 2 && Current(player))
+                {
+                    state.AzuriteState = 3;
+                    await global::Game.SendWorldRecord(player, state.AzuriteController,
+                        InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 3), "0x02bc Azurite1_Q controller state 3");
+                    foreach (uint spawner in state.AzuriteSpawners)
+                        await global::Game.SendWorldRecord(player, spawner, InstanceEntities.TransitionableUpdate(spawner, 3, 2),
+                            "0x02bc AzuriteSpawnerEffect 1->2");
+                    if (!ClientHasQuestFlag(player, DelveEncounterStartedFlag))
+                        await SetQuestFlags(player, [DelveEncounterStartedFlag]);
+                }
+                return true;
+            }
+            if (state.HubViewer != 0 && use.TargetId == state.HubViewer)
+            {
+                if (await world.WalkUpTo(state.HubViewerCell.X, state.HubViewerCell.Y, ObjectReach, at))
+                    await OpenChart(module, PlayerOf(player));
+                return true;
+            }
+            if (state.MineNodes.ContainsKey(use.TargetId))
+            {
+                var node = state.MineNodes[use.TargetId];
+                if (await world.WalkUpTo(node.X, node.Y, ObjectReach, at))
+                    await OpenChart(module, PlayerOf(player));
+                return true;
+            }
             if (state.Vault is { } vault && use.TargetId == vault.Id)
             {
                 if (!vault.Started.Task.IsCompleted && vault.Current()
@@ -495,12 +588,12 @@ public sealed partial class DelveModule : IModule
             }
             if (state.Generator != 0 && use.TargetId == state.Generator)
             {
-                if (await world.WalkUpTo(GeneratorAt.X, GeneratorAt.Y, ObjectReach, at))
+                if (await world.WalkUpTo(state.GeneratorCell.X, state.GeneratorCell.Y, ObjectReach, at))
                 {
                     state.GeneratorOpen = true;
                     player.BenchOpen = false;
                     player.ModuleWindow = GeneratorWindowOwner;
-                    player.ModuleWindowAnchor = (GeneratorWindowOwner, GeneratorAt.X, GeneratorAt.Y);
+                    player.ModuleWindowAnchor = (GeneratorWindowOwner, state.GeneratorCell.X, state.GeneratorCell.Y);
                     await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
                 }
@@ -578,6 +671,19 @@ public sealed partial class DelveModule : IModule
             return true;
         });
         GameEvents.Command(module.Manifest.Id, "delve_crawler", "/delve_crawler [x y degrees] (dev: create the Delve Crawler in the Azurite Mine Encampment, or move and turn the one there; a click on it opens the Subterranean Chart)", (player, args) => CrawlerCommand(module, PlayerOf(player), args));
+        GameEvents.Command(module.Manifest.Id, "delve_teleport", "/delve_teleport <hub|mine|azurite> (dev: local Delve fade teleport)", async (player, args) =>
+        {
+            if (player.Layout.Hash != InstanceDelve.MineArea || args.Length != 1) return;
+            var target = args[0] switch
+            {
+                "hub" => DelveHubArrival(player),
+                "azurite" => stateTarget(),
+                _ => DelveMineEntrance(player),
+            };
+            await LocalDelveTeleport(player, target, "/delve_teleport");
+            (int X, int Y) stateTarget() => _states.TryGetValue(PlayerOf(player), out var s) && s.AzuriteController != 0
+                ? s.AzuriteControllerCell : DelveMineEntrance(player);
+        });
         GameEvents.Command(module.Manifest.Id, "sulphite", "/sulphite <amount 0-65535> (dev: the league account's Voltaxic Sulphite, sent as Delve data 0x228)", async (player, args) =>
         {
             if (args.Length != 1 || !ushort.TryParse(args[0], out ushort amount)) throw new ArgumentException("/sulphite <amount 0-65535>");
@@ -633,25 +739,32 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         var state = _states.GetOrCreateValue(player);
-        if (world.AreaHash != Hub || state.Generator != 0) return;
+        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Generator != 0) return;
+        var objects = ServerLevels.For(PlayerOf(player).Layout.Id, PlayerOf(player).Seed)?.RoomObjects;
+        var bench = objects?.FirstOrDefault(o => o.Type == DelveGeneratorObject.MetadataPath);
+        var cable = objects?.FirstOrDefault(o => o.Type == DelveGeneratorCablesObject.MetadataPath);
+        var (x, y) = bench is { } b ? (b.X, b.Y) : GeneratorAt;
+        var (cx, cy) = cable is { } c ? (c.X, c.Y) : (382, 370);
+        state.GeneratorCell = (x, y);
+        state.CablesCell = (cx, cy);
         uint id = world.NewObjectId();
         state.Generator = id;
-        var (x, y) = GeneratorAt;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveGeneratorObject.MetadataPath),
-            new DelveGeneratorObject(x, y, 5.12494f).Blob()), $"Voltaxic Generator 0x{id:x} at ({x}, {y})");
+            new DelveGeneratorObject(x, y, bench?.Rotation ?? 5.12494f).Blob()), $"Voltaxic Generator 0x{id:x} at ({x}, {y})");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
         world.SetBlocker(id, x, y, ObjectReach);
         uint cables = world.NewObjectId();
         await global::Game.SendWorldCreate(player, cables, InstanceEntities.CreateObject(cables, InstanceEntities.ObjectTypeHash(DelveGeneratorCablesObject.MetadataPath),
-            new DelveGeneratorCablesObject(382, 370, 5.15258f).Blob()), "Voltaxic Generator cables");
+            new DelveGeneratorCablesObject(cx, cy, cable?.Rotation ?? 5.15258f).Blob()), "Voltaxic Generator cables");
         await global::Game.SendWorldRecord(player, cables, InstanceProtocol.EnterWakeZone(cables));
+        await SyncExclamation(player, state);
     }
 
     async Task UseEquipment(IModuleContext module, IPlayer player, ushort id, byte[] bytes)
     {
         var world = WorldOf(player);
-        if (!_states.TryGetValue(player, out var state) || !world.PlayerReady || world.AreaHash != Hub || !state.GeneratorOpen || state.Generator == 0) return;
-        if (world.OpenWindowOwner != GeneratorWindowOwner || !PlayerWalk.InWalkUpRange(player.Position, GeneratorAt, ObjectReach))
+        if (!_states.TryGetValue(player, out var state) || !world.PlayerReady || world.AreaHash is not (Hub or InstanceDelve.MineArea) || !state.GeneratorOpen || state.Generator == 0) return;
+        if (world.OpenWindowOwner != GeneratorWindowOwner || !PlayerWalk.InWalkUpRange(player.Position, state.GeneratorCell, ObjectReach))
         {
             state.GeneratorOpen = false;
             return;
@@ -666,6 +779,8 @@ public sealed partial class DelveModule : IModule
         else if (id == InstanceDelve.PurchaseId && bytes[2] <= 1)
             changed = ChangeEquipment(world.AccountData, p => DelveEquipment.Purchase(p, bytes[2] != 0, bytes[3]));
         await player.Send(DelveData(player), "Delve equipment state");
+        if (id is InstanceDelve.UpgradeId or InstanceDelve.PurchaseId)
+            await player.Send(InstanceDelve.PurchaseResult(changed), $"0x022b Delve generator result {(changed ? 1 : 0)}");
         if (changed)
         {
             var equipment = Equipment(world.AccountData);
@@ -676,14 +791,25 @@ public sealed partial class DelveModule : IModule
             if (id == InstanceDelve.PurchaseId)
             {
                 var p = PlayerOf(player);
+                bool flare = bytes.Length > 2 && bytes[2] != 0;
+                if (flare)
+                    await player.Send(InstanceDelve.EquipmentCount(p.Id, equipment.Flares), $"0x022f Delve flare remaining: {equipment.Flares}");
                 List<int> crafted = [];
                 if (equipment.Dynamite >= 1 && !p.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedDynamite))
+                {
                     crafted.Add(Quests.League.DelveCraftedDynamite);
+                    if (!p.Character.LeagueQuestFlags.Contains(Quests.League.DelveDynamiteUnlocked))
+                        crafted.Add(Quests.League.DelveDynamiteUnlocked);
+                }
                 if (equipment.Flares >= 2 && !p.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedFlares))
                     crafted.Add(Quests.League.DelveCraftedFlares);
                 if (crafted.Count > 0)
                     await SetLeagueQuestFlags(p, crafted);
             }
+            var p2 = PlayerOf(player);
+            if (equipment.Azurite < AzuriteNiko.Value && ClientHasQuestFlag(p2, "NikoHaveEnoughAzurite"))
+                await SetQuestFlags(p2, ["NikoHaveEnoughAzurite"], on: false);
+            await SyncExclamation(PlayerOf(p2), state);
         }
     }
 
@@ -702,26 +828,13 @@ public sealed partial class DelveModule : IModule
         state.CrawlerCell = (x, y);
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
-        await CreateCrawlerBody(player, state, x, y, rotation, roaming: mine && Mine(module, player).Pending is not null);
-        // ResetScene places the mine's blockers at the saved checkpoint. Creating them here
-        // too replaces all three awake objects in the same frame.
+        var pending = mine ? Mine(module, player).Pending : null;
+        await CreateCrawlerBody(player, state, x, y, rotation, robot: mine);
         if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
-        if (mine && rails is { } rail)
-        {
-            state.StartCheckpoint = world.NewObjectId();
-            state.EndCheckpoint = world.NewObjectId();
-            foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], state.StartCheckpoint, true), (rail.Points[^1], state.EndCheckpoint, savedDestination) })
-            {
-                state.Checkpoints[checkpointId] = point;
-                await global::Game.SendWorldCreate(player, checkpointId, InstanceEntities.CreateObject(checkpointId, InstanceEntities.ObjectTypeHash(DelveMapViewerObject.MetadataPath),
-                    new DelveCheckpointObject(point.X, point.Y, completed).Blob()), $"Delve checkpoint pad at {point}");
-                await global::Game.SendWorldRecord(player, checkpointId, InstanceProtocol.EnterWakeZone(checkpointId));
-            }
-        }
-        if (mine && Mine(module, player).Pending is null)
-            await ResetScene(module, player, state);
-        // Recreate the waiting boundary even after a module reload cancelled the pending trip.
-        if (mine && !savedDestination)
+        // Mine nodes replace the old DelveMapViewer checkpoint pads: DelveNodeNoEncounter at the entrance,
+        // DelveNode (with its StateMachine) at the destination; SpawnMineNodes creates them once.
+        // Recreate the waiting boundary only while a route is pending (after Niko's first mine encounter).
+        if (mine && pending is not null && !savedDestination)
             await ShowStartBoundary(player, state, rails!.Points[0]);
     }
 
@@ -738,7 +851,7 @@ public sealed partial class DelveModule : IModule
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
         if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
-        if (player.AreaId == HubId) PrepareNikoTunnel(player);
+        if (player.AreaId is HubId or MineId) PrepareNikoTunnel(player);
         await PublishChart(module, player);
         await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
     }
@@ -871,7 +984,7 @@ public sealed partial class DelveModule : IModule
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
-    static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)
+    static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot)
     {
         var world = WorldOf(player);
         var crawlerPlayer = PlayerOf(player);
@@ -886,10 +999,10 @@ public sealed partial class DelveModule : IModule
         // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
         uint id = world.NewObjectId();
         state.Crawler = id;
-        state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
+        state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(roaming ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
-            roaming ? new DelveRobotObject(x, y, rotation).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
+            InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
+            robot ? new DelveRobotObject(x, y, rotation, state.CrawlerLightRadius).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
             $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Delve Crawler 0x{id:x} enters wake zone");
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.
@@ -901,7 +1014,7 @@ public sealed partial class DelveModule : IModule
             (DelveCrawlerAttachmentObject.Torch, "aux_main_tip", true) })
         {
             // The real robot's Wheels component creates and rotates its own meshes from actual displacement.
-            if (roaming && !light) continue;
+            if (robot && !light) continue;
             uint part = world.NewObjectId();
             state.Attachments.Add(part);
             string type = light ? DelveCrawlerAttachmentObject.LightType : EffectObject.TypePath;
@@ -912,7 +1025,7 @@ public sealed partial class DelveModule : IModule
             // and the roaming DelveRobot both have one, so only those can host the aura records.
             if (light && crawlerPlayer.Layout.Id == MineId)
             {
-                state.CrawlerLight = roaming ? id : part;
+                state.CrawlerLight = robot ? id : part;
                 var (crawlerRadius, _, _) = DelveLightStats(crawlerPlayer, player, state);
                 AttachLightSourceAuras(crawlerPlayer, state.CrawlerLight, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
             }

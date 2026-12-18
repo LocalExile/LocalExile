@@ -24,6 +24,7 @@ public sealed partial class DelveModule
         public IPlayer? Player;
         public string Owner = "";
         public volatile bool Cancelled;
+        public bool RouteConfirmed;
         public readonly HashSet<Player> Departures = [];
         public uint Seed => Plan.SceneSeed == 0 ? DelveTerrain.Seed(Plan.From, Plan.To) : Plan.SceneSeed;
     }
@@ -33,6 +34,7 @@ public sealed partial class DelveModule
 
     static void PrepareNikoTunnel(IPlayer player)
     {
+        if (!PlayerOf(player).Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete)) return;
         var world = WorldOf(player);
         var mine = DelveMine.Load(world.AccountData);
         if (!mine.CanExtendNikoTunnel) return;
@@ -58,7 +60,7 @@ public sealed partial class DelveModule
         {
             byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
                 ? saved
-                : DelveTerrain.Data(player.Seed);
+                : player.Seed == 1 ? DelveTerrain.InitialWindow(mine) : DelveTerrain.Data(player.Seed);
             if (ServerLevels.PrepareDelve(player.Seed, level, terrain) is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
@@ -121,6 +123,11 @@ public sealed partial class DelveModule
                 await SpawnCrawler(module, modPlayer);
             }
             if (modPlayer.AreaId != "Delve_Main") return;
+            if (_states.TryGetValue(modPlayer, out var areaState))
+            {
+                await SyncMinerMine(player, areaState);
+                await SyncExclamation(modPlayer, areaState);
+            }
             if (_states.TryGetValue(modPlayer, out var deadState) && player.PlayerLife == 0
                 && (deadState.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer))))
                 deadState.ResetNeeded = true;
@@ -210,6 +217,18 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         if ((state.Rail ??= DelveRailRoute.Load(modPlayer.AreaId, player.Seed)) is not { } rail) return;
         await RemoveVaultEncounter(modPlayer, state);
+        if (state.AzuriteController != 0 && state.AzuriteState is 2 or 3)
+        {
+            await global::Game.SendWorldRecord(modPlayer, state.AzuriteController,
+                InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 1), "0x02bc Azurite1_Q controller reset to 1");
+            foreach (uint spawner in state.AzuriteSpawners)
+                await global::Game.SendWorldRecord(modPlayer, spawner, InstanceEntities.TransitionableUpdate(spawner, 3, 1),
+                    "0x02bc AzuriteSpawnerEffect reset to 1");
+            foreach (uint vein in state.AzuriteVeins)
+                await global::Game.SendWorldRecord(modPlayer, vein, InstanceEntities.TransitionableUpdate(vein, 8, 2),
+                    "0x02bc DelveAzuriteVein reset to 2");
+            state.AzuriteState = 1;
+        }
         if (state.Trail.Contains(state.DestinationLight)) state.DestinationLight = 0;
         ClearAllTrailLights(player, state);
         foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);

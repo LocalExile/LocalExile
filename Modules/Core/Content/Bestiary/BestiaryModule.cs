@@ -144,10 +144,10 @@ public sealed class BestiaryModule : IModule
             await BestiaryAltar.Craft(module, player, InstanceBestiary.ReadCraft(bytes));
             return true;
         });
-        GameEvents.Packet(BestiaryAltar.SelectBeastsId).Add(id, (player, bytes) =>
+        GameEvents.Packet(BestiaryAltar.SelectBeastsId).Add(id, async (player, bytes) =>
         {
-            BestiaryAltar.SetManualBeasts(module, player, bytes);
-            return Task.FromResult(true);
+            await BestiaryAltar.SetManualBeasts(module, player, bytes.ToArray());
+            return true;
         });
         GameEvents.Packet(BestiaryAltar.QuickMoveId).Add(id, async (player, bytes) =>
         {

@@ -1,0 +1,205 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
+using GameServer.Modding;
+
+namespace GameServer.Modules.Delve;
+
+public sealed partial class DelveModule
+{
+    static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    static void ResetSceneRefs(State state)
+    {
+        state.Crawler = 0;
+        state.CrawlerMinimapIndex = null;
+        state.CrawlerLight = 0;
+        state.CrawlerLightRadius = 60;
+        state.Attachments.Clear();
+        state.Blockers.Clear();
+        state.Checkpoints.Clear();
+        state.StartCheckpoint = 0;
+        state.EndCheckpoint = 0;
+        state.Generator = 0;
+        state.GeneratorOpen = false;
+        state.HubViewer = 0;
+        state.Exclamation = 0;
+        state.MinerHubNpc = 0;
+        state.MinerMineNpc = 0;
+        state.MineNodes.Clear();
+        state.AzuriteController = 0;
+        state.AzuriteNode = 0;
+        state.AzuriteSpawners.Clear();
+        state.AzuriteSpawnerCells.Clear();
+        state.AzuriteVeins.Clear();
+        state.AzuriteVeinCells.Clear();
+        state.AzuriteState = 0;
+        state.AzuriteRunStarted = false;
+        state.StartTrigger = 0;
+        state.StartTriggerAt = null;
+        state.Vault = null;
+        state.Journey = null;
+        state.Rail = null;
+        state.RailUnavailable = false;
+        state.ResetNeeded = false;
+    }
+
+    async Task LocalDelveTeleport(Player player, (int X, int Y) to, string why)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
+            $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");
+        double until = AreaTime(player) + 0.2;
+        while (!player.Closed && !player.LeavingArea && AreaTime(player) < until) await AreaDelay(player, 0.016);
+        if (player.Closed || player.LeavingArea) return;
+        using (global::Game.ProjectileMutation(player))
+            player.Walk.Teleport(to.X, to.Y, global::Game.ProjectileWorldTime(player));
+        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActorAnimation(player.Id, 0.033333f, 7),
+            $"0x01d1 Delve through-gate ActorAnimation ({why})");
+        await global::Game.SendWorldRecord(player, player.Id,
+            InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+            $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})");
+    }
+
+    static (int X, int Y) DelveHubArrival(Player player)
+    {
+        if (player.Layout.Waypoint is { } wp) return player.Layout.Near((wp.GridX, wp.GridY));
+        var viewer = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects
+            .FirstOrDefault(o => o.Type == DelveMapViewerObject.MetadataPath);
+        return viewer is { } v ? (v.X, v.Y) : (player.Layout.SpawnX, player.Layout.SpawnY);
+    }
+
+    static (int X, int Y) DelveMineEntrance(Player player)
+    {
+        var node = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects
+            .FirstOrDefault(o => o.Type is DelveNodeObject.NoEncounterPath or DelveNodeObject.NodePath);
+        if (node is { } n) return (n.X, n.Y);
+        if (DelveRailRoute.Load(player.Layout.Id, player.Seed) is { Points.Count: > 0 } rail)
+            return player.Layout.Near(rail.Points[0]);
+        return (player.Layout.SpawnX, player.Layout.SpawnY);
+    }
+
+    async Task SpawnHubEntities(IModuleContext module, Player player, State state)
+    {
+        var objects = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects ?? [];
+        if (state.MinerHubNpc == 0 && Npcs.Find("Metadata/NPC/League/Delve/DelveMinerHub") is { Supported: true } niko)
+        {
+            var o = objects.FirstOrDefault(x => x.Type == "Metadata/NPC/League/Delve/DelveMinerHub");
+            var (x, y, rot) = o is { } at ? (at.X, at.Y, at.Rotation) : (342, 410, 4.0f);
+            state.MinerHubNpc = await global::Game.SpawnNpc(player, niko, x, y, rot);
+        }
+        var stash = objects.FirstOrDefault(o => o.Type == "Metadata/MiscellaneousObjects/Stash");
+        if (stash is { } s && player.StashObject == 0)
+            await global::Game.SpawnStash(player, s.X, s.Y, s.Rotation, guild: false, hideout: false);
+        if (state.HubViewer == 0)
+        {
+            var viewer = objects.FirstOrDefault(o => o.Type == DelveMapViewerObject.MetadataPath);
+            var (x, y, rot) = viewer is { } v ? (v.X, v.Y, v.Rotation) : (379, 310, 0f);
+            uint id = player.TakeObjectId();
+            var components = new[] { "Positioned", "BaseEvents", "Animated", "Transitionable", "MinimapIcon", "InteractionAction" };
+            var obj = new QuestObject(x, y, components, rot, TransitionState: 1) { Awake = true, InteractionFlags = 1 };
+            await global::Game.SendWorldCreate(player, id,
+                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DelveMapViewerObject.MetadataPath), obj.Blob()),
+                $"0x02bb create Delve hub map viewer 0x{id:x} at ({x}, {y})");
+            state.HubViewer = id;
+            state.HubViewerCell = (x, y);
+        }
+    }
+
+    async Task SyncExclamation(IPlayer modPlayer, State state)
+    {
+        if (state.Generator == 0) return;
+        var player = PlayerOf(modPlayer);
+        bool lqf17 = player.Character.LeagueQuestFlags.Contains(Quests.League.NikoFlaresDynamiteTalked);
+        bool done = player.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedDynamite)
+            && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedFlares);
+        bool want = lqf17 && !done;
+        if (want && state.Exclamation == 0)
+        {
+            uint id = player.TakeObjectId();
+            var obj = new QuestObject(state.GeneratorCell.X, state.GeneratorCell.Y,
+                ["Positioned", "BaseEvents", "Animated"], 0f) { Awake = true };
+            await global::Game.SendWorldCreate(player, id,
+                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash("Metadata/Terrain/Leagues/Delve/Objects/DelveCraftingExclamation"), obj.Blob()),
+                $"0x02bb DelveCraftingExclamation 0x{id:x} over generator");
+            state.Exclamation = id;
+        }
+        else if (!want && state.Exclamation != 0)
+        {
+            uint id = state.Exclamation;
+            state.Exclamation = 0;
+            await RemoveSceneObject(modPlayer, id);
+        }
+    }
+
+    async Task SyncMinerMine(Player player, State state)
+    {
+        bool needed = !ClientHasQuestFlag(player, "NikoCrawlerInstructions")
+            && !player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
+        if (!needed)
+        {
+            if (state.MinerMineNpc != 0)
+            {
+                uint old = state.MinerMineNpc;
+                state.MinerMineNpc = 0;
+                lock (player.Npcs) player.Npcs.Remove(old);
+                await RemoveSceneObject(PlayerOf(player), old);
+            }
+            return;
+        }
+        if (state.MinerMineNpc != 0) return;
+        if (Npcs.Find("Metadata/NPC/League/Delve/DelveMinerMine") is not { Supported: true } npc) return;
+        var objects = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects ?? [];
+        var at = objects.FirstOrDefault(o => o.Type == "Metadata/NPC/League/Delve/DelveMinerMine");
+        var cell = at is { } o ? (o.X, o.Y) : DelveMineEntrance(player);
+        state.MinerMineNpc = await global::Game.SpawnNpc(player, npc, cell.Item1, cell.Item2, at?.Rotation ?? 0f);
+    }
+
+    async Task SpawnMineNodes(IModuleContext module, Player player, State state)
+    {
+        var objects = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects ?? [];
+        foreach (var o in objects.Where(o => o.Type is DelveNodeObject.NodePath or DelveNodeObject.NoEncounterPath))
+        {
+            if (state.MineNodes.Values.Any(n => Math.Abs(n.X - o.X) <= 12 && Math.Abs(n.Y - o.Y) <= 12)) continue;
+            bool isNode = o.Type == DelveNodeObject.NodePath;
+            byte complete = isNode && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete) ? (byte)1 : (byte)0;
+            uint id = player.TakeObjectId();
+            var blob = new DelveNodeObject(o.X, o.Y, o.Rotation, NoEncounter: !isNode, EncounterComplete: complete).Blob();
+            string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
+            await global::Game.SendWorldCreate(player, id,
+                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
+                $"0x02bb create {type.Split('/')[^1]} 0x{id:x} at ({o.X}, {o.Y})");
+            state.MineNodes[id] = (o.X, o.Y, isNode);
+        }
+        if (state.Rail is { Points.Count: >= 2 } rail)
+        {
+            var terrain = ServerLevels.DelveTerrain(player.Seed);
+            foreach (var (point, atStart) in new[] { (rail.Points[0], true), (rail.Points[^1], false) })
+            {
+                if (state.MineNodes.Values.Any(n => Math.Abs(n.X - point.X) <= 80 && Math.Abs(n.Y - point.Y) <= 80)) continue;
+                byte feature = 0;
+                if (!atStart && terrain is not null)
+                {
+                    var mine = MineOf(PlayerOf(player));
+                    var target = mine.Pending?.To ?? mine.Current;
+                    feature = DelveTerrain.FeatureAt(terrain, target);
+                }
+                bool isNode = !atStart && feature != 0 && feature != 1;
+                uint id = player.TakeObjectId();
+                string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
+                var blob = new DelveNodeObject(point.X, point.Y, 0, NoEncounter: !isNode,
+                    EncounterComplete: isNode && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete) ? (byte)1 : (byte)0).Blob();
+                await global::Game.SendWorldCreate(player, id,
+                    InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
+                    $"0x02bb create {type.Split('/')[^1]} 0x{id:x} at rail endpoint ({point.X}, {point.Y})");
+                state.MineNodes[id] = (point.X, point.Y, isNode);
+            }
+        }
+    }
+
+    async Task SpawnMineEntities(IModuleContext module, Player player, State state)
+    {
+        var modPlayer = PlayerOf(player);
+        await SpawnCrawler(module, modPlayer);
+        await SpawnMineNodes(module, player, state);
+    }
+}

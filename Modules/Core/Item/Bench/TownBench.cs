@@ -8,7 +8,6 @@
 static class TownBench
 {
     public const string Type = "Metadata/Terrain/Missions/Hideouts/Objects/TownCraftingBench";
-    public const string MenagerieType = "Metadata/Terrain/Missions/Hideouts/Objects/MenagerieCraftingBench";
 
     /// <summary>A town's bench: its area cell and facing (radians), its object type and the model its room line names.</summary>
     public sealed record Placement(int X, int Y, float Rotation, string Type, string? Model);
@@ -44,6 +43,8 @@ static class TownBench
         // and mastery_statue.arm have no TownCraftingBench line), so this cell is ours, as the town's stashes are when a
         // room has none: one more step along the room's own row of stash (596, 651) and guild stash (583, 653).
         [StashCatalog.Oriath] = new(570, 655, 3.225935f, Type, "Metadata/Terrain/Doodads/TownCraftingBench/TownCraftingBench01_01.ao"),
+        // The Menagerie (Menagerie_Hub): entrance.arm (0,0) + (230,230) line (213,176) 3.02126, ordinary bench beside the altar.
+        [StashCatalog.MenagerieHub] = new(443, 406, 3.02126f, Type, "Metadata/Terrain/Doodads/TownCraftingBench/TownCraftingBench02_01.ao"),
     };
 
     /// <summary>The bench of the town whose area is <paramref name="areaHash"/>, or null.</summary>
@@ -64,14 +65,5 @@ static class TownBench
         return baseline;
     }
 
-    public static Placement? In(AreaLayout layout)
-    {
-        if (layout.Hash != StashCatalog.MenagerieHub) return In(layout.Hash, layout.Level?.Rooms);
-        if (layout.Level is { } level
-            && level.RoomObjects.Concat(level.TileQuestObjects).FirstOrDefault(obj => obj.Type == MenagerieType) is { } bench)
-            return new(bench.X, bench.Y, bench.Rotation, MenagerieType, string.IsNullOrWhiteSpace(bench.Model) ? null : bench.Model);
-        // Older layouts lack the room object. Place it beside the Menagerie stash.
-        var at = layout.Near((471, 472));
-        return new(at.X, at.Y, 0, MenagerieType, null);
-    }
+    public static Placement? In(AreaLayout layout) => In(layout.Hash, layout.Level?.Rooms);
 }

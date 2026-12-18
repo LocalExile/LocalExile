@@ -48,8 +48,6 @@ public sealed partial class DelveModule
             if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == inPlacePlan.From
                 ? m with { Pending = inPlacePlan } : null))
             { _attempts.TryRemove(inPlacePlan.Id, out _); await PublishChart(module, modPlayer); return; }
-            await modPlayer.Send(InstanceDelve.RouteConfirmed([.. inPlacePlan.Route.Select(p => p.Wire)]),
-                $"0x0242 Delve route confirmed in-place ({inPlacePlan.Route.Count} point(s), depth {inPlacePlan.Depth})");
             currentState.Journey = null;
             currentState.Rail = inPlaceRail;
             if (currentState.DestinationLight != 0)
@@ -67,7 +65,7 @@ public sealed partial class DelveModule
             }
             var startAt = inPlaceRail.Points[0];
             await CreateCrawlerBody(modPlayer, currentState, startAt.X, startAt.Y,
-                new DelveJourney(inPlaceRail.Points, 0).Heading(0), roaming: true);
+                new DelveJourney(inPlaceRail.Points, 0).Heading(0), robot: true);
             try { await StartTrip(module, modPlayer, inPlaceAttempt, inPlaceRail, inPlace: true); }
             catch { await AbortTrip(module, modPlayer, inPlaceAttempt, "in-place route could not start"); throw; }
             return;
@@ -102,8 +100,6 @@ public sealed partial class DelveModule
         if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == plan.From
             ? m with { Pending = plan, SceneSeeds = plan.SceneSeed == 0 ? m.SceneSeeds : [.. (m.SceneSeeds ?? []).Append(plan.SceneSeed)] } : null))
         { _attempts.TryRemove(plan.Id, out _); await PublishChart(module, modPlayer); return; }
-        await modPlayer.Send(InstanceDelve.RouteConfirmed([.. plan.Route.Select(p => p.Wire)]),
-            $"0x0242 Delve route confirmed ({plan.Route.Count} point(s), depth {plan.Depth})");
         try { await TransferChunk(module, modPlayer, attempt); }
         catch { await AbortTrip(module, modPlayer, attempt, "departure failed"); throw; }
     }
@@ -131,8 +127,12 @@ public sealed partial class DelveModule
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
             if (!player.Closed && !player.LeavingArea)
-                await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
-                    { TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
+            {
+                var currentMine = Mine(module, modPlayer);
+                ServerLevels.RegisterDelveTerrain(1, DelveTerrain.InitialWindow(currentMine));
+                await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, false, AtWaypoint: true)
+                    { Seed = 1, TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
+            }
             return;
         }
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
@@ -141,6 +141,14 @@ public sealed partial class DelveModule
         var trip = new DelveJourney(rail.Points, cost, depth);
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
+        if (!attempt.RouteConfirmed)
+        {
+            attempt.RouteConfirmed = true;
+            await modPlayer.Send(InstanceDelve.RouteConfirmed([.. attempt.Plan.Route.Select(p => p.Wire)]),
+                $"0x0242 Delve route confirmed on start ({attempt.Plan.Route.Count} point(s), depth {depth})");
+        }
+        if (!ClientHasQuestFlag(player, DelveInProgressFlag))
+            await SetQuestFlags(player, [DelveInProgressFlag]);
         await ResetScene(module, modPlayer, state, forceStart: true, skipTeleportIfNear: inPlace);
         await ShowStartBoundary(modPlayer, state, trip.At(0).At);
         // Moving blockers are removed before departure. The authored Crawler type itself is nonblocking.
@@ -168,6 +176,10 @@ public sealed partial class DelveModule
         int epoch = player.ProjectileEpoch;
         var spawned = new HashSet<int>();
         bool vaultDestination = IsAzuriteVault(attempt.Plan.DestinationFeature);
+        bool introAzurite = !player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete)
+            && attempt.Plan.DestinationFeature == 7
+            && ServerLevels.DelveTerrain(player.Seed) is { } activeTerrain
+            && DelveTerrain.FeatureAt(activeTerrain, attempt.Plan.To) == 7;
         var encounters = rail.Encounters;
         var nativeWaves = attempt.Plan.DestinationFeature is >= 14 and <= 20
             ? AzuriteWaves(ServerLevels.For(player.Layout.Id, player.Seed), rail.DestinationRoom, trip.Depth) : [];
@@ -188,6 +200,7 @@ public sealed partial class DelveModule
         Task finalWaveWork = Task.CompletedTask;
         var spawnQueue = new Queue<DelveRailRoute.Encounter>();
         float heading = float.NaN;
+        bool completed = false;
         bool valid() => module.Lifetime.IsActive && !attempt.Cancelled && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch && ReferenceEquals(state.Journey, trip);
         async Task PlaceLamp(double along)
         {
@@ -326,6 +339,18 @@ public sealed partial class DelveModule
                     await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1), "Delve Crawler arrived", valid);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip finished at {target}, sulphite {trip.Charged}/{trip.Cost}");
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);
+                    if (introAzurite)
+                    {
+                        if (lastLampAt < trip.Length - .001) await PlaceLamp(trip.Length);
+                        await spawnWork;
+                        await SpawnEncounters(spawnQueue);
+                        if (ClientHasQuestFlag(player, DelveInProgressFlag))
+                            await SetQuestFlags(player, [DelveInProgressFlag], on: false);
+                        if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
+                            await SetQuestFlags(player, [DelvePathCompleteFlag]);
+                        completed = await RunAzuriteOneQ(module, modPlayer, state, rail, trip, attempt, valid);
+                        return;
+                    }
                     if (questPacks.Length == 0 && nativeWaves.Length == 0) throw new InvalidOperationException("The Delve route has no supported encounter packs for its final waves.");
                     if (ClientHasQuestFlag(player, DelveInProgressFlag))
                         await SetQuestFlags(player, [DelveInProgressFlag], on: false);
@@ -389,7 +414,7 @@ public sealed partial class DelveModule
                         if (!alive)
                         {
                             await CompleteTrip(module, modPlayer, state, trip, level, valid, attempt);
-                            if (trip.Completed) { _attempts.TryRemove(attempt.Plan.Id, out _); break; }
+                            if (trip.Completed) { completed = true; _attempts.TryRemove(attempt.Plan.Id, out _); break; }
                         }
                         await AreaDelay(player, 0.2, module.Lifetime.Stopping);
                     }
@@ -405,7 +430,7 @@ public sealed partial class DelveModule
         {
             try { await Task.WhenAll(spawnWork, finalWaveWork); }
             catch (Exception ex) { module.Log($"Delve encounter worker stopped: {ex.Message}"); }
-            if (!trip.Completed && !player.LeavingArea)
+            if (!completed && !trip.Completed && !player.LeavingArea)
                 await AbortTrip(module, modPlayer, attempt, player.PlayerLife == 0 ? "player died" : "journey interrupted");
             if (!player.Closed && !player.LeavingArea)
                 try { await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1), null); }
@@ -451,10 +476,13 @@ public sealed partial class DelveModule
         if (state.EndCheckpoint != 0)
             await global::Game.SendWorldRecord(player, state.EndCheckpoint, InstanceEntities.TransitionableUpdate(state.EndCheckpoint, 3, 2),
                 "Activate completed Delve checkpoint", valid);
-        // The roaming native type has no Targetable. Once parked, give the same cart its stationary chart interaction.
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
-        await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);
+        await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
+        if (state.MineNodes.Where(n => n.Value.IsNode).OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y))).FirstOrDefault() is { Key: not 0 } nearest)
+            await global::Game.SendWorldRecord(player, nearest.Key,
+                InstanceEntities.StateMachineUpdate(nearest.Key, 8, new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
+                "0x02bc DelveNode encounter_complete=1", valid);
         if (state.Vault is { } vault) await SetVaultState(player, vault, 4, valid);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
