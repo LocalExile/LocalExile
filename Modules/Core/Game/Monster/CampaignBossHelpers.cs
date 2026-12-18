@@ -130,6 +130,9 @@ internal static class CampaignBossHelpers
         [.. runner.Frames.Players().Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent
             && ReferenceEquals(p.Instance, runner.Instance))];
 
+    public static bool CanReceiveQuestProgress(Player player) =>
+        !player.Closed && !player.LeavingArea && player.Connection.PlayerSent && !HardcoreProgressBlocked(player);
+
     public static Player? NearestLivingTarget(Player runner, (int X, int Y) origin, double now, double maxRange = 140, uint? awakeId = null) =>
         MonsterPerception.NearestLiving(runner, runner.Frames.Players(), origin, now, maxRange,
             awakeId is uint mid ? p => MonsterShown(p, mid) && !MonsterAsleep(p, mid) : null);
@@ -385,14 +388,17 @@ internal static class CampaignBossHelpers
         m.PresentationChanged?.Invoke();
     }
 
-    public static async Task SetMonsterTransition(Player runner, uint id, SpawnedMonster m, byte state, string? log = null)
+    public static async Task<bool> SetMonsterTransition(Player runner, uint id, SpawnedMonster m, byte state, string? log = null)
     {
-        if (m.Variety is null) return;
+        if (m.Variety is null) return false;
         int idx = m.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
-        if (idx < 0) return;
+        if (idx < 0) return false;
+        var bytes = InstanceEntities.TransitionableUpdate(id, (byte)idx, state);
+        if (!await SendWorldRecord(runner, id, () => bytes, log))
+            return false;
         if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
             runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = state } };
-        await SendWorldRecord(runner, id, InstanceEntities.TransitionableUpdate(id, (byte)idx, state), log);
+        return true;
     }
 
     public static MonsterAttack PhysicalAttack(SpawnedMonster source, double scale, double radius = 14)
@@ -465,7 +471,42 @@ internal static class CampaignBossHelpers
         return gate;
     }
 
-    static string GateSceneKey(ArenaGate gate) => $"ArenaGate/{gate.Type}:{gate.X},{gate.Y}";
+    /// <summary>Adopts an existing <see cref="InstanceWorld.SceneObjects"/> gate entry if present (preserving its
+    /// object id and avoiding duplicate <c>0x02bb</c> creates across hot-reload), or creates a new gate otherwise.
+    /// An adopted gate that is already unlocked is never relocked on reload unless <paramref name="relockAdopted"/> is
+    /// set; when <paramref name="startLocked"/> is false, an adopted locked gate is unlocked.</summary>
+    public static async Task<ArenaGate?> CreateOrAdoptGate(Player runner, string objectType, GlyphQuest.Placement at,
+        bool startLocked, byte lockedState, byte unlockedState, string? fallbackModel = null, bool oneWay = false,
+        bool relockAdopted = false)
+    {
+        string key = GateSceneKey(objectType, at.X, at.Y);
+        if (runner.Instance.World.SceneObjects.TryGetValue(key, out var existing) && existing.Id != 0
+            && string.Equals(existing.Type, objectType, StringComparison.Ordinal))
+        {
+            bool existingLocked = existing.Object.TransitionState == lockedState || existing.Object.Blocked;
+            if (RestoreGate(runner.Instance, existing.Id, objectType, at, existingLocked, lockedState, unlockedState, fallbackModel) is { } restored)
+            {
+                bool shouldSync = !startLocked ? restored.Locked : (relockAdopted && !restored.Locked);
+                if (shouldSync)
+                    restored = oneWay
+                        ? await SetOneWayGateLocked(runner, restored, startLocked)
+                        : await SetGateLockedAndReturn(runner, restored, startLocked);
+                foreach (var p in ActivePlayers(runner))
+                    await PresentGateForPlayer(p, restored);
+                return restored;
+            }
+        }
+        return await CreateGate(runner, objectType, at, startLocked, lockedState, unlockedState, fallbackModel);
+    }
+
+    static async Task<ArenaGate> SetGateLockedAndReturn(Player runner, ArenaGate gate, bool locked)
+    {
+        await SetGateLocked(runner, gate, locked);
+        return gate;
+    }
+
+    static string GateSceneKey(string type, int x, int y) => $"ArenaGate/{type}:{x},{y}";
+    static string GateSceneKey(ArenaGate gate) => GateSceneKey(gate.Type, gate.X, gate.Y);
 
     static void SaveGateSceneObject(InstanceState instance, ArenaGate gate) =>
         instance.World.SceneObjects[GateSceneKey(gate)] = (gate.Id, gate.Type, new QuestObject(
@@ -505,17 +546,30 @@ internal static class CampaignBossHelpers
             await PresentGateForPlayer(player, gate);
     }
 
-    public static async Task SetGateLocked(Player runner, ArenaGate gate, bool locked)
+    public static Task SetGateLocked(Player runner, ArenaGate gate, bool locked) =>
+        TrySetGateLocked(runner, gate, locked);
+
+    /// <summary>Updates a gate's lock state and returns <c>true</c> only when every required world update was admitted
+    /// by output; if output rejects, <see cref="ArenaGate.Locked"/> remains unchanged so callers can reconcile on the
+    /// next tick.</summary>
+    public static async Task<bool> TrySetGateLocked(Player runner, ArenaGate gate, bool locked)
     {
-        if (gate.Locked == locked) return;
+        if (gate.Locked == locked) return true;
+        byte state = locked ? gate.LockedState : gate.UnlockedState;
+        var transitionBytes = InstanceEntities.TransitionableUpdate(gate.Id, (byte)gate.TransitionableIndex, state);
+        if (!await SendWorldRecord(runner, gate.Id, () => transitionBytes, null))
+            return false;
+        if (gate.HasBlockage)
+        {
+            var blockageBytes = InstanceEntities.BlockageUpdate(gate.Id, locked);
+            if (!await SendWorldRecord(runner, gate.Id, () => blockageBytes, null))
+                return false;
+        }
         gate.Locked = locked;
         SaveGateSceneObject(runner.Instance, gate);
-        byte state = locked ? gate.LockedState : gate.UnlockedState;
-        await SendWorldRecord(runner, gate.Id, InstanceEntities.TransitionableUpdate(gate.Id, (byte)gate.TransitionableIndex, state), null);
-        if (gate.HasBlockage)
-            await SendWorldRecord(runner, gate.Id, InstanceEntities.BlockageUpdate(gate.Id, locked), null);
         foreach (var p in ActivePlayers(runner))
             SyncGateForPlayer(p, gate);
+        return true;
     }
 
     /// <summary>Locks or unlocks a one-way door whose <c>.ot</c> defines <c>on_transition</c> (open) without

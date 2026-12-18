@@ -386,11 +386,12 @@ public static partial class Game
         RetireBladeFlurry(player, player.ChannelGeneration);
         MirageWarriorsRetire(player);
         player.RetireOwnedCombat();
-        player.ChannelSkill = 0;
+        double deathAt = AreaTime(player);
+        SetChannelSkill(player, 0, deathAt);
         player.ChannelGeneration++;
         lock (LevelUpdatesFor(player).Gate)
         {
-            StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
+            StartPaidChannelRecovery(player, player.PaidChannel, deathAt);
             ClearPaidChannel(player);
         }
         player.ChannelMovement = default;
@@ -3213,6 +3214,7 @@ public static partial class Game
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
         PrepareMapTrialReturn(player);
+        PrepareCampaignTransitions(player);
         DepravedTrinity.ConfigureRoutes(player);
         var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
         var cls = SkillsFor(player).ClassFor(classRow);
@@ -3334,11 +3336,12 @@ public static partial class Game
         {
             lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
             messages.Add(($"0x02bb create area transition 0x{id:x} {transition}",
-                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition),
+                    awake: AreaTransitionCreateAwake(transition))));
         }
         foreach (var (id, effect) in layout.Effects)
             messages.Add(($"0x02bb create transition effect 0x{id:x} {effect}",
-                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(TransitionEffectInitialState(player, id, effect)), awake: true)));
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",

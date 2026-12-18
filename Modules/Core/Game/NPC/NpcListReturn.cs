@@ -17,6 +17,7 @@ public static partial class Game
     /// <summary>Clears all per-player NPC dialogue, window, reward, and pending list-return state.</summary>
     public static void ClearNpcDialogueState(Player player)
     {
+        ClearPendingTalk534(player);
         player.TalkingTo = 0;
         player.InNpcTalk = false;
         player.NpcWindowOpen = false;
@@ -53,6 +54,7 @@ public static partial class Game
         player.NpcOptionPicked = false;
         player.NpcListReturn = null;
         NpcWalkOffAt.Remove(player);
+        await FlushPendingTalk534OnTeardown(player);
         await GameEvents.RunNpcDialogueClosing(player);
         ClearNpcDialogueState(player);
         lock (player.Npcs) player.Shop = null;

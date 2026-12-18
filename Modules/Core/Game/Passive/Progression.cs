@@ -315,7 +315,7 @@ public static partial class Game
                 EnsureLqf(Quests.League.EinharMissionComplete);
                 EnsureLqf(Quests.League.MenagerieUnlocked);
             }
-            if (visited.Contains(WaypointCatalog.DelveHub))
+            if (visited.Contains(WaypointCatalog.DelveHub) || visited.Contains("Delve_Main"))
             {
                 EnsureLqf(Quests.League.NikoHaveMinedSulphite);
                 EnsureLqf(Quests.League.DelveSulphiteUnlocked);

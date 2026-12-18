@@ -113,8 +113,8 @@ public sealed partial class Player
     public void ApplyMovementSpeedAt(double at, bool forceRelay, int? movementPctOverride)
     {
         double extra = Program.GameLogicOrNull?.MovementSpeedMultiplier(this) ?? 1;
-        double channel = ChannelMovement.Skill != 0 && ChannelMovement.Skill == ChannelSkill
-            ? (100.0 + ChannelMovement.Percent) / 100 : 1;
+        int channelPercent = ChannelMovement.Skill != 0 && ChannelMovement.Skill == ChannelSkill
+            ? ChannelMovement.Percent : 0;
         // On a lockstep client with live area frames, the client's Pathfinding::GetSpeed (0x141e827a0) reads the stats
         // already published in 0x1b3 (movement_velocity_+%, virtual_action_speed_+%, movement_velocity_cap). Keeping the
         // server's walker on those exact published stats prevents a 1-frame speed lead when flasks, buffs or ailments
@@ -133,7 +133,6 @@ public sealed partial class Player
                 speed *= (float)extra;
                 if (cap > 0) speed = MathF.Min(speed, cap);
             }
-            if (channel != 1) speed *= (float)channel;
             double resolved = Math.Max(1, speed);
             // Only re-lay the active Bresenham segment when speed actually changed or a 0x1b3 movement stat arrived
             // (0x141ea3840); spurious re-lays from unrelated pool rebuilds can shift diagonal walks 1 cell sideways.
@@ -144,8 +143,12 @@ public sealed partial class Player
         long fallbackMovementPct = movementPctOverride is int overridePct
             ? overridePct
             : (long)Pools.MovementVelocityPct + (Pools.FixedMovementVelocity ? 0 : Rampage.Current.MovementPercent);
+        // The published movement_velocity_+% already carries a moving channel's multiplicative final modifier.
+        if (movementPctOverride is null && channelPercent != 0)
+            fallbackMovementPct = ActorScale.Saturate((long)Math.Round((100.0 + fallbackMovementPct)
+                * Math.Max(0, 100 + channelPercent) / 100.0) - 100);
         Walk.SetSpeed(Math.Max(1, Program.WalkSpeed * (100L + fallbackMovementPct) / 100.0
             * (Program.GameLogicOrNull?.PlayerActionFactor(this)
-                ?? ElementalAilments.ActionFactor(at)) * extra * channel), at);
+                ?? ElementalAilments.ActionFactor(at)) * extra), at);
     }
 }

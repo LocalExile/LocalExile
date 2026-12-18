@@ -2090,6 +2090,7 @@ public static partial class Game
         // What changed on the monsters' chill, freeze and shock (MonsterAilmentChangesLocked), sent before the orders.
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
         internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, string Log)>? Knockbacks;
+        internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, float Seconds, int Generation, string Log)>? Slides;
         // On a lockstep client, the start of the frame the walks were placed in (PlayerWalk.FrameOf at the plan's time).
         public double FrameStart = double.NaN;
     }
@@ -4613,10 +4614,14 @@ public static partial class Game
         minion is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
         && minion.SummonerId == summoner && minion.Variety?.Hash16 == varietyHash;
 
+    // Malachai P1's granted effects never fire the ordinary DefaultArrow fallback (live-gateway.log:1131):
+    // 5014, 5015, 5146, 5167, 2140, 494, 5236, 5189, 5241, 5251 are his 3.29 kit.
+    static bool IsMalachaiP1Effect(int effect) => effect is 5014 or 5015 or 5146 or 5167 or 2140 or 494 or 5236 or 5189 or 5241 or 5251;
+
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
         attack.Ranged && attack.ArcMinionVarietyHash == 0 && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
         && attack.Summon is null && attack.Trap is null && attack.Strike is null && attack.Storm is null
-        && !attack.NoContact && attack.Effect != MercenaryArcEffect;
+        && !attack.NoContact && attack.Effect != MercenaryArcEffect && !(attack.Effect is int fx && IsMalachaiP1Effect(fx));
 
     // Resolve after skill shaping, before writing the actor record. An ordinary kit adds its rare modifiers
     // later in ApplyMods, while a single attack already has them at spawn.
