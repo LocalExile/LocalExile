@@ -6013,7 +6013,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, MarkedKillFlaskGain(player, m, personalKill));
         await DropLoot(player, m, at, firstBossKill);
     }
 

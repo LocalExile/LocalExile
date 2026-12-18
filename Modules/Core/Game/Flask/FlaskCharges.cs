@@ -381,7 +381,7 @@ public static partial class Game
         || monster.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
         || monster.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0;
 
-    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster, bool ownKill = true)
+    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster, bool ownKill)
     {
         bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
         bool elementalAilment = ownKill && (monster.HadElementalAilmentAtDeath

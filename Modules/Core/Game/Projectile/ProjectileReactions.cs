@@ -366,7 +366,7 @@ public static partial class Game
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
             double? killGain = null;
             CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct),
-                MarkedKillFlaskGain(player, monster));
+                MarkedKillFlaskGain(player, monster, personalKill));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.
         session.QueueRemainingMonsters();
