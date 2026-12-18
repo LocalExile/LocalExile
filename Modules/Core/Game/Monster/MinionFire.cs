@@ -31,16 +31,22 @@ public static partial class Game
         Math.Max(0, 1 + (own?.GetValueOrDefault(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) ?? 0) / 100d);
 
     static double MinionAreaDamageFactor(SpawnedMonster minion, DamageType type,
-        IReadOnlyDictionary<uint, int>? skill, bool damageOverTime = false)
+        IReadOnlyDictionary<uint, int>? skill, bool damageOverTime = false, DamageTypeHistory? converted = null)
     {
         var effects = minion.Effects;
-        long typedIncrease = type switch
-        {
-            DamageType.Fire => (long)effects[Stat.FireDamagePlusPct] + effects[Stat.ElementalDamagePlusPct],
-            DamageType.Lightning => (long)effects[Stat.LightningDamagePlusPct] + effects[Stat.ElementalDamagePlusPct],
-            DamageType.Physical => effects[Stat.PhysicalDamagePlusPct],
-            _ => effects[Stat.ChaosDamagePlusPct],
-        };
+        var history = converted ?? DamageTypes.HistoryOf(type);
+        long typedIncrease = (history & DamageTypeHistory.Elemental) != 0 ? effects[Stat.ElementalDamagePlusPct] : 0;
+        foreach (var source in DamageTypes.ConversionOrder)
+            if ((history & DamageTypes.HistoryOf(source)) != 0)
+                typedIncrease += effects[source switch
+                {
+                    DamageType.Physical => Stat.PhysicalDamagePlusPct,
+                    DamageType.Fire => Stat.FireDamagePlusPct,
+                    DamageType.Cold => Stat.ColdDamagePlusPct,
+                    DamageType.Lightning => Stat.LightningDamagePlusPct,
+                    DamageType.Chaos => Stat.ChaosDamagePlusPct,
+                    _ => throw new ArgumentOutOfRangeException(nameof(source)),
+                }];
         long increased = (long)effects[Stat.DamagePlusPct] + effects[Stat.AreaDamagePlusPct] + typedIncrease;
         if (damageOverTime)
             increased += (long)effects[Stat.DamageOverTimePlusPct] + effects[Stat.BurnDamagePlusPct]
@@ -51,7 +57,6 @@ public static partial class Game
         if ((damageOverTime ? DamageStats.ProhibitedOverTime(type, Get) : DamageStats.Prohibited(type, Get))
             || GemSupportDamage.Prohibited(type, support)) return 0;
         if (!damageOverTime && DamageStats.HitProhibited(type, Get, spell: false, secondary: true)) return 0;
-        var history = DamageTypes.HistoryOf(type);
         // Infernal Legion burns without a hit. Keep the hit penalty on Minion Instability only.
         var applicable = damageOverTime && Own(Stat.SupportBetterAilmentsHitDamagePlusPctFinal) != 0
             ? support.Where(pair => pair.Key != Stat.SupportBetterAilmentsHitDamagePlusPctFinal) : support;
@@ -251,8 +256,18 @@ public static partial class Game
             int max = monster.Effects[high];
             if (max != 0) basePacket = basePacket.Add(type, new(min, max));
         }
-        var damagePacket = basePacket.Select((type, range) =>
-            range.Scale(areaMore * MinionAreaDamageFactor(monster, type, minion.Own)));
+        var conversion = new DamageConversion();
+        int elemental = monster.Effects[Stat.ElementalDamagePctToAddAsChaos];
+        int nonChaos = monster.Effects[Stat.NonChaosDamageToAddAsChaosDamagePct];
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            int gain = nonChaos + (DamageTypes.IsElemental(type) ? elemental : 0);
+            if (gain > 0 && type != DamageType.Chaos) conversion.AddGain(type, DamageType.Chaos, gain);
+        }
+        var damagePacket = DamagePacket.Empty;
+        foreach (var path in conversion.Trace(basePacket))
+            damagePacket = damagePacket.Add(path.Type, path.Range.Scale(areaMore
+                * MinionAreaDamageFactor(monster, path.Type, minion.Own, converted: path.History)));
         var ignite = damagePacket[DamageType.Fire].Max > 0
             ? MinionInstabilityIgnite(minion, basePacket[DamageType.Fire].Scale(loyalFewMore)) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
