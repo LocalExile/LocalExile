@@ -26,6 +26,8 @@ public static partial class Game
 
     const ushort GlitteringBuffRow = 2450;
     const int MaxGlitteringRarity = 400;
+    static readonly uint[][] GlitteringValues = Enumerable.Range(0, MaxGlitteringRarity + 1)
+        .Select(rarity => new uint[] { (uint)(rarity / 8), (uint)rarity }).ToArray();
     const int GlitteringRarityPerSecond = 20;
     const int GlitteringRarityPerKill = 4;
     sealed record GlitteringBuff(InstanceState Instance, double Expires);
@@ -58,7 +60,7 @@ public static partial class Game
     {
         int rarity = player.PlayerLife > 0 ? GlitteringRarity(player, AreaTime(player), out _) : 0;
         if (rarity > 0)
-            player.Area.Buffs.Keep(player.Id, new(GlitteringBuffRow, player.Id, Values: [(uint)(rarity / 8), (uint)rarity]));
+            player.Area.Buffs.Keep(player.Id, new(GlitteringBuffRow, player.Id, Values: GlitteringValues[rarity]));
         else if (player.Area.Buffs.Has(player.Id, GlitteringBuffRow, player.Id))
             player.Area.Buffs.Clear(player.Id, GlitteringBuffRow, player.Id);
         return Task.CompletedTask;
