@@ -28,7 +28,7 @@ public sealed partial class ProjectileRuntime
         {
             if (pulse.Interval <= 0) throw new ArgumentOutOfRangeException(nameof(pulse));
             var rule = pulse.HitRule ?? p.Profile.HitRule;
-            long group = rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId;
+            long group = HitGroup(p, rule.Scope);
             void Pulse()
             {
                 if (!projectiles.ContainsKey(p.Id)) return;
@@ -374,7 +374,8 @@ public sealed partial class ProjectileRuntime
                         Damage(p, target, recipe.Stage, multiplier: recipe.Multiplier,
                             admissionStage: "direct", isArea: true, distanceToTarget: distance);
                     else Damage(p, target, recipe.Stage,
-                        recipe.Scope == ProjectileHitScope.Emission ? p.EmissionId : areaId, new(), recipe.Multiplier,
+                        recipe.Scope == ProjectileHitScope.Projectile ? areaId : HitGroup(p, recipe.Scope),
+                        new(), recipe.Multiplier,
                         admissionStage: recipe.Scope == ProjectileHitScope.Emission
                             ? recipe.Stage + ":" + p.GroundBounces : recipe.Stage, isArea: true, distanceToTarget: distance);
                 }
