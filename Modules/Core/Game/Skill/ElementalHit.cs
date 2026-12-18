@@ -156,7 +156,7 @@ static partial class Game
             1 => ElementalHitAilments.Cold,
             _ => ElementalHitAilments.Lightning,
         };
-        return (ailments & associated) != 0 ? (int)(radius * 1.8) : radius;
+        return (ailments & associated) != 0 ? (int)(radius * Math.Sqrt(2)) : radius;
     }
 
     static double ElementalHitDamageMore(int perAilment, ElementalHitAilments ailments) =>

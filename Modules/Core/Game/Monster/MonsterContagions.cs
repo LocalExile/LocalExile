@@ -198,7 +198,8 @@ static partial class Game
         {
             foreach (var (key, worn) in CharacterSaves.SkillCosmetics(CharacterName(player)))
             {
-                if (CharacterSaves.SkillCosmeticGem(key) != gem || Mtx.Find(worn.Record) is not { } record) continue;
+                if (CharacterSaves.SkillCosmeticGem(key) != gem || Mtx.Resolve(worn) is not { } record
+                    || SavedSkillEffect(player, gem, key, record.MtxTypeHash) is null) continue;
                 var ids = MtxTypeIds;
                 string type = record.Id >= 1 && record.Id <= ids.Length ? ids[record.Id - 1] : "";
                 if (!type.Contains("Contagion", StringComparison.Ordinal)) continue;

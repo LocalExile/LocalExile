@@ -46,7 +46,8 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        readonly record struct FloatingBolt(ProjectileUse Use, ProjectileOffense Shot, ProjectileVector Position, Action? Remove);
+        readonly record struct FloatingBolt(ProjectileUse Use, ProjectileOffense Shot, ProjectileVector Offset,
+            Action? Remove, Action<int, int, float>? Move);
 
         sealed class FusilladeQueue
         {
@@ -64,12 +65,16 @@ public static partial class Game
             var key = (use.Emitter, shot.Effect);
             var queues = fusillades ??= [];
             if (!queues.TryGetValue(key, out var queue)) queues[key] = queue = new();
-            int count = Math.Clamp(use.Profile.Count, 0, cast.Maximum);
-            while (queue.Bolts.Count + count > cast.Maximum) queue.Bolts.Dequeue().Remove?.Invoke();
+            int count = Math.Clamp(use.Profile.Count, 0, Math.Max(0, cast.Maximum - queue.Bolts.Count));
             if (queue.Bolts.Count == 0 && count == 0) { queues.Remove(key); return; }
 
             var rng = new Random(++seed);
             var caster = Actor(use.Emitter, Runtime.Now)?.Position(Runtime.Now) ?? use.Origin;
+            foreach (var existing in queue.Bolts)
+            {
+                var at = caster + existing.Offset;
+                existing.Move?.Invoke((int)Math.Round(at.X), (int)Math.Round(at.Y), 0.05f);
+            }
             for (int i = 0; i < count; i++)
             {
                 // The native cast distributes floating bolts 45–90 world units around their caster.
@@ -77,9 +82,10 @@ public static partial class Game
                 var offset = new ProjectileVector(Math.Cos(angle), Math.Sin(angle)) * (45 * (1 + rng.NextDouble()) * 23 / 250);
                 var centre = caster + offset;
                 Action? remove = null;
+                Action<int, int, float>? move = null;
                 Effect((int)Math.Round(centre.X), (int)Math.Round(centre.Y), FusilladeHover, lifetime: null,
-                    startClip: 0, captureRemoval: action => remove = action);
-                queue.Bolts.Enqueue(new(use, shot, centre, remove));
+                    startClip: 0, captureRemoval: action => remove = action, captureMovement: action => move = action);
+                queue.Bolts.Enqueue(new(use, shot, offset, remove, move));
             }
             queue.Aim = use.Aim;
             queue.Fired = 0;
@@ -117,9 +123,10 @@ public static partial class Game
             var cast = bolt.Shot.Fusillade!;
             double more = Math.Max(0, 1 + queue.Fired * (cast.DamageMorePerShot / 100d));
             var shot = bolt.Shot.ScaleHitAndAilmentDamage(more) with { Fusillade = null, FiresWandProjectiles = false };
+            var origin = (Actor(bolt.Use.Emitter, Runtime.Now)?.Position(Runtime.Now) ?? bolt.Use.Origin) + bolt.Offset;
             var use = bolt.Use with
             {
-                Origin = bolt.Position, Payload = shot, RadialLaunchOffset = 0,
+                Origin = origin, Payload = shot, RadialLaunchOffset = 0,
                 ProjectilePayloads = null, ProjectileSpeeds = null, ProjectileTargets = null,
                 Profile = bolt.Use.Profile with { Count = 1, NativeVolley = null, SequentialDelay = 0 }
             };
@@ -130,7 +137,7 @@ public static partial class Game
 
             if (cast.Detonates)
             {
-                Runtime.Impact(use with { Seed = ++seed }, bolt.Position, cast.Area);
+                Runtime.Impact(use with { Seed = ++seed }, origin, cast.Area);
                 return;
             }
             var target = FusilladeTarget(queue, use, cast.TargetingRadius);

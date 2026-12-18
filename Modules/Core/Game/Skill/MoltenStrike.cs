@@ -528,7 +528,7 @@ public static partial class Game
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
                     resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
-                    damageRoll.InvertsResistance(AreaRng(player), Stat(global::Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
+                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 var taken = MonsterTakenComponents(m, mitigated, spell: false, now, takenRules);
                 if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
@@ -686,7 +686,7 @@ public static partial class Game
                 }
                 if (skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0)
                     TriggerShockwaveLocked(player, skillId, supported, hand, weapon,
-                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now);
+                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now, id);
                 if (pyreTarget)
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)

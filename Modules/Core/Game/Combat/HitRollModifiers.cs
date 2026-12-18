@@ -109,6 +109,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
                         + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
                     : 0)),
             TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
+            InvertElementalResistanceChance = ActorScale.Saturate((long)InvertElementalResistanceChance
+                + skill(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
             NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
         };
     }

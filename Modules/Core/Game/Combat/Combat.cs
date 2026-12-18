@@ -558,8 +558,8 @@ public static partial class Game
                 () => { }, out var cooldownUse, actionToken: action, admit: ReachedAim))
                 return;
             bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
-            if (projectileRuntime) _ = CastGemSkill(player, use.SkillId, stop, aim,
-                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse);
+            if (projectileRuntime) _ = CastGemSkillWithAdmission(player, null, use.SkillId, stop, aim,
+                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse, flags: use.Flags);
             bool acknowledged = false;
             await SendWorldRecords(player, player.Id, () => [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y,
                 aim.X, aim.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
@@ -567,8 +567,8 @@ public static partial class Game
                 still: () => acknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                     () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action)));
             if (acknowledged) await SendNativeCooldownRefresh(player);
-            if (!projectileRuntime && acknowledged) _ = CastGemSkill(player, use.SkillId, stop, aim,
-                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse);
+            if (!projectileRuntime && acknowledged) _ = CastGemSkillWithAdmission(player, null, use.SkillId, stop, aim,
+                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse, flags: use.Flags);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
@@ -2171,10 +2171,10 @@ public static partial class Game
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
         DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
-        bool movedByCast = false, bool deferMineDetonation = false) =>
+        bool movedByCast = false, bool deferMineDetonation = false, ushort flags = 0) =>
         ExecuteGemSkillCastAsync(new SkillCastContext
         {
-            Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence,
+            Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence, Flags = flags,
             ActionToken = actionToken, CooldownUse = cooldownUse, LocationInstant = locationInstant,
             DashReceipt = dashReceipt, SwingAt = swingAt, Leap = leap, MovedByCast = movedByCast,
             OnShieldChargeReady = onShieldChargeReady, InstantBuffStart = instantBuffStart, DeferMineDetonation = deferMineDetonation,
@@ -2363,7 +2363,7 @@ public static partial class Game
                         {
                             if (!CanDetonateMines(player)) return null;
                             if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
-                            DetonateMinesLocked(player, AreaTime(player), aim ?? at);
+                            DetonateMinesLocked(player, AreaTime(player), aim ?? at, skillId);
                         }
                         committed = true;
                         return PlayerInstantAction(player, skillId, aim ?? at, targetId);
@@ -3405,6 +3405,11 @@ public static partial class Game
             StartVaalReave(player, supported.Stats);
         var frostboltNova = effectId == FrostboltNovaEffect && spellRepeats > 0
             ? new FrostboltNovaUse(player.ProjectileEpoch, spellRepeats) : null;
+        int? ringArt = !channelled && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action
+            ? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+                ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                    SupportedStats(player, skillId).GetValueOrDefault(Stat.SkillArtVariation))
+            : null;
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
@@ -3502,6 +3507,7 @@ public static partial class Game
                     RallyingDamage = rallyingDamage, TraumaUse = traumaUse, RepeatTargets = repeatTargets,
 
                     SuspendExtraAreas = suspendExtraAreas,
+                    RingArt = ringArt,
                     // Unleash reoccurrences also have repeat == 0. They select their own centres without
                     // replacing the original bolts that Spell Echo follows or shortening the cast hold again.
                     FrostboltNova = centre == to && (release == 0 || repeat > 0) ? frostboltNova : null,

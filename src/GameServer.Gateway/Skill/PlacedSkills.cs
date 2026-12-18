@@ -44,6 +44,8 @@ public sealed class PlacedSkills
         public int Chain;
         // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
         public int Sequence;
+        // Two active sequences may use different Detonate Mines gems.
+        public (int SpeedPct, int RadiusPct) DetonationBonus;
         public double LandAt;
         public double TrapProtectedUntil { get; init; }
         public bool Landed = true;
