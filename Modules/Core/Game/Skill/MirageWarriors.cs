@@ -811,7 +811,8 @@ public static partial class Game
                     immediate: true, sequence: dash.Sequence, criticalRoll: critical, radiusOverride: radius, once: struck,
                     triggeredCurrent: Current, targetFilter: (id, at) => player.Area.Monsters.TryGetValue(id, out var target)
                         && !target.WorldHidden && MeleeArcSight(player, centre, at),
-                    scheduledSession: session, retainedAttack: attack, allowMeleeSplash: false, nearbyOnly: true);
+                    scheduledSession: session,
+                    retainedAttack: attack, allowMeleeSplash: false, nearbyOnly: true);
                 if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Charged Dash wave must not yield.");
                 hit.GetAwaiter().GetResult();
             });
@@ -843,7 +844,8 @@ public static partial class Game
                 if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)) return;
                 var hit = AreaSkillHitForUse(RuthlessUse.None, player, warrior.LinkedSkillId, warrior.LinkedEffect, from, from,
                     immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
-                    scheduledSession: session, retainedAttack: attack with { HitMore = factor * closeMore },
+                    scheduledSession: session,
+                    retainedAttack: attack with { HitMore = factor * closeMore },
                     allowMeleeSplash: false, contactTargets: [id]);
                 if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Ground Slam contact must not yield.");
                 hit.GetAwaiter().GetResult();
@@ -1112,7 +1114,7 @@ public static partial class Game
                 && IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect)))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                ScheduleMirageIceCrash(player, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                ScheduleMirageIceCrash(player, w.Id, gem, w.Hand, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == PerforateAction)

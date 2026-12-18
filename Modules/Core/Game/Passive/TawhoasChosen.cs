@@ -349,6 +349,13 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
+            var action = SkillsFor(player).ActionHash(gem.Effect);
+            if (action == IceCrashUse.Action && IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                ScheduleMirageIceCrash(player, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
+                    criticalRoll, origin, aim, now, factor);
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
