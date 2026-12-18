@@ -1150,7 +1150,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mercenaries and Animate Guardians.
   Docs: [11](../docs/protocol/11-skills.md) Â§12, [Paladin](../docs/game/paladin.md).
 - Cyclone and Cyclone of Tumult convert extra melee strike range into increased area.
-  Tumult gains and loses stages on the area clock, with per-stage radius, attack speed and movement speed.
+  Tumult gains and loses stages on the area clock, with per-stage radius and attack speed; the per-stage movement
+  speed applies in lockstep only, as a predictive client does not slow down.
   Docs: [11](../docs/protocol/11-skills.md), "Cyclone area updates".
 - Player-cast Blade Flurry and Blade Flurry of Incision with aimed acquisition, paid stages, and release strikes.
   Docs: [11](../docs/protocol/11-skills.md#blade-flurry).
