@@ -27,7 +27,7 @@ mirrored state. This is a concept for now; how players get Mirage items is decid
 | **Relic / foil** (`Item.RelicStyle`, Mods flag bit 4 + u8 `RelicItemEffectVariations` row) | animated iridescent foil; 13 variants incl. 6 "Celestial" galaxy gradients | **Recommended base**: already serialized, saved (`relic_style`) and live-verified on uniques and a rare Valdo Map |
 | Mirrored (bit 1, art drawn flipped unless bit 3) | flipped art, "Mirrored" tooltip line | Optional add-on only: mirrored items cannot be modified (gameplay decision) |
 | Hinekora's Lock (bit 8) | purple glow | Rejected: carries Foreseeing semantics and tooltip |
-| `ItemVisualShaderEffect` row 0 `Hologram` / 7-8 `SupporterHologram*` | hologram shader, closest to a "mirage" | Unknown trigger, no table references it; probe P3 |
+| `ItemVisualShaderEffect` row 0 `Hologram` / 7-8 `SupporterHologram*` | hologram shader, closest to a "mirage" | Chosen by data: `ItemVisualIdentity.__col60` lists the shader rows of an art (stock: only `PrimordialWatchstone2` [2,1] Elder+Shaper, `PrimordialWatchstone4` [17] ZanaPetals; rows 0/7/8 unused). Stock client has no row with Hologram, so it needs LECE (L6) |
 
 Relic variants (`RelicItemEffectVariations`): 0 Default_Foil, 1 Amethyst, 2 Verdant, 3 Ruby, 4 Cobalt, 5 Sunset,
 6 Aureate, 7 Celestial Quartz, 8 Celestial Ruby, 9 Celestial Emerald, 10 Celestial Aureate, 11 Celestial Pearl,
@@ -50,7 +50,8 @@ LocalExile already speaks LECE: `src/GameServer.Gateway/Modding/LeceHandshake.cs
 | L3 | Own inventory/model art | appended `ItemVisualIdentity` rows with generated DDS; server sets the item's `VisualIdentity` (Base component) | Possible but one row per base type; only for chosen bases/uniques |
 | L4 | Worn shimmer | weapons: appended `ItemVisualEffect` row (cloned stock EPK) in `VisibleItem.EffectVisual`; armour: appended `BuffVisuals` row on a server buff while a Mirage item is worn | Possible; needs a general framework hook, `Equipment.cs:404-424` fills worn effects only from MTX cosmetics |
 | L5 | Ground look | appended `DropEffects` row, or `IWorldService.PlayEffect` on Mirage world items | Possible, low priority |
-| L6 | Hologram shader on item art | `IRawMemory` inline hook on the item-art draw (`0x1415726d0`) forcing `ItemVisualShaderEffect` 0 | Stretch goal: raw access, RE on both builds |
+| L6 | Stock shader on item art | appended `ItemVisualIdentity` row: a copy of the base's row with `__col60` = [0] Hologram (or [7], [8], or a combination); server sends its HASH16 as the item's `VisualIdentity` | **Good**, no raw hook; one row per base, so the client half should generate the rows from the stock table |
+| L7 | Own shader | replace the client shader source of an effect stock data never uses (Hologram 0 / SupporterHologram 7-8) with own HLSL through `nativeClient.replaces`, then use it as in L6. A truly new `ItemVisualShaderEffect` row needs the table added to LECE's appendable allowlist plus RE of how a row maps to its shader | Possible, unverified: which file holds each effect, whether 3.29 compiles shader sources at runtime on DX11/DX12/Vulkan, and whether code uses Hologram elsewhere (P9) |
 | - | New influence | influence bits and `InfluenceTags`/`InfluenceExalts` are compiled in / not appendable | Still **rejected** |
 
 Costs: every player needs the LECE package. `LeceHandshake.ContentRefusal` refuses clients without the matching
@@ -65,9 +66,10 @@ assets in git: derived DDS files are generated locally by the client half.
   Screenshots of the best 3-4 variants go to the user to choose.
 - **P2 Unknown Mods bits**: send bit 0 and bits 11-15 through an `ItemModsWire` test subscriber; confirm the client
   stays connected and note any visual change.
-- **P3 Hologram trigger** (RE, Ghidra on 3.29.3c): find where the client selects `ItemVisualShaderEffect` rows 0/7/8
-  and whether any wire field (item state, MTX/skin transfer, `ItemVisualIdentity`) reaches it. If yes, Hologram can be
-  the Mirage look instead of foil; document the address in `Agents/docs/protocol/13-items.md` §2f.
+- **P3 Shader identity (L6)**: LECE datpatch appends a copy of one base's `ItemVisualIdentity` row with `__col60` [0],
+  another with [7]; a dev command sets the item's `VisualIdentity` to it. Screenshot inventory art, ground and worn
+  model; check the server can resolve the appended row's HASH16. Document `__col60` in `Agents/docs/protocol/13-items.md`
+  §2f (`scripts/re/polish_audit.py` lists the table accessor `0x14227de10`).
 - **P4 CustomName**: check that a custom name shows on normal/magic/rare/unique and survives save, trade, stash and
   vendor.
 - **P5 Side effects of `RelicStyle`**: `VaalAspects.cs:66` refuses relic items; check other `RelicStyle` readers
@@ -76,23 +78,26 @@ assets in git: derived DDS files are generated locally by the client half.
 - **P7 Gradient swap (L1)**: replace one gradient DDS with a generated test gradient; confirm the foil animation uses it.
 - **P8 Tooltip (L2)**: appended `Mods` row with a dead stat and text; then an `ITooltipService` header replacement.
   Record whether vanilla clients are refused.
+- **P9 Own shader (L7)**: extract the client's shader sources (`.ffx` fragments, `.hlsl`, `.fxgraph`), find the one for
+  `Hologram`, check that code uses it nowhere else, replace it through LECE with a trivial colour shift and confirm the
+  client recompiles it on each renderer (shader cache) without errors.
 
-## Phase 1: prototype (after P1-P8)
+## Phase 1: prototype (after P1-P9)
 
 Mod `mirage-items` in LocalExile-Mods:
 
 - Marker `Item.ContentData["MirageItem"]` (saved with the item) plus `RelicStyle = <chosen variant>`; the marker
   separates Mirage items from real foil items.
-- Optional `CustomName` prefix and, if P3 succeeds, the Hologram state instead of or together with foil.
+- Optional `CustomName` prefix and, if P3/P9 succeed, the shader identity (L6/L7) instead of or together with foil.
 - Dev toggle for testing: a `mirage` state in the gm-commands mod (or a `foil[:variant]` state in the shared
   `src/GameServer.Gateway/Item/ItemStates.cs`, which has no relic toggle yet).
 - Framework change only if a probe shows a missing general hook (e.g. a wire-time `RelicStyle` override); none is
   expected for the foil route. L4 needs one (worn effect for a non-MTX item).
-- LECE client half (if P6-P8 work): the gradient (L1) and tooltip (L2) first; L3-L6 only on request.
+- LECE client half (if P6-P8 work): the gradient (L1) and tooltip (L2) first; L3-L7 only on request.
 
 ## Phase 2: decide with the user
 
-1. The look: which foil variant or own LECE gradient (or Hologram if P3/L6 works); add flipped mirrored art or not;
+1. The look: which foil variant or own LECE gradient (or a stock/own shader if P3/P9 work); add flipped mirrored art or not;
    worn/ground effects (L4/L5) or not; stock client only or LECE required.
 2. The name: "Mirage" (clashes with the Faridun league) or another word ("Phantasmal", "Illusory", "Spectral").
 3. Mechanics: purely cosmetic, or a bonus mod / implicit; can it still be crafted.
