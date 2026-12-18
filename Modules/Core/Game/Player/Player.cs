@@ -1412,6 +1412,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
+        StartInsanityEffects(player, state);
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
