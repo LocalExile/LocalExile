@@ -1781,9 +1781,10 @@ public static partial class Game
                 fighter.Own = SummonOwnStats(player, fighter.Definition.Kind, gem);
                 fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
                 ApplyMinionRadiantFaith(player, fighter, now);
-                ReconcileFarrulBeastSpectreModsLocked(player, fighter, playerStats, now);
+                bool farrulModsChanged = ReconcileFarrulBeastSpectreModsLocked(player, fighter, playerStats);
                 if (trackLoyalFew) loyalFew ??= LoyalFewPresenceFor(player, now);
                 RefreshGolemLocked(player, fighter, playerStats, now, loyalFew);
+                if (farrulModsChanged) SyncFarrulSpectreOriginModsLocked(player, fighter);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
                 GolemStepLocked(player, fighter, now);
             }

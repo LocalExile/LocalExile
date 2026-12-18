@@ -12,65 +12,65 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Golem, FarrulSpectreModState> FarrulSpectreMods = new();
 
-    static (PlayerMinions.Aura Farric, PlayerMinions.Aura Fertile, PlayerMinions.Aura Wild) FarrulPresenceAuras;
-    static PlayerMinions.Aura[] FarricPresenceOnly = [], FertilePresenceOnly = [], WildPresenceOnly = [];
+    static PlayerMinions.Aura[][] FarrulPresenceByMask = [];
 
     static void LoadFarrulPresenceAuras()
     {
-        var templates = ClientTables.TableOrEmpty("BuffTemplates");
-        var mods = ClientTables.TableOrEmpty("Mods");
+        var templates = new Dictionary<string, (ushort Buff, int Radius)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in ClientTables.TableOrEmpty("BuffTemplates"))
+        {
+            if (row.Text("Id") is not { } id) continue;
+            if (id.Equals("farrulsfarricpresence", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("farrulsfertilepresence", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("farrulswildpresence", StringComparison.OrdinalIgnoreCase))
+                templates[id] = (row.Int("BuffDefinitionsKey") is > 0 and var b ? checked((ushort)b) : (ushort)0,
+                    row.Int("AuraRadius") is > 0 and var r ? r : 0);
+        }
 
         PlayerMinions.Aura Build(string templateId, string modId, string family, ushort fallbackBuff, int fallbackRadius,
             (uint Key, int Value)[] fallbackStats)
         {
             ushort buff = fallbackBuff;
             int radius = fallbackRadius;
-            foreach (var row in templates)
+            if (templates.TryGetValue(templateId, out var t))
             {
-                if (!string.Equals(row.Text("Id"), templateId, StringComparison.OrdinalIgnoreCase)) continue;
-                if (row.Int("BuffDefinitionsKey") is > 0 and var b) buff = checked((ushort)b);
-                if (row.Int("AuraRadius") is > 0 and var r) radius = r;
-                break;
+                if (t.Buff > 0) buff = t.Buff;
+                if (t.Radius > 0) radius = t.Radius;
             }
             var stats = fallbackStats;
-            foreach (var row in mods)
-            {
-                if (!string.Equals(row.Text("Id"), modId, StringComparison.Ordinal)) continue;
-                var loaded = new List<(uint Key, int Value)>(4);
-                for (int i = 1; i <= 4; i++)
-                {
-                    if (row.IntOrNull($"StatsKey{i}") is not { } statRow || statRow < 0) continue;
-                    loaded.Add(((uint)statRow + 1, row.Int($"Stat{i}Min")));
-                }
-                if (loaded.Count > 0) stats = [.. loaded];
-                break;
-            }
+            if (MonsterModRolls?.Mods.ById(modId) is { Stats.Count: > 0 } mod)
+                stats = [.. mod.Stats.Select(s => (s.Id, s.Min))];
             return NativeMinionAura(family, buff, radius, stats);
         }
 
-        FarrulPresenceAuras = (
-            Build("farrulsfarricpresence", "FarrulsFarricPresence", "FarrulsFarricPresence", 2661, 50,
-            [
-                (Stat.AccuracyRatingPlusPct, 80),
-                (Stat.CriticalStrikeChancePlusPct, 120),
-                (Stat.SelfTakeNoExtraDamageFromCriticalStrikes, 1),
-            ]),
-            Build("farrulsfertilepresence", "FarrulsFertilePresence", "FarrulsFertilePresence", 2662, 50,
-            [
-                (Stat.DamagePlusPct, 100),
-                (Stat.LifeRegenerationRatePerMinutePct, 180),
-                (Stat.BaseCannotBeStunned, 1),
-            ]),
-            Build("farrulswildpresence", "FarrulsWildPresence", "FarrulsWildPresence", 2663, 50,
-            [
-                (Stat.AttackSpeedPlusPct, 20),
-                (Stat.BaseCastSpeedPlusPct, 20),
-                (Stat.BaseMovementVelocityPlusPct, 20),
-                (Stat.ActionSpeedCannotBeReducedBelowBase, 1),
-            ]));
-        FarricPresenceOnly = [FarrulPresenceAuras.Farric];
-        FertilePresenceOnly = [FarrulPresenceAuras.Fertile];
-        WildPresenceOnly = [FarrulPresenceAuras.Wild];
+        var farric = Build("farrulsfarricpresence", "FarrulsFarricPresence", "FarrulsFarricPresence", 2661, 50,
+        [
+            (Stat.AccuracyRatingPlusPct, 80),
+            (Stat.CriticalStrikeChancePlusPct, 120),
+            (Stat.SelfTakeNoExtraDamageFromCriticalStrikes, 1),
+        ]);
+        var fertile = Build("farrulsfertilepresence", "FarrulsFertilePresence", "FarrulsFertilePresence", 2662, 50,
+        [
+            (Stat.DamagePlusPct, 100),
+            (Stat.LifeRegenerationRatePerMinutePct, 180),
+            (Stat.BaseCannotBeStunned, 1),
+        ]);
+        var wild = Build("farrulswildpresence", "FarrulsWildPresence", "FarrulsWildPresence", 2663, 50,
+        [
+            (Stat.AttackSpeedPlusPct, 20),
+            (Stat.BaseCastSpeedPlusPct, 20),
+            (Stat.BaseMovementVelocityPlusPct, 20),
+            (Stat.ActionSpeedCannotBeReducedBelowBase, 1),
+        ]);
+        FarrulPresenceByMask = new PlayerMinions.Aura[8][];
+        for (int mask = 0; mask < 8; mask++)
+        {
+            var list = new List<PlayerMinions.Aura>(3);
+            if ((mask & 1) != 0) list.Add(farric);
+            if ((mask & 2) != 0) list.Add(fertile);
+            if ((mask & 4) != 0) list.Add(wild);
+            FarrulPresenceByMask[mask] = list.Count == 0 ? [] : [.. list];
+        }
     }
 
     static bool IsBeastVariety(MonsterCatalog.Variety variety) =>
@@ -91,18 +91,25 @@ public static partial class Game
         return mask;
     }
 
-    static PlayerMinions.Aura[] FarrulBeastSpectreAurasForMask(byte mask) => mask switch
+    static PlayerMinions.Aura[] FarrulBeastSpectreAurasForMask(byte mask) =>
+        FarrulPresenceByMask.Length == 8 ? FarrulPresenceByMask[mask & 7] : [];
+
+    // MonsterVarieties species mods are all GenerationType 3 (innate/unique); rolled rare-pool affixes are Prefix/Suffix (1/2).
+    // Splitting on GenerationType recovers species base mods and existing rolled affixes cleanly after a module hot reload.
+    static (IReadOnlyList<ItemMod> BaseMods, IReadOnlyList<ItemMod> Affixes) SplitFarrulSpectreMods(IReadOnlyList<ItemMod> inherited)
     {
-        0 => [],
-        1 => FarricPresenceOnly,
-        2 => FertilePresenceOnly,
-        4 => WildPresenceOnly,
-        _ => [
-            .. ((mask & 1) != 0 ? FarricPresenceOnly : []),
-            .. ((mask & 2) != 0 ? FertilePresenceOnly : []),
-            .. ((mask & 4) != 0 ? WildPresenceOnly : []),
-        ],
-    };
+        if (inherited.Count == 0) return ([], []);
+        List<ItemMod>? baseMods = null, affixes = null;
+        for (int i = 0; i < inherited.Count; i++)
+        {
+            var mod = inherited[i];
+            if (MonsterModRolls.Mods.ByHash(mod.Hash) is { GenerationType: MonsterModCatalog.Prefix or MonsterModCatalog.Suffix })
+                (affixes ??= []).Add(mod);
+            else
+                (baseMods ??= []).Add(mod);
+        }
+        return (baseMods is null ? [] : baseMods, affixes is null ? [] : affixes);
+    }
 
     static MonsterModSet? ApplyFarrulBeastSpectreMods(Player player, MonsterCatalog.Variety variety, byte level,
         IReadOnlyDictionary<uint, int> playerStats, MonsterModSet? baseInherited, GolemState.Golem? carryFrom,
@@ -118,6 +125,14 @@ public static partial class Game
             baseMods = prior.BaseMods;
             affixes = prior.RolledCount == want
                 ? prior.RolledAffixes
+                : want > 0 ? MonsterModRolls.RollAffixes(variety, level, want, AreaRng(player)) : [];
+        }
+        else if (carryFrom is not null)
+        {
+            var (recoveredBase, recoveredAffixes) = SplitFarrulSpectreMods(baseMods);
+            baseMods = recoveredBase;
+            affixes = recoveredAffixes.Count == want
+                ? recoveredAffixes
                 : want > 0 ? MonsterModRolls.RollAffixes(variety, level, want, AreaRng(player)) : [];
         }
         else
@@ -136,16 +151,36 @@ public static partial class Game
         return MonsterModRolls.Create(combined, [], MonsterRarity.Normal, level);
     }
 
-    static void ReconcileFarrulBeastSpectreModsLocked(Player player, GolemState.Golem fighter,
-        IReadOnlyDictionary<uint, int> playerStats, double now)
+    static bool ReconcileFarrulBeastSpectreModsLocked(Player player, GolemState.Golem fighter,
+        IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (!IsBeastSpectre(fighter) || fighter.Monster.Variety is not { } variety) return;
+        if (!IsBeastSpectre(fighter) || fighter.Monster.Variety is not { } variety) return false;
         int want = Math.Max(0, GolemStat(playerStats, Stat.RaisedBeastSpectresHaveXRandomModifiersPerArea));
-        FarrulSpectreMods.TryGetValue(fighter, out var state);
-        int current = state?.RolledCount ?? 0;
-        if (want == current) return;
+        IReadOnlyList<ItemMod> baseMods;
+        int current;
+        if (FarrulSpectreMods.TryGetValue(fighter, out var state))
+        {
+            baseMods = state.BaseMods;
+            current = state.RolledCount;
+            if (want == current) return false;
+        }
+        else
+        {
+            var (recoveredBase, recoveredAffixes) = SplitFarrulSpectreMods(fighter.InheritedMods.Mods);
+            baseMods = recoveredBase;
+            current = recoveredAffixes.Count;
+            if (want == current)
+            {
+                FarrulSpectreMods.AddOrUpdate(fighter, new FarrulSpectreModState
+                {
+                    RolledCount = current,
+                    BaseMods = baseMods,
+                    RolledAffixes = recoveredAffixes,
+                });
+                return false;
+            }
+        }
 
-        IReadOnlyList<ItemMod> baseMods = state?.BaseMods ?? fighter.InheritedMods.Mods;
         IReadOnlyList<ItemMod> affixes = want > 0
             ? MonsterModRolls.RollAffixes(variety, fighter.Monster.Level, want, AreaRng(player))
             : [];
@@ -162,5 +197,18 @@ public static partial class Game
             ? MonsterModSet.None
             : MonsterModRolls.Create(combined, [], MonsterRarity.Normal, fighter.Monster.Level);
         fighter.InputHash = 0;
+        return true;
+    }
+
+    static void SyncFarrulSpectreOriginModsLocked(Player player, GolemState.Golem fighter)
+    {
+        if (!player.MinionOrigins.TryGetValue(fighter.Id, out var origin)) return;
+        var m = fighter.Monster;
+        player.MinionOrigins[fighter.Id] = origin with { Object = origin.Object with { Mods = m.Mods.Mods } };
+        var magic = new BlobWriter();
+        MagicProperties.Write(magic, (byte)m.Rarity, identified: true, m.Mods.Mods, m.Mods.NameWords, origin.Object.Name);
+        magic.U8(0);
+        player.Minions.OutputQueue.Add(new(InstanceEntities.ComponentUpdate(fighter.Id, 2, magic.ToArray()),
+            $"Farrul spectre 0x{fighter.Id:x} mods", fighter.Id, m, WorldId: fighter.Id));
     }
 }

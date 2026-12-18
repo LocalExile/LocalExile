@@ -1127,11 +1127,12 @@ public sealed class MonsterModCatalog
         if (count <= 0) return [];
         var tags = TagsOf(variety, MonsterRarity.Rare, alone: false);
         var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
-        int prefixCap = Math.Max(maxPrefix, count);
-        int suffixCap = Math.Max(maxSuffix, count);
+        int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
+        int prefixCap = Math.Max(maxPrefix, cap);
+        int suffixCap = Math.Max(maxSuffix, cap);
         var pool = Pool(tags, level, RollUnsupported);
-        var chosen = new List<ModCatalog.Mod>(count);
-        while (chosen.Count < count)
+        var chosen = new List<ModCatalog.Mod>(cap);
+        while (chosen.Count < cap)
         {
             var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
                     < (p.Mod.GenerationType == Prefix ? prefixCap : suffixCap)
