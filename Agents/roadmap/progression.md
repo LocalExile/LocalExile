@@ -37,8 +37,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   accuracy roll; close range is the constant 20-unit radius).
   Minions' Accuracy equals yours is not offered by that target group and remains unsupported with minion accuracy.
   Gem attacks also run the Accuracy Mastery target-conditional rolls.
-- **Passive masteries:** 352 of 353 active masteries work ([Status](../status/progression.md)); only `EnergyShield1`
-  (`light_radius_scales_with_energy_shield`, a client visual effect) remains.
+- **Passive masteries:** most mastery effects have server consumers ([Status](../status/progression.md)); remaining
+  gaps include client visual effects such as `EnergyShield1` (`light_radius_scales_with_energy_shield`) and live checks.
 - **Known:** pinned ordinary/Phrecia topology is available as
   [read-only analysis artifacts](../docs/dev/passive-graph-data.md), without installing a client graph.
 - **Known:** existing Phrecia capabilities and node sources are the mod `phreciaascendancies` in LocalExile-Mods.

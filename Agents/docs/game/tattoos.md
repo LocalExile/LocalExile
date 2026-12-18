@@ -28,7 +28,7 @@ This page is based on the 3.29.3b client tables `BaseItemTypes`, `CurrencyItems`
 | Current (drop-enabled) | 53 | 53 | 0 | 0 | 0 |
 | Drop-disabled | 40 | 40 | 0 | 0 | 0 |
 | Event-only | 7 | 0 | 7 | 0 | 0 |
-| **Total** | **100** | **91** | **7** | **2** | **0** |
+| **Total** | **100** | **93** | **7** | **0** | **0** |
 
 | Status | Meaning |
 |---|---|

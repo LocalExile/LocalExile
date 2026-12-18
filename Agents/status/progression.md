@@ -146,9 +146,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live in Acts 1 and 6 and a map, not yet in the Labyrinth.
   Docs: [15](../docs/protocol/15-progression.md) §1.
 - Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
-  unlock in the save; switching is free. All 13 Bloodlines' combat notables work (including Chaos, Olroth, Saresh,
-  Velka, Farrul's Will beast-spectre presences/modifiers and Breachlord's Cryogenesis); Velka crab-arm/bar UI and
-  Delirious insanity visuals remain. Docs: [ascendancies](../docs/game/ascendancies.md).
+  unlock in the save; switching is free.
+  All 13 Bloodlines' combat notables work (including Chaos, Olroth, Saresh, Velka, Farrul's Will beast-spectre
+  presences/modifiers and Breachlord's Cryogenesis); Velka crab-arm/bar UI and Delirious insanity visuals remain.
+  Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet
 

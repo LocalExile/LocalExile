@@ -221,8 +221,9 @@ Rules the code cannot tell:
   highest), in the stat snapshot, in each hit, for target-state added damage, and for warcry global base damage.
   The weapon's own damage and Elemental Hit's added damage keep their type.
 - Farrul's Will (Farrul): raised Spectres whose `MonsterVarieties` carry the `beast` tag roll three random distinct-family
-  rare-pool monster modifiers per area (preserved on same-area reform/rescale, re-rolled on area entry, reconciled on
-  mid-area allocation/respec) and emit the chosen Farric, Fertile or Wild Presence aura (`BuffTemplates` 725–727, radius 50)
+  rare-pool monster modifiers per area (preserved on same-area reform/rescale/hot-reload, re-rolled on area entry,
+  reconciled on mid-area allocation/respec; hostile-only special/aura monster triggers apply only their stat components
+  on friendly spectres) and emit the chosen Farric, Fertile or Wild Presence aura (`BuffTemplates` 725–727, radius 50)
   to the player, party, minions, beast spectre and mercenary.
 
 ## Validation and limits
