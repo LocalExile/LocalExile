@@ -1129,8 +1129,8 @@ public static partial class Game
                     wound.ImpalePhysical += rolled[DamageType.Physical].Min * Math.Max(0, more) * Math.Max(0, woundImpaleMultiplier) / 100d;
                     var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
                         spell: false, critical, playerStats, skillStats, weaponClass: snap.SweepWeaponClass);
-                    if (HitReaction.RollStun(m, woundStun, AreaRng(player)) && woundStun.Damage > wound.Stun.Damage)
-                        wound.Stun = woundStun with { Guaranteed = true };
+                    if (HitReaction.RollStun(m, woundStun, at, AreaRng(player)) && woundStun.Damage > wound.Stun.Damage)
+                        wound.Stun = woundStun with { PreRolledWon = true };
                     wound.AddIgnite(player, m, rolled, captured.Ignite, critical, at, playerStats, skillStats);
                     CursesOnHitLocked(player, m, skillId, false, at, ailmentStats, playerStats,
                         playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);

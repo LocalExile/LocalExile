@@ -91,8 +91,13 @@ public static class HitReaction
         return hasEnergyShield ? chance * 0.5 : chance;
     }
 
-    internal static bool RollStun(SpawnedMonster m, StunHit hit, Random random) =>
-        random.NextDouble() * 100 < EffectiveChance(hit, Threshold(m), Game.MonsterEnergyShieldOf(m).Current > 0);
+    internal static bool RollStun(SpawnedMonster m, StunHit hit, double now, Random random)
+    {
+        bool hasEnergyShield = (hit.HasEnergyShield ?? Game.MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
+            && m.Effects[Stat.KeystoneEldritchBattery] == 0;
+        return CanStun(m, now, hit.Blocked)
+            && (hit.PreRolledWon || random.NextDouble() * 100 < EffectiveChance(hit, Threshold(m), hasEnergyShield));
+    }
 
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50; Monster.ot's is 20.
     internal static double Seconds(StunHit hit, SpawnedMonster m, double now)
@@ -259,11 +264,7 @@ public static partial class Game
             && !cull.PreventsKill(m, now);
         if ((!culls && stun.StunningMeleeIgniteMorePct == 0) || stun.Damage <= 0 || stun.Failed || stun.Blocked)
             return cull;
-        bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
-            && m.Effects[Stat.KeystoneEldritchBattery] == 0;
-        // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
-        if (!HitReaction.CanStun(m, now, stun.Blocked)
-            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m), hasEnergyShield)))
+        if (!HitReaction.RollStun(m, stun, now, random))
         {
             stun = stun with { Failed = true };
             return cull;
