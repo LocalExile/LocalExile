@@ -792,13 +792,12 @@ public static partial class Game
         if (release)
         {
             var finished = InstanceProtocol.ChannelFinished(warrior.Id, dash.Sequence);
-            if (SkillsFor(player).IsMovement(gem.Effect))
-            {
-                var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(warrior.Monster)));
-                warrior.Monster.Walk.Teleport(landing.X, landing.Y, now);
-                session.World(warrior.Id, [.. finished, .. InstanceProtocol.Teleport(warrior.Id, landing.X, landing.Y)]);
-            }
-            else session.World(warrior.Id, finished);
+            bool moves = SkillsFor(player).IsMovement(gem.Effect);
+            var landing = moves
+                ? path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(warrior.Monster)))
+                : origin;
+            if (moves) warrior.Monster.Walk.Teleport(landing.X, landing.Y, now);
+            session.World(warrior.Id, [.. finished, .. InstanceProtocol.Teleport(warrior.Id, landing.X, landing.Y)]);
         }
 
         var wave = CaptureChargedDashWave(dash);
