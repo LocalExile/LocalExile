@@ -630,12 +630,30 @@ public sealed class MonsterModEffects : IHasComponents
     /// the monster at its base × (1 + value / 100) (0x141e827a0).</summary>
     public int MovementPct => this[Stat.BaseMovementVelocityPlusPct];
 
-    public double MovementSpeed(double baseSpeed)
+    /// <summary>Base <c>movement_velocity_cap</c> from <c>Metadata/Monsters/Monster.ot</c> (Raise Spectre adds -53 -> 75).</summary>
+    public const int BaseMonsterMovementVelocityCap = 128;
+
+    /// <summary>Resolved movement velocity cap (0 when uncapped): positive values act as explicit caps, while negative
+    /// deltas (such as Raise Spectre's -53) offset <see cref="BaseMonsterMovementVelocityCap"/>.</summary>
+    public int MovementVelocityCap => this[Stat.MovementVelocityCap] switch
+    {
+        > 0 and var cap => cap,
+        < 0 and var delta => Math.Max(1, BaseMonsterMovementVelocityCap + delta),
+        _ => 0,
+    };
+
+    public double UncappedMovementSpeed(double baseSpeed)
     {
         int movePct = this[Stat.MovementSpeedIsPctOfBase] is > 0 and var fixedPct ? fixedPct - 100 : MovementPct;
         double code = Math.Max(1, baseSpeed * (100 + movePct) / 100.0);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("monster_movement_speed", code, s_monsterMovementSpeedInputs, [baseSpeed, movePct]);
+    }
+
+    public double MovementSpeed(double baseSpeed)
+    {
+        double code = UncappedMovementSpeed(baseSpeed);
+        return MovementVelocityCap is > 0 and var cap ? Math.Min(code, cap) : code;
     }
 
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
@@ -755,9 +773,11 @@ public sealed class MonsterModEffects : IHasComponents
     {
         int alwaysCrit = this[Stat.AlwaysCrit];
         int incPct = this[Stat.CriticalStrikeChancePlusPct];
-        int code = alwaysCrit > 0 ? 10_000
-            : basePermyriad <= 0 ? 0
-            : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100, 0, 10_000);
+        int uniqueFinal = this[Stat.UniqueCriticalStrikeChancePlusPctFinal];
+        long scaled = basePermyriad <= 0 ? 0 : basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100;
+        if (uniqueFinal != 0 && scaled > 0)
+            scaled = scaled * Math.Max(0L, 100L + uniqueFinal) / 100;
+        int code = alwaysCrit > 0 ? 10_000 : (int)Math.Clamp(scaled, 0, 10_000);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_critical_chance_permyriad", code, s_monsterCriticalChancePermyriadInputs,
                 [basePermyriad, incPct, increasedAgainstTarget, alwaysCrit > 0 ? 1 : 0]), 0, 10_000);

@@ -37,6 +37,7 @@ static partial class Game
         var channel = TotemChannels.GetValue(totem, static _ => new());
         var supported = SupportedSkill(player, totem.SkillId);
         var own = supported.Stats;
+        int additiveCastSpeed = TotemAdditiveCastSpeedPct(player, totem, now, own);
         bool changed = false;
         if (target.Monster is not null)
         {
@@ -46,7 +47,7 @@ static partial class Game
                 bool firstStage = orb.Stages == 0;
                 orb.Stages = Math.Max(1, orb.Stages);
                 orb.NextStageAt = now + castSeconds;
-                double nextFire = now + WinterOrbFireSeconds(own, castSeconds, orb.Stages, channelling: true);
+                double nextFire = now + WinterOrbFireSeconds(own, additiveCastSpeed, orb.Stages, channelling: true);
                 orb.NextFireAt = firstStage ? nextFire : Math.Min(orb.NextFireAt, nextFire);
                 channel.Active = true;
                 channel.Sequence = ++totem.Sequence;
@@ -64,7 +65,7 @@ static partial class Game
             }
             if (now >= orb.NextFireAt)
             {
-                double interval = WinterOrbFireSeconds(own, castSeconds, orb.Stages, channelling: true);
+                double interval = WinterOrbFireSeconds(own, additiveCastSpeed, orb.Stages, channelling: true);
                 do orb.NextFireAt += interval; while (orb.NextFireAt <= now);
                 var session = ProjectilesFor(player);
                 session.ReleaseWinterOrbTotemVolley(totem, supported, target.Pos, channel.Sequence, orb.Stages);

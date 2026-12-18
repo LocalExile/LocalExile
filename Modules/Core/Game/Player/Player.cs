@@ -62,7 +62,7 @@ public static partial class Game
             bool requested = stanceSource ? wantedStanceFamilies.Contains(family)
                 : wanted.Contains(family) && AuraCatalog.Supported(effect);
             if (!requested) continue;
-            if (AuraCatalog.IsAspect(effect) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))) continue;
+            if (AuraCatalog.IsAspect(effect) && AnyAspectActive(player)) continue;
             bool owned = stanceSource
                 ? player.Auras.Values.Any(a => StanceCatalog.SourceFamily(a.EffectId) == family)
                 : player.Auras.Values.Any(a => AuraCatalog.Family(a.EffectId) == family);
@@ -107,6 +107,7 @@ public static partial class Game
         {
             if (EternalBlessingDisables(player, aura.SkillId)
                 || IsBlessingAura(aura) && player.Auras.Values.Any(IsBlessingAura)
+                || AuraCatalog.IsAspect(aura.EffectId) && AnyAspectActive(player)
                 || heraldOfDoom && aura.IsHerald && player.Auras.Values.Any(a => a.IsHerald)) continue;
             player.Auras[aura.SkillId] = aura;
             if (!ReservationBudgetFits(player))
@@ -342,6 +343,7 @@ public static partial class Game
         ClearUniqueCombatEffects(player);
         ClearCountedCharges(player);
         ProtectLinkedPlayersOnDeath(player);
+        ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
@@ -1003,6 +1005,9 @@ public static partial class Game
 
     static bool IsRighteousFireEffect(string? effect) => effect is "RighteousFire" or "RighteousFireAltX";
 
+    static bool RighteousFireRequiresMana(Player player, int effect) =>
+        SkillsFor(player).EffectId(effect) == "RighteousFireAltX" && player.Pools.Mana == 0;
+
     sealed record RighteousFireDetachRecord(uint Id, byte[] Packet, bool RemovesObject = false);
     sealed record RighteousFireDetachPlan(RighteousFireState State, IReadOnlyList<RighteousFireDetachRecord> Packets);
 
@@ -1046,6 +1051,7 @@ public static partial class Game
         var source = CurrentPlayerSkillSourceLocked(player, rf.Skill);
         return supported.Effect >= 0 && supported.RequirementsMet
             && IsRighteousFireEffect(SkillsFor(player).EffectId(supported.Effect))
+            && !RighteousFireRequiresMana(player, supported.Effect)
             && source is { Active: true } && source.Effect == supported.Effect
             && source.Identity == lifetime.Key ? supported : null;
     }
@@ -1188,22 +1194,41 @@ public static partial class Game
 
     // The skill_art_variation of the skill effects worn in a gem type's Cosmetics tab slots (0: none), which picks the
     // skill's art (SkillArt).
-    public static int SkillArtVariation(Player player, uint gem)
+    public static int SkillArtVariation(Player player, uint gem) => WornSkillArt(player, gem) ?? 0;
+
+    // GemSkills applies cosmetic stats in saved dictionary order, with the last value winning.
+    static int? WornSkillArt(Player player, uint gem)
     {
         // The gem's skill effect cosmetic: kept with the skills (ActiveSkills), not read from the save per use.
         if (CurrentActiveSkills(player) is { } current)
         {
-            if (!current.ArtVariations.TryGetValue(gem, out int known)) current.ArtVariations[gem] = known = SkillCosmeticStat(player, gem, Stat.SkillArtVariation);
+            if (!current.ArtVariations.TryGetValue(gem, out var known)) current.ArtVariations[gem] = known = Read();
             return known;
         }
-        return SkillCosmeticStat(player, gem, Stat.SkillArtVariation);
+        return Read();
+
+        int? Read()
+        {
+            int? last = null;
+            foreach (var value in WornSkillCosmeticValues(player, gem, Stat.SkillArtVariation)) last = value;
+            return last;
+        }
     }
 
     // Another stat of those skill effects (ground_caustic_art_variation: the caustic ground a skin leaves), 0 without one.
     public static int SkillCosmeticStat(Player player, uint gem, uint key) =>
+        WornSkillCosmeticValues(player, gem, key).FirstOrDefault();
+
+    static CosmeticEffects.Effect? SavedSkillEffect(Player player, uint gem, string key, uint hash)
+    {
+        var items = ItemsFor(player);
+        return items.ByHash(gem) is { } type ? MtxEffects.SavedSkill(hash, type, items.Gem(type), key) : null;
+    }
+
+    static IEnumerable<int> WornSkillCosmeticValues(Player player, uint gem, uint key) =>
         CharacterSaves.SkillCosmetics(CharacterName(player)).Where(kv => CharacterSaves.SkillCosmeticGem(kv.Key) == gem)
-            .SelectMany(kv => Mtx.Resolve(kv.Value) is { } r && MtxEffects.Of(r.MtxTypeHash) is { } fx ? fx.Stats : [])
-            .Where(st => st.Stat == key).Select(st => st.Value).FirstOrDefault();
+            .SelectMany(kv => Mtx.Resolve(kv.Value) is { } r && SavedSkillEffect(player, gem, kv.Key, r.MtxTypeHash) is { } fx ? fx.Stats : [])
+            .Where(st => st.Stat == key).Select(st => st.Value);
 
     private static bool SamePlayerSkillSource(PlayerSkillSource source, PlayerSkillSource expected) =>
         source.Id == expected.Id && source.Effect == expected.Effect
@@ -1248,6 +1273,7 @@ public static partial class Game
                 var source = CurrentPlayerSkillSourceLocked(player, skillId);
                 if (!supported.RequirementsMet || supported.Effect < 0
                     || !IsRighteousFireEffect(SkillsFor(player).EffectId(supported.Effect))
+                    || RighteousFireRequiresMana(player, supported.Effect)
                     || source is not { Active: true } || source.Effect != supported.Effect)
                     return;
                 var lifetime = CaptureGemSourceLifetimeLocked(player, source);
@@ -2635,7 +2661,7 @@ public static partial class Game
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
-        return dps * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
+        return dps
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)), lifetap: false);
@@ -3431,9 +3457,4 @@ public static partial class Game
         if (player.PeerTemplate is { WashedUp: true })
             CharacterSaves.ChangeTutorial(CharacterName(player), tutorial => tutorial with { WakeUpShown = true });
     }
-    static double SummonedTotemDamageMore(Func<uint, int> get) =>
-        get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0
-            ? Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100d)
-            : 1;
-
 }

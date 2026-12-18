@@ -200,6 +200,7 @@ public static partial class Game
         bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill, uint killerId)
     {
         var player = session.Player;
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
@@ -279,7 +280,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares, now, gravebindRecipient);
+        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -310,8 +311,9 @@ public static partial class Game
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
             SporeguardOnKillLocked(player, position, now);
-            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, killSkill))
-                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, killSkill));
+            var explosionSkill = creditedByGravebind ? null : killSkill;
+            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, explosionSkill))
+                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, explosionSkill));
         }
         else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)

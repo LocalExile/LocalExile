@@ -328,9 +328,7 @@ public static partial class Game
                     contact = contact.Scale(Math.Max(0, 1 + hypothermia / 100.0));
             }
             contact = RollSecondaryExplosionDamage(rolls, contact, enemy, critical, now, rng, ownerStats, source?.Skill);
-            bool invert = source is null ? rolls.InvertsResistance(rng)
-                : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
-                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            bool invert = rolls.InvertsResistance(rng);
             if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, enemy, contact);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestElemental, invertElemental: invert);
@@ -839,6 +837,7 @@ public static partial class Game
     static void ReleasePlacedAnnihilationLocked(Player player, uint corpseId, SpawnedMonster corpse,
         int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double now)
     {
+        if (corpse.CorpseConsumed || !corpse.Hostile) return;
         int chance = own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
         var rng = AreaRng(player);
         if (chance <= 0 || !GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
@@ -1016,7 +1015,7 @@ public static partial class Game
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
-                cull: MinionIgniteKillRule(playerStats, target, now), singleType: DamageType.Fire) is not { } hit) continue;
+                cull: MinionIgniteKillRule(playerStats, target, now), singleType: type) is not { } hit) continue;
             if (hit.StageStarts)
             {
                 CommitBossStage(player, targetId, target, now);

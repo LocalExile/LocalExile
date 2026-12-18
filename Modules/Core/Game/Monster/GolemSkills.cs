@@ -705,7 +705,11 @@ public static partial class Game
         {
             var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
             if (golem.AnimatedLingeringBlade && golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon")
+            {
                 GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
+                GolemAdd(values, Stat.AttackMinimumAddedPhysicalDamage, GolemStat(golem.Own, Stat.AttackMinimumAddedPhysicalDamageForEtherealBlades));
+                GolemAdd(values, Stat.AttackMaximumAddedPhysicalDamage, GolemStat(golem.Own, Stat.AttackMaximumAddedPhysicalDamageForEtherealBlades));
+            }
             AddStat(Stat.DamagePlusPct, summon.Damage);
             AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
             AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);
@@ -1148,8 +1152,8 @@ public static partial class Game
                 more *= Math.Max(0, 1 + lowLifeMore / 100d);
             if (spellEcho) more *= Math.Max(0, 1 + Own(Stat.SupportEchoDamagePlusPctFinal) / 100d);
             if (golem.Definition.Kind != "Reaper") more *= Math.Max(0, 1 + GolemStat(playerStats, Stat.ActiveSkillNonReaperMinionDamagePlusPctFinal) / 100d);
-            if (IsHeraldAura(golem.Definition.Id) && GolemStat(playerStats, Stat.KeystoneHeraldOfDoom) != 0)
-                more *= 1.25;
+            if (IsHeraldAura(golem.Definition.Id))
+                more *= LoneMessengerHeraldMinionMore(playerStats);
             more *= HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, golem), playerStats);
             var types = new HashSet<int>();
             if (spell) types.Add(1);
@@ -1252,6 +1256,8 @@ public static partial class Game
                     double physicalMore = (path.History & DamageTypeHistory.Physical) != 0
                         ? Math.Max(0, 1 + Own(Stat.ActiveSkillMinionPhysicalDamagePlusPctFinal) / 100.0) * zombiePhysicalMore : 1;
                     double auraMore = spell ? Math.Max(0, 1 + mods[Stat.SpellDamageAuraSpellDamagePlusPctFinal] / 100.0) : 1;
+                    if (!secondary && types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
+                        auraMore *= Math.Max(0, 1 + mods[Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills] / 100.0);
                     if ((path.History & DamageTypeHistory.Cold) != 0)
                         auraMore *= Math.Max(0, 1 + mods[Stat.HatredAuraColdDamagePlusPctFinal] / 100.0);
                     if (spell && (path.History & DamageTypeHistory.Lightning) != 0)

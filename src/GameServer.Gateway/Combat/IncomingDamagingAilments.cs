@@ -87,6 +87,8 @@ public sealed class IncomingDamagingAilments
             if (Active(poisons[i].From, poisons[i].Until, now)) until = Math.Max(until, poisons[i].Until);
         return until;
     }
+    public double RemainingPoisonDamage(double now) =>
+        poisons.Where(p => Active(p.From, p.Until, now)).Sum(p => p.DamagePerSecond * (p.Until - now) * poisonExpiryRate);
     public bool Idle => bleeds.Count == 0 && poisons.Count == 0;
     public double OldestUnsettledTime
     {

@@ -142,8 +142,9 @@ public static partial class Game
         int sharedCharges = SharedAmbusChargeMaximum(player.SharedAuras);
         player.SharedAuras = [.. SharedSkillBuffAuras(player).Concat(SharedEquipmentAndAscendancyAuras(player))];
         double now = AreaTime(player);
-        player.Fortification = OwnFortificationShareLocked(player, now);
+        PublishFortificationShareLocked(player, now);
         UpdateActionSpeedFloorShareLocked(player, now);
+        UpdatePerquilsToeShareLocked(player, now);
         SyncSharedAuraZones(player, player.SharedAuras);
         // The zone tells the party who enters and leaves, not that the number in it changed.
         if (SharedAmbusChargeMaximum(player.SharedAuras) != sharedCharges)

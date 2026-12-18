@@ -558,8 +558,8 @@ public static partial class Game
                 () => { }, out var cooldownUse, actionToken: action, admit: ReachedAim))
                 return;
             bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
-            if (projectileRuntime) _ = CastGemSkill(player, use.SkillId, stop, aim,
-                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse);
+            if (projectileRuntime) _ = CastGemSkillWithAdmission(player, null, use.SkillId, stop, aim,
+                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse, flags: use.Flags);
             bool acknowledged = false;
             await SendWorldRecords(player, player.Id, () => [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y,
                 aim.X, aim.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
@@ -567,8 +567,8 @@ public static partial class Game
                 still: () => acknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                     () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action)));
             if (acknowledged) await SendNativeCooldownRefresh(player);
-            if (!projectileRuntime && acknowledged) _ = CastGemSkill(player, use.SkillId, stop, aim,
-                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse);
+            if (!projectileRuntime && acknowledged) _ = CastGemSkillWithAdmission(player, null, use.SkillId, stop, aim,
+                sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse, flags: use.Flags);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
@@ -1100,7 +1100,6 @@ public static partial class Game
                     ProcessMonsterPartHitLocked(player, m, capturedPartHit, directDamage, m.Walk.Position(contactAt), player.Walk.Position(contactAt), contactAt);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
-                ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
                 if (m.Hostile) TryGainLifeFlaskChargesOnEnemyHitLocked(player, contactAt, playerStats);
@@ -2173,10 +2172,10 @@ public static partial class Game
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
         DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
-        bool movedByCast = false, bool deferMineDetonation = false) =>
+        bool movedByCast = false, bool deferMineDetonation = false, ushort flags = 0) =>
         ExecuteGemSkillCastAsync(new SkillCastContext
         {
-            Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence,
+            Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence, Flags = flags,
             ActionToken = actionToken, CooldownUse = cooldownUse, LocationInstant = locationInstant,
             DashReceipt = dashReceipt, SwingAt = swingAt, Leap = leap, MovedByCast = movedByCast,
             OnShieldChargeReady = onShieldChargeReady, InstantBuffStart = instantBuffStart, DeferMineDetonation = deferMineDetonation,
@@ -2365,7 +2364,7 @@ public static partial class Game
                         {
                             if (!CanDetonateMines(player)) return null;
                             if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
-                            DetonateMinesLocked(player, AreaTime(player), aim ?? at);
+                            DetonateMinesLocked(player, AreaTime(player), aim ?? at, skillId);
                         }
                         committed = true;
                         return PlayerInstantAction(player, skillId, aim ?? at, targetId);
@@ -2817,11 +2816,19 @@ public static partial class Game
             || CastingSpell(player, effect) && SpellsDisabled(player)) return false;
         var supported = SupportedSkill(player, skillId);
         string family = AuraCatalog.Family(effectId);
+        bool recalledLife = false;
         if (effectId == "TemporalRift" && player.Auras.ContainsKey(skillId))
         {
+            uint lifeBefore = player.PlayerLife;
             var packets = RecallTemporalRiftLocked(player);
             if (packets.Length == 0) return false;
             player.Minions.OutputQueue.Add(new(packets, "Temporal Rift recalls resources and position"));
+            if (player.PlayerLife != lifeBefore)
+            {
+                recalledLife = true;
+                player.MarkStatsDirty(StatInput.Life);
+                player.Frames.Area?.Life.ChangedLife(player);
+            }
             started = player.Auras[skillId];
         }
         else if (player.Auras.Remove(skillId, out var old))
@@ -2837,13 +2844,14 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {name}: refused, {same.Name} already runs (skill 0x{same.SkillId:x4})");
             return false;
         }
-        else if (AuraCatalog.IsAspect(effectId) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId)))
+        else if (AuraCatalog.IsAspect(effectId) && AnyAspectActive(player))
             return false;
         else if (IsHeraldAura(effectId) && CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0
             && player.Auras.Values.Any(a => a.IsHerald))
             return false;
         else
         {
+            if (WeaponRestricted(player, effect) is not null) return false;
             if (!GuardianBlessingAvailableLocked(player, supported)) return false;
             var (supportEffect, affectsSelf) = AuraSupport(player, skillId);
             var context = ReservationContext(player, skillId);
@@ -2869,6 +2877,7 @@ public static partial class Game
                 && (!eternal || !OrdinaryManaAura(a))).Append(aura).ToArray();
             long reserved = (long)AuraCatalog.RequiredMana(player.Pools, proposedAuras)
                 + (eternal ? 0 : PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood))
+                + (eternal ? 0 : CraftedAspectsReservedMana(player, player.Pools))
                 + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
                 + CooldownTriggerReservation(player, life: false);
             var lifeReservation = LifeReservationFor(player, proposedAuras);
@@ -2906,6 +2915,9 @@ public static partial class Game
         await SendPlayerMana(player,
             $"0x01b1 player mana {player.PlayerMana}/{player.Pools.Mana}, {ReservedMana(player)} reserved");
         await SendPlayerEnergyShield(player);
+        if (recalledLife)
+            await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player),
+                $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life} (Temporal Rift recall)");
         // The toggle's skill refresh can empty the aura's own bound slot (live 2026-11-22: Malevolence with Eternal
         // Blessing left Q), and the full refresh above resends the skill list without the bar, so the saved bar goes out
         // again after it — forced, because the bar can read the same while a slot still has to be restored.
@@ -3205,8 +3217,8 @@ public static partial class Game
                 currentTo, immediate: false, sequence: sequence, actionToken: action, cooldownUse: cooldownUse,
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: currentTarget, repeat: repeat,
                 swingAt: at, repeatDelay: 0, radiusMore: seismicRadiusMore, fistArea: repeat == 0 ? fistArea : 0, sacrifice: sacrifice,
-                damageMore: (repeat == 0 ? fistMore : 1) * MeleeRepeatDamageMore(player, skillId, repeat), discharge: discharge,
-                cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
+                damageMore: MeleeRepeatDamageMore(player, skillId, repeat), discharge: discharge,
+                cryExerted: cryExerted, hitAndAilmentMore: (repeat == 0 ? fistMore : 1) * (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets,
                 rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null, immolationUse: immolationUse);
 
@@ -3394,6 +3406,11 @@ public static partial class Game
             StartVaalReave(player, supported.Stats);
         var frostboltNova = effectId == FrostboltNovaEffect && spellRepeats > 0
             ? new FrostboltNovaUse(player.ProjectileEpoch, spellRepeats) : null;
+        int? ringArt = !channelled && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action
+            ? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+                ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                    SupportedStats(player, skillId).GetValueOrDefault(Stat.SkillArtVariation))
+            : null;
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
@@ -3482,15 +3499,16 @@ public static partial class Game
                     FistArea = repeat == 0 ? fistArea : 0,
                     ImmolationUse = immolationUse,
                     Sacrifice = sacrifice,
-                    DamageMore = (repeat == 0 ? fistMore : 1) * reoccurrenceScale
+                    DamageMore = reoccurrenceScale
                         * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                     AilmentMore = reoccurrenceScale,
                     Discharge = discharge, CryExerted = cryExerted,
-                    HitAndAilmentMore = (beidat?.More ?? 1) * useDamageMore,
+                    HitAndAilmentMore = (repeat == 0 ? fistMore : 1) * (beidat?.More ?? 1) * useDamageMore,
                     SeismicExerted = seismicArea.HasValue, AncestralTargets = ancestralTargets,
                     RallyingDamage = rallyingDamage, TraumaUse = traumaUse, RepeatTargets = repeatTargets,
 
                     SuspendExtraAreas = suspendExtraAreas,
+                    RingArt = ringArt,
                     // Unleash reoccurrences also have repeat == 0. They select their own centres without
                     // replacing the original bolts that Spell Echo follows or shortening the cast hold again.
                     FrostboltNova = centre == to && (release == 0 || repeat > 0) ? frostboltNova : null,
@@ -4324,7 +4342,7 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, HolySweepHammers.Settings hammers,
         IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) centre, (int X, int Y) facing, int sweepRadius,
         List<(uint Id, (int X, int Y) At)> struck, double damageMore, ushort sequence, int repeat, SkillCriticalRoll? criticalRoll,
-        bool cryExerted)
+        bool cryExerted, double hitAndAilmentMore = 1)
     {
         try
         {
@@ -4391,7 +4409,7 @@ public static partial class Game
                             Immediate = true, Sequence = sequence, Repeat = repeat,
                             UseOverlay = new()
                             {
-                                Melee = false, DamageMore = damageMore * hammers.More,
+                                Melee = false, DamageMore = damageMore * hammers.More, HitAndAilmentMore = hitAndAilmentMore,
                                 CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                             },
                         });
@@ -4408,7 +4426,7 @@ public static partial class Game
                         Immediate = true, Sequence = sequence, Repeat = repeat,
                         UseOverlay = new()
                         {
-                            Melee = false, DamageMore = damageMore * hammers.More,
+                            Melee = false, DamageMore = damageMore * hammers.More, HitAndAilmentMore = hitAndAilmentMore,
                             CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                         },
                     });
@@ -4503,23 +4521,23 @@ public static partial class Game
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
         bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
         int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
-        SplitWeaponResistance? weaponResistance = null) =>
+        SplitWeaponResistance? weaponResistance = null, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _, suppressed);
 
     internal static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitWithTaken(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken) =>
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken, suppressed);
 
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitCore(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken)
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null)
     {
         List<string>? described = null;
         mods = MonsterHitResistanceRules(m, now, mods);
@@ -4587,7 +4605,7 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
         var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress);
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
@@ -5092,7 +5110,6 @@ public static partial class Game
         }
         else if (m.Hostile)
         {
-            if (!dot && hitContact && damage >= 0) ApplyPunishmentOnHitLocked(player, m, hitNow);
             if (!dot && (fast is null || fast.MonsterChargeWhenHit)) GainMonsterChargeWhenHitLocked(player, m, hitNow);
             if (m.ReturningHome && m.SpawnAnchor != default
                 && Dist(m.Walk.Position(hitNow), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))
@@ -5840,6 +5857,8 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
@@ -5976,7 +5995,7 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient);
+        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
         if (gravebindRecipient is null)
             await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage

@@ -98,7 +98,7 @@ public static partial class Game
         bool hasGem = gemStats.TryGetValue(Stat.BaseNumberOfHeraldScorpionsAllowed, out int gemCap);
         bool hasPlayer = playerStats.TryGetValue(Stat.BaseNumberOfHeraldScorpionsAllowed, out int playerCap);
         long raw = !hasGem && !hasPlayer ? 1L : (long)gemCap + playerCap;
-        return (int)Math.Clamp(DarkMonarchLimit("Agony", raw, playerStats), 0, 200);
+        return SupportedMinionLimit(DarkMonarchLimit("Agony", raw, playerStats), gemStats);
     }
 
     /// <summary>Returns whether the player may gain Valour, honouring <c>base_can_gain_banner_resource</c>.</summary>

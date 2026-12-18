@@ -72,6 +72,20 @@ public static class GemSources
         return false;
     }
 
+    /// <summary>The support gems a skill gem can be imbued with, by BaseItemTypes Id: their IndexableSupportGems index
+    /// (<see cref="GameServer.Core.Protocol.Instance.Item.SupportGemIndex"/>).</summary>
+    public static IReadOnlyDictionary<string, int> ImbuedSupports(ItemCatalog items)
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!ClientTables.Has("IndexableSupportGems") || !ClientTables.Has("SkillGems")) return result;
+        var gems = ClientTables.Table("SkillGems");
+        foreach (var row in ClientTables.Table("IndexableSupportGems"))
+            if (row.IntOrNull("SupportGem") is int gem && gem >= 0 && gem < gems.Count && row.IntOrNull("Index") is int index and > 0
+                && gems[gem].IntOrNull("BaseItemTypesKey") is int baseRow && items.Row(baseRow) is { Supported: true } type)
+                result.TryAdd(type.Id, index);
+        return result;
+    }
+
     public static IReadOnlySet<int> DropPool(ItemCatalog items, string folder = "data")
     {
         var pool = new HashSet<int>();

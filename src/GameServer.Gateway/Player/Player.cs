@@ -263,6 +263,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     public int UnnerveOnHitPct { get; init; }
     public int IntimidateOnHitPct { get; init; }
+    public int VulnerabilityOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
@@ -282,6 +283,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterFirstBlow? FirstBlow { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
+    public int? WeaponBaseCriticalChance { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public int FortifyOnMeleeHitMilliseconds { get; init; }
     public int TraumaDurationMs { get; init; }
@@ -292,6 +294,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
+    public int FrenzyMoreAttackDamagePerCharge { get; init; }
+    public int FrenzyMoreAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeKnockedBackDuringAction { get; init; }
@@ -1461,6 +1465,15 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
 
     /// <summary>True when this companion's equipment grants the nearby-allies action-speed floor aura.</summary>
     public bool ActionSpeedFloorAura { get; set; }
+
+    /// <summary>True when this companion's equipment grants the nearby-allies lucky hit damage aura (Perquil's Toe).</summary>
+    public bool PerquilsToeAura { get; set; }
+
+    /// <summary>Current utility flask effects shared by the owner, replaced together on use and expiry.</summary>
+    public IReadOnlyDictionary<uint, int>? LinkedFlaskStats { get; set; }
+
+    /// <summary>Kingmaker aura projected by this companion's equipment (Fortify, Culling Strike, Crit Multi, IIR, Radius).</summary>
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) KingmakerAura { get; set; }
 
     /// <summary>Synchronous hit/diversion damage handler invoked inside a locked combat frame; returns actual life
     /// damage taken by the companion.</summary>

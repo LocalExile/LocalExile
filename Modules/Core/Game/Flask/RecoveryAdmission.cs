@@ -204,7 +204,7 @@ public static partial class Game
         return null;
     }
 
-    static void QueueWrithingWorms(Player player, int count, double now, (int X, int Y)? at = null)
+    public static void QueueWrithingWorms(Player player, int count, double now, (int X, int Y)? at = null)
     {
         if (count <= 0 || InTown(player)
             || Monsters.Find("Metadata/Monsters/BloodWorm/FlaskWorm") is not { Supported: true } worm) return;

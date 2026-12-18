@@ -101,14 +101,17 @@ public static partial class Game
     internal const int MercenaryVaalMoltenStrikeEffect = 3731;
     const ushort MoltenStrikeFifthAttackBuffRow = 2353;
 
-    static void ReleaseMercenaryVaalMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+    internal static bool IsMercenaryMoltenStrike(int? effect) => effect is >= 3723 and <= 3725;
+
+    static void ReleaseMercenaryMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         ProjectileVector origin, (int X, int Y) target, double now, ushort sequence)
     {
         if (!MonsterPresent(player, id, monster) || !monster.CanFight(player) || MonsterDamageSuppressed(monster, now)) return;
         var catalog = SkillsFor(player);
         const string metadata = "Metadata/Projectiles/MoltenStrikeChunk";
         if (catalog.Projectile(metadata) is not { } art) return;
-        var own = GolemData.Skill(catalog, MercenaryVaalMoltenStrikeEffect, monster.Level).Stats;
+        if (attack.Effect is not int effect) return;
+        var own = GolemData.Skill(catalog, effect, monster.Level).Stats;
         int Get(uint stat) => own.GetValueOrDefault(stat);
         int count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles));
         int chains = Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) == 0 ? 0 : Math.Max(0, Get(Stat.NumberOfChains));
@@ -127,7 +130,10 @@ public static partial class Game
         int seed = AreaRng(player).Next();
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && monster.CanFight(peer)).ToArray();
         var at = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
-        ReleaseMercenaryProjectiles(player, peers, id, monster, attack, projectile, null, at, forward, sequence, use =>
+        var ballAttack = IsMercenaryMoltenStrike(effect)
+            ? attack with { Damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal))) }
+            : attack;
+        ReleaseMercenaryProjectiles(player, peers, id, monster, ballAttack, projectile, null, at, forward, sequence, use =>
         {
             var random = new Random(seed);
             var targets = new ProjectileVector[use.Profile.Count];
@@ -516,12 +522,13 @@ public static partial class Game
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
                 int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
-                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
+                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now,
+                    out double unholyMultiplier, out double elementalMultiplier);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
                     resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
-                    damageRoll.InvertsResistance(AreaRng(player), Stat(global::Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
+                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 var taken = MonsterTakenComponents(m, mitigated, spell: false, now, takenRules);
                 if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
@@ -611,8 +618,10 @@ public static partial class Game
                     DevourOnKill(player, m, skillStats);
                     CaptureAttackKillEffectsLocked(m, playerStats);
                 }
+                var targetPoison = unholyMultiplier != 1 && (poison.Max > 0 || poison.CriticalMax > 0)
+                    ? poison.ScaleDamage(unholyMultiplier) : poison;
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
-                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
+                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: targetPoison, sourceSkill: skillId,
                     blind: blind,
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
@@ -626,6 +635,9 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                double igniteResonance = elementalMultiplier * unholyMultiplier;
+                if (igniteResonance != 1 && (hitIgnite.Max > 0 || hitIgnite.CriticalMax > 0))
+                    hitIgnite = hitIgnite.ScaleDamage(igniteResonance);
                 if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 hitIgnite = StunningMeleeIgnite(hitIgnite, stun);
@@ -635,9 +647,11 @@ public static partial class Game
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
+                var targetBleed = unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0)
+                    ? bleed.ScaleDamage(unholyMultiplier) : bleed;
+                if (m.Life > 0 && (physicalHit || CanAggravateBleed(targetBleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
-                    && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
+                    && BleedOnHitLocked(player, id, m, targetBleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
                         exerted: totalExertWarcries > 0, impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
@@ -672,7 +686,7 @@ public static partial class Game
                 }
                 if (skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0)
                     TriggerShockwaveLocked(player, skillId, supported, hand, weapon,
-                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now);
+                        SwingWeaponCritical(player, hand), m.Walk.Position(now), now, id);
                 if (pyreTarget)
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)

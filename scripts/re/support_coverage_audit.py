@@ -127,6 +127,14 @@ DYNAMIC_CONSUMERS = {
         "Modules/Core/Game/Monster/GolemSkills.cs",
         "GolemModifiers",
     ),
+    "minion_elemental_resistance_%": (
+        "Modules/Core/Game/Monster/GolemSkills.cs",
+        "MinionSourceStat",
+    ),
+    "minion_maximum_all_elemental_resistances_%": (
+        "Modules/Core/Game/Monster/GolemSkills.cs",
+        "MinionSourceStat",
+    ),
 }
 
 # A C# method/local-function/constructor declaration at the start of a line. Keyword filters keep

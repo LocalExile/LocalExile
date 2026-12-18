@@ -17,6 +17,10 @@ public static partial class Game
         internal const ushort Action = 0x5fdd;
         const int FirstImpactDistance = 7, WaveBaseRadius = 9, ShockwaveBaseRadius = 12;
         const int BaseStepDistance = 10, RedirectRange = 120;
+        // The client times each step from a fixed 250 ms scaled by sunder_wave_delay_+% (Game.exe 0x141a748a0 and
+        // 0x1413cd7bc: 250 * max(1, 100 + delay%) / 100 in integer milliseconds); it never reads base_sunder_wave_delay_ms
+        // (400, or 300 for SunderAltY), so the server steps on the client's clock instead.
+        const int ClientStepDelayMs = 250;
 
         readonly Player player;
         readonly ProjectileSession? session;
@@ -66,9 +70,7 @@ public static partial class Game
             if (!mirage && mercenary is null && minimumSegments > 0) generation = ++session!.SunderWaveGeneration;
             radiusGrowth = skillStats.GetValueOrDefault(Stat.SunderWaveRadiusPlusPerStep);
             baseRadiusPlus = areaStats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
-            int delay = skillStats.GetValueOrDefault(Stat.BaseSunderWaveDelayMs);
-            interval = Math.Max(FrameMs / 1000d, delay / 1000d *
-                (1 + skillStats.GetValueOrDefault(Stat.SunderWaveDelayPlusPct) / 100d));
+            interval = Math.Max(FrameMs / 1000d, StepDelayMs(skillStats.GetValueOrDefault(Stat.SunderWaveDelayPlusPct)) / 1000d);
             shockwaveLimit = skillStats.GetValueOrDefault(Stat.SunderShockwaveLimitPerCascade);
             redirects = skillStats.GetValueOrDefault(Stat.SunderNumberOfFakeChains);
             ShockwaveMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.ShockwaveSlamExplosionDamagePlusPctFinal) / 100d);
@@ -92,6 +94,8 @@ public static partial class Game
             var impact = Offset(from, FirstImpactDistance);
             centre = ClientPathfinder.LineBelow(from, impact, terrain, 1, out var floor) ? floor : impact;
         }
+
+        internal static int StepDelayMs(int delayPlusPct) => ClientStepDelayMs * Math.Max(1, 100 + delayPlusPct) / 100;
 
         bool Active => CurrentGameWork && session is { Active: true } && player.ProjectileActive(epoch) && player.PlayerLife > 0;
         bool Superseded => segments >= minimumSegments && (generation is int use && session is { } active

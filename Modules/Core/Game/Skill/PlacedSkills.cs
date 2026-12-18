@@ -1030,7 +1030,16 @@ public static partial class Game
     static bool EarlierMine(PlacedSkills.Placed candidate, PlacedSkills.Placed current) =>
         candidate.Armed < current.Armed || (candidate.Armed == current.Armed && candidate.Id < current.Id);
 
-    static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
+    static (int SpeedPct, int RadiusPct) DetonateMinesStats(Player player, ushort skillId)
+    {
+        if (skillId == 0) return (0, 0);
+        var gem = SupportedSkill(player, skillId);
+        if (!gem.RequirementsMet) return (0, 0);
+        return (GolemStat(gem.Stats, Stat.MineDetonationSpeedPlusPct),
+            GolemStat(gem.Stats, Stat.MineDetonationRadiusPlusPct));
+    }
+
+    static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim, ushort skillId = 0)
     {
         var playerAt = player.Walk.Position(now);
         PlacedSkills.Placed? first = null;
@@ -1062,6 +1071,7 @@ public static partial class Game
         first.DetonateAt = now;
         first.Chain = 0;
         first.Sequence = ++player.Placed.Sequences;
+        first.DetonationBonus = DetonateMinesStats(player, skillId);
         player.Placed.Chain = 1;
         player.Placed.TriggeredInChain = 0;
         player.Placed.NextChain = now;
@@ -1073,7 +1083,8 @@ public static partial class Game
         if (player.Placed.All.Count <= 1) return null;
         var stats = CharacterPlayerStats(player);
         long radiusPct = (long)stats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
-            + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct);
+            + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct)
+            + source.DetonationBonus.RadiusPct;
         double radius = BaseMineDetonationChainRadius * Math.Max(.1, 1 + radiusPct / 100d);
         double radiusSquared = radius * radius;
         var sourceAt = PlacedPosition(source, now);
@@ -1095,13 +1106,15 @@ public static partial class Game
         if (next is null) return null;
         next.Chain = source.Chain + 1;
         next.Sequence = source.Sequence;
+        next.DetonationBonus = source.DetonationBonus;
         double delay = 0;
         if (GolemStat(next.Own, Stat.MineDetonatesInstantly) == 0)
         {
             int time = GolemStat(next.Own, Stat.BaseMineDetonationTimeMs);
             if (time <= 0) time = GolemStat(next.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
-                + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
+                + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct)
+                + source.DetonationBonus.SpeedPct;
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
             if (Quantities.HasOverrides)
                 delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
@@ -2348,7 +2361,8 @@ public static partial class Game
                 mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration), cannotPenetrateOrIgnore:
                     Math.Max(GolemStat(owner, Stat.CannotPenetrateOrIgnoreElementalResistances),
                         GolemStat(placed.Own, Stat.CannotPenetrateOrIgnoreElementalResistances)),
-                    elementalUsesLowestResistance: playerStats.GetValueOrDefault(Stat.ElementalDamageResistedByLowestElementalResistance) != 0);
+                    elementalUsesLowestResistance: playerStats.GetValueOrDefault(Stat.ElementalDamageResistedByLowestElementalResistance) != 0,
+                    invertElemental: hitRolls.InvertsResistance(AreaRng(player)));
                 int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(owner, placed.Own, offenseSnapshot?.WeaponLocal, attack);
                 bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, owner, placed.Own);
                 damage = MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now),
@@ -2623,7 +2637,10 @@ public static partial class Game
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
                         ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;
-                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
+                    // PoE treats a trap activated by your Skitterbots as triggered by an enemy for its
+                    // "trap triggered by an enemy" effects (Charged Traps, trap masteries, Slavedriver's Hand,
+                    // Arcane Pyrotechnics, Vixen's Entrapment, ...). It is still not a player detonation.
+                    bool triggeredByEnemy = !placed.Mine && !chainTriggered && !expired && (nearby || skitter);
                     bool enemyForCharges = placed.Mine
                         ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
                             && player.Area.MonstersNear(releasePlaced.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
@@ -2699,7 +2716,7 @@ public static partial class Game
                     }
                     if (ownerStats is not null)
                     {
-                        if (nearby && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
+                        if (triggeredByEnemy && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
                             && ownerStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                             && ownerStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
                         {

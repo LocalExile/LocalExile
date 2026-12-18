@@ -84,6 +84,7 @@ public static partial class Game
         public IncinerateWave? IncinerateWave { get; init; }
         public FrostboltNovaUse? FrostboltNova { get; init; }
         public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
+        public int? RingArt { get; init; }
         public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
         // Hit callbacks & scheduled projectile session
@@ -106,6 +107,7 @@ public static partial class Game
         public (int X, int Y) To { get; init; }
         public uint TargetId { get; init; }
         public ushort Sequence { get; init; }
+        public ushort Flags { get; init; }
         public byte ChannelActionByte { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
@@ -300,6 +302,7 @@ public static partial class Game
         public SupportedGem AdmittedGem = default!;
         public (uint Id, (int X, int Y) At)? ProxyActor;
         public bool OwnerContact;
+        public int? SuspendedArt;
         public bool LinkedSource;
         public bool MirageProxy;
         public bool PresentAttacker;
@@ -315,7 +318,6 @@ public static partial class Game
         public bool PyreSupport;
         public bool WildStrike;
         public bool Retaliation;
-        public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
         public double TectonicSlamMore = 1;

@@ -903,7 +903,7 @@ The separate `AfflictionFog` entry in `MiscAnimated` references the screen-space
 The 3.29 item table also names the Simulacrum Splinter `CurrencyAfflictionShard`. The separate Viridian
 Wildwood area is `AzmeriLeagueArea` and has its own ruleset, `AzmeriRules`.
 
-Each reward type tracks its own bar (`RewardGoal`: wave progress divided by `RewardPace`, explicit server policy) and
+Each reward type tracks its own bar (`RewardGoal`: the wave's total progress, so a full wave pays one reward of each active type; explicit server policy) and
 completed cycle count (`x`); kills advance every bar and the wave pays all counted rewards at once when it ends, at
 each arena's measured `RewardSpot` (or the player's cell). The five arenas also use measured `StashSpot` and
 `StarterSpot` placements. `InstanceEvents.AreaWaypoint` suppresses the arena's authored waypoint because the encounter

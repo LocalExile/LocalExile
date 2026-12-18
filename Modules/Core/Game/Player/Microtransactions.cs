@@ -330,8 +330,19 @@ public sealed class CosmeticEffects
     // The same eligibility fields the client checks in 0x1424b2cb0. In particular a record from a stale picker
     // must not attach A's art to B merely because it is an owned record.
     public bool FitsSkill(uint hash, ItemCatalog.BaseType gem, byte slotType) =>
-        Of(hash)?.Skill is { } skill && skill.SlotType == slotType
-        && (skill.Gems.Count == 0 || skill.Gems.Contains(gem.Row))
+        Of(hash)?.Skill is { } skill && skill.SlotType == slotType && FitsGem(skill, gem);
+
+    internal static IReadOnlyList<int> SkillSlotTypes(ItemCatalog.GemType? gem) =>
+        gem is { MtxSlotTypes.Count: > 0 } ? gem.MtxSlotTypes : [0];
+
+    // Recheck the saved slot against the current catalog without deleting a temporarily invalid pick.
+    internal Effect? SavedSkill(uint hash, ItemCatalog.BaseType gem, ItemCatalog.GemType? current, string key) =>
+        Of(hash) is { Skill: { } skill } effect && skill.SlotType is >= 0 and <= byte.MaxValue
+        && SkillSlotTypes(current).Contains(skill.SlotType)
+        && key == CharacterSaves.SkillCosmeticKey(gem.Hash, (byte)skill.SlotType) && FitsGem(skill, gem) ? effect : null;
+
+    static bool FitsGem(SkillRestriction skill, ItemCatalog.BaseType gem) =>
+        (skill.Gems.Count == 0 || skill.Gems.Contains(gem.Row))
         && (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow));
 
     /// <summary>A Cosmetics tab slot: its name and the model slot it dresses (null: none).</summary>
@@ -448,14 +459,16 @@ public sealed class CosmeticEffects
             ushort visual = Int(row, "VisualIdentity") is int vi && vi >= 0 && vi < identities.Count ? identities[vi] : (ushort)0;
             ushort effect = Int(row, "VisualEffect") is int ve && ve >= 0 && ve < weaponEffects.Count ? weaponEffects[ve] : (ushort)0;
             var stats = new List<(uint, int)>();
-            foreach (var (stat, v) in row.Ints("Stats").Zip(row.Ints("__col7"))) stats.Add(((uint)stat + 1, v));
+            foreach (var (stat, v) in SkillCatalog.ReadSkillArtLinks(row, "Stats").Zip(SkillCatalog.ReadCosmeticValues(row))) stats.Add(((uint)stat + 1, v));
+            if (SkillCatalog.ReadCosmeticClasses(row) is not { } classes) continue;
             effects.TryAdd(hash, new Effect(visual, effect, stats)
             {
-                ItemClasses = row.Ints("ItemClasses"),
+                ItemClasses = classes,
                 Finishers = row.Has("OnKillEffect") ? onKills.ReadAll(row.Ints("OnKillEffect")) : null,
                 Skill = skillEffects.Contains(hash) && row.Ints("__col8").Contains(27)
                     && Int(row, "EffectSlotType") is int slotType
-                    ? new(slotType, row.Ints("BaseItemTypes"), row.Ints("ItemClasses")) : null,
+                    && SkillCatalog.ReadSkillGemRestriction(row) is { } gems
+                    ? new(slotType, gems, classes) : null,
             });
         }
         // Pets have no ItemisedVisualEffect row; each Pet row names its MtxTypeGameSpecific row. The server spawns the
@@ -669,11 +682,22 @@ public sealed class SkillArt
     readonly Dictionary<(string, int), int[]> _animatedRows = [];
 
     readonly Dictionary<string, int> _radii = Radii();
+    readonly Dictionary<(string, int), string> _projectileSwaps = new();
     readonly Dictionary<string, int> _miscRows = Rows("MiscAnimated")
         .Select(row => (Id: row.TextOrNull("Id"), Row: row.Index))
         .Where(r => r.Id is { Length: > 0 }).GroupBy(r => r.Id!).ToDictionary(g => g.Key, g => g.First().Row);
 
-    public SkillArt() => _data = Load(_animatedRows);
+    public SkillArt()
+    {
+        _data = Load(_animatedRows);
+        var families = _data.Projectiles.ToLookup(pair => pair.Key.Item1);
+        foreach (var ((id, variant), projectile) in _data.Projectiles)
+        {
+            if (variant != 0) continue;
+            foreach (var ((_, alternative), swapped) in families[id])
+                if (alternative != 0) _projectileSwaps.TryAdd((projectile, alternative), swapped);
+        }
+    }
 
     /// <summary>The MiscAnimated row of this Id, or null: what an Animated component sends in place of an .ao path.</summary>
     public int? MiscAnimatedRow(string id) => _miscRows.TryGetValue(id, out int row) ? row : null;
@@ -711,14 +735,11 @@ public sealed class SkillArt
     /// <summary>The projectile object a variation flies in place of <paramref name="projectile"/> (a Projectiles.dat Id):
     /// the ProjectilesArtVariations Id whose variant 0 is that projectile, at the variation; the projectile itself when
     /// the variation has no row there.</summary>
-    public string Projectile(string projectile, int variation)
-    {
-        if (variation == 0) return projectile;
-        var all = _data.Projectiles;
-        foreach (var ((id, v), p) in all)
-            if (v == 0 && p == projectile && all.TryGetValue((id, variation), out var swapped)) return swapped;
-        return projectile;
-    }
+    public string Projectile(string projectile, int variation) =>
+        _projectileSwaps.GetValueOrDefault((projectile, variation), projectile);
+
+    internal string? BowBarrageProjectile(int variation) =>
+        _data.Projectiles.GetValueOrDefault(("barrage_bow", variation));
 
     /// <summary>The .ao a variation draws in place of <paramref name="ao"/>, an art's default (variant 0) .ao, e.g.
     /// Fireball's explosion (<c>fireball_standard</c>); the default itself when the variation has no row there.</summary>
@@ -763,18 +784,32 @@ public sealed class SkillArt
         var monsterVarieties = new Dictionary<(string, int), string>();
         var projectileRows = Rows("Projectiles");
         foreach (var row in Rows("ProjectilesArtVariations"))
-            if (Int(row, "Variant") is int v && row.Ints("Projectiles") is [int pr, ..] && pr >= 0 && pr < projectileRows.Count
-                && projectileRows[pr].Text("Id") is { Length: > 0 } pid)
-                projectiles.TryAdd((row.Text("Id") ?? "", v), pid);
+        {
+            string? id = row.Text("Id");
+            if (string.IsNullOrWhiteSpace(id) || row.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var v))
+                continue;
+            foreach (int pr in SkillCatalog.ReadSkillArtLinks(row, "Projectiles"))
+                if (pr < projectileRows.Count && projectileRows[pr].Text("Id") is { } pid && !string.IsNullOrWhiteSpace(pid))
+                {
+                    projectiles.TryAdd((id, (int)v), pid);
+                    break;
+                }
+        }
         var misc = Rows("MiscAnimated");
         foreach (var row in Rows("MiscAnimatedArtVariations"))
-            if (Int(row, "Variant") is int v && row.Ints("Animation") is [int m, ..] indices && m >= 0 && m < misc.Count
-                && misc[m].Text("AOFile") is { Length: > 0 } ao)
-            {
-                var key = (row.Text("Id") ?? "", v);
-                if (animated.TryAdd(key, ao) && indices.All(i => i >= 0 && i < misc.Count))
-                    animatedRows.Add(key, indices);
-            }
+        {
+            if (row.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var v)
+                || row.Text("Id") is not string id || string.IsNullOrWhiteSpace(id)) continue;
+            int[] links = SkillCatalog.ReadSkillArtLinks(row, "Animation");
+            foreach (int m in links)
+                if (m < misc.Count && misc[m].Text("AOFile") is { } ao && !string.IsNullOrWhiteSpace(ao))
+                {
+                    // Bladefall of Trarthus pairs these rows by position, so keep them only when every link resolves.
+                    if (animated.TryAdd((id, (int)v), ao) && links.All(i => i < misc.Count))
+                        animatedRows.Add((id, (int)v), links);
+                    break;
+                }
+        }
         foreach (var row in Rows("BuffVisualsArtVariations"))
             if (Int(row, "__col2") is int v && row.Ints("BuffVisual") is [int b, ..])
                 buffs.TryAdd((row.Text("Buff") ?? "", v), checked((ushort)b));

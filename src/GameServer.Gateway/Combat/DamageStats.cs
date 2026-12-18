@@ -79,6 +79,9 @@ public static class DamageStats
     public static double SkillDotMore(DamageType type, Func<uint, int> get, bool spell, bool includeCharges) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * ReflectedChillDamageFactor(get) * WeaponTreeDamageMore(get)
         * Math.Max(0, 1 + get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) * (double)get(Stat.NumberOfDifferentMasteries) / 100)
+        * (type == DamageType.Chaos && get(Stat.OccultistChaosDamagePlusPctFinal) is int occultistChaos and not 0 ? Math.Max(0d, 1 + occultistChaos / 100d) : 1d)
+        * (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is int perTotem and not 0 ? Math.Max(0d, 1 + perTotem * (double)get(Stat.NumberOfActiveTotems) / 100d) : 1d)
+        * (get(Stat.BerserkerDamagePlusPctFinal) is int berserkerMore and not 0 ? Math.Max(0d, 1 + berserkerMore / 100d) : 1d)
         * (includeCharges ? ChargeEffects.DamageMore(get, spell: spell) : 1d)
         * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
         * (get(Stat.TricksterDamageOverTimePlusPctFinal) is int tricksterDot and not 0 ? Math.Max(0d, 1 + tricksterDot / 100d) : 1d)
@@ -93,9 +96,12 @@ public static class DamageStats
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("essence_dot_more", code, EssenceDotInputs, [dotMore, eleMore, lowLife]);
     }
 
-    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>)
+    /// and triggered-skill damage (<c>triggered_skill_damage_+%</c>).</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct)
+        + (get(Stat.SkillIsTriggered) != 0 || get(Stat.CastSpellWhileLinkedSkillChannelling) != 0
+            ? get(Stat.TriggeredSkillDamagePlusPct) : 0);
 
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>

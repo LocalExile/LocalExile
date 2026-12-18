@@ -921,10 +921,12 @@ public sealed partial class MercenaryModule
             worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
             effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
         var actionEffects = effects.Where(effect => effect != MonsterSkills.MercenaryFireSlam).ToArray();
-        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers);
+        var weapon = MercenaryEquipment.DuelWeapon(SkillsFor(player), equipment, level) is { } hand
+            ? new BossKits.AttackWeapon(hand.LocalDamage, hand.AttackMs, hand.BaseCritPermyriad, hand.Range, hand.IsMelee) : null;
+        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers, keepUnshaped: false, weapon: weapon);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers, keepUnshaped: false, weapon: weapon);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
@@ -937,7 +939,7 @@ public sealed partial class MercenaryModule
                 const int effect = MonsterSkills.MercenaryFireSlam;
                 var stats = global::Game.NativeMonsterSkillStats(SkillsFor(player), effect, level);
                 int Get(uint key) => stats?.GetValueOrDefault(key) ?? 0;
-                var fire = BossKits.AttackFor(player, variety, level, effect, MercenaryWire.LandingFireSlamSkillId);
+                var fire = BossKits.AttackFor(player, variety, level, effect, MercenaryWire.LandingFireSlamSkillId, weapon);
                 fire = fire with
                 {
                     Effect = effect, AreaHitsAllPlayers = true, Projectile = null,

@@ -900,6 +900,9 @@ public static partial class Game
             if (snap.HeavyStrikeDoubleDamage != 0)
                 damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + snap.HeavyStrikeDoubleDamage) };
             damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
+            bool cannotSuppress = snap.CannotSuppressSpell
+                || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, hitAt, player.Id, playerStats, skillStats));
+            bool? suppressed = CaptureMonsterSuppressionRoll(m, state.Spell, cannotSuppress, AreaRng(player), ref damageRoll);
             if (!monsterBlocked && !state.Spell && state.OwnerContact && snap.IsMeleeSkill)
             {
                 double bleedMore = 1;
@@ -981,8 +984,19 @@ public static partial class Game
             Penetration.PerType resonancePen;
             if (snap.HasResonance)
             {
-                var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods, mainPen, at);
-                (resonancePacket, resonanceMods, resonancePen) = resonance;
+                var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods, mainPen, at,
+                    out double unholyMultiplier, out double elementalMultiplier);
+                double igniteResonance = elementalMultiplier * unholyMultiplier;
+                if (igniteResonance != 1 && (profile.Ignite.Max > 0 || profile.Ignite.CriticalMax > 0))
+                    profile = profile with { Ignite = profile.Ignite.ScaleDamage(igniteResonance) };
+                if (unholyMultiplier != 1)
+                {
+                    if (profile.Bleed.Max > 0 || profile.Bleed.CriticalMax > 0)
+                        profile = profile with { Bleed = profile.Bleed.ScaleDamage(unholyMultiplier) };
+                    if (profile.Poison.Max > 0 || profile.Poison.CriticalMax > 0)
+                        profile = profile with { Poison = profile.Poison.ScaleDamage(unholyMultiplier) };
+                }
+                (resonancePacket, resonanceMods, resonancePen) = (resonance.Packet, resonance.Mods, resonance.Penetration);
             }
             else
             {
@@ -1011,17 +1025,15 @@ public static partial class Game
             }
             int witheredElemental = snap.WitheredElementalTakenPct == 0 ? 0
                 : WitheredElementalHitTaken(m, player.Id, at, snap.WitheredElementalTakenPct);
-            bool cannotSuppress = snap.CannotSuppressSpell
-                || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats));
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHitWithTaken(m, rolled, critical,
                 attack: !state.Spell, at, resonanceMods, PenetrationAgainst(player, id, at, resonancePen),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
-                    || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
+                    || damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player),
                 trapOrMine: false,
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental, spell: null,
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress, weaponResistance: weaponResistance,
-                taken: out var takenPacket);
+                taken: out var takenPacket, suppressed: suppressed);
             byte hitCode = HitCode(mitigated);
             var taken = takenPacket;
             bool takenRulesDefault = takenRules is { General: 0, Elemental: 0, IgnorePhysicalReduction: false, OverwhelmPhysicalReduction: 0 };
@@ -1435,7 +1447,7 @@ public static partial class Game
                         if (state.WarcryTriggers is not null) ExertedMeleeHitLocked(player, state.WarcryTriggers, m.Walk.Position(at), at);
                     }
                     if (state.ShockwaveSupport)
-                        TriggerShockwaveLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at);
+                        TriggerShockwaveLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at, id);
                     if (pyreTarget)
                         TriggerPyreLocked(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical, m.Walk.Position(at), at);
                     if (snap.GoreShockwave is { } gore)
@@ -1924,7 +1936,8 @@ public static partial class Game
 
         if (state.HolyHammers is { } hammers)
             _ = RunHolyHammers(player, skillId, gem, hammers, state.SkillStats, state.From, state.To, state.Radius,
-                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll, state.CryExerted == true);
+                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll, state.CryExerted == true,
+                state.HitAndAilmentMore);
 
         if (state.OwnerContact && state.EffectId != VaalReapEffect && BloodCharges.Uses(state.SkillStat) && state.Snapshot is { } snap)
         {

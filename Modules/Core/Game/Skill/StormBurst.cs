@@ -174,7 +174,7 @@ public static partial class Game
                 orb.Remove?.Invoke();
                 if (!valid || at >= orb.Expires) continue;
                 long remainingJumps = (orb.Expires - at) / burst.Interval;
-                double scale = Math.Max(1, burst.DamagePerJump * remainingJumps / 100d);
+                double scale = Math.Max(0, 1 + burst.DamagePerJump * remainingJumps / 100d);
                 hit(orb, burst.ExplosionRadius, scale, "release");
             }
             burst.Orbs.Clear();
