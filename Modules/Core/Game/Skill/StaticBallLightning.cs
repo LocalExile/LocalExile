@@ -104,7 +104,7 @@ public static partial class Game
                     Origin = from,
                     HitInputs = WithSuspendedChaos(snapshot.HitInputs, sacrifice.CapturedAddedChaos),
                 };
-                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable);
                 long end = Runtime.Now;
                 foreach (var centre in extraAreas.Prepend(aim))
                     end = Math.Max(end, ReleaseStaticBall(pattern, centre, Current, (at, radius, _) =>

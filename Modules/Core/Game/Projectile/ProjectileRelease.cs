@@ -596,7 +596,12 @@ public static partial class Game
     {
         double range = get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
             : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
-        profile = profile with { Range = range, ReturnOvershoot = range, ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id) };
+        profile = profile with
+        {
+            Range = range,
+            ReturnOvershoot = profile.Lobbed || profile.ReturnOvershoot == 0 ? 0 : range,
+            ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id)
+        };
         if (profile.ReturnChancePercent is > 0 and < 100)
             profile = profile with { ReturnRolls = ReturnRolls(sequence, profile.Count, player.Id, repeatsLeft) };
         // Keep a release recipe's explicit spiral angles after applying client range, contact and return rules.
@@ -908,8 +913,7 @@ public static partial class Game
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
             ProjectileAttack = projectileAttack,
-            SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats)
-                ? 100 : Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
+            SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats) ? 100 : 0,
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own, local),
             // Child stages and release specialization can introduce areas after this root is resolved.

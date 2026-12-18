@@ -82,7 +82,7 @@ public static class GatewayProjectileSkillProfiles
         p = effect switch
         {
             "FreezingPulse" => p with { Lifetime = ProjectileRuntime.Time(.375) },
-            "EtherealKnives" => p with { Lifetime = ProjectileRuntime.Time(.175) },
+            "EtherealKnives" or "EtherealKnivesAltX" or "EtherealKnivesAltY" => p with { Lifetime = ProjectileRuntime.Time(.175) },
             "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
             _ => p,
         };
@@ -143,7 +143,9 @@ public static class GatewayProjectileSkillProfiles
                 AimSpreadDistance = 0,
                 EndArea = new("blazing-salvo", 16),
                 EndAreaReasons = new HashSet<ProjectileEndReason>
-                    { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Landing },
+                    { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Landing, ProjectileEndReason.Returned },
+                EndAreaOnReturnTurnaround = true,
+                ReturnOvershoot = 0,
             };
         else if (IsForbiddenRite(effect))
             p = p with
@@ -181,8 +183,10 @@ public static class GatewayProjectileSkillProfiles
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
                 ReturnOnDistance = false,
+                ReturnOvershoot = 0,
                 EndArea = new("rolling-magma", 0, Scope: ProjectileHitScope.Emission),
-                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Returned },
+                EndAreaOnReturnTurnaround = true,
             };
         else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with
@@ -218,7 +222,9 @@ public static class GatewayProjectileSkillProfiles
                 CannotPierce = true, CannotFork = true, CannotSplit = true,
                 CannotChain = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) == 0,
                 EndArea = new("molten-strike", 0),
-                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain }
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain, ProjectileEndReason.Returned },
+                EndAreaOnReturnTurnaround = true,
+                ReturnOvershoot = 0,
             };
 
         else if (Game.IsPyroclastMine(effect))

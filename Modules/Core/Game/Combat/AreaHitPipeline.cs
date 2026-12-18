@@ -161,7 +161,6 @@ public static partial class Game
         if (SkillsFor(player).EffectId(gem.Effect) == "VaalHeavyStrike")
             state.SkillStats = new Dictionary<uint, int>(state.SkillStats) { [global::Stat.GlobalKnockback] = 1 };
         state.Retaliation = SkillsFor(player).IsRetaliation(gem.Effect);
-        state.InversionChance = state.SkillStat(global::Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         state.DualStrikeBonuses = DualStrikeBonuses.From(state.SkillStats);
         if (state.SkillStat(global::Stat.BaseDealNoDamage) != 0) return false;
         int perChargeDamage = state.SkillStat(global::Stat.ActiveSkillAttackDamagePlusPctFinalPerEnduranceCharge);
@@ -533,7 +532,7 @@ public static partial class Game
             {
                 SchedulePerforateLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.RadiusMore * state.ChargeRadius,
-                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
+                    state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
                 return false;
             }
             if (state.StormPeriod is double interval && context.StrikeIndex == 0)
@@ -547,13 +546,13 @@ public static partial class Game
             if (state.Swordstorm && overlay.RetainedAttack is null)
             {
                 ScheduleSwordstormLocked(player, gem, state.AdmittedGem, state.Weapon, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == GlacialShieldSwipeAction && overlay.RetainedAttack is null)
             {
                 ScheduleGlacialShieldSwipeLocked(player, gem, state.AdmittedGem, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == EviscerateAction && overlay.RetainedAttack is null)
@@ -561,7 +560,7 @@ public static partial class Game
                 int width = (int)Math.Round(SkillSecondaryRadius(player, state.AreaStats, spell: false, gem.Effect)
                     * state.RadiusMore * state.ChargeRadius);
                 ScheduleEviscerateLocked(player, gem, state.AdmittedGem, state.Weapon, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, width, state.DamageMore, state.Ruthless);
+                    now, state.Radius, width, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (state.AreaAction == ShieldOfLightAction && overlay.RetainedAttack is null)
@@ -569,13 +568,13 @@ public static partial class Game
                 int allyRadius = (int)Math.Round(SkillSecondaryRadius(player, state.AreaStats, spell: false, gem.Effect)
                     * state.RadiusMore * state.ChargeRadius);
                 ScheduleShieldOfLightLocked(player, gem, state.AdmittedGem, state.CriticalRoll, state.To, context.Sequence,
-                    now, state.Radius, allyRadius, state.DamageMore, state.Ruthless);
+                    now, state.Radius, allyRadius, state.DamageMore * state.HitAndAilmentMore, state.Ruthless);
                 return false;
             }
             if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.AreaAction == HolyHammersAction)
             {
                 ScheduleHolyHammersLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
-                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.Radius, state.DamageMore,
+                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.Radius, state.DamageMore * state.HitAndAilmentMore,
                     state.Ruthless, state.CryExerted == true, now, state.RallyingDamage, state.SeismicExerted);
                 return false;
             }
@@ -630,7 +629,8 @@ public static partial class Game
             }
             else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
-                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore, state.DamageMore,
+                    state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore,
+                    state.DamageMore * state.HitAndAilmentMore,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, areaStats: state.AreaStats);
             if (!state.Spell && context.StrikeIndex == 0 && overlay.ScheduledSession is null && context.TriggeredCurrent is null)
             {
@@ -1035,7 +1035,7 @@ public static partial class Game
             {
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
-                    now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
+                    now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore * state.HitAndAilmentMore,
                     state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea,
                     slam: state.OwnSlam ? state.AdmittedGem : null, hand: state.Hand, weapon: state.Weapon, offCritical: state.OffCritical);
             }

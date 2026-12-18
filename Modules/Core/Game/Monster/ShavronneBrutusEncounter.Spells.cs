@@ -6,7 +6,7 @@ using static Program;
 internal sealed partial class ShavronneBrutusEncounter
 {
     const int Bolt = 3804, Pulse = 6671, Warp = 5066, Storm = 5067, Levitate = 6673,
-        Books = 6674, TargetBooks = 6675, Empower = 6691, Barrage = 6715, BookArc = 2322;
+        Books = 6674, TargetBooks = 6675, Empower = 6691, Barrage = 6715, BookArc = 2322, Melee = 406;
     const string MarkerArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/teleport/shavteleport_book.ao";
     const string PulseChargeArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/ShavronneSlamSurge.ao";
     const string PulseArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/ShavronneSlam.ao";
@@ -72,8 +72,8 @@ internal sealed partial class ShavronneBrutusEncounter
                 {
                     pending = new(Empower, action, now + 0.5, pos);
                     nextEmpowerAt = now + 20;
+                    return;
                 }
-                return;
             }
 
             if (now >= nextTeleportAt)
@@ -85,8 +85,8 @@ internal sealed partial class ShavronneBrutusEncounter
                 {
                     pending = new(effect, action, now + 1.166, aim);
                     nextTeleportAt = now + 12;
+                    return;
                 }
-                return;
             }
 
             if (!guarding && now >= nextPulseAt && distance <= 36)
@@ -101,8 +101,8 @@ internal sealed partial class ShavronneBrutusEncounter
                     double radius = BossKits.AreaRadius(Game.SkillsFor(runner), Pulse, shav.Level) ?? 32;
                     hits.Add(new(impact, shavId, shav, pos, radius, attack, action, PulseArt, 1));
                     nextPulseAt = now + 10;
+                    return;
                 }
-                return;
             }
 
             if (now >= nextBookAt && books.Count <= 2)
@@ -115,8 +115,8 @@ internal sealed partial class ShavronneBrutusEncounter
                 {
                     pending = new(effect, action, now + 1.166, centre);
                     nextBookAt = now + 8;
+                    return;
                 }
-                return;
             }
 
             if (!guarding && now >= nextBarrageAt && distance <= 80)
@@ -129,13 +129,12 @@ internal sealed partial class ShavronneBrutusEncounter
                     return;
                 }
             }
-            if (distance <= 85)
-                await StartVolley(runner, shav, target, Bolt, now);
-            else if (!guarding && now >= nextShavChaseAt)
-            {
-                await MoveToward(runner, shavId, shav, aim, now, 50);
-                nextShavChaseAt = now + 0.7;
-            }
+            if (distance <= 85 && await StartVolley(runner, shav, target, Bolt, now))
+                return;
+
+            // Basic melee/chase fallback when Shavronne is fighting directly (never while guarding Brutus in her circle).
+            if (!guarding)
+                nextShavChaseAt = await StepChaseOrMelee(runner, shavId, shav, target, now, nextShavChaseAt, hits, meleeScale: 1.0);
         }
 
         async Task<bool> StartVolley(Player runner, SpawnedMonster shav, Player target, int effect, double now)

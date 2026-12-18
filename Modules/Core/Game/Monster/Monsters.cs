@@ -5968,7 +5968,8 @@ public static partial class Game
         var suppression = spellHit && !a.CannotBeBlockedDodgedOrSuppressed && (map?.Get(Stat.MapPlayerCannotSuppressSpellDamage) ?? 0) == 0
             ? Suppression(player) : default;
         bool RollSuppression() => spellHit && suppression.Chance > 0
-            && DamageModel.Suppresses(suppression.Chance, player.IncomingHitRandom, suppression.Lucky, suppression.Unlucky);
+            && DamageModel.Suppresses(suppression.Chance, player.IncomingHitRandom, suppression.Lucky, suppression.Unlucky,
+                StatOf(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) != 0);
         // Vaal Grace needs the suppression outcome before rolling the damage. Other hits keep their ordinary roll order.
         bool suppressionChangesRoll = spellHit && StatOf(Stat.DamageTakenFromSuppressedHitsIsUnlucky) != 0;
         bool suppressed = suppressionChangesRoll && RollSuppression();
@@ -6127,6 +6128,7 @@ public static partial class Game
         double beastFactor = fromBeast ? DamageFactor(beastFinal) : 1;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
+        double weightedExchangeFactor = StatOf(Stat.KeystoneAbyssSearching) != 0 ? (monsterCritical ? .7 : 1.15) : 1;
         int physReduction = reduction.Physical;
         if (StatOf(Stat.AdditionalPhysicalDamageReductionPctVsAbyssalMonsters) is int abyssalPdr and not 0 && IsAbyssalMonster(m))
             physReduction = ActorScale.Saturate((long)physReduction + abyssalPdr);
@@ -6156,7 +6158,8 @@ public static partial class Game
             double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + areaTaken + PlayerDamageTaken.IncreasedPct(type, melee: meleeHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * focalPointFactor * beastFactor * PlayerDamageTaken.TypedFinalFactor(type, StatOf) * areaFactor;
+                * spellTakenFinal * focalPointFactor * beastFactor * PlayerDamageTaken.TypedFinalFactor(type, StatOf) * areaFactor
+                * weightedExchangeFactor;
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
@@ -6530,6 +6533,7 @@ public static partial class Game
             code: HitCode(mitigated), angle: hitAngle, u3c: pushSpeed, u3e: pushDistance);
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
+        ApplyPunishmentOnHitLocked(player, m, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim, now) : null;
         if (!blocked && !damageSuppressed && life > 0 && a.Effect == MercenaryReapEffect
             && MercenaryBloodSpellDebuff(player, m, MercenaryReapEffect) is { } reap)

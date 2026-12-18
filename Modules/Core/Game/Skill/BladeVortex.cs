@@ -370,7 +370,7 @@ public static partial class Game
                 };
                 long expiry = ReleaseBladeVortex(actor, gem.Id, suspendedArt, spell, pattern, blades, Current,
                     (radius, scale, _, critMulti) => ReplayDelayedMirageHit(gem, saved, from, radius + BladeVortexSizeReach,
-                        new SkillCriticalRoll(saved.CriticalExtraRolls), Current, 1, scale * suspension.More,
+                        new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable), Current, 1, scale * suspension.More,
                         targetFilter: (id, at) => BladeVortexReaches(Player, from, radius, id, at),
                         extraCriticalMultiplier: critMulti));
                 return Task.FromResult(expiry);

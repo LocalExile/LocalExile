@@ -76,6 +76,7 @@ public static class LesserShrines
         foreach (ushort n in player.Character.Passives) hash ^= HashCode.Combine(1, n);
         foreach (ushort n in player.Character.MainAscendancy.Allocated) hash ^= HashCode.Combine(2, n);
         foreach (ushort n in player.Character.DescendancyNodes) hash ^= HashCode.Combine(3, n);
+        hash ^= HashCode.Combine(4, TimelessReplacedHash(player));
         return hash;
     }
 
@@ -132,7 +133,7 @@ public static class LesserShrines
             }
             if (passivesCount + ascendancyCount + descendancyCount > 0)
             {
-                ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. player.Character.DescendancyNodes];
+                ushort[] nodes = [.. EffectivePassiveGrantNodes(player), .. player.Character.DescendancyNodes];
                 foreach (var passive in PassiveSkillGrants(player, nodes))
                     if (passive.EffectId == "TriggeredSummonLesserShrine" && (grant is null || passive.Level > grant.Level))
                         grant = new($"passive/{passive.Node}/{passive.Effect}/{passive.Level}", passive.Effect, passive.Level);

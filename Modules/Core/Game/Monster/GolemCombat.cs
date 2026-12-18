@@ -176,7 +176,7 @@ public static partial class Game
         var inheritedShield = NecromanticShieldStats(player, g.Player);
         double regen = (g.Definition.IsGolem ? g.Definition.Kind == "Stone" ? .02 : .01 : 0) +
             (Player(Stat.MinionLifeRegenerationRatePerMinutePct) + Own(Stat.MinionLifeRegenerationRatePerMinutePct)
-                + GolemStat(g.Auras, Stat.LifeRegenerationRatePerMinutePct) + BannerAllyRegeneration(player, m, now)
+                + GolemStat(g.Auras, Stat.LifeRegenerationRatePerMinutePct)
                 + (inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) ?? 0)
                 + (MonsterOnLowLife(m)
                     ? inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) ?? 0 : 0)
@@ -281,8 +281,12 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
-        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
-            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+        if (g.Definition.Kind == "AnimatedGuardian")
+        {
+            if (!m.Ailments.Idle) PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+            TickGuardianBootScorchLocked(player, g, now);
+            LeaveGuardianBootGroundLocked(player, g, now);
+        }
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
@@ -402,6 +406,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreIceShield(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectrePrideLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreOverchargeLocked(player, g, here, now)) return;
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectreUtilityBuffLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
             && g.Abilities.FirstOrDefault(a => SpectreAuraFamily(a.Effect) is not null && GolemReady(g, a, now)) is { } aura)
         {
@@ -417,7 +422,7 @@ public static partial class Game
             GolemFollowLocked(player, g, owner, now);
             return;
         }
-        if (g.Definition.Kind == "Carrion" && g.Definition.Special && m.Life < m.MaxLife &&
+        if (g.Definition.Kind == "Carrion" && g.Definition.Special && !g.CorpseEmpowered &&
             g.Abilities.FirstOrDefault(a => a.Effect == 10801) is { } consume && GolemReady(g, consume, now))
         {
             var corpse = player.Area.MonstersNear(here, 15).FirstOrDefault(p => ScavengingCorpse(p.Value)
@@ -497,7 +502,8 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(player, g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
                     && CanHitFromHere(a, clearShot)))
-            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire
+                or PaleSeraphimStabWeb or PaleSeraphimSkyStab).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect is 324 or 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
                 || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0)
             .ThenBy(a => spectre && IsSpectreBasicMelee(a.Effect)).FirstOrDefault();
@@ -570,6 +576,7 @@ public static partial class Game
         } : a.Effect switch
     {
         4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 => false,
+        3347 => !g.Definition.Special,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
         5069 => !g.Definition.Special,
@@ -870,8 +877,11 @@ public static partial class Game
             ToxicWalkFactor(m), BearTrapWalkFactor(m, now), EnsnaredWalkFactor(m, now), extraMovementPct: shieldMove + bleedMove);
         m.Ailments.WalkFactor = factor;
         double skillSpeed = Math.Max(0, 1 + GolemStat(minion.Own, Stat.ActiveSkillMinionMovementVelocityPlusPctFinal) / 100d);
-        return m.Effects.MovementSpeed(m.Variety!.MovementSpeed) * MonsterSpeedRoll.Factor(m.SpeedRoll)
+        double speed = m.Effects.UncappedMovementSpeed(m.Variety!.MovementSpeed) * MonsterSpeedRoll.Factor(m.SpeedRoll)
             * Math.Max(.01, factor) * skillSpeed;
+        // Client monster.ot gives monsters base movement_velocity_cap = 128; Raise Spectre adds -53 (cap 75).
+        // GolemModifiers already folds golem.Own[Stat.MovementVelocityCap] into m.Effects.
+        return m.Effects.MovementVelocityCap is > 0 and var cap ? Math.Min(speed, cap) : speed;
     }
 
     // Skitterbots actively seek nearby enemies so their Chilling and Shocking auras reach monsters instead of orbiting
@@ -1177,6 +1187,7 @@ public static partial class Game
         if (a.Effect is 9927 or 9928) HolyRelicRegenerationLocked(player, g, a, now);
         if (ActivateSpectrePrideLocked(player, g, a, now)) return;
         if (ActivateSpectreOverchargeLocked(player, g, a, now)) return;
+        if (ActivateSpectreUtilityBuffLocked(player, g, a, now)) return;
         if (ActivateNativeMinionAuraLocked(player, g, a, now)) return;
         if (a.Effect == 10801)
         {
@@ -1195,11 +1206,13 @@ public static partial class Game
         }
         if (a.Effect is 4336 or 4337)
         {
-            double chaosMore = Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d);
+            double duration = SkillDurationModifiers.Seconds(GolemStat(a.Stats, Stat.BaseSkillEffectDuration),
+                _ => 0, key => GolemStat(a.Stats, key) + GolemStat(g.Own, key), DurationKinds(player, a.Effect));
+            if (duration <= 0) return;
             var (dps, unitDps, normalIncrease) = GolemHazardDamage(player, g, now,
-                GolemStat(a.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60.0 * chaosMore, area: true);
+                GolemStat(a.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60.0, area: true, DamageType.Chaos);
             (dps, unitDps) = (dps * DoedreSewers.MinionDamageFactor(player), unitDps * DoedreSewers.MinionDamageFactor(player));
-            g.Hazards.Add(new(a.Effect, at, now + GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0, a.Radius,
+            g.Hazards.Add(new(a.Effect, at, now + duration, a.Radius,
                 dps, DamageType.Chaos, Follows: true, Wither: a.Effect == 4337,
                 UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now });
             return;
@@ -1444,11 +1457,14 @@ public static partial class Game
         }
         if (a.Effect == 5268)
         {
+            int baseDurationMs = GolemStat(a.Stats, Stat.BaseSkillEffectDuration);
+            double duration = SkillDurationModifiers.Seconds(baseDurationMs > 0 ? baseDurationMs : 5000,
+                _ => 0, key => GolemStat(a.Stats, key) + GolemStat(g.Own, key), DurationKinds(player, a.Effect));
             var (dps, unitDps, normalIncrease) = GolemHazardDamage(player, g, now,
-                GolemStat(a.Stats, Stat.BaseFireDamageToDealPerMinute) / 60.0, area: true);
+                GolemStat(a.Stats, Stat.BaseFireDamageToDealPerMinute) / 60.0, area: true, DamageType.Fire);
             (dps, unitDps) = (dps * DoedreSewers.MinionDamageFactor(player), unitDps * DoedreSewers.MinionDamageFactor(player));
-            if (dps > 0 || (unitDps > 0 && g.Definition.IsGolem))
-                g.Hazards.Add(new(a.Effect, at, now + 5, a.Radius, dps, DamageType.Fire,
+            if (duration > 0 && (dps > 0 || (unitDps > 0 && g.Definition.IsGolem)))
+                g.Hazards.Add(new(a.Effect, at, now + duration, a.Radius, dps, DamageType.Fire,
                     UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now });
         }
         if (a.Effect == 4839)
@@ -1490,26 +1506,73 @@ public static partial class Game
     }
 
     static (double DamagePerSecond, double UnitDamagePerSecond, int NormalDamageIncrease) GolemHazardDamage(
-        Player player, GolemState.Golem g, double now, double intrinsicDamagePerSecond, bool area)
+        Player player, GolemState.Golem g, double now, double intrinsicDamagePerSecond, bool area,
+        DamageType? damageType = null)
     {
         RefreshGolemLocked(player, g, g.Player, now);
-        return MinionHazardDamage(player, g, now, intrinsicDamagePerSecond, area);
+        return MinionHazardDamage(player, g, now, intrinsicDamagePerSecond, area, damageType: damageType);
     }
 
     static (double DamagePerSecond, double UnitDamagePerSecond, int NormalDamageIncrease) MinionHazardDamage(
         Player player, GolemState.Golem g, double now, double intrinsicDamagePerSecond, bool area,
-        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        IReadOnlyDictionary<uint, int>? ownerStats = null, DamageType? damageType = null)
     {
         ownerStats ??= g.Player;
-        int normalIncrease = g.Monster.Mods.Effects[Stat.DamagePlusPct] - GolemRecentDamageIncrease(g, now)
-            + (area ? g.Monster.Mods.Effects[Stat.AreaDamagePlusPct] : 0);
+        var effects = g.Monster.Mods.Effects;
+        if (damageType is DamageType dt && DamageStats.ProhibitedOverTime(dt, key => effects[key]))
+            return (0, 0, 0);
+        long increase = (long)effects[Stat.DamagePlusPct] - GolemRecentDamageIncrease(g, now)
+            + (area ? effects[Stat.AreaDamagePlusPct] : 0);
+        double dotMore = 1;
+        if (damageType is DamageType typed)
+        {
+            increase += effects[Stat.DamageOverTimePlusPct];
+            long dotMulti = effects[Stat.DotMultiplierPlus];
+            switch (typed)
+            {
+                case DamageType.Fire:
+                    increase += (long)effects[Stat.FireDamagePlusPct] + effects[Stat.ElementalDamagePlusPct]
+                        + effects[Stat.BurnDamagePlusPct] + effects[Stat.FireDamageOverTimePlusPct];
+                    dotMulti += effects[Stat.FireDotMultiplierPlus];
+                    dotMore *= Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportBurningDamagePlusPctFinal) / 100d)
+                        * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportGemElementalDamagePlusPctFinal) / 100d);
+                    break;
+                case DamageType.Cold:
+                    increase += (long)effects[Stat.ColdDamagePlusPct] + effects[Stat.ElementalDamagePlusPct]
+                        + effects[Stat.ColdDamageOverTimePlusPct];
+                    dotMulti += effects[Stat.ColdDotMultiplierPlus];
+                    dotMore *= Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportGemElementalDamagePlusPctFinal) / 100d);
+                    break;
+                case DamageType.Lightning:
+                    increase += (long)effects[Stat.LightningDamagePlusPct] + effects[Stat.ElementalDamagePlusPct];
+                    dotMore *= Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportGemElementalDamagePlusPctFinal) / 100d);
+                    break;
+                case DamageType.Chaos:
+                    increase += (long)effects[Stat.ChaosDamagePlusPct] + effects[Stat.ChaosDamageOverTimePlusPct];
+                    dotMulti += effects[Stat.ChaosDotMultiplierPlus];
+                    dotMore *= Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d);
+                    break;
+                case DamageType.Physical:
+                    increase += (long)effects[Stat.PhysicalDamagePlusPct] + effects[Stat.PhysicalDamageOverTimePlusPct];
+                    dotMulti += effects[Stat.PhysicalDotMultiplierPlus];
+                    break;
+            }
+            dotMore *= Math.Max(0, 1 + dotMulti / 100d)
+                * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportReducedDurationDamagePlusPctFinal) / 100d)
+                * (area ? Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d) : 1);
+        }
+        int normalIncrease = ActorScale.Saturate(increase);
         double more = MinionTacticsBaseDamage(player, g, now, ownerStats) * Math.Max(0, 1 + GolemStat(g.Own, Stat.ActiveSkillMinionDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
+            * dotMore
             * (1 + GolemStat(g.Auras, RadiantDamage) / 100d)
             * MindlessAggressionDamage(ownerStats)
+            * LoyalFewDamageDealt(player, ownerStats, now)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
-            * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)
+            * (IsHeraldAura(g.Definition.Id) ? LoneMessengerHeraldMinionMore(g.Player) : 1)
             * HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, g), ownerStats)
             * (g.Monster is { } self && MonsterOnLowLife(self) ? Math.Max(0, 1 + GolemStat(ownerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) / 100d) : 1);
         double increasedMultiplier = Math.Max(0, 1 + normalIncrease / 100.0);

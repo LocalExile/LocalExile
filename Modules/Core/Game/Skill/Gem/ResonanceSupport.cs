@@ -150,7 +150,7 @@ public static partial class Game
         WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
         HitResistances.Mods mods, Penetration.PerType penetration, double now)
     {
-        var resolved = WithResonanceHitLocked(player, skill, packet, mods, penetration, now, out _);
+        var resolved = WithResonanceHitLocked(player, skill, packet, mods, penetration, now, out _, out _);
         return (resolved.Packet, resolved.Mods, resolved.Penetration);
     }
 
@@ -158,12 +158,22 @@ public static partial class Game
         double UnholyDamageMultiplier) WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
         HitResistances.Mods mods, Penetration.PerType penetration, double now, out double unholyMultiplier)
     {
+        var resolved = WithResonanceHitLocked(player, skill, packet, mods, penetration, now, out unholyMultiplier, out _);
+        return (resolved.Packet, resolved.Mods, resolved.Penetration, resolved.UnholyDamageMultiplier);
+    }
+
+    public static (DamagePacket Packet, HitResistances.Mods Mods, Penetration.PerType Penetration,
+        double UnholyDamageMultiplier, double ElementalDamageMultiplier) WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
+        HitResistances.Mods mods, Penetration.PerType penetration, double now, out double unholyMultiplier, out double elementalMultiplier)
+    {
+        double elementalDamageMultiplier = 1;
         if (ElementalResonance.Supports(skill))
         {
             int lowest = ElementalResonance.LowestAt(player, now);
             int more = (lowest / 5) * skill.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPer5LowestResonance);
+            elementalDamageMultiplier = 1 + more / 100d;
             if (more != 0)
-                packet = packet.ScaleElementalOrigin(1 + more / 100d);
+                packet = packet.ScaleElementalOrigin(elementalDamageMultiplier);
             if (lowest >= 25 && mods.CannotPenetrateOrIgnore == 0)
             {
                 int extra = skill.GetValueOrDefault(Stat.DamagePenetratesPctElementalResistancesWhileAllResonanceIs25);
@@ -192,6 +202,7 @@ public static partial class Game
             }
         }
         unholyMultiplier = unholyDamageMultiplier;
-        return (packet, mods, penetration, unholyDamageMultiplier);
+        elementalMultiplier = elementalDamageMultiplier;
+        return (packet, mods, penetration, unholyDamageMultiplier, elementalDamageMultiplier);
     }
 }

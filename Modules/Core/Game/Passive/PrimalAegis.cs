@@ -171,7 +171,7 @@ public static partial class Game
         var ascendancy = player.Character.MainAscendancy.Allocated;
         int clusterCount = player.Character.ClusterPassives.Count;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PrimalAegisNodesHash(player);
+        int hash = unchecked(PrimalAegisNodesHash(player) * 31 + TimelessReplacedHash(player));
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.ClusterCount == clusterCount && state.NodeHash == hash && state.HardMode == hardMode)
             return state.HasGrant || state.PresentedExists;
@@ -185,7 +185,7 @@ public static partial class Game
         var ascendancy = player.Character.MainAscendancy.Allocated;
         int clusterCount = player.Character.ClusterPassives.Count;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PrimalAegisNodesHash(player);
+        int hash = unchecked(PrimalAegisNodesHash(player) * 31 + TimelessReplacedHash(player));
 
         var equipment = state.HasGrant ? ItemsOf(player).EquipmentSnapshot() : null;
         if (state.PassivesCount != passives.Count || state.AscendancyCount != ascendancy.Count
@@ -199,7 +199,7 @@ public static partial class Game
             state.HardMode = hardMode;
             state.EquipmentSnapshot = equipment ?? ItemsOf(player).EquipmentSnapshot();
 
-            ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+            ushort[] nodes = EffectivePassiveGrantNodes(player, includeJewelNodes: true);
             var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
                 .FirstOrDefault(g => g.EffectId == PrimalAegisEffect);
             if (grant.Node == 0 || !LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId))

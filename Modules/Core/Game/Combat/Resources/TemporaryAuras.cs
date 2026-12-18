@@ -282,8 +282,7 @@ public static partial class Game
                     minLight = Math.Max(minLight, TemporaryAuraValue(aura, Stat.MinimumAddedLightningDamageFromSkill, effect));
                     maxLight = Math.Max(maxLight, TemporaryAuraValue(aura, Stat.MaximumAddedLightningDamageFromSkill, effect));
                     shock = Math.Max(shock, TemporaryAuraValue(aura, Stat.BaseChanceToShockPctFromSkill, effect));
-                    extra = Math.Max(extra, TemporaryAuraEffectStats(aura).FirstOrDefault(p =>
-                        p.Item1 == Stat.BuffGrantsSmiteAdditionalLightningTargets).Item2);
+                    extra = Math.Max(extra, TemporaryAuraValue(aura, Stat.BuffGrantsSmiteAdditionalLightningTargets, effect));
                     break;
                 case "VaalHaste":
                     castSpeed = Math.Max(castSpeed, TemporaryAuraValue(aura, Stat.CastSpeedPlusPctGrantedFromSkill, effect));

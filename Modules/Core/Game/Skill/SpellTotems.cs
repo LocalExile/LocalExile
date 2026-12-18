@@ -96,6 +96,19 @@ public static partial class Game
             AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
                 ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0, totem.Ailments.ActionFactor(now));
 
+    static int TotemAdditiveCastSpeedPct(Player player, TotemState.Totem totem, double now,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        var owner = CharacterPlayerStats(player);
+        int arcaneSurge = AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
+            ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0;
+        return CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            + GolemStat(own, Stat.BaseCastSpeedPlusPct)
+            + owner.GetValueOrDefault(Stat.TotemSkillCastSpeedPlusPct) + own.GetValueOrDefault(Stat.TotemSkillCastSpeedPlusPct)
+            + arcaneSurge
+            + TaggedCastSpeedBonusPct(player, totem.EffectRow, owner.GetValueOrDefault, own.GetValueOrDefault);
+    }
+
     static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed, double actionRate = 1)
     {
         var gem = SupportedSkill(player, skill);

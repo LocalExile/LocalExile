@@ -37,6 +37,7 @@ static partial class Game
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
         Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
         Stat.SupportDivineCryDamagePlusPctFinal,
+        Stat.SupportStormBarrierDamagePlusPctFinal,
     ];
 
     static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now, bool areaDamage = true)

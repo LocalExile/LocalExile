@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     static readonly RuleTable<ActiveCompanion, HashSet<SpawnedMonster>> CompanionScorchContacts = new();
+    static readonly RuleTable<GolemState.Golem, HashSet<SpawnedMonster>> GuardianScorchContacts = new();
 
     public static void ClearCompanionBootEffectsLocked(ActiveCompanion companion)
     {
@@ -14,6 +15,33 @@ public static partial class Game
         }
         CompanionBootTrails.Remove(companion);
         CompanionDeathWalkSteps.Remove(companion);
+    }
+
+    public static void ClearGuardianBootEffectsLocked(GolemState.Golem guardian)
+    {
+        if (GuardianScorchContacts.TryGetValue(guardian, out var previous))
+        {
+            int kind = (int)AlternateKind.Scorch;
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id);
+            GuardianScorchContacts.Remove(guardian);
+        }
+        GuardianBootTrails.Remove(guardian);
+    }
+
+    public static void TickGuardianBootScorchLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        GuardianScorchContacts.TryGetValue(guardian, out var previous);
+        var monster = guardian.Monster;
+        bool active = !monster.Dead && monster.Life > 0
+            && guardian.Equipment.GetValueOrDefault(PlayerInventories.Boots) is { } boots
+            && ItemModStats.LocalAuraParameter(boots, ItemsFor(player).Mods, LegacyOfFuryBuffTemplate,
+                Stat.LocalDisplayNearbyEnemiesScorched) != 0;
+        if (!active && previous is null) return;
+        var nearby = RefreshNearbyBootScorchLocked(player, guardian.Id, monster.Walk.Position(now), now,
+            active ? monster.Effects.Stats : null, previous);
+        if (nearby.Count == 0) GuardianScorchContacts.Remove(guardian);
+        else GuardianScorchContacts.AddOrUpdate(guardian, nearby);
     }
 
     public static void TickCompanionBootScorchLocked(Player player, ActiveCompanion companion, double now)
@@ -173,6 +201,45 @@ public static partial class Game
     }
 
     static readonly RuleTable<ActiveCompanion, BootTrail> CompanionBootTrails = new();
+    static readonly RuleTable<GolemState.Golem, BootTrail> GuardianBootTrails = new();
+
+    public static void LeaveGuardianBootGroundLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        var monster = guardian.Monster;
+        var stats = monster.Effects.Stats;
+        int Read(uint stat) => stats.GetValueOrDefault(stat);
+        bool any = false;
+        foreach (var (duration, _, _) in BootGroundKinds)
+            if (Read(duration) > 0) { any = true; break; }
+        if (!monster.Walk.Moving(now) || !any)
+        {
+            GuardianBootTrails.Remove(guardian);
+            return;
+        }
+        var trail = GuardianBootTrails.GetValue(guardian, _ => new());
+        var at = monster.Walk.Position(now);
+        int teleports = monster.Walk.ObserveTravel(now).Teleports;
+        if (trail.Last is null || trail.Epoch != teleports)
+        {
+            trail.Epoch = teleports;
+            trail.Last = at;
+            return;
+        }
+        if (now < trail.Next || at == trail.Last) return;
+        trail.Last = at;
+        trail.Next = now + .25;
+        foreach (var (duration, kind, name) in BootGroundKinds)
+        {
+            int ms = Read(duration);
+            if (ms <= 0) continue;
+            var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
+            if (ailment is { } source ? CannotInflictAlternate(source, Read)
+                : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
+            double effect = ailment is null ? 1 : AlternateEffectModifier(ailment, Read, static _ => 0);
+            AddBootGroundLocked(player, guardian.Id, at, now, name, ms, ailment, effect, stats);
+        }
+    }
 
     public static void LeaveCompanionBootGroundLocked(Player player, ActiveCompanion companion, double now)
     {

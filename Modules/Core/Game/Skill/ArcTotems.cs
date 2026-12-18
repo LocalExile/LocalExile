@@ -334,6 +334,8 @@ public static partial class Game
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: emitter);
+            if (accepted.Life == 0 && m.Hostile)
+                ReleasePlacedAnnihilationLocked(player, id, m, skill.Effect, skill.Stats, caster, now);
         }
 
         if (effect == ArcSurgingEffect)

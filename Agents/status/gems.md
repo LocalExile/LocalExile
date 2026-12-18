@@ -19,10 +19,9 @@ Nothing yet.
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
 - The repeatable support audit (`scripts/re/support_coverage_audit.py`) includes quality stats and classifies 812
-  support stat rows: 761 consumed, 48 non-behavioural, 3 behavioural gaps (quality-granted gem experience gain,
-  Cast while Channelling Triggered skill damage and Ward/Edify/Magnetism/HarrowingThrong fishing line strength
-  have no consumer); 236 standard support effects, 391 item-granted effects and 116 quality stat rows (59 not in
-  any base stat set) are mapped.
+  support stat rows: 763 consumed, 48 non-behavioural, 1 behavioural gap (cut `[DNT]` fishing line strength on
+  Ward/Edify/Magnetism/HarrowingThrong); 236 standard support effects, 391 item-granted effects and 116 quality
+  stat rows (59 not in any base stat set) are mapped.
 - Support stat consumers read item-granted shocked-kill/block triggers, General's Cry exertion count, Prismatic
   Burst's unchosen-type penalty, golem Onslaught duration, Hiveborn targeting, Living Lightning spawn count,
   Earthbreaker targeting, Rupture bleed speed and High-Impact/Locus mine duration overrides from skill stats.
@@ -109,9 +108,9 @@ Nothing yet.
   Item-granted supports join the same compatibility, duplicate resolution, calculations and native badge records
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
-  Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
-  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
-  which fills the Resonance ring.
+  Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, scaling hits, resistance
+  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each
+  counter's buff carries its amount, which fills the Resonance ring.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -138,8 +137,9 @@ Nothing yet.
   A melee Strike's skill record carries `virtual_number_of_spirit_strikes` and `virtual_melee_splash`,
   from which the client draws its spirit strikes and splash.
   With `melee_strike_skill_strike_previous_location` it also carries the number of previous locations to strike.
-  Maim, Bloodlust for melee physical-origin damage, Pulverise, Rage, Power Charge on Critical, Volatility, Combustion, Item Quantity, Item Rarity,
-  Iron Grip and Iron Will apply their stats as well ([25](../docs/protocol/25-gem-supports.md)).
+  Maim (with quality `maim_effect_+%` scaling its slow), Bloodlust for melee physical-origin damage, Pulverise, Rage,
+  Power Charge on Critical, Volatility, Combustion, Item Quantity, Item Rarity, Iron Grip and Iron Will apply their
+  stats as well ([25](../docs/protocol/25-gem-supports.md)).
   Manaforged Arrows triggers off paid bow uses and channelled bow ticks and scales supported hit and ailment damage.
   Cast on Critical Strike continues its linked spell rotation in socket order across qualifying attacks in the same
   group.
@@ -153,7 +153,7 @@ Nothing yet.
   Excommunicate apply too. Devour recovers life/mana and consumes the killing blow's corpse. Sacrifice adds chaos
   damage at a valid spell release, including projectile hits and poison
   ([25](../docs/protocol/25-gem-supports.md)).
-  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border on the gem level's interval.
+  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border and scales hits and ailments.
   Mirage Archer fires linked bow skills from a native head attachment with default green art.
   Its autonomous actions keep a separate sequence, and expiry removes it.
   It turns to each target and plays its attack through a granted proxy skill, as a totem does.
@@ -164,8 +164,8 @@ Nothing yet.
   Lightning Arrow's beams to extra targets are not drawn for it.
   Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
   Owner-only damage restriction overrides still await a client check.
-  Arcane Surge tracks each spell's mana spent and grants its buff; Inspiration gains charges on mana spent; Controlled
-  Blaze scales ignite damage and hit damage by enemies ignited recently
+  Arcane Surge tracks spell mana spent; Inspiration guards mana-only cost reduction and scales elemental hits, ignite
+  and elemental skill DoTs; Controlled Blaze scales ignite and hit damage by enemies ignited recently
   ([25](../docs/protocol/25-gem-supports.md)).
   A real-client Cyclone control accepted the item-support records and displayed blue s/c, red W and white d.
   The supported critical values appeared in its panel and tooltip; special execution still has the gaps below.
@@ -176,8 +176,8 @@ Nothing yet.
   and each paid channel tick costs 20% more per whole second channelled, up to double (`FocusedChannelCostPercent`).
   Winter Orb keeps its damage bonus after release and resumes building it when the same orb is channelled again.
   Its mana cost starts fresh on each hold, including when the orb is still active.
-  Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
-  including self-hits and Labyrinth traps.
+  Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while channelling (incl. self-hits and
+  Labyrinth traps) and scales channelled skill DoTs (Scorching Ray, Blight).
   Predator's general damage and the Feeding Frenzy buff scale Infernal Legion's burn.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
   Signal Prey keeps its current mark when an explicit target ceases to be eligible.
@@ -190,9 +190,9 @@ Nothing yet.
   20 degrees apart for Split Arrow in the same capture); the official rain rig stands at the caster's cell and plays
   its up-cast there, then its landing at the target, with the skill's arrow art riding `aux_projectile_attach`,
   documented in [25](../docs/protocol/25-gem-supports.md).
-  CWDT, CoC, CwC, Cast on Melee Kill, Cast when Stunned, Manaforged Arrows, Hextouch and Mark on Hit execute linked
-  skills; Blasphemy, Blessings and Overexertion also execute, while unmodelled trigger payloads refuse manual use
-  ([25](../docs/protocol/25-gem-supports.md)).
+  CWDT, CoC, CwC (with quality `triggered_skill_damage_+%`), Cast on Melee Kill, Cast when Stunned, Manaforged Arrows,
+  Hextouch and Mark on Hit execute linked skills; Blasphemy, Blessings and Overexertion also execute, while unmodelled
+  trigger payloads refuse manual use ([25](../docs/protocol/25-gem-supports.md)).
   Server-drawn gem projectiles (triggers, totems) play their impact clip, such as Fireball's explosion.
   Special execution mechanics remain incomplete; see [25](../docs/protocol/25-gem-supports.md).
 
@@ -259,10 +259,11 @@ Nothing yet.
   ([19](../docs/protocol/19-gems.md) 1, 3).
 - **Gem experience from kills (one gem in the first weapon set checked with the real client).** Every gem socketed in
   an equipped item, in either weapon set, gains 10% of a kill's experience **before the character's level penalty**
-  (support gems included; inactive items, gems at their last level and corrupted gems over their cap nothing;
-  quest levels and `/add_xp` give the gems nothing), sent with the kill as one 0x00c3 share (0x00bf item changes,
-  each item once, when an item would diverge), so the XP bars follow, and saved with the character
-  (`GainGemExperience`, `PlayerInventories.ChangeSocketedGems`;
+  (support gems included, scaled by quality `local_gem_experience_gain_+%` on Enlighten/Empower/Enhance/Eclipse;
+  inactive items, gems at their last level and corrupted gems over their cap nothing; quest levels and `/add_xp` give
+  the gems nothing), sent with the kill as one 0x00c3 share (0x00bf item changes, each item once, when an item would
+  diverge), so the XP bars follow, and saved with the character (`GainGemExperience`,
+  `PlayerInventories.ChangeSocketedGems`;
   [19](../docs/protocol/19-gems.md) §1).
   A kill's share stops one point below the next threshold, where the client shows the "+": it does not level a gem by
   itself (checked live 2026-10-23; rechecked 2026-11-09: a level-4 Fireball stopped at 8598 and levelled only when the

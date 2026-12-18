@@ -8,6 +8,7 @@ public static partial class Game
     {
         public readonly PlayerMinions.Aura[] Passive = passive;
         public PlayerMinions.Aura[] Active = [];
+        public byte FarrulMask;
         public PlayerMinions.Aura[] Combined = passive;
     }
 
@@ -67,17 +68,25 @@ public static partial class Game
             [10221] = [painArtist], [10222] = [painArtist], [10236] = [spirit],
             [10269] = [onslaught], [10272] = [officer], [10281] = [impale], [10282] = [impale, impaleEffect],
         };
+        LoadFarrulPresenceAuras();
     }
 
-    static PlayerMinions.Aura[] WithSpectrePassiveAuras(GolemState.Golem source, PlayerMinions.Aura[] active)
+    static PlayerMinions.Aura[] WithSpectrePassiveAuras(Player player, GolemState.Golem source, PlayerMinions.Aura[] active)
     {
-        if (source.Monster.Variety is not { } body || !SpectrePassiveAurasByVariety.TryGetValue(body.Row, out var passive))
-            return active;
-        var state = SpectrePassiveAuraStates.GetValue(source, _ => new(passive));
-        if (!ReferenceEquals(state.Active, active))
+        PlayerMinions.Aura[]? passive = source.Monster.Variety is { } body
+            && SpectrePassiveAurasByVariety.TryGetValue(body.Row, out var own) ? own : null;
+        byte farrulMask = FarrulBeastSpectreMask(player, source);
+        if (passive is null && farrulMask == 0) return active;
+        if (passive is null && active.Length == 0) return FarrulBeastSpectreAurasForMask(farrulMask);
+        var state = SpectrePassiveAuraStates.GetValue(source, _ => new(passive ?? []));
+        if (!ReferenceEquals(state.Active, active) || state.FarrulMask != farrulMask)
         {
             state.Active = active;
-            state.Combined = active.Length == 0 ? state.Passive : [.. state.Passive, .. active];
+            state.FarrulMask = farrulMask;
+            var farrul = FarrulBeastSpectreAurasForMask(farrulMask);
+            state.Combined = farrul.Length == 0
+                ? (active.Length == 0 ? state.Passive : [.. state.Passive, .. active])
+                : (state.Passive.Length == 0 ? [.. active, .. farrul] : [.. state.Passive, .. active, .. farrul]);
         }
         return state.Combined;
     }

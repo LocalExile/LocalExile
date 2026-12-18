@@ -536,6 +536,8 @@ public static partial class Game
         long nearby = player.Area.Monsters.Values.Where(m => (excludeActor == 0 || m.ObjectId != excludeActor) && !m.Dead && m.Life > 0
             && (m.Hostile || rallying && RallyingCryAlly(m)) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
         if (rallying) nearby += 5L * nearbyAllies + nearbyTotems;
+        if (effectId == "GeneralsCry" || Get(Stat.WarcryGainMpFromCorpses) != 0)
+            nearby += player.Area.Monsters.Values.Count(m => IsCorpse(m) && Dist(m.Walk.Position(now), at) <= radius);
         return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));
     }
 
@@ -860,14 +862,16 @@ public static partial class Game
                 MonsterPoisons.Settings? poison = null;
                 MonsterIgnites.Settings? ignite = null;
                 var centreNow = corpse.Walk.Position(now);
+                var addedType = AddedDamageTarget(Get) ?? DamageType.Physical;
                 foreach (var (targetId, m) in area.MonstersNear(centreNow, blast).Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0
                     && Dist(e.Value.Walk.Position(now), centreNow) <= blast).ToList())
                 {
                     var rng = AreaRng(player);
                     var added = PoachersAddedPhysical(m, now);
-                    var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
-                    var rawOnTarget = added.IsZero ? raw : raw.Add(DamageType.Physical, added.Normalized.NonNegative);
-                    var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
+                    var rawOnTarget = added.IsZero ? raw : raw.Add(addedType, added.Normalized.NonNegative);
+                    var contact = added.IsZero ? hit ??= source.Hit(physical)
+                        : addedType == DamageType.Physical ? source.Hit(physical.Add(added.Normalized.NonNegative))
+                        : source.Resolve(rawOnTarget);
                     // Deathrattle is an ascendancy non-skill corpse explosion: warcry skill/support stats do not apply.
                     bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, null, 0, now);
                     contact = RollSecondaryExplosionDamage(rolls, contact, m, critical, now, rng, stats, null);

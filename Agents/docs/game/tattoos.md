@@ -1,14 +1,14 @@
 # Tattoos
 
-**Status: in progress (documentation complete, catalogue 100/100; 91 tattoo rows client-verified and 7 partial).** The
+**Status: in progress (documentation complete, catalogue 100/100; 93 tattoo rows work and 7 partial).** The
 client's right-click tattoo + left-click passive flow is traced and implemented: C->S `0x77` carries the inventory
 id, item id and passive graph id; the server consumes the item, replaces the passive's stats and sends the tattoo in
-`0x33`'s fifth list as `node | PassiveSkillOverrides.HASH16 << 16`. Ninety-one rows are `works` (the ten pilot,
+`0x33`'s fifth list as `node | PassiveSkillOverrides.HASH16 << 16`. Ninety-three rows are `works` (the ten pilot,
 22 plain stats, the nine ailment and avoidance rows, the nine skill/minion/flask plain-stat rows, the knockback row,
 the eleven Honoured rows, the Herald, guard and Fortify rows, the corpse-consumption and Hinder rows, all ten Loyalty
-summons, nine Makanga gates, three Journey tattoos, Journey Makanui and Ancestral Bloodlines),
+summons, all ten Makanga gates, three Journey tattoos, Journey Makanui and Ancestral Bloodlines),
 seven are `partial` (the event-only Forbidden ascendancy tattoos, whose server apply, random pick, stats and `0x33`
-work but whose separate client ascendancy-tattoo use flow is untraced), two are `inert` (Hinekora and Kitava Makanga)
+work but whose separate client ascendancy-tattoo use flow is untraced), none is `inert`
 and none is `not implemented`. The server enforces the client's per-group limits
 (Loyalty, Attribute Notable, Ancestral, Keystone and Ascendancy) independently of the client tooltip. This page
 records the 3.29.3b catalogue, the client mechanics, the protocol, the target/limit rules and the implementation
@@ -26,9 +26,9 @@ This page is based on the 3.29.3b client tables `BaseItemTypes`, `CurrencyItems`
 | Group | Items | Works | Partial | Inert | Not implemented |
 |---|---:|---:|---:|---:|---:|
 | Current (drop-enabled) | 53 | 53 | 0 | 0 | 0 |
-| Drop-disabled | 40 | 38 | 0 | 2 | 0 |
+| Drop-disabled | 40 | 40 | 0 | 0 | 0 |
 | Event-only | 7 | 0 | 7 | 0 | 0 |
-| **Total** | **100** | **91** | **7** | **2** | **0** |
+| **Total** | **100** | **93** | **7** | **0** | **0** |
 
 | Status | Meaning |
 |---|---|
@@ -450,8 +450,8 @@ Four require at most 1 adjacent allocated passive (Arohongui, Ngamahu, Rongokura
 | Tattoo | Effect | Replaces | Source | Status | Reason |
 |---|---|---|---|---|---|
 | **Tattoo of the Arohongui Makanga** | +1% to maximum Cold Resistance | Small Dexterity | drop-disabled | works | live MaxAdjacent 1; max cold 85 -> 84 with two neighbours |
-| **Tattoo of the Hinekora Makanga** | 8% increased Effect of your Curses | Small Intelligence | drop-disabled | inert | stat applied (8% curse effect); no enemy-curse gameplay consumer |
-| **Tattoo of the Kitava Makanga** | 80% increased Maximum total Life Recovery per second from Leech | Small Strength | drop-disabled | inert | stat applied (80% max leech rate); no leech-cap consumer |
+| **Tattoo of the Hinekora Makanga** | 8% increased Effect of your Curses | Small Intelligence | drop-disabled | works | 7-neighbour gate; 8% curse effect (`Curses.cs`) |
+| **Tattoo of the Kitava Makanga** | 80% increased Maximum total Life Recovery per second from Leech | Small Strength | drop-disabled | works | 7-neighbour gate; 80% max leech rate (`LeechLimits.cs`) |
 | **Tattoo of the Ngamahu Makanga** | +1% to maximum Fire Resistance | Small Strength | drop-disabled | works | live MaxAdjacent 1; max fire 85 -> 84 with two neighbours |
 | **Tattoo of the Ramako Makanga** | Skills fire an additional Projectile | Small Dexterity | drop-disabled | works | live 7-neighbour gate; +1 projectile (projectile modifier consumer) |
 | **Tattoo of the Rongokurai Makanga** | 8% chance to Defend with 200% of Armour | Small Strength | drop-disabled | works | live MaxAdjacent 1; 8% armour-double chance (RecentEnemyHits consumer) |

@@ -128,7 +128,7 @@ public static partial class Game
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
                 var saved = snapshot with { Actor = id, Origin = from };
-                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable);
                 long end = Runtime.Now;
                 foreach (var centre in extraAreas.Prepend(aim))
                     end = Math.Max(end, ReleaseBladefall(gem.Id, pattern, from, centre, Current, Impact));

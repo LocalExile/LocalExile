@@ -1914,8 +1914,6 @@ public static partial class Game
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         int inspirationMore = gem.Stats.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
         more *= 1 + Math.Max(0, inspirationMore) * (double)player.SupportGems.InspirationCharges / 100;
-        if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
-            more *= Math.Max(0, 1 + berserkerMore / 100.0);
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)
@@ -2400,7 +2398,7 @@ public static partial class Game
         int witheredElemental = playerHit ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
             PenetrationAgainst(player, monsterId, now, pen),
-            hitRolls.InvertsResistance(AreaRng(player), gem.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)), AreaRng(player), trapOrMine: placement is not null,
+            hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: playerHit ? witheredElemental : 0,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, playerStats, gem.Stats));
         if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));

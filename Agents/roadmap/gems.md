@@ -84,8 +84,8 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Verify native refresh after mod changes and controlled before/after local level/quality changes.
   Check Spellblade's panel and per-hand rounding live; Varunastra's off-hand support selection is open.
   Verify Fresh Meat and Summon Phantasm's combat effects from linked minion skills (#614).
-  The support audit now includes quality stats; three quality-granted stats still have no consumer
-  (`local_gem_experience_gain_+%`, `triggered_skill_damage_+%`, `fishing_line_strength_+%`).
+  The support audit now includes quality stats; only the cut `[DNT]` `fishing_line_strength_+%` stat remains unconsumed
+  after wiring `local_gem_experience_gain_+%` and `triggered_skill_damage_+%`.
 - **Done when:** Fireball linked with Arcane Surge shows the support's letter and pays the multiplied cost, a modelled
   support such as Faster Casting changes the skill, and the support crash is gone.
 

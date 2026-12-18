@@ -302,7 +302,7 @@ public static partial class Game
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
                 var saved = snapshot with { Actor = id, Origin = from };
-                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable);
                 long end = ReleaseVoidSphere(id, pattern, aim, Current, (at, radius, _) =>
                     ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
                         damageMore, hitAndAilmentMore * suspension.More));

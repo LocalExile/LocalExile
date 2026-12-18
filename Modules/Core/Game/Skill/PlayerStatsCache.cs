@@ -328,12 +328,17 @@ public static partial class Game
         {
             SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.EnergyShieldMaximum)
                 | (1UL << (int)SkillDynamicKey.ReservedMana) | (1UL << (int)SkillDynamicKey.UnreservedMana)
-                | (1UL << (int)SkillDynamicKey.PlayerMana) | (1UL << (int)SkillDynamicKey.ActionFactor));
+                | (1UL << (int)SkillDynamicKey.PlayerMana) | (1UL << (int)SkillDynamicKey.UnreservedLife)
+                | (1UL << (int)SkillDynamicKey.ActionFactor));
             RefreshBloodRageDegen(player);
         }
         if (input == StatInput.EnergyShield)
             SkillDynamic.MarkChanged(player, SkillDynamicKey.EnergyShieldMaximum);
-        if (input == StatInput.Life) GrantLowLifeElusiveLocked(player);
+        if (input == StatInput.Life)
+        {
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.UnreservedLife);
+            GrantLowLifeElusiveLocked(player);
+        }
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
         switch (input)
         {
@@ -675,7 +680,7 @@ public static partial class Game
             | (1UL << (int)SkillDynamicKey.Phasing) | (1UL << (int)SkillDynamicKey.ActionFactor)
             | (1UL << (int)SkillDynamicKey.MadnessActive) | (1UL << (int)SkillDynamicKey.PetrifiedBlood)
             | (1UL << (int)SkillDynamicKey.ReservedMana) | (1UL << (int)SkillDynamicKey.UnreservedMana)
-            | (1UL << (int)SkillDynamicKey.PlayerMana);
+            | (1UL << (int)SkillDynamicKey.PlayerMana) | (1UL << (int)SkillDynamicKey.UnreservedLife);
         player.AuraStatsDirtied = () =>
         {
             PresentNearby(player);
@@ -752,6 +757,7 @@ public static partial class Game
 
     static void ReservedLifeLimitsChanged(Player player)
     {
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.UnreservedLife);
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph
             || graph.Values.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0) return;
         graph.MarkRule((int)PlayerStatStep.TailPanels);

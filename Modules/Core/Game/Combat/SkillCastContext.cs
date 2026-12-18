@@ -107,6 +107,7 @@ public static partial class Game
         public (int X, int Y) To { get; init; }
         public uint TargetId { get; init; }
         public ushort Sequence { get; init; }
+        public ushort Flags { get; init; }
         public byte ChannelActionByte { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
@@ -317,7 +318,6 @@ public static partial class Game
         public bool PyreSupport;
         public bool WildStrike;
         public bool Retaliation;
-        public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
         public double TectonicSlamMore = 1;

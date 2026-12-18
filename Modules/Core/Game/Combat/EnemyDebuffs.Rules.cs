@@ -689,6 +689,103 @@ public static partial class Game
                 auras.Add(new(template, name, buff, 60, [3], [(applied, value)]));
     }
 
+    sealed class AllyEquipmentEnemyAuraState
+    {
+        public (ushort Buff, uint Stat, int Value)[] HelmetAuras = [];
+        public bool GarbNoCrit;
+    }
+
+    static readonly RuleTable<GameArea, Dictionary<uint, AllyEquipmentEnemyAuraState>> AllyEquipmentEnemyAurasByArea = new();
+
+    /// <summary>Extracts influenced-helmet nearby-enemy auras and Garb of the Ephemeral's no-crit aura from an ally's
+    /// equipped helmet and body armour.</summary>
+    public static ((ushort Buff, uint Stat, int Value)[] HelmetAuras, bool GarbNoCrit) ReadAllyEquipmentEnemyAuras(
+        Item? helmet, Item? bodyArmour, ModCatalog mods)
+    {
+        List<(ushort Buff, uint Stat, int Value)>? found = null;
+        if (helmet is not null)
+            foreach (var (display, applied, _, buff, _) in HelmetEnemyAuras)
+                if (ItemModStats.LocalValue(helmet, mods, display) is int value and not 0)
+                    (found ??= []).Add((buff, applied, value));
+        bool garb = bodyArmour is not null
+            && ItemModStats.ModifierStatValue(bodyArmour, mods, Stat.LocalDisplayNearbyEnemiesCannotCrit) > 0;
+        return (found is null ? [] : [.. found], garb);
+    }
+
+    /// <summary>Projects influenced-helmet and Garb of the Ephemeral enemy auras around an allied Mercenary or Animate
+    /// Guardian's own position (radius 60), merging non-stacking with the player's own passive enemy auras.</summary>
+    public static void SyncAllyEquipmentEnemyAuras(Player player, uint entityId,
+        (ushort Buff, uint Stat, int Value)[] helmetAuras, bool garbNoCrit)
+    {
+        if (player.Frames.Area is not { } area) return;
+        bool active = !InTown(player) && (helmetAuras.Length > 0 || garbNoCrit);
+        var map = AllyEquipmentEnemyAurasByArea.GetOrCreateValue(area);
+        map.TryGetValue(entityId, out var existing);
+        if (!active && existing is null) return;
+        bool changed = existing is null
+            || existing.GarbNoCrit != garbNoCrit
+            || !existing.HelmetAuras.AsSpan().SequenceEqual(helmetAuras);
+        var state = existing ?? (map[entityId] = new());
+        state.HelmetAuras = active ? helmetAuras : [];
+        state.GarbNoCrit = active && garbNoCrit;
+        if (!active) map.Remove(entityId);
+
+        void Refresh(EntityId id)
+        {
+            if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+            bool inside = active && InZone(player, entityId, ZoneKind.AllyEquipmentEnemyAura, 1, id.Value);
+            Dictionary<uint, int>? passiveStats = null;
+            if (inside && state.HelmetAuras.Length > 0)
+            {
+                passiveStats = new Dictionary<uint, int>(state.HelmetAuras.Length);
+                foreach (var (_, sKey, sVal) in state.HelmetAuras)
+                {
+                    if (!passiveStats.TryGetValue(sKey, out int cur)) passiveStats[sKey] = sVal;
+                    else if (sVal < 0 || cur < 0) passiveStats[sKey] = Math.Min(cur, sVal);
+                    else passiveStats[sKey] = Math.Max(cur, sVal);
+                }
+            }
+            SetPassiveEnemyAuraStats(target, entityId, passiveStats);
+            foreach (var (_, _, _, buff, _) in HelmetEnemyAuras)
+            {
+                bool hasBuff = inside && Array.Exists(state.HelmetAuras, a => a.Buff == buff);
+                if (hasBuff)
+                {
+                    target.PlayerAuras[(entityId, buff)] = 1;
+                    player.Area.Buffs.Keep(id.Value, new(buff, entityId));
+                }
+                else if (target.PlayerAuras.Remove((entityId, buff)) || player.Area.Buffs.Has(id.Value, buff, entityId))
+                    player.Area.Buffs.Clear(id.Value, buff, entityId);
+            }
+            if (inside && state.GarbNoCrit)
+            {
+                target.PlayerAuras[(entityId, GarbCriticalBuff)] = 1;
+                player.Area.Buffs.Keep(id.Value, new(GarbCriticalBuff, entityId, Values: [1u]));
+            }
+            else if (target.PlayerAuras.Remove((entityId, GarbCriticalBuff))
+                || player.Area.Buffs.Has(id.Value, GarbCriticalBuff, entityId))
+                player.Area.Buffs.Clear(id.Value, GarbCriticalBuff, entityId);
+        }
+
+        var rules = new ZoneRules(ReachesHostileMonsters(player, body: false), new(entityId), Refresh);
+        SyncZones(player, entityId, ZoneKind.AllyEquipmentEnemyAura, active ? [(1u, 60, default)] : [], rules);
+        if (active && changed)
+            foreach (var id in ZoneMembers(player, entityId, ZoneKind.AllyEquipmentEnemyAura, 1))
+                Refresh(id);
+    }
+
+    public static void ClearAllyEquipmentEnemyAuras(Player player, uint entityId) =>
+        SyncAllyEquipmentEnemyAuras(player, entityId, [], garbNoCrit: false);
+
+    static void SyncGuardianEquipmentEnemyAuras(Player player, GolemState.Golem guardian)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        var helmet = guardian.Equipment.GetValueOrDefault(PlayerInventories.Helmet);
+        var armour = guardian.Equipment.GetValueOrDefault(PlayerInventories.BodyArmour);
+        var (helmetAuras, garbNoCrit) = ReadAllyEquipmentEnemyAuras(helmet, armour, ItemsFor(player).Mods);
+        SyncAllyEquipmentEnemyAuras(player, guardian.Id, helmetAuras, garbNoCrit);
+    }
+
     // The player's own side of the step: what every monster's step reads. Its Hash changes when any of it does.
     sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, ushort? PrideBuff, ushort PrideSkill, (int Min, int Max) PrideValues,
         int FleshRadius, int FleshPhysical, int? LightningEquals, bool ZeroChaosResistance,
