@@ -566,6 +566,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.GrandArena, global::DaressoKaomEncounters.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BellyPiety.Area, global::BellyPiety.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BellyPiety.Belly1, global::BellyPiety.TickBelly1));
+        module.Lifetime.Own(global::BellyPiety.CleanupOnUnload());
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.Colosseum, global::DaressoKaomEncounters.TickColosseum));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.AtlasColosseum, global::DaressoKaomEncounters.TickColosseum));
         module.Lifetime.Own(global::DaressoKaomEncounters.CleanupOnUnload());

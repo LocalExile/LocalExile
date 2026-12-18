@@ -85,7 +85,8 @@ public static partial class Game
                 "1_4_5_2" => Has("a4q4-KilledDaresso") ? (byte)2 : (byte)1,
                 _ => (byte)2,
             },
-            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" => (byte)2,
+            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" => player.Layout.Id == "1_4_5_2"
+                && !(Has("a4q4-EnterArena") || Has("a4q4-FinishedArenas")) ? (byte)1 : (byte)2,
             _ => (byte)1,
         };
     }
@@ -213,6 +214,8 @@ public static partial class Game
                     && effective.Contains("a4q3-KilledKaom") && Has("a4q3-KilledKaom") => 2,
                 "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2"
                     && effective.Contains("a4q4-KilledDaresso") && Has("a4q4-KilledDaresso") => 2,
+                "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2"
+                    && effective.Contains("a4q4-EnterArena") && Has("a4q4-EnterArena") => 2,
                 _ => null,
             };
             if (target is byte next)

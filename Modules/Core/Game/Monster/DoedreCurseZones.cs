@@ -100,7 +100,7 @@ public static class DoedreCurseZones
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly HashSet<uint> Desecrates = [];
         public double NextSpawn;
-        public bool Initialized, Ended;
+        public bool Initialized, Ended, ShavronneIntro;
     }
     static readonly RuleTable<InstanceState, MaligaroState> MaligaroStates = new();
 
@@ -125,7 +125,21 @@ public static class DoedreCurseZones
                 return;
             }
             double now = AreaTime(player);
-            if (!state.Initialized) { state.Initialized = true; state.NextSpawn = now + 2.5; }
+            if (!state.Initialized)
+            {
+                state.Initialized = true;
+                state.NextSpawn = now + 2.5;
+                await SetMonsterTransition(player, bossEntry.Key, boss, 2, "[Maligaro] Transitionable → 2 (intro)");
+            }
+            if (!state.ShavronneIntro)
+            {
+                var shav = player.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == "Metadata/Monsters/Shavronne/Shavronne" && Alive(p.Value));
+                if (shav.Value is not null)
+                {
+                    state.ShavronneIntro = true;
+                    await SetMonsterTransition(player, shav.Key, shav.Value, 2, "[Shavronne] Transitionable → 2 (intro)");
+                }
+            }
             if (now < state.NextSpawn) return;
             state.NextSpawn = now + 6.0;
             int living = state.Desecrates.Count(id => player.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
@@ -191,6 +205,7 @@ public static class DoedreCurseZones
         Player? owner;
         InstanceState? stoppedInstance;
         double nextCheck;
+        bool bossIntroTransitioned;
         int cleaned;
         bool ended;
 
@@ -213,6 +228,11 @@ public static class DoedreCurseZones
                 var players = ActivePlayers(runner);
                 var middle = AreaPlacements(runner).Of(ArenaMiddle).FirstOrDefault() is { } p ? (p.X, p.Y) : boss.Walk.Position(now);
                 if (!players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), middle) <= ShowRange)) return;
+                if (!bossIntroTransitioned)
+                {
+                    bossIntroTransitioned = true;
+                    await SetMonsterTransition(runner, entry.Key, boss, 2, "[Doedre] Transitionable → 2 (intro)");
+                }
                 centres = new (int X, int Y)[Zones.Count];
                 for (int i = 0; i < Zones.Count; i++)
                 {
