@@ -206,7 +206,7 @@ public static partial class Game
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
-        var coldSnap = ProjectileSession.CaptureColdSnapDeaths(player, position, now);
+        var coldSnap = ProjectileSession.TakeColdSnapDeath(player, monster, position, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;

@@ -41,7 +41,7 @@ public static partial class Game
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
         ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id), ProjectileSession.CaptureColdSnapDeaths(host, at, now));
+            host.Instance.World.MonsterOrigins.ContainsKey(id), ProjectileSession.TakeColdSnapDeath(host, m, at, now));
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,

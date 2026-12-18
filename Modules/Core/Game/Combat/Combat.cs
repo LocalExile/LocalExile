@@ -5865,7 +5865,7 @@ public static partial class Game
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
-        var coldSnap = ProjectileSession.CaptureColdSnapDeaths(player, m.Walk.Position(deathNow), deathNow);
+        var coldSnap = ProjectileSession.TakeColdSnapDeath(player, m, m.Walk.Position(deathNow), deathNow);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, m.Walk.Position(deathNow), deathNow);
         if (playerKill) RecordVaalDeathFortification(player, m);
         playerKill = CountsAsPlayerKill(player, m, playerKill || creditedByGravebind);
