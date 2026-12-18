@@ -5337,6 +5337,11 @@ public static partial class Game
             && windup.Recovery == player.ActionInterruptionGeneration && windup.Epoch == player.ProjectileEpoch;
 
     // Cancellation belongs to the hit boundary; the native animation is a projection of that committed interval.
+    static int HitRecoveryStat(IReadOnlyDictionary<uint, int> stats, uint key) =>
+        key == Stat.AvoidStunPct
+            ? ActorScale.Saturate((long)stats.GetValueOrDefault(key) + stats.GetValueOrDefault(Stat.BaseAvoidStunPct))
+            : stats.GetValueOrDefault(key);
+
     public static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now) =>
         CommitPlayerHitRecoveryLocked(player, damage, now, attacker: 0);
 
@@ -5346,7 +5351,7 @@ public static partial class Game
     {
         if (damage <= 0 || RetaliationPreventsStun(player, now) || KiaraImmunityAt(player, now)) return null;
         var stats = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => HitRecoveryStat(stats, key);
         void Trace(string reason)
         {
             if (Get(WardBreakEffects.StunRecoverySource) > 0)

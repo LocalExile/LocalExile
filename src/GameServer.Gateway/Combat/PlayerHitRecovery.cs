@@ -112,7 +112,7 @@ public sealed class PlayerHitRecovery
             if (chance <= 0) return 0;
         }
         double rawChance = chance;
-        long avoidPct = (long)get(Stat.AvoidStunPct) + get(Stat.BaseAvoidStunPct);
+        int avoidPct = get(Stat.AvoidStunPct);
         if (hit.ExtraAvoidStunPct != 0) avoidPct = ActorScale.Saturate((long)avoidPct + hit.ExtraAvoidStunPct);
         chance = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
         // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
