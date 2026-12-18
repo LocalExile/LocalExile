@@ -29,6 +29,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
+- The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
+  Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
 - A hit that a monster lays over an area is area damage for the player's defences, whether or not its skill names a
   radius (`MonsterAttack.AreaHit`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
