@@ -850,7 +850,7 @@ public static partial class Game
             double closeMore = GroundSlamWave.CloseHitMultiplier(distance, length, closeDamage);
             session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(distance)), Current, () =>
             {
-                if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)) return;
+                if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current) || current.WorldHidden) return;
                 var hit = AreaSkillHitForUse(RuthlessUse.None, player, warrior.LinkedSkillId, warrior.LinkedEffect, from, from,
                     immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
                     scheduledSession: session,
