@@ -791,7 +791,7 @@ public static partial class Game
                 GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
                     player, id, monster, (DamageType)i, amt,
                     nextLife - prevLife, nextShield - prevShield,
-                    killed && i == lastPositive, at));
+                    killed && i == lastPositive, at, new DamageSource("dot", "Caustic Cloud")));
                 prevLife = nextLife;
                 prevShield = nextShield;
             }

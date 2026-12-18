@@ -20,7 +20,7 @@ public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMons
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
 /// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
-/// the actual resources removed. Per-type totals apportion <paramref name="Damage"/> when the hit supplies a typed
+/// the actual resources removed. <paramref name="Source"/> is where the hit came from (see <see cref="DamageSource"/>). Per-type totals apportion <paramref name="Damage"/> when the hit supplies a typed
 /// breakdown (otherwise only known shares such as <paramref name="Chaos"/> or physical impale bonus are populated).</summary>
 public readonly record struct MonsterHitDealt(
     Player Player,
@@ -38,11 +38,13 @@ public readonly record struct MonsterHitDealt(
     bool DirectPlayerHit,
     bool KillingBlow,
     bool Reflected,
-    double Now);
+    double Now,
+    DamageSource Source = default);
 
 /// <summary>A typed damage-over-time tick applied to a monster (<see cref="GameEvents.MonsterDamageOverTime"/>), after
 /// mitigation and resource absorption. <paramref name="Damage"/> is the mitigated tick before clamping to remaining
-/// life/energy shield; <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are the actual resources removed.</summary>
+/// life/energy shield; <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are the actual resources removed.
+/// <paramref name="Source"/> is where the tick came from (see <see cref="DamageSource"/>); default reads as unknown.</summary>
 public readonly record struct MonsterDamageOverTime(
     Player Player,
     uint TargetId,
@@ -52,7 +54,8 @@ public readonly record struct MonsterDamageOverTime(
     int LifeLost,
     int ShieldLost,
     bool KillingBlow,
-    double Now);
+    double Now,
+    DamageSource Source = default);
 
 /// <summary>A monster the player killed, after its kill was committed (<see cref="GameEvents.MonsterKilled"/>).</summary>
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)

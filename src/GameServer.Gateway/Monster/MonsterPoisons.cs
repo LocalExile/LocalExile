@@ -1,3 +1,4 @@
+using GameServer.Modding;
 using GameServer.Core.World;
 
 /// <summary>
@@ -243,6 +244,8 @@ public sealed class MonsterPoisons
 
     readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
     readonly List<Poison> active = [];
+    /// <summary>The skill that last added a poison here (the ambient damage source's skill), for damage reports.</summary>
+    public string? Skill { get; private set; }
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
 
@@ -356,6 +359,7 @@ public sealed class MonsterPoisons
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
+        Skill = DamageSourceScope.Current?.Skill;
         active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));

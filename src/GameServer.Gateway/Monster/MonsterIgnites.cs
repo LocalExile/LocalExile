@@ -1,3 +1,4 @@
+using GameServer.Modding;
 using GameServer.Core.World;
 
 /// <summary>
@@ -9,6 +10,9 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterIgnites
 {
+    /// <summary>The skill that last added an ignite here (the ambient damage source's skill), for damage reports.</summary>
+    public string? Skill { get; private set; }
+
     public sealed record ControlledBlazeProfile(ushort SkillId, int Effect,
         int IgnitePer, int IgniteCap, int DamagePer, int DamageFloor);
 
@@ -725,6 +729,7 @@ public sealed class MonsterIgnites
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        Skill = DamageSourceScope.Current?.Skill;
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,

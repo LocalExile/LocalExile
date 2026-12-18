@@ -359,7 +359,8 @@ public static partial class Game
                     cb.Clear();
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now,
+                    new DamageSource("dot", "Corrupting Fever"));
                 hits.Add((id, m, m.Life, damage));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
