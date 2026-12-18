@@ -65,6 +65,7 @@ public static class EldritchAltars
     }
 
     static List<AltarModDef> _allChoices = [];
+    static Dictionary<int, AltarModDef> _choicesByRow = [];
     static Dictionary<(PrimordialBoss Boss, int TargetType, bool IsUpside, bool HardMode), List<AltarModDef>> _pools = [];
 
     // Stat wire id -> exact BaseItemTypes Id for currency & Eldritch currency altar drop upsides.
@@ -73,19 +74,24 @@ public static class EldritchAltars
     static Dictionary<uint, string[]> _scarabDropStatToItems = [];
     // Same stats -> the Id filter, built once at load so a rewarded minion kill allocates no set or closure.
     static Dictionary<uint, Func<ItemCatalog.BaseType, bool>> _scarabDropStatFilters = [];
-    // Stat wire id -> divination card drop upside marker.
+    // Stat wire id -> divination card drop upside marker and required DivinationCard tag.
     static HashSet<uint> _divCardMinionDropStats = [];
     static HashSet<uint> _divCardBossDropStats = [];
+    static Dictionary<uint, string> _divCardRequiredTags = [];
     static Dictionary<uint, string> _statIdToName = [];
 
     public static IReadOnlyList<AltarModDef> AllChoices => _allChoices;
     public static IReadOnlyDictionary<uint, string> CurrencyDropStatToItem => _currencyDropStatToItem;
     public static IReadOnlyDictionary<uint, string[]> ScarabDropStatToItems => _scarabDropStatToItems;
 
+    internal static AltarModDef? FindChoice(int choiceRow, int modRow) =>
+        _choicesByRow.TryGetValue(choiceRow, out var def) && def.ModRow == modRow ? def : null;
+
     /// <summary>Loads all 267 <c>AtlasPrimordialAltarChoices</c> rows joined with <c>Mods</c> from <c>client.db</c>.</summary>
     public static void LoadData()
     {
         var choices = new List<AltarModDef>();
+        var choicesByRow = new Dictionary<int, AltarModDef>();
         var pools = new Dictionary<(PrimordialBoss, int, bool, bool), List<AltarModDef>>();
         var statIdToName = new Dictionary<uint, string>();
 
@@ -171,6 +177,7 @@ public static class EldritchAltars
 
                 var def = new AltarModDef(cRow, modRow, modId, hash16, hash32, boss, targetType, isUpside, hardMode, weight, stats);
                 choices.Add(def);
+                choicesByRow[cRow] = def;
                 if (weight > 0)
                 {
                     var poolKey = (boss, targetType, isUpside, hardMode);
@@ -182,6 +189,7 @@ public static class EldritchAltars
         }
 
         _allChoices = choices;
+        _choicesByRow = choicesByRow;
         _pools = pools;
         BuildDropStatMaps(statIdToName);
     }
@@ -192,6 +200,18 @@ public static class EldritchAltars
         var scarabMap = new Dictionary<uint, string>();
         var divMinion = new HashSet<uint>();
         var divBoss = new HashSet<uint>();
+        var divTags = new Dictionary<uint, string>();
+        static string? DivinationRequiredTag(string category) => category switch
+        {
+            "divination_cards_currency_basic" => "currency_basic_divination",
+            "divination_cards_currency_league" => "currency_league_divination",
+            "divination_cards_gives_other_divination_cards" => "gives_other_cards_divination",
+            "divination_cards_gems" => "gems_divination",
+            "divination_cards_gems_levelled" => "gems_levelled_divination",
+            "divination_cards_gems_quality" => "gems_quality_divination",
+            "divination_cards_unique_jewellery" => "unique_jewellery_divination",
+            _ => null,
+        };
 
         var knownCurrencySuffixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -294,7 +314,10 @@ public static class EldritchAltars
             {
                 string suffix = name["chance_%_to_drop_additional_".Length..];
                 if (suffix.StartsWith("divination_cards", StringComparison.Ordinal))
+                {
                     divMinion.Add(statId);
+                    if (DivinationRequiredTag(suffix) is { } tag) divTags[statId] = tag;
+                }
                 else if (knownCurrencySuffixes.TryGetValue(suffix, out string? itemId))
                     currencyMap[statId] = itemId;
                 else if (suffix.Equals("scarab", StringComparison.Ordinal))
@@ -311,7 +334,10 @@ public static class EldritchAltars
             {
                 string middle = name["map_boss_additional_".Length..^"_to_drop".Length];
                 if (middle.StartsWith("divination_cards", StringComparison.Ordinal))
+                {
                     divBoss.Add(statId);
+                    if (DivinationRequiredTag(middle) is { } tag) divTags[statId] = tag;
+                }
                 else if (knownCurrencySuffixes.TryGetValue(middle, out string? itemId))
                     currencyMap[statId] = itemId;
             }
@@ -414,6 +440,7 @@ public static class EldritchAltars
         _scarabDropStatFilters = filters;
         _divCardMinionDropStats = divMinion;
         _divCardBossDropStats = divBoss;
+        _divCardRequiredTags = divTags;
     }
 
     // ---- BaseData Map Serialization (12 Exact Verified Hashes, elemType = 8) ----
@@ -448,21 +475,24 @@ public static class EldritchAltars
     /// Searing Exarch downside effect on options with an extra upside), and extra upside/downside altar stats.</summary>
     public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
         PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng) =>
-        RollAltarChoices(boss, hardMode, allowBossTarget, areaStats, rng, []);
+        RollAltarChoices(boss, hardMode, allowBossTarget, areaStats, rng, usedDownsides: null);
 
-    static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
+    /// <summary>Same as <see cref="RollAltarChoices(PrimordialBoss, bool, bool, IReadOnlyDictionary{uint, int}?, Random)"/>,
+    /// also excluding downside rows already offered by earlier altars and recording the rows a successful roll offers.</summary>
+    public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
         PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats,
-        Random rng, HashSet<int> offeredDownsides)
+        Random rng, ISet<int>? usedDownsides)
     {
+        var offeredDownsides = usedDownsides is null ? new HashSet<int>() : new HashSet<int>(usedDownsides);
         bool hasEldritchGaze = (areaStats?.GetValueOrDefault(Stat.AtlasKeystoneEldritchGaze) ?? 0) > 0;
         bool applyTangleAltarScaling = boss == PrimordialBoss.Tangle || !hasEldritchGaze;
         int upsideEffectPct = applyTangleAltarScaling
             ? areaStats?.GetValueOrDefault(Stat.MapPrimordialAltarUpsideEffectPlusPct) ?? 0
             : 0;
         int extraDownsides = applyTangleAltarScaling
-            ? Math.Max(0, areaStats?.GetValueOrDefault(Stat.MapPrimordialAltarExtraDownside) ?? 0)
+            ? Math.Clamp(areaStats?.GetValueOrDefault(Stat.MapPrimordialAltarExtraDownside) ?? 0, 0, 2)
             : 0;
-        int requiredDownsides = 1 + Math.Min(extraDownsides, 2);
+        int requiredDownsides = 1 + extraDownsides;
 
         int[] targetCandidates = allowBossTarget
             ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
@@ -510,7 +540,7 @@ public static class EldritchAltars
             }
 
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
-            for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
+            for (int e = 0; e < extraDownsides; e++)
             {
                 if (PickChoice(downsidePool, offeredDownsides, rng) is not { } extraDown) return null;
                 offeredDownsides.Add(extraDown.ModRow);
@@ -538,7 +568,10 @@ public static class EldritchAltars
         if (second >= first) second++;
         var c1 = RollOne(availableTargets[first]);
         var c2 = RollOne(availableTargets[second]);
-        return c1 is not null && c2 is not null ? (c1, c2) : null;
+        if (c1 is null || c2 is null) return null;
+        if (usedDownsides is not null)
+            foreach (int row in offeredDownsides) usedDownsides.Add(row);
+        return (c1, c2);
     }
 
     static List<AltarModDef> GetPool(PrimordialBoss boss, int targetType, bool isUpside, bool hardMode)
@@ -606,12 +639,18 @@ public static class EldritchAltars
         // Decrement remaining count in this monster's Eldritch pack and roll Altar spawn on pack completion
         // (or periodic kill threshold if monster was not tracked by pack index).
         int kills = Interlocked.Increment(ref ctx.EldritchKills);
-        if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
+        bool rollAltar;
+        lock (ctx.Gate)
         {
-            int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
-            if (left != 0) return;
+            if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
+            {
+                int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
+                rollAltar = left == 0;
+            }
+            else rollAltar = kills % 12 == 0;
         }
-        else if (kills % 12 != 0) return;
+        if (!rollAltar) return;
+        EldritchInfluence.Persist(ctx);
 
         await TrySpawnAltarAt(player, ctx, (monster.X, monster.Y), peers);
     }
@@ -621,10 +660,17 @@ public static class EldritchAltars
     {
         if (ctx.Boss != PrimordialBoss.CleansingFire
             || Interlocked.Exchange(ref ctx.FirstInfluenceAltarRolled, 1) != 0) return;
+        EldritchInfluence.Persist(ctx);
         int chance = global::Game.MapModsOf(player)?.Get(Stat.MapCleansingFireInfluenceAltarSpawnOnInfluenceTickChancePct) ?? 0;
         if (chance > 0 && rng.Next(100) < chance)
             await TrySpawnAltarAt(player, ctx, at, guaranteed: true, rng: rng);
     }
+
+    static bool BossTargetAvailable(Player player, EldritchInfluence.InstanceContext ctx) =>
+        !ctx.MapBossDead
+        && player.Layout.Id != "MapWorldsJungleValley"
+        && AtlasProgress.OfArea(player.Layout.Id) is { Bosses.Count: > 0 } node
+        && node.Bosses.Any(b => !string.IsNullOrEmpty(b));
 
     /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance. Each eligible roll is independent, without a map-wide cap.</summary>
     public static async Task<SpawnedAltar?> TrySpawnAltarAt(Player player, EldritchInfluence.InstanceContext ctx,
@@ -668,7 +714,7 @@ public static class EldritchAltars
                     foreach (var mod in existing.Choice1.Downsides) offeredDownsides.Add(mod.Def.ModRow);
                     foreach (var mod in existing.Choice2.Downsides) offeredDownsides.Add(mod.Def.ModRow);
                 }
-                allowBossTarget = !ctx.MapBossDead && player.Layout.Id != "MapWorldsJungleValley";
+                allowBossTarget = BossTargetAvailable(player, ctx);
             }
 
             var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget, areaStats, rng, offeredDownsides);
@@ -677,7 +723,7 @@ public static class EldritchAltars
             {
                 if (!Current(player)) return null;
                 // Registrations are append-only. Reroll if another offer reserved a downside.
-                if (ctx.Altars.Count != registered || allowBossTarget && ctx.MapBossDead) continue;
+                if (ctx.Altars.Count != registered || allowBossTarget && !BossTargetAvailable(player, ctx)) continue;
                 uint entityId = player.TakeObjectId();
                 altar = new SpawnedAltar
                 {
@@ -691,6 +737,7 @@ public static class EldritchAltars
                 };
                 ctx.Altars[entityId] = altar;
                 ctx.AltarsSpawned++;
+                EldritchInfluence.Persist(ctx);
                 break;
             }
         }
@@ -824,6 +871,7 @@ public static class EldritchAltars
                 ctx.BossDropSnapshot = new Dictionary<uint, int>(ctx.ActiveBossDropStats);
             if (minionCombatChanged) minionCombatSnapshot = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
             if (bossCombatChanged) bossCombatSnapshot = new Dictionary<uint, int>(ctx.ActiveBossCombatStats);
+            EldritchInfluence.Persist(ctx);
         }
 
         // Apply combat downsides immediately to living/dormant Eldritch monsters and Map Bosses in this instance.
@@ -834,11 +882,20 @@ public static class EldritchAltars
 
         var sourceInstance = player.Instance;
         var sourceArea = player.Area;
+        var sourceLayout = player.Layout;
         bool Current(Player peer) => peer.HasClient && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
             && ReferenceEquals(peer.Instance, sourceInstance) && ReferenceEquals(peer.Area, sourceArea);
         try
         {
-            await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
+            try
+            {
+                await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y),
+                    sourceInstance, sourceArea, sourceLayout);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                Console.WriteLine($"[atlas] altar pack spawn failed: {ex.Message}");
+            }
         }
         finally
         {
@@ -914,12 +971,13 @@ public static class EldritchAltars
         using var mutation = global::Game.ProjectileMutation(player, advance: false);
         var area = player.Area;
         var node = AtlasProgress.OfArea(player.Layout.Id);
+        bool knownBossNode = node is { Bosses.Count: > 0 } && node.Bosses.Any(b => !string.IsNullOrEmpty(b));
         bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
         foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
         {
             if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             bool match = isBoss
-                ? (m.Rarity == MonsterRarity.Unique && (node is null || node.Bosses.Contains(m.Variety?.Id ?? "")))
+                ? (m.Rarity == MonsterRarity.Unique && knownBossNode && node!.Bosses.Contains(m.Variety?.Id ?? ""))
                 : EldritchInfluence.IsEldritchMonster(ctx, id, m.Variety?.Id ?? "");
             if (!match) continue;
             ApplyAltarCombatStats(area, id, m, stats, addsEnergyShield);
@@ -949,7 +1007,9 @@ public static class EldritchAltars
         if (EldritchInfluence.ContextOf(player) is not { } ctx) return;
         var node = AtlasProgress.OfArea(player.Layout.Id);
         bool isBoss = monster.Rarity == MonsterRarity.Unique
-            && (node is null || node.Bosses.Contains(monster.Variety?.Id ?? ""));
+            && node is { Bosses.Count: > 0 }
+            && node.Bosses.Any(b => !string.IsNullOrEmpty(b))
+            && node.Bosses.Contains(monster.Variety?.Id ?? "");
         bool isMinion = EldritchInfluence.IsEldritchMonster(ctx, monsterId, monster.Variety?.Id ?? "");
         if (!isBoss && !isMinion) return;
         IReadOnlyDictionary<uint, int>? stats = null;
@@ -1100,6 +1160,20 @@ public static class EldritchAltars
                 }
             }
         }
+        var mapMods = global::Game.MapModsOf(roll.Player);
+        // Rampant Growth: Tangle maps duplicate dropped Eldritch Ichor from any source, not only altar rewards.
+        int globalDupIchor = ctx.Boss == PrimordialBoss.Tangle
+            ? mapMods?.Get(Stat.MapTangleInfluencedMapDuplicatePrimordialCurrencyChancePct) ?? 0
+            : 0;
+        if (globalDupIchor > 0)
+        {
+            roll.Changes.Add((drop, rng) =>
+                drop.Type.Class == "StackableCurrency"
+                && drop.Type.Id.StartsWith("Metadata/Items/Currency/CurrencyEldritchIchor", StringComparison.Ordinal)
+                && rng.Next(100) < globalDupIchor
+                    ? [drop, drop]
+                    : [drop]);
+        }
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;
 
@@ -1142,11 +1216,12 @@ public static class EldritchAltars
 
         if (minionDropStats is null && bossDropStats is null) return;
 
-        var mapMods = global::Game.MapModsOf(roll.Player);
-        int dupEldritchCurrency = (ctx.Boss == PrimordialBoss.Tangle
-            ? mapMods?.Get(Stat.MapTangleInfluencedMapDuplicatePrimordialCurrencyChancePct) ?? 0
+        // Rampant Growth's Tangle Ichor duplication is registered above as one global change for every drop, including
+        // the altar reward stacks added below; only the Exarch altar-reward Ember path still rolls here.
+        int dupEldritchCurrency = ctx.Boss == PrimordialBoss.Tangle
+            ? 0
             : (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePct) ?? 0)
-              + (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePctPerAltarUsed) ?? 0) * altarsUsed);
+              + (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePctPerAltarUsed) ?? 0) * altarsUsed;
 
         string duplicateCurrencyPrefix = ctx.Boss == PrimordialBoss.Tangle
             ? "Metadata/Items/Currency/CurrencyEldritchIchor"
@@ -1181,6 +1256,7 @@ public static class EldritchAltars
             {
                 if (ctx.CompletingBossId.HasValue) return;
                 ctx.CompletingBossId = roll.Monster.ObjectId;
+                EldritchInfluence.Persist(ctx);
             }
             foreach (var (statId, count) in bossDropStats!)
             {
@@ -1245,17 +1321,10 @@ public static class EldritchAltars
         {
             var dropCtx = DropContext.MapCurrency(roll.Monster.Rarity, areaId: roll.Player.Layout.Id,
                 leagueId: league.Id, hardMode: league.HardMode);
-            string? requiredTag = statId switch
-            {
-                Stat.MapBossAdditionalDivinationCardsGemsQualityToDrop
-                    or Stat.ChancePctToDropAdditionalDivinationCardsGemsQuality => "gems_quality_divination",
-                Stat.MapBossAdditionalDivinationCardsUniqueJewelleryToDrop
-                    or Stat.ChancePctToDropAdditionalDivinationCardsUniqueJewellery => "unique_jewellery_divination",
-                _ => null,
-            };
+            string? requiredTag = _divCardRequiredTags.GetValueOrDefault(statId);
             for (int i = 0; i < count; i++)
                 if (drops.Card(rng, roll.Monster.Level, null, dropCtx, requiredTag) is { } card)
-                    roll.Made.Add(requiredTag is null ? card.Item : card.Item with { StackSize = 1 });
+                    roll.Made.Add(card.Item with { StackSize = 1 });
         }
     }
 

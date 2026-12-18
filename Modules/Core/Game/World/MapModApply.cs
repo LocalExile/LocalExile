@@ -134,14 +134,25 @@ public static partial class Game
     public static void MapExperience(ExperienceGain gain)
     {
         if (!MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
-        long inc = (long)(MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0)
-            + (gain.Player.Instance is { } instance ? LootStateOf(instance).AltarExperiencePct : 0);
+        int mapInc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
+        int altarInc = gain.Player.Instance is { } instance ? LootStateOf(instance).AltarExperiencePct : 0;
+        long inc = (long)mapInc + altarInc;
         if (inc == 0) return;
-        double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        long factor = inc > long.MaxValue - 100 ? long.MaxValue : inc + 100;
+        if (factor <= 0 || gain.Experience == 0)
+        {
+            gain.Experience = 0;
+            return;
+        }
+        UInt128 exact = (UInt128)gain.Experience * (ulong)factor / 100;
+        uint scaled = exact >= uint.MaxValue ? uint.MaxValue : (uint)exact;
         if (Quantities.HasOverrides)
-            scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
+        {
+            double code = gain.Experience * Math.Max(0.0, 100.0 + inc) / 100.0;
+            scaled = (uint)Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", code,
                 MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
-        gain.Experience = (uint)scaled;
+        }
+        gain.Experience = scaled;
     }
 
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>
