@@ -103,7 +103,7 @@ public sealed class RitualEncounter
         public int Next;
         public readonly List<Wave> Waves = [];
         public readonly Dictionary<uint, Revived> Alive = [];
-        // Retained SpawnedMonster refs so shattered/corpse-removed kills still preserve LastHitBy attribution.
+        // Retained SpawnedMonster refs so shattered or removed corpses still preserve the death snapshot.
         public readonly Dictionary<uint, SpawnedMonster> AliveEntities = [];
         public readonly List<uint> Daemons = [];
         public int DaemonsDue;
@@ -1400,7 +1400,7 @@ public sealed class RitualEncounter
                 run.AliveEntities.Remove(id, out var trackedEntity);
                 run.Killed++;
                 int baseTribute = RitualTables.TributeOf(m.Rarity, m.N);
-                int incPct = state.TributePct + WispTributeBonus(player, run, id, trackedEntity, areaNow);
+                int incPct = state.TributePct + (trackedEntity?.RitualTributeAtDeath ?? 0);
                 double gained = baseTribute * Math.Max(0, 100 + incPct) / 100.0;
                 if (state.TributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.TributeMorePct) / 100.0;
@@ -1714,9 +1714,19 @@ public sealed class RitualEncounter
             return 0;
         }
         if (!InMap(player.Layout, cell)) return 0;
-        uint id = await SpawnMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100), rarity, cell.X, cell.Y, log: false,
+        var instance = player.Instance;
+        var area = player.Area;
+        var run = mine && state.SpawnWisp ? state.Run : null;
+        uint id = await SpawnEncounterMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100), rarity,
+            cell.X, cell.Y, state.ModSet ?? MonsterModSet.None, () => Current(player),
             extraStats: rune.BuffStats.Where(stat => stat.Stat != Stat.LifeRegenerationRatePerMinutePct).ToArray(),
-            extraMods: state.ModSet);
+            register: id =>
+            {
+                if (run is not null && area.Monsters.TryGetValue(id, out var monster))
+                    monster.CaptureRitualTribute = (killer, now) =>
+                        ReferenceEquals(killer.Instance, instance) && Current(killer)
+                            && IsWispBlessed(killer, run, killer.Walk.Position(now), now) ? WispTributeBonusPct : 0;
+            });
         if (id != 0 && mine)
         {
             state.Mine.Add(id);
@@ -1743,26 +1753,6 @@ public sealed class RitualEncounter
             target.Add(c);
         }
         if (!hasPlayer) target.Insert(0, player);
-    }
-
-    int WispTributeBonus(Player runner, Run run, uint monsterId, SpawnedMonster? tracked, double areaNow)
-    {
-        if (run.Wisp == 0 || run.WispWalk is not { } wispWalk) return 0;
-        var wispPos = wispWalk.Position(areaNow);
-        var spawned = tracked ?? (runner.Area.Monsters.TryGetValue(monsterId, out var live) ? live : null);
-        if (spawned?.LastHitBy is { } killer)
-            return ReferenceEquals(killer.Instance, runner.Instance) && Current(killer)
-                && PlayerNearWisp(killer, killer.Walk.Position(AreaTime(killer)), wispPos)
-                ? WispTributeBonusPct : 0;
-        // Unattributed death (e.g. indirect or synthetic kill): credit if any present client is inside the blessing.
-        FillInstanceClients(runner, run.WispClientsScratch);
-        for (int i = 0; i < run.WispClientsScratch.Count; i++)
-        {
-            var peer = run.WispClientsScratch[i];
-            if (PlayerNearWisp(peer, peer.Walk.Position(AreaTime(peer)), wispPos))
-                return WispTributeBonusPct;
-        }
-        return 0;
     }
 
     async Task UpdateWispBlessings(Player runner, Run run, double areaNow, bool refreshStats = true)

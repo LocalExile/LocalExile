@@ -205,6 +205,7 @@ public static partial class Game
         ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
+        monster.RecordRitualTributeAtDeath(player, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
