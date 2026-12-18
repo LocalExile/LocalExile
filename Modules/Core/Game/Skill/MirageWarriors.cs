@@ -128,7 +128,8 @@ public static partial class Game
     }
 
     /// <summary>
-    /// Eligible linked melee attack skills in the same item and link group as General's Cry, ordered by socket.
+    /// Eligible melee attacks from the General's Cry host item, ordered by socket.
+    /// Socketed gems share the cry's link group, and Doryani's Touch is granted by the host itself.
     /// Uses native <c>GeneralsCrySupport</c> compatibility rules (Melee &amp; Attack; excludes Cooldown, Triggered,
     /// Totem/Trap/Mine, Vaal, Spell, Instant, Reservation).
     /// </summary>
@@ -142,12 +143,13 @@ public static partial class Game
         if (support is null) return result;
         var effects = GemSkillEffects(player).ToDictionary(g => g.Id);
         foreach (var source in PlayerSkillSourcesLocked(player)
-            .Where(s => s.Active && s.SourceGem is not null && s.Identity.Host == cryGem.Host)
+            .Where(s => s.Active && s.Identity.Host == cryGem.Host
+                && (s.SourceGem is not null || s.WornGrant is { EffectId: "DoryanisTouch" }))
             .OrderBy(s => s.Identity.Socket))
         {
             if (source.Effect == cryGem.Effect) continue;
             var linked = SupportedSkill(player, source.Id);
-            if (linked.Group != cryGem.Group || !linked.RequirementsMet) continue;
+            if (!linked.RequirementsMet || source.SourceGem is not null && linked.Group != cryGem.Group) continue;
             if (Supports.Of(linked.Effect) is not { } target) continue;
             var types = target.Types.Concat(linked.Supports
                 .Where(s => s.Effect.Row != supportRow)
