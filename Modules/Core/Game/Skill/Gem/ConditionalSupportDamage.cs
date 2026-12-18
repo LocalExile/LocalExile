@@ -87,9 +87,6 @@ public static partial class Game
         return new(min, Math.Max(min, max));
     }
 
-    static double InspirationElementalDamageMore(Player player, int perCharge) =>
-        perCharge > 0 ? 1 + (double)perCharge * player.SupportGems.InspirationCharges / 100d : 1;
-
     static bool AttackSupportOnFullLife(Player player) =>
         player.PlayerLife > 0 && player.PlayerMaxLife > 0 && (player.PlayerLife >= player.PlayerMaxLife
             || CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, SelfCurseConditionInputs(player)));
