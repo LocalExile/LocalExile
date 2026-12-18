@@ -2032,13 +2032,20 @@ public static partial class Game
             EndConversionTrap(player, id, m, now, packets ??= []);
         if (BearTraps.TryGetValue(m, out _))
             BearTrapChangesLocked(player, id, m, now, packets ??= []);
-        // A knockback is presented before the ailment-idle skip: an idle monster still moves.
+        // A knockback or pull slide is presented before the ailment-idle skip: an idle monster still moves.
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
             string log = $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})";
             if (plan is null) (packets ??= []).Add((MonsterPositionCorrection(id, m, (kx, ky)), log));
             else (plan.Knockbacks ??= []).Add((id, m, (kx, ky), log));
+        }
+        if (m.SlidePending is (int sx, int sy, float slideSeconds))
+        {
+            m.SlidePending = null;
+            string log = $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s";
+            if (plan is null) (packets ??= []).Add((InstanceProtocol.MoveTo(id, sx, sy, slideSeconds, InstanceProtocol.FollowTerrain), log));
+            else (plan.Slides ??= []).Add((id, m, (sx, sy), slideSeconds, log));
         }
         var a = m.Ailments;
         const ushort HoarfrostBuffRow = 2513;

@@ -138,7 +138,6 @@ public static partial class Game
     static void PullVaalCycloneTargets(Player player, (int X, int Y) origin, int radius, double now)
     {
         if (radius <= 0) return;
-        var session = ProjectilesFor(player);
         foreach (var (_, enemy) in player.Area.MonstersNear(origin, radius))
         {
             if (!KnockbackAllowed(enemy, now) || enemy.OwnerId is not null || enemy.WorldHidden
@@ -153,8 +152,7 @@ public static partial class Game
             if (seconds <= 0) continue;
             CancelVaalCyclonePullAction(player, enemy, now);
             enemy.Walk.Slide(to.X, to.Y, seconds, now);
-            session.World(enemy.ObjectId, InstanceProtocol.MoveTo(enemy.ObjectId, to.X, to.Y, (float)seconds,
-                InstanceProtocol.FollowTerrain), $"Vaal Cyclone pull to ({to.X}, {to.Y}) in {seconds:0.000}s");
+            enemy.SlidePending = (to.X, to.Y, (float)seconds);
         }
     }
 

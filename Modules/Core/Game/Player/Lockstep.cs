@@ -129,8 +129,9 @@ public static partial class Game
     }
 
     static bool IsTeleportTriggerPayloadKind(TriggerPayloadKind kind) =>
-        kind is TriggerPayloadKind.Frostblink or TriggerPayloadKind.FlameDash or TriggerPayloadKind.Ambush
-            or TriggerPayloadKind.LightningWarp or TriggerPayloadKind.Bodyswap or TriggerPayloadKind.BodyswapSacrifice;
+        kind is TriggerPayloadKind.Frostblink or TriggerPayloadKind.WintryBlast or TriggerPayloadKind.FlameDash
+            or TriggerPayloadKind.Ambush or TriggerPayloadKind.LightningWarp or TriggerPayloadKind.Bodyswap
+            or TriggerPayloadKind.BodyswapSacrifice;
 
     // A queued source skill may trigger a linked or item-granted teleport payload during its pre-tick window.
     // Those payloads emit 0x01b7, so they must share the same no-pre-queue and 30 ms throttle guard as direct teleports.
@@ -156,11 +157,6 @@ public static partial class Game
         }
         return false;
     }
-
-    static bool HeldLockstepMovingChannel(Player player) =>
-        player.Connection.LockstepClient && player.LockstepSkill.Held
-            && player.LockstepSkill.Channel == player.ChannelSkillSequence
-            && player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
 
     static bool HeldLockstepAimedChannel(Player player) =>
         player.Connection.LockstepClient && player.LockstepSkill.Held

@@ -286,38 +286,58 @@ static partial class Game
         var ruthless = state?.Ruthless ?? RuthlessUse.None;
         bool cryExerted = state?.CryExerted ?? false;
         int? rallyingDamage = state?.RallyingDamage;
-        bool TargetAlive(uint id) =>
-            id == sphereId
-            || (player.Area.Monsters.TryGetValue(id, out var m) && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null);
-        bool Fire(StaticStrikeBeamTarget target)
+        bool SightAt((int X, int Y) a, (int X, int Y) b) =>
+            player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(a, b, sight, 1);
+        var originalTargets = new Dictionary<uint, SpawnedMonster>(targets.Count);
+        foreach (var t in targets)
+            if (t.Id != sphereId && player.Area.Monsters.TryGetValue(t.Id, out var original))
+                originalTargets[t.Id] = original;
+        bool Fire(StaticStrikeBeamTarget target, (int X, int Y) chainOrigin, out (int X, int Y) contactAt)
         {
-            if (!Live() || !TargetAlive(target.Id)) return false;
-            if (target.Id == sphereId) return true;
-            int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
+            contactAt = target.Position;
+            if (!Live()) return false;
+            if (target.Id == sphereId)
+            {
+                if (target.ChainIndex == 0 && (Dist(chainOrigin, target.Position) > radius || !SightAt(chainOrigin, target.Position)))
+                    return false;
+                return true;
+            }
+            if (!player.Area.Monsters.TryGetValue(target.Id, out var m)
+                || !originalTargets.TryGetValue(target.Id, out var expected) || !ReferenceEquals(m, expected)
+                || !m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null || m.WorldHidden
+                || !MonsterFlight.IsMeleeReachable(m))
+                return false;
+            double contactTime = ProjectileWorldTime(player);
+            contactAt = m.Walk.Position(contactTime);
+            double maxReach = target.ChainIndex == 0 ? radius : chainRadius;
+            if (Dist(chainOrigin, contactAt) > maxReach || !SightAt(chainOrigin, contactAt)) return false;
+            int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, contactAt)) + 1);
             byte stage = (byte)Math.Clamp(target.ChainIndex, 0, 255);
             byte derived = (byte)(AdvanceStaticStrikeBeamCounter(player) & 0xff);
             if (derived == 0) derived = 1;
+            bool connected = false;
             var task = AreaSkillHitForUse(ruthless, player, gem.Id, gem,
-                from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
+                from, contactAt, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
                 damageMore: more, radiusOverride: reach, targetId: target.Id, singleStrikeTarget: target.Id,
+                onDirectHit: hitId => { if (hitId == target.Id) connected = true; },
                 scheduledSession: session, cryExerted: cryExerted,
                 rallyingDamage: rallyingDamage, allowMeleeSplash: false, retainedAttack: attack,
                 channelActionByte: stage, feedbackDerived: derived);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
-            return true;
+            return connected;
         }
-        void RunChain(int index)
+        void RunChain(int index, (int X, int Y) chainOrigin)
         {
-            if (!Fire(targets[index])) return;
+            if (!Fire(targets[index], chainOrigin, out var contactAt)) return;
             int next = index + 1;
             if (next < targets.Count && targets[next].ChainIndex == targets[index].ChainIndex + 1)
                 // Chain hops are staggered by one server tick (~33 ms) each, as in retail Z08 seq 47296..48163.
                 session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(TickSeconds),
-                    Live, () => RunChain(next));
+                    Live, () => RunChain(next, contactAt));
         }
         for (int i = 0; i < targets.Count; i++)
-            if (targets[i].ChainIndex == 0) RunChain(i);
+            if (targets[i].ChainIndex == 0) RunChain(i, from);
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,

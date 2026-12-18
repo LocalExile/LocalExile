@@ -1054,6 +1054,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public ushort HinderBuff;
     // Knocked back by a hit (Game.KnockbackOnHitLocked): the cell the AI tick presents with a Teleport, null when none.
     public (int X, int Y)? KnockbackPending;
+    // Pulled smoothly by Vaal Cyclone (Game.PullVaalCycloneTargets): presented with 0x01ba MoveTo by the area AI tick,
+    // independent of the caster's lifetime so co-op observers still see the committed slide if the caster transfers.
+    public (int X, int Y, float Seconds)? SlidePending;
     // Pending native 0x1af knockback presentation (Client/Game.exe 0x141e9d030) to fold into the hit's ActionHit packet.
     public readonly record struct NativeKnockback(byte Angle, short SpeedMod, short DistanceMod);
     public NativeKnockback? NativeKnockbackPending;

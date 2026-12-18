@@ -344,6 +344,10 @@ public static partial class Game
                 foreach (var (id, monster, at, log) in knockbacks)
                     await Send(player, [], log, atGate: () => ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster)
                         ? MonsterPositionCorrection(id, monster, at) : null);
+            if (plan.Slides is { } slides)
+                foreach (var (id, monster, at, seconds, log) in slides)
+                    await SendWorldRecord(player, id, () => ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster)
+                        ? InstanceProtocol.MoveTo(id, at.X, at.Y, seconds, InstanceProtocol.FollowTerrain) : null, log);
             foreach (var intent in MonsterIntents.PreludeFromPlan(plan))
             {
                 if (intent.Kind == MonsterActionIntentKind.Ailment)
