@@ -64,7 +64,7 @@ public static partial class Game
                 if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
                 TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
-                    ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical,
+                    ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical, decayMore: scale,
                     targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
             }
         }
