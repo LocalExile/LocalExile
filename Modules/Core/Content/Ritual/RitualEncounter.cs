@@ -361,7 +361,9 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (!AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
+        bool forcedValdo = MapRunOf(player) is { Atlas: false } map
+            && map.Mods.Get(Stat.MapAreaContainsRituals) > 0;
+        if (!forcedValdo && !AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
@@ -376,7 +378,9 @@ public sealed class RitualEncounter
             catch (JsonException) { }
         }
 
-        var (count, forcedAltars, roll) = Roll(area, stats, isMap);
+        var (count, forcedAltars, roll) = forcedValdo
+            ? (1, 0, "Valdo map modifier")
+            : Roll(area, stats, isMap);
         if (vessels.Count > 0 && count < 1) (count, roll) = (1, "Blood-filled Vessel");
         if (count < 1) return $"the roll gave none ({roll})";
 
