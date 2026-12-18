@@ -522,6 +522,9 @@ public static partial class Game
         (InventoryItem Item, InventoryItem Held)? done = null;
         Item? removedBefore = null;
         IReadOnlyList<PlayerSkillSource> removedSources = [];
+        List<(MonsterCatalog.Variety Variety, (int X, int Y) At, byte Level)> releasedSpectres = [];
+        var instance = player.Instance;
+        int epoch = player.ProjectileEpoch;
         string why = "unknown inventory";
         byte row = default;
         (AccountStash Stash, int Tab)? at = null;
@@ -544,6 +547,14 @@ public static partial class Game
                     done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
                     if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                     {
+                        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+                        {
+                            double now = AreaTime(player);
+                            foreach (var fighter in player.Summons.Fighters.Values)
+                                if (fighter.Definition.Id == "RaiseSpectre" && removedSources.Any(source => source.Id == fighter.Source)
+                                    && fighter.Monster is { Dead: false, Life: > 0, Variety: { } variety } && IsItemisedCorpseBody(variety))
+                                    releasedSpectres.Add((variety, fighter.Monster.Walk.Position(now), fighter.Monster.Level));
+                        }
                         RetireDirectMinionSourcesLocked(player, removedSources);
                         ForgetGemActivation(player, done.Value.Held.Item);
                         RecomputePoolsAndSpeed(player);
@@ -577,6 +588,10 @@ public static partial class Game
             $"0x00bf inventory {s.InventoryId}: item {item.Id} without the gem in socket {s.Socket}");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: hold gem {held.Id}");
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, instance) && player.ProjectileEpoch == epoch;
+        foreach (var (variety, corpseAt, level) in releasedSpectres)
+            await PlaceSpectralCorpse(player, variety, corpseAt, level, Current);
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
     }
