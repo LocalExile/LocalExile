@@ -54,6 +54,16 @@ public sealed class ConnectionPerformance
         }
     }
 
+    public void CancelLockstepRequests(bool heldUpdateOnly = false)
+    {
+        if (!TraceLockstep) return;
+        lock (samples)
+        {
+            if (heldUpdateOnly) lockstepPending?.RemoveAll(r => r.RequestId == InstanceProtocol.LockstepMoveUpdateId);
+            else lockstepPending?.Clear();
+        }
+    }
+
     /// <summary>Compatibility overload for the old single latest-request stamp: matches any action response.</summary>
     public void LockstepRequest(long readAt) => LockstepRequest(readAt, AnyLockstepRequest);
 

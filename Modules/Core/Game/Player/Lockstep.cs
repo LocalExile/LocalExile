@@ -61,6 +61,7 @@ public static partial class Game
 
     internal static void ClearLockstepPreFrames(Player player)
     {
+        player.Connection.Performance.CancelLockstepRequests();
         List<Action>? cancels = null;
         lock (LockstepPreFramesGate)
         {
@@ -241,6 +242,7 @@ public static partial class Game
             player.LockstepSkill.Release();
             // An active channel answers a release (0x1ae); a pending channel can still start and then answer, while a
             // held walk or non-channel skill release is unanswered.
+            if (!channelRelease) player.Connection.Performance.CancelLockstepRequests(heldUpdateOnly: true);
             return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
@@ -248,6 +250,7 @@ public static partial class Game
             if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
             bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
             player.LockstepSkill.Release();
+            if (!channelRelease) player.Connection.Performance.CancelLockstepRequests(heldUpdateOnly: true);
             return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
