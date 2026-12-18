@@ -109,9 +109,9 @@ Nothing yet.
   Item-granted supports join the same compatibility, duplicate resolution, calculations and native badge records
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
-  Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
-  bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
-  which fills the Resonance ring.
+  Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, scaling hits, resistance
+  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each
+  counter's buff carries its amount, which fills the Resonance ring.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -153,7 +153,7 @@ Nothing yet.
   Excommunicate apply too. Devour recovers life/mana and consumes the killing blow's corpse. Sacrifice adds chaos
   damage at a valid spell release, including projectile hits and poison
   ([25](../docs/protocol/25-gem-supports.md)).
-  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border on the gem level's interval.
+  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border and scales hits and ailments.
   Mirage Archer fires linked bow skills from a native head attachment with default green art.
   Its autonomous actions keep a separate sequence, and expiry removes it.
   It turns to each target and plays its attack through a granted proxy skill, as a totem does.
@@ -164,8 +164,8 @@ Nothing yet.
   Lightning Arrow's beams to extra targets are not drawn for it.
   Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
   Owner-only damage restriction overrides still await a client check.
-  Arcane Surge tracks each spell's mana spent and grants its buff; Inspiration gains charges on mana spent; Controlled
-  Blaze scales ignite damage and hit damage by enemies ignited recently
+  Arcane Surge tracks spell mana spent; Inspiration guards mana-only cost reduction and scales elemental hits, ignite
+  and elemental skill DoTs; Controlled Blaze scales ignite and hit damage by enemies ignited recently
   ([25](../docs/protocol/25-gem-supports.md)).
   A real-client Cyclone control accepted the item-support records and displayed blue s/c, red W and white d.
   The supported critical values appeared in its panel and tooltip; special execution still has the gaps below.
@@ -176,8 +176,8 @@ Nothing yet.
   and each paid channel tick costs 20% more per whole second channelled, up to double (`FocusedChannelCostPercent`).
   Winter Orb keeps its damage bonus after release and resumes building it when the same orb is channelled again.
   Its mana cost starts fresh on each hold, including when the orb is still active.
-  Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
-  including self-hits and Labyrinth traps.
+  Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while channelling (incl. self-hits and
+  Labyrinth traps) and scales channelled skill DoTs (Scorching Ray, Blight).
   Predator's general damage and the Feeding Frenzy buff scale Infernal Legion's burn.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
   Signal Prey keeps its current mark when an explicit target ceases to be eligible.

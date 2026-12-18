@@ -62,7 +62,7 @@ public static partial class Game
             bool requested = stanceSource ? wantedStanceFamilies.Contains(family)
                 : wanted.Contains(family) && AuraCatalog.Supported(effect);
             if (!requested) continue;
-            if (AuraCatalog.IsAspect(effect) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))) continue;
+            if (AuraCatalog.IsAspect(effect) && AnyAspectActive(player)) continue;
             bool owned = stanceSource
                 ? player.Auras.Values.Any(a => StanceCatalog.SourceFamily(a.EffectId) == family)
                 : player.Auras.Values.Any(a => AuraCatalog.Family(a.EffectId) == family);
@@ -107,6 +107,7 @@ public static partial class Game
         {
             if (EternalBlessingDisables(player, aura.SkillId)
                 || IsBlessingAura(aura) && player.Auras.Values.Any(IsBlessingAura)
+                || AuraCatalog.IsAspect(aura.EffectId) && AnyAspectActive(player)
                 || heraldOfDoom && aura.IsHerald && player.Auras.Values.Any(a => a.IsHerald)) continue;
             player.Auras[aura.SkillId] = aura;
             if (!ReservationBudgetFits(player))
@@ -2635,7 +2636,7 @@ public static partial class Game
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
-        return dps * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
+        return dps
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)), lifetap: false);
@@ -3431,9 +3432,4 @@ public static partial class Game
         if (player.PeerTemplate is { WashedUp: true })
             CharacterSaves.ChangeTutorial(CharacterName(player), tutorial => tutorial with { WakeUpShown = true });
     }
-    static double SummonedTotemDamageMore(Func<uint, int> get) =>
-        get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0
-            ? Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100d)
-            : 1;
-
 }

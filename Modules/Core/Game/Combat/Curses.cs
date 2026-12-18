@@ -15,6 +15,7 @@ public static partial class Game
         Stat.DamageTakenPlusPctOnLowLife, Stat.DebilitateSelfForXMillisecondsOnHit,
         Stat.TemporalChainsActionSpeedPlusPctFinal, Stat.TemporalChainsActionSpeedPlusPctVsRareOrUniqueFinal,
         Stat.BuffTimePassedPlusPctOtherThanTemporalChains, Stat.ChanceToBeIgnitedPct, Stat.ChanceToBeFrozenPct, Stat.ChanceToBeShockedPct,
+        Stat.SelfElementalStatusDurationMinusPct, Stat.BaseSelfIgniteDurationMinusPct, Stat.BaseSelfFreezeDurationMinusPct, Stat.BaseSelfShockDurationMinusPct,
         Stat.ReceiveBleedingChancePctWhenHitByAttack, Stat.EnemyAggravateBleedingOnAttackHitChancePctAgainstSelf,
         Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf,
         Stat.LifeGrantedWhenKilled, Stat.ManaGrantedWhenKilled, Stat.ChanceToGrantPowerChargeOnDeathPct,
@@ -215,7 +216,7 @@ public static partial class Game
         double casterMore = CurseSupportEffect(curseStats)
             * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100d)
             * effectMultiplier * (hexMaster ? .8 : 1);
-        double more = hexproofBlocked ? 0 : casterMore * CurseRecipientFactor(recipientEffects);
+        double more = hexproofBlocked ? 0 : casterMore * CurseRecipientFactor(recipientEffects, definition.Mark);
         bool hexUnaffected = !definition.Mark && Get(Stat.TargetsAreUnaffectedByYourHexes) != 0;
         Dictionary<uint, int> RecipientStats(int extra) => hexUnaffected ? [] : curseStats.Where(p => CurseRecipientStats.Contains(p.Key))
             .ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * Math.Max(0, 1 + ((long)increased + extra) / 100d) * more));
@@ -586,9 +587,10 @@ public static partial class Game
                 owner.SoulEater.GainSouls(now, power);
     }
 
-    static double CurseRecipientFactor(MonsterModEffects effects) => effects[Stat.UnaffectedByCurses] != 0 ? 0
+    static double CurseRecipientFactor(MonsterModEffects effects, bool mark = false) => effects[Stat.UnaffectedByCurses] != 0 ? 0
         : Math.Max(0, 1 + effects[Stat.CurseEffectOnSelfPlusPctFinal] / 100d)
-            * Math.Max(0, 1 + effects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100d);
+            * Math.Max(0, 1 + effects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100d)
+            * (mark ? 1d : Math.Max(0, 1 + effects[Stat.UniqueBossCurseEffectOnSelfPlusPctFinal] / 100d));
 
     static void TransferMarksOnDeathLocked(Player player, SpawnedMonster dead, double now)
     {
@@ -621,7 +623,7 @@ public static partial class Game
                     transferred = transferred with { EffectMagnitude = source with
                     {
                         Increased = ActorScale.Saturate((long)source.Increased + recipient[Stat.CurseEffectOnSelfPlusPct]),
-                        More = source.More * CurseRecipientFactor(recipient),
+                        More = source.More * CurseRecipientFactor(recipient, mark: true),
                     } };
                 }
                 transferred = target.Monster.Curses.WithReceivedEffect(transferred);

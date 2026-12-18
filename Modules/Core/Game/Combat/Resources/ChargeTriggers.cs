@@ -19,6 +19,8 @@ public static class ChargeTriggers
     const uint FrenzyOnMaximumPower = Stat.GainFrenzyChargeOnReachingMaximumPowerCharges;
     const uint LoseAllOnMaximumPower = Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges;
     public const uint ColdDamageOnMaximumPower = Stat.SelfColdDamageOnReachingMaximumPowerCharges;
+    /// <summary>Malachai's Loop: "Shocked for 4 seconds on reaching Maximum Power Charges".</summary>
+    public const uint ShockOnMaximumPower = Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges;
     const uint LoseAllOnMaximumEndurance = Stat.LoseAllEnduranceChargesWhenReachingMaximum;
     /// <summary>The Gluttonous Tide: "Lose all Frenzy Charges on reaching Maximum Frenzy Charges to make the next Bow Attack
     /// you perform fire that many additional Arrows" (<see cref="ChargeSession.BowArrows"/>).</summary>
@@ -34,7 +36,7 @@ public static class ChargeTriggers
 
     /// <summary>The stats the session observes for these rules.</summary>
     public static readonly IReadOnlyList<uint> Observed =
-        [FrenzyOnMaximumPower, LoseAllOnMaximumPower, ColdDamageOnMaximumPower, LoseAllOnMaximumEndurance,
+        [FrenzyOnMaximumPower, LoseAllOnMaximumPower, ColdDamageOnMaximumPower, ShockOnMaximumPower, LoseAllOnMaximumEndurance,
             BowArrowsOnMaximumFrenzy, EnduranceOnPowerLoss, LifeOnEnduranceLoss, CannotGainAny, OnslaughtPerEnduranceWhenHit, .. CannotGainStats.SelectMany(s => s),
             .. Charges.Types.Select(t => Stat.Of($"count_as_having_max_{Charges.Name(t)}_charges")),
             Stat.CountAsHavingMaxEnduranceFrenzyPowerCharges];

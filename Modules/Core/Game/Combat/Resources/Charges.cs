@@ -286,11 +286,20 @@ public static partial class Game
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
-        if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
+        if (player.PlayerLife > 0)
         {
-            int duration = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
-                MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
-            if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+            var stats = PlayerStatValues(player);
+            if (monster.Rarity == MonsterRarity.Rare)
+            {
+                int duration = Math.Max(stats.GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+                    MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
+                if (duration > 0)
+                {
+                    player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+                    ConfigureSoulEater(player, stats);
+                }
+            }
+            SoulEaterOnKill(player, stats, now);
         }
     }
 
@@ -466,9 +475,11 @@ public static partial class Game
             }
             return reused;
         }
-        foreach (var (stat, value) in finalAdded.Select(kv => (Stat: kv.Key, kv.Value))
-            .Concat(ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t], t => minimumConverted[t])))
-            if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
+        foreach (var (stat, value) in finalAdded)
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
+        foreach (var (stat, value) in ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t],
+            t => minimumConverted[t], countsAsMaxMask == 0 ? null : CountsAsMax))
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
         return stats;
     }
 
@@ -876,6 +887,13 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeSelfShockOnMaximumPower() && player.PlayerLife > 0)
+        {
+            var shockStats = CharacterPlayerStats(player);
+            int ShockGet(uint key) => shockStats.GetValueOrDefault(key);
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Shock, 15, 4, now, ShockGet, AreaRng(player)), shockStats);
+        }
         if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 

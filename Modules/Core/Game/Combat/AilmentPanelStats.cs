@@ -427,7 +427,10 @@ public static class AilmentPanelStats
             * DamageStats.ReflectedChillDamageFactor(get)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
-                ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
+                ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1)
+            // Hierophant Ritual of Awakening: "X% more Damage per Summoned Totem".
+            * (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0
+                ? Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100) : 1);
         ReadOnlySpan<(DamageTypeHistory History, int Increased)> typed =
         [
             (DamageTypeHistory.Physical, get(Stat.PhysicalDamagePlusPct)),
@@ -488,6 +491,10 @@ public static class AilmentPanelStats
             if ((DamageTypes.HistoryOf(ailmentType) & DamageTypeHistory.Elemental) != 0)
                 factor *= DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
                     * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0);
+            if ((types & DamageTypeHistory.Elemental) != 0
+                && get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge) is > 0 and var perInspiration
+                && get(Stat.CurrentRighteousCharges) is > 0 and var inspirationCharges)
+                factor *= 1 + (double)perInspiration * inspirationCharges / 100.0;
             if ((types & DamageTypeHistory.Chaos) != 0 && context.TargetIncreases.ChaosMorePct != 0)
                 factor *= Math.Max(0, 1 + context.TargetIncreases.ChaosMorePct / 100.0);
             double pathMin = path.Range.Min, pathMax = path.Range.Max;

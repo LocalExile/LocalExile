@@ -516,7 +516,8 @@ public static partial class Game
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
                 int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
-                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
+                var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now,
+                    out double unholyMultiplier, out double elementalMultiplier);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
@@ -611,8 +612,10 @@ public static partial class Game
                     DevourOnKill(player, m, skillStats);
                     CaptureAttackKillEffectsLocked(m, playerStats);
                 }
+                var targetPoison = unholyMultiplier != 1 && (poison.Max > 0 || poison.CriticalMax > 0)
+                    ? poison.ScaleDamage(unholyMultiplier) : poison;
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
-                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
+                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: targetPoison, sourceSkill: skillId,
                     blind: blind,
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
@@ -626,6 +629,9 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                double igniteResonance = elementalMultiplier * unholyMultiplier;
+                if (igniteResonance != 1 && (hitIgnite.Max > 0 || hitIgnite.CriticalMax > 0))
+                    hitIgnite = hitIgnite.ScaleDamage(igniteResonance);
                 if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 hitIgnite = StunningMeleeIgnite(hitIgnite, stun);
@@ -635,9 +641,11 @@ public static partial class Game
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
+                var targetBleed = unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0)
+                    ? bleed.ScaleDamage(unholyMultiplier) : bleed;
+                if (m.Life > 0 && (physicalHit || CanAggravateBleed(targetBleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
-                    && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
+                    && BleedOnHitLocked(player, id, m, targetBleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
                         exerted: totalExertWarcries > 0, impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));

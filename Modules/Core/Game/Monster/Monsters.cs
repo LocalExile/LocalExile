@@ -6533,6 +6533,7 @@ public static partial class Game
             code: HitCode(mitigated), angle: hitAngle, u3c: pushSpeed, u3e: pushDistance);
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
+        ApplyPunishmentOnHitLocked(player, m, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim, now) : null;
         if (!blocked && !damageSuppressed && life > 0 && a.Effect == MercenaryReapEffect
             && MercenaryBloodSpellDebuff(player, m, MercenaryReapEffect) is { } reap)
