@@ -848,6 +848,8 @@ public static partial class Game
             bool hasProjectiles = wildStrikeFollowup is not null
                 || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
             bool frostBlades = IsFrostBlades(gem.Effect);
+            bool moltenStrike = SkillsFor(player).EffectId(gem.Effect) == "MoltenStrike";
+            List<ProjectileVector> moltenContacts = [];
             ProjectileStrikeContact? frostContact = null;
             ProjectileStrikeContact? wildStrikeContact = null;
             bool staticStrikeContact = false;
@@ -1169,6 +1171,8 @@ public static partial class Game
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    if (i == 0 && moltenStrike && !m.Invulnerable)
+                        moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     if (i == 0 && frostBlades && !m.Invulnerable)
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (!splashMore.ContainsKey(id) && !m.Invulnerable && IsFrostBladesOfKatabasis(gem.Effect))
@@ -1208,7 +1212,7 @@ public static partial class Game
 
             // Release linked projectiles (e.g. Lightning Strike bolts, Molten Strike balls, Frost Blades, Volcanic Fissure).
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
-                && (wildStrikeFollowup is null || wildStrikeContact is not null))
+                && (!moltenStrike || moltenContacts.Count > 0) && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
                 var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: warriorPos,
                     capturedSkill: wildStrikeFollowup);
@@ -1242,6 +1246,14 @@ public static partial class Game
                 {
                     ReleaseWildStrikeFollowup(player, session, use, mirageShot with { AreaVisual = null },
                         followupSource, playerStats, warriorPos, primary, strike.At, followupElement);
+                }
+                else if (moltenStrike)
+                {
+                    using var mutation = ProjectileMutation(player, advance: false);
+                    EmitMoltenStrikeBallsLocked(player, session, skillId, gem, warriorPos, aim, criticalRoll,
+                        sequence: 0xffff, repeatsLeft: 0, releaseDelay: 0, repeatMore: 1, moltenContacts, AreaRng(player),
+                        fifthAttack: false, cryExerted: false, otherWarcryExertions: 0, rallyingDamage: null,
+                        ancestralExerted: false, weaponHand: w.Hand, prepared: volley);
                 }
                 else if (IsVolcanicFissure(gem.Effect))
                 {
