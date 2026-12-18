@@ -1183,7 +1183,25 @@ public static partial class Game
                 {
                     t = Math.Max(t, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     if (PlayerActionBlocked(player, t, AreaTime(player))) continue;
-                    if (ApplyChannelAim(player, cx, cy, t) && !player.Connection.LockstepClient)
+                    if (player.Connection.LockstepClient)
+                    {
+                        // Lockstep channels drive their aim through the held lockstep skill state so an alternate
+                        // 0x0197/0x0198 aim packet cannot momentarily fight LockstepSkill.Aim on the next repath.
+                        if (HeldLockstepAimedChannel(player))
+                        {
+                            player.LockstepSkill.Update((cx, cy));
+                            player.LockstepChannelAimPending = true;
+                            AimChannelTriggers(player, (cx, cy));
+                        }
+                        else if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
+                        {
+                            player.LockstepSkill.Update((cx, cy));
+                            SnipeAimedAt(player, (cx, cy));
+                        }
+                        player.LastChannelUpdateAt = AreaTime(player);
+                        continue;
+                    }
+                    if (ApplyChannelAim(player, cx, cy, t))
                         changedAim = player.ChannelSkillSequence;
                     player.LastChannelUpdateAt = AreaTime(player);
                 }

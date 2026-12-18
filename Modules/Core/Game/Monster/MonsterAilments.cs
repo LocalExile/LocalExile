@@ -2043,9 +2043,13 @@ public static partial class Game
         if (m.SlidePending is (int sx, int sy, float slideSeconds, int slideGen))
         {
             m.SlidePending = null;
-            if (m.ActionGeneration == slideGen && m.KnockbackPending is null && m.NativeKnockbackPending is null)
+            if (!m.Dead && m.Life > 0
+                && m.ActionGeneration == slideGen
+                && m.KnockbackPending is null && m.NativeKnockbackPending is null)
             {
-                string log = $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s";
+                string log = ServerTrace.Packets
+                    ? $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s"
+                    : "";
                 if (plan is null) (packets ??= []).Add((InstanceProtocol.MoveTo(id, sx, sy, slideSeconds, InstanceProtocol.FollowTerrain), log));
                 else (plan.Slides ??= []).Add((id, m, (sx, sy), slideSeconds, slideGen, log));
             }

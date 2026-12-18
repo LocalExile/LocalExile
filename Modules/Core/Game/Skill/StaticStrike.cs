@@ -132,7 +132,8 @@ static partial class Game
         var state = StaticStrikeStates.GetOrCreateValue(player);
         bool sameArea = ReferenceEquals(state.Area, player.Area);
         bool keepPulse = state.Running && sameArea && now < state.Until
-            && state.IntervalMs == interval && state.SkillId == skillId && state.Gem.Gem == gem.Gem;
+            && state.IntervalMs == interval && state.SkillId == skillId
+            && state.Gem.Gem == gem.Gem && SameTriggerSource(state.Source, source);
         if (state.Running && !sameArea)
             state.Area?.Buffs.Clear(player.Id, StaticStrikeBuffRow, 0);
         long expiryGeneration = ++state.ExpiryGeneration;
@@ -259,17 +260,21 @@ static partial class Game
         // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE for the beam hit;
         // its chaining search uses 35 cells (FUN_141b16ad0 L74-80) scaled by chaining_range_+%.
         int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
-        int chainRangePct = source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)
+        long chainRangePct = (long)source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.ChainingRangePlusPct);
-        int chainRadius = Math.Max(1, (int)Math.Round(35 * (100.0 + chainRangePct) / 100.0));
-        int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
-            + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
+        int chainRadius = Math.Clamp((int)Math.Round(35.0 * Math.Clamp(100.0 + chainRangePct, 0.0, 100_000.0) / 100.0), 1, 10_000);
+        int count = Math.Max(1, ActorScale.Saturate(
+            (long)source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
+            + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets)));
         int baseChains = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.NumberOfChains)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.NumberOfChains));
-        int chains = FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
+        int chains = Math.Clamp(FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal)), 0, byte.MaxValue);
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
         var sphere = attack is null ? session.ReadyHydrosphere() : null;
+        // Pin the triggering source identity for the lifetime of this pulse's delayed chain hops so replacing the gem
+        // with another instance of the same skill type invalidates any in-flight hops from the old gem.
         bool Live() => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+            && (attack is not null || SameTriggerSource(source, SupportedSkill(player, gem.Id)))
             && (current?.Invoke() ?? true);
         var targets = StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now,
             sphere is { } ready ? (ready.Id, ready.At) : null);
