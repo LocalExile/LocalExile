@@ -4071,7 +4071,10 @@ public static partial class Game
                         bool movingChannel = player.ChannelMovement.Skill != 0
                             && player.ChannelMovement.Skill == player.ChannelSkill;
                         if (movingChannel && HeldLockstepAimedChannel(player))
+                        {
                             player.LockstepChannelAimPending = true;
+                            AimChannelTriggers(player, aim);
+                        }
                         else
                         {
                             ChannelAimedAt(player, aim.X, aim.Y, at);

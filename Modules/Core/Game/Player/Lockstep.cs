@@ -6,7 +6,8 @@ using GameServer.Core.Protocol.Login;
 // Lockstep.Differences.cs, not here.
 public static partial class Game
 {
-    // CycloneChannelled::Tick repaths every 0.1 s (100 ms).
+    // Stationary aimed channels coalesce ground aim updates on a 50 ms gate; CycloneChannelled::Tick repaths every 100 ms.
+    const double StationaryChannelAimInterval = .05;
     const double CycloneRepathInterval = .10;
 
     sealed class LockstepPreFrameWork
@@ -220,6 +221,7 @@ public static partial class Game
                 {
                     player.LockstepSkill.Retarget(null, aim);
                     player.LockstepChannelAimPending = true;
+                    AimChannelTriggers(player, aim);
                 }
                 else player.LockstepSkill.Press(aim, null, click.SkillId, click.Flags, LockstepRepeats(player, click.SkillId));
             }
@@ -233,14 +235,10 @@ public static partial class Game
             if (!holdActive) return false;
             player.LockstepHold.Update((here.X + dx, here.Y + dy), (dx, dy));
             player.LockstepSkill.Update((here.X + dx, here.Y + dy));
-            if (HeldLockstepMovingChannel(player)) player.LockstepChannelAimPending = true;
-            else if (HeldLockstepAimedChannel(player))
+            if (HeldLockstepAimedChannel(player))
             {
-                double now = AreaTime(player);
-                ChannelAimedAt(player, here.X + dx, here.Y + dy, now);
-                player.LastLockstepChannelAim = ((here.X + dx, here.Y + dy), now);
-                player.LastLockstepChannelSentAim = (here.X + dx, here.Y + dy);
-                player.LockstepChannelAimPending = false;
+                player.LockstepChannelAimPending = true;
+                AimChannelTriggers(player, (here.X + dx, here.Y + dy));
             }
             else if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
             {
@@ -507,7 +505,8 @@ public static partial class Game
                         || at - previous.At >= CycloneRepathInterval - 1e-9;
                     if (player.LockstepChannelAimPending && player.LastLockstepChannelSentAim != aim)
                     {
-                        // 0x01ad target updates stay responsive; the server's walk repath waits for the 100 ms cadence.
+                        // 0x01ad target updates and CwC trigger aim stay responsive; walk repath waits for the 100 ms cadence.
+                        AimChannelTriggers(player, aim);
                         channelAim = (player.ChannelSkillSequence, aim);
                         player.LastLockstepChannelSentAim = aim;
                     }
@@ -515,7 +514,10 @@ public static partial class Game
                         || player.LastLockstepChannelAim is not { } last || aim != last.Aim))
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);
-                        player.LastLockstepChannelAim = (aim, at);
+                        double repathAt = player.LastLockstepChannelAim is { } prev
+                            ? prev.At + Math.Floor((at - prev.At + 1e-9) / CycloneRepathInterval) * CycloneRepathInterval
+                            : at;
+                        player.LastLockstepChannelAim = (aim, repathAt);
                         player.LockstepChannelAimPending = false;
                     }
                     else if (!player.Walk.Moving(at) && player.LastLockstepChannelAim is { } settled && aim == settled.Aim)
@@ -527,7 +529,7 @@ public static partial class Game
                 {
                     if (player.LastLockstepChannelAim is { } last && aim == last.Aim)
                         player.LockstepChannelAimPending = false;
-                    else
+                    else if (player.LastLockstepChannelAim is not { } previous || at - previous.At >= StationaryChannelAimInterval - 1e-9)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);
                         player.LastLockstepChannelAim = (aim, at);
@@ -1322,9 +1324,7 @@ public static partial class Game
             // hold directly to it (clamped to duration) without an extra +frameLen frame that makes Move-cancels sluggish.
             player.LockstepTotemHoldUntil = 0;
             string? effectId = gem.Name is null ? null : SkillsFor(player).EffectId(gem.Effect);
-            if (effectId is VaalCycloneEffect)
-                player.LockstepBusyUntil = actualStart + hold;
-            else if (effectId is VaalFlickerStrikeEffect)
+            if (effectId is VaalCycloneEffect or VaalFlickerStrikeEffect)
             {
                 double duration = LockstepAttackSeconds(player, requested, sequence);
                 player.LockstepBusyUntil = actualStart + duration;

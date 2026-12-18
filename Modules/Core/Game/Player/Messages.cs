@@ -788,7 +788,7 @@ public static partial class Game
                 bool accepted = ApplyLockstepRequest(player, id, bytes);
                 if (accepted && ConnectionPerformance.TraceLockstep)
                     player.Connection.Performance.LockstepRequest(readAt, id);
-                if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepMovingChannel(player))
+                if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
                     await AimLockstepChannel(player);
             }
             else if (id == InstancePause.RequestId)

@@ -286,9 +286,13 @@ static partial class Game
         var ruthless = state?.Ruthless ?? RuthlessUse.None;
         bool cryExerted = state?.CryExerted ?? false;
         int? rallyingDamage = state?.RallyingDamage;
-        void Fire(StaticStrikeBeamTarget target)
+        bool TargetAlive(uint id) =>
+            id == sphereId
+            || (player.Area.Monsters.TryGetValue(id, out var m) && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null);
+        bool Fire(StaticStrikeBeamTarget target)
         {
-            if (!Live() || target.Id == sphereId) return;
+            if (!Live() || !TargetAlive(target.Id)) return false;
+            if (target.Id == sphereId) return true;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
             byte stage = (byte)Math.Clamp(target.ChainIndex, 0, 255);
             byte derived = (byte)(AdvanceStaticStrikeBeamCounter(player) & 0xff);
@@ -301,17 +305,19 @@ static partial class Game
                 channelActionByte: stage, feedbackDerived: derived);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
+            return true;
         }
-        foreach (var target in targets)
-            if (target.ChainIndex == 0) Fire(target);
-        foreach (var target in targets)
+        void RunChain(int index)
         {
-            if (target.ChainIndex <= 0) continue;
-            var hopTarget = target;
-            // Chain hops are staggered by one server tick (~33 ms) each, as in retail Z08 seq 47296..48163.
-            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(TickSeconds * hopTarget.ChainIndex),
-                Live, () => Fire(hopTarget));
+            if (!Fire(targets[index])) return;
+            int next = index + 1;
+            if (next < targets.Count && targets[next].ChainIndex == targets[index].ChainIndex + 1)
+                // Chain hops are staggered by one server tick (~33 ms) each, as in retail Z08 seq 47296..48163.
+                session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(TickSeconds),
+                    Live, () => RunChain(next));
         }
+        for (int i = 0; i < targets.Count; i++)
+            if (targets[i].ChainIndex == 0) RunChain(i);
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
