@@ -217,47 +217,61 @@ public sealed partial class DelveModule
         if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;
         const uint introAzuriteTotal = 15 * 2;
         if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id
-            ? m.Finish(attempt.Plan.Id) with { PendingIntroAzurite = m.PendingIntroAzurite + introAzuriteTotal } : null))
+            ? m.Finish(attempt.Plan.Id) with
+            {
+                PendingIntroAzurite = m.PendingIntroAzurite + introAzuriteTotal,
+                PendingIntroProgressionDepth = Math.Max(m.PendingIntroProgressionDepth, trip.Depth),
+            } : null))
         {
             state.Journey = null;
             _attempts.TryRemove(attempt.Plan.Id, out _);
             return false;
         }
-        state.AzuriteState = 4;
-        await global::Game.SendWorldRecord(player, state.AzuriteController,
-            InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 4),
-            "0x02bc Azurite1_Q controller state 3->4 on clear");
-        foreach (uint spawner in state.AzuriteSpawners)
-            await global::Game.SendWorldRecord(player, spawner, InstanceEntities.TransitionableUpdate(spawner, 3, 3),
-                "0x02bc AzuriteSpawnerEffect 2->3 on clear");
-        foreach (uint vein in state.AzuriteVeins)
+        lock (state.AzuriteShards) state.PublishingIntroAzurite = true;
+        try
         {
-            await global::Game.SendWorldRecord(player, vein, InstanceEntities.TransitionableUpdate(vein, 8, 3),
-                "0x02bc DelveAzuriteVein transition 2->3 on clear");
-            await global::Game.SendWorldRecord(player, vein,
-                InstanceEntities.StateMachineUpdate(vein, 7, new StateMachineData([1], 0, ["delve_chest_open"])),
-                "0x02bc DelveAzuriteVein delve_chest_open=1 on clear");
+            state.AzuriteState = 4;
+            await global::Game.SendWorldRecord(player, state.AzuriteController,
+                InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 4),
+                "0x02bc Azurite1_Q controller state 3->4 on clear");
+            foreach (uint spawner in state.AzuriteSpawners)
+                await global::Game.SendWorldRecord(player, spawner, InstanceEntities.TransitionableUpdate(spawner, 3, 3),
+                    "0x02bc AzuriteSpawnerEffect 2->3 on clear");
+            foreach (uint vein in state.AzuriteVeins)
+            {
+                await global::Game.SendWorldRecord(player, vein, InstanceEntities.TransitionableUpdate(vein, 8, 3),
+                    "0x02bc DelveAzuriteVein transition 2->3 on clear");
+                await global::Game.SendWorldRecord(player, vein,
+                    InstanceEntities.StateMachineUpdate(vein, 7, new StateMachineData([1], 0, ["delve_chest_open"])),
+                    "0x02bc DelveAzuriteVein delve_chest_open=1 on clear");
+            }
+            if (state.AzuriteNode != 0)
+                await global::Game.SendWorldRecord(player, state.AzuriteNode,
+                    InstanceEntities.StateMachineUpdate(state.AzuriteNode, 8,
+                        new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
+                    "0x02bc DelveNode encounter_complete=1");
+            await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+            WorldOf(modPlayer).CharacterData.Change(DepthKey,
+                text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
+            DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
+                ? m with { PendingIntroProgressionDepth = 0 } : null);
+            player.Instance.SetState(DestinationFlag(modPlayer));
+            List<string>? clear = null;
+            if (ClientHasQuestFlag(player, DelveInProgressFlag)) (clear ??= []).Add(DelveInProgressFlag);
+            if (ClientHasQuestFlag(player, DelvePathCompleteFlag)) (clear ??= []).Add(DelvePathCompleteFlag);
+            if (ClientHasQuestFlag(player, DelveEncounterStartedFlag)) (clear ??= []).Add(DelveEncounterStartedFlag);
+            if (clear is not null) await SetQuestFlags(player, clear, on: false);
+            await PublishIncrementalChart(module, modPlayer, attempt.Plan.Route);
+            await modPlayer.Send(InstanceDelve.ChartDelta([.. attempt.Plan.Route.Select(p => p.Wire)]),
+                $"0x022c Delve chart delta ({attempt.Plan.Route.Count} point(s) to depth {trip.Depth})");
+            await modPlayer.Send(InstanceDelve.EncounterComplete(), "0x022e Delve encounter complete ack");
+            await modPlayer.Send(DelveData(modPlayer, flag: 2), "0x0228 Delve completion resource resync (flag=2)");
+            await SpawnAzuriteShardsFixed(modPlayer, state, player.Layout.Near(state.AzuriteControllerCell), 15, 2, valid);
         }
-        if (state.AzuriteNode != 0)
-            await global::Game.SendWorldRecord(player, state.AzuriteNode,
-                InstanceEntities.StateMachineUpdate(state.AzuriteNode, 8,
-                    new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
-                "0x02bc DelveNode encounter_complete=1");
-        await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
-        WorldOf(modPlayer).CharacterData.Change(DepthKey,
-            text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
-        player.Instance.SetState(DestinationFlag(modPlayer));
-        List<string>? clear = null;
-        if (ClientHasQuestFlag(player, DelveInProgressFlag)) (clear ??= []).Add(DelveInProgressFlag);
-        if (ClientHasQuestFlag(player, DelvePathCompleteFlag)) (clear ??= []).Add(DelvePathCompleteFlag);
-        if (ClientHasQuestFlag(player, DelveEncounterStartedFlag)) (clear ??= []).Add(DelveEncounterStartedFlag);
-        if (clear is not null) await SetQuestFlags(player, clear, on: false);
-        await PublishIncrementalChart(module, modPlayer, attempt.Plan.Route);
-        await modPlayer.Send(InstanceDelve.ChartDelta([.. attempt.Plan.Route.Select(p => p.Wire)]),
-            $"0x022c Delve chart delta ({attempt.Plan.Route.Count} point(s) to depth {trip.Depth})");
-        await modPlayer.Send(InstanceDelve.EncounterComplete(), "0x022e Delve encounter complete ack");
-        await modPlayer.Send(DelveData(modPlayer, flag: 2), "0x0228 Delve completion resource resync (flag=2)");
-        await SpawnAzuriteShardsFixed(modPlayer, state, player.Layout.Near(state.AzuriteControllerCell), 15, 2, valid);
+        finally
+        {
+            lock (state.AzuriteShards) state.PublishingIntroAzurite = false;
+        }
         state.Journey = null;
         _attempts.TryRemove(attempt.Plan.Id, out _);
         return true;
@@ -281,7 +295,7 @@ public sealed partial class DelveModule
                 InstanceEntities.ObjectTypeHash(DelveAzuriteShardObject.MetadataPath),
                 new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
                 $"0x02bb DelveAzuriteShard 0x{shardId:x} (+{value} azurite) at {spot}", valid);
-            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value));
+            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value, true));
             spawned++;
         }
         uint remaining = (uint)(count - spawned) * value;

@@ -51,7 +51,8 @@ public sealed partial class DelveModule
                 "0x02bc DelveRobotTrigger state 1->2");
             await AreaDelay(real, 0.25);
         }
-        await RemoveSceneObject(player, id);
+        if (!real.Closed && !real.LeavingArea)
+            await RemoveSceneObject(player, id);
     }
 
     static async Task EnsureDestinationLight(IPlayer player, State state, (int X, int Y) at)

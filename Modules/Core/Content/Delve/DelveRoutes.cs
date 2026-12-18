@@ -132,10 +132,19 @@ public sealed partial class DelveModule
             if (modPlayer.AreaId != "Delve_Main") return;
             if (_states.TryGetValue(modPlayer, out var areaState))
             {
-                bool hasLiveShards;
-                lock (areaState.AzuriteShards) hasLiveShards = areaState.AzuriteShards.Count > 0 || areaState.CollectingAzuriteShards.Count > 0;
-                if (!hasLiveShards && MineOf(modPlayer).PendingIntroAzurite > 0)
-                    await ReconcilePendingIntroAzurite(modPlayer, maxCredit: null, notifyClient: true);
+                bool publishingOrLiveShards;
+                lock (areaState.AzuriteShards)
+                    publishingOrLiveShards = areaState.PublishingIntroAzurite
+                        || areaState.AzuriteShards.Count > 0
+                        || areaState.CollectingAzuriteShards.Count > 0;
+                if (!publishingOrLiveShards)
+                {
+                    var mine = MineOf(modPlayer);
+                    if (mine.PendingIntroProgressionDepth > 0)
+                        await ReconcilePendingIntroProgression(modPlayer);
+                    if (mine.PendingIntroAzurite > 0)
+                        await ReconcilePendingIntroAzurite(modPlayer, maxCredit: null, notifyClient: true);
+                }
                 await SyncMinerMine(player, areaState);
                 await SyncExclamation(modPlayer, areaState);
             }
@@ -282,7 +291,7 @@ public sealed partial class DelveModule
 
     static async Task CreditRemainingAzuriteShards(IPlayer modPlayer, State state, bool notifyClient)
     {
-        (uint Id, int X, int Y, uint Value)[] leftover;
+        (uint Id, int X, int Y, uint Value, bool IsIntro)[] leftover;
         uint[] inFlight;
         lock (state.AzuriteShards)
         {
@@ -291,10 +300,11 @@ public sealed partial class DelveModule
             inFlight = state.CollectingAzuriteShards.Count > 0 ? [.. state.CollectingAzuriteShards.Select(static s => s.Id)] : [];
             state.CollectingAzuriteShards.Clear();
         }
-        uint totalAdded = 0;
-        foreach (var shard in leftover) totalAdded += shard.Value;
+        uint normalAdded = 0;
+        foreach (var shard in leftover)
+            if (!shard.IsIntro) normalAdded += shard.Value;
         uint pendingDebited = DebitPendingIntroAzurite(WorldOf(modPlayer).AccountData, maxDebit: null);
-        uint effectiveAdded = Math.Max(totalAdded, pendingDebited);
+        uint effectiveAdded = normalAdded + pendingDebited;
         if (leftover.Length == 0 && inFlight.Length == 0 && effectiveAdded == 0) return;
         var player = PlayerOf(modPlayer);
         uint finalBalance = Equipment(WorldOf(modPlayer).AccountData).Azurite;
@@ -321,6 +331,21 @@ public sealed partial class DelveModule
             return debited == 0 ? null : m with { PendingIntroAzurite = m.PendingIntroAzurite - debited };
         });
         return debited;
+    }
+
+    static async Task ReconcilePendingIntroProgression(IPlayer modPlayer)
+    {
+        var account = WorldOf(modPlayer).AccountData;
+        int pendingDepth = DelveMine.Load(account).PendingIntroProgressionDepth;
+        if (pendingDepth <= 0) return;
+        var player = PlayerOf(modPlayer);
+        if (player.Closed || player.LeavingArea) return;
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
+            await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+        WorldOf(modPlayer).CharacterData.Change(DepthKey,
+            text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, pendingDepth).ToString());
+        DelveMine.Change(account, m => m.PendingIntroProgressionDepth > 0
+            ? m with { PendingIntroProgressionDepth = 0 } : null);
     }
 
     static async Task ReconcilePendingIntroAzurite(IPlayer modPlayer, uint? maxCredit, bool notifyClient)

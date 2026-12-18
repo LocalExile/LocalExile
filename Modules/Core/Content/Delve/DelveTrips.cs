@@ -231,6 +231,7 @@ public sealed partial class DelveModule
                 {
                     if (!trip.TryStart(position)) continue;
                     await RemoveStartBoundary(modPlayer, state);
+                    if (!valid() || player.PlayerLife == 0) return;
                     await modPlayer.Send(InstanceDelve.TripSulphiteCost((uint)trip.Cost),
                         $"0x022d Delve trip sulphite cost: {trip.Cost}");
                     module.Log($"Delve trip started: player left the {DelveJourney.StartRadius}-cell starting circle");
@@ -532,7 +533,7 @@ public sealed partial class DelveModule
                 InstanceEntities.ObjectTypeHash(DelveAzuriteShardObject.MetadataPath),
                 new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
                 $"0x02bb DelveAzuriteShard 0x{shardId:x} (+{value} azurite) at {spot}", valid);
-            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value));
+            lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value, false));
         }
     }
 
@@ -568,7 +569,7 @@ public sealed partial class DelveModule
             }
         }
 
-        List<(uint Id, uint Value, float Speed, double FlightSeconds)> collected = [];
+        List<(uint Id, uint Value, bool IsIntro, float Speed, double FlightSeconds)> collected = [];
         lock (state.AzuriteShards)
         {
             if (state.AzuriteShards.Count == 0) return;
@@ -580,28 +581,38 @@ public sealed partial class DelveModule
                 {
                     float speed = (float)Math.Clamp(distance / 4.0, 0.5, 8.0);
                     double flight = Math.Clamp(distance / (speed * 20.0), 0.15, 0.40);
-                    collected.Add((shard.Id, shard.Value, speed, flight));
+                    collected.Add((shard.Id, shard.Value, shard.IsIntro, speed, flight));
                     state.AzuriteShards.RemoveAt(i);
                 }
             }
         }
         if (collected.Count == 0) return;
-        uint totalAdded = 0;
-        foreach (var (_, value, _, _) in collected) totalAdded += value;
-        var account = WorldOf(modPlayer).AccountData;
-        DebitPendingIntroAzurite(account, totalAdded);
-        uint finalBalance = 0;
-        ChangeEquipment(account, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
-        uint runningBalance = finalBalance - totalAdded;
-        foreach (var (shardId, value, speed, flight) in collected)
+        uint normalAdded = 0, introRequested = 0;
+        foreach (var (_, value, isIntro, _, _) in collected)
         {
-            runningBalance += value;
+            if (isIntro) introRequested += value;
+            else normalAdded += value;
+        }
+        var account = WorldOf(modPlayer).AccountData;
+        uint introClaimed = introRequested > 0 ? DebitPendingIntroAzurite(account, introRequested) : 0;
+        uint totalAdded = normalAdded + introClaimed;
+        uint finalBalance = Equipment(account).Azurite;
+        if (totalAdded > 0)
+            ChangeEquipment(account, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
+        uint runningBalance = finalBalance - totalAdded;
+        uint introRemaining = introClaimed;
+        foreach (var (shardId, value, isIntro, speed, flight) in collected)
+        {
+            uint credited = isIntro ? Math.Min(value, introRemaining) : value;
+            if (isIntro) introRemaining -= credited;
+            runningBalance += credited;
             await global::Game.SendWorldRecord(player, shardId,
                 InstanceProtocol.AnimationUpdate(shardId, 3, speed: speed),
                 $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection speed {speed:0.###}");
             lock (state.AzuriteShards) state.CollectingAzuriteShards.Add((shardId, now + flight));
-            await modPlayer.Send(InstanceDelve.AzuriteChanged(runningBalance),
-                $"0x0227 Delve azurite shard (+{value}) -> {runningBalance}");
+            if (credited > 0)
+                await modPlayer.Send(InstanceDelve.AzuriteChanged(runningBalance),
+                    $"0x0227 Delve azurite shard (+{credited}) -> {runningBalance}");
         }
         await SyncNikoAzuriteFlag(modPlayer);
     }

@@ -345,9 +345,7 @@ public sealed partial class DelveModule
         string type = "Metadata/NPC/League/Delve/DelveMinerWild" + (deposit.Type == MapSulphite.Chest ? "Chest" : "Vein");
         if (Npcs.Find(type) is not { Supported: true } npc) return;
         bool replace = encounter.NikoAt >= 0 || player.Area.Objects.Has(encounter.NikoId);
-        encounter.NikoAt = deposit.Index;
         var at = NikoCell(player, deposit);
-        Volatile.Write(ref encounter.Niko, new NikoPlacement(deposit.Index, at.X, at.Y));
         float rotation = MathF.Atan2(deposit.X - at.X, -(deposit.Y - at.Y));
         var peers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && !p.Closed && !p.LeavingArea).ToList();
         if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
@@ -364,8 +362,11 @@ public sealed partial class DelveModule
                     closeNiko = true;
                 }
             }
-            if (closeNiko)
-                await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move");
+            if (closeNiko && !peer.Closed && !peer.LeavingArea)
+            {
+                try { await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            }
             peer.RemoveBlocker(encounter.NikoId);
         }
         if (replace)
@@ -378,14 +379,18 @@ public sealed partial class DelveModule
             encounter.NikoId = player.Instance.World.TakeObjectId();
             player.Instance.ContentState["delve.sulphite.object.niko"] = encounter.NikoId.ToString();
         }
+        if (player.Closed || player.LeavingArea) return;
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
         await global::Game.SendWorldCreate(modPlayer, encounter.NikoId, InstanceEntities.CreateObject(encounter.NikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()), "Niko at sulphite deposit");
         await global::Game.SendWorldRecord(modPlayer, encounter.NikoId, InstanceProtocol.EnterWakeZone(encounter.NikoId));
+        encounter.NikoAt = deposit.Index;
+        Volatile.Write(ref encounter.Niko, new NikoPlacement(deposit.Index, at.X, at.Y));
         var spawnedNiko = new SpawnedNpc(npc, at.X, at.Y);
         bool actorNiko = npc.Components!.Contains("Actor");
         foreach (var peer in peers)
         {
+            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, player.Instance)) continue;
             lock (peer.Npcs) peer.Npcs[encounter.NikoId] = spawnedNiko;
             peer.SetObjectBlocker(encounter.NikoId, at.X, at.Y, 2, actorNiko);
         }

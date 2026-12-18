@@ -19,6 +19,19 @@ public static class BestiaryCaptures
 
     static Store Read(string? text) => string.IsNullOrWhiteSpace(text) ? new(1, []) : JsonSerializer.Deserialize<Store>(text) ?? new(1, []);
 
+    static int ReservedCount(Store store) =>
+        store.Reservations is { Count: > 0 } reservations ? reservations.Sum(r => r.Beasts.Count) : 0;
+
+    static void TrimToCapacity(Store store, List<Beast> removed)
+    {
+        int total = store.Beasts.Count + ReservedCount(store);
+        if (total <= Capacity) return;
+        int drop = Math.Min(total - Capacity, store.Beasts.Count);
+        if (drop <= 0) return;
+        removed.AddRange(store.Beasts.GetRange(0, drop));
+        store.Beasts.RemoveRange(0, drop);
+    }
+
     public static IReadOnlyList<Beast> Load(ISavedData account) => Read(account.Get(StorageKey)).Beasts;
 
     static AccountStash SpeciesStore(Player player) =>
@@ -61,12 +74,7 @@ public static class BestiaryCaptures
             ulong next = store.NextId;
             added = beast with { Id = next++, Capture = $"{beast.Capture}/restored/{next}" };
             store.Beasts.Add(added);
-            if (store.Beasts.Count > Capacity)
-            {
-                int drop = store.Beasts.Count - Capacity;
-                removed.AddRange(store.Beasts.GetRange(0, drop));
-                store.Beasts.RemoveRange(0, drop);
-            }
+            TrimToCapacity(store, removed);
             return JsonSerializer.Serialize(store with { NextId = next });
         });
         evicted = removed;
@@ -175,12 +183,7 @@ public static class BestiaryCaptures
                 added.Add(beast);
                 store.Beasts.Add(beast);
             }
-            if (store.Beasts.Count > Capacity)
-            {
-                int drop = store.Beasts.Count - Capacity;
-                removed.AddRange(store.Beasts.GetRange(0, drop));
-                store.Beasts.RemoveRange(0, drop);
-            }
+            TrimToCapacity(store, removed);
             return JsonSerializer.Serialize(store with { NextId = next });
         });
         evicted = removed;

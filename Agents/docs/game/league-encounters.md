@@ -274,7 +274,7 @@ keeps each red beast's separate wave and random progression. The Menagerie sends
 from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with species-gated recipes unlocked
 via 0x220; the Blood Altar
 (0x7b kind 0x17, craft C→S 0x21d) takes the four beasts selected by manual override or recipe-ingredient match scoring
-(preferring lowest-level matching beasts for each slot).
+(preferring highest-level matching beasts for slot 0 and lowest-level matching beasts for remaining slots).
 Itemising is the book's Ctrl + click (C→S 0x221) and is free; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
