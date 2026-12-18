@@ -1847,7 +1847,7 @@ public static partial class Game
                     contact.Projectile.ReactionRandomSource, player,
                     target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
             if (ownHit)
-                ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
+                ChargesOnHit(Player, target, critical, shot.Spell, criticalUse: null, shot.Effect, shot.Level, shot.Quality, melee: false,
                     primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats, igniteLeech: igniteLeech);
             else if (shot.FromTotem && critical && !immune && target.Hostile)
                 ChargesOf(Player).Enqueue(new ChargeEvent.TotemCritical());
