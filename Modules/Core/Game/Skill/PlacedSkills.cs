@@ -555,18 +555,8 @@ public static partial class Game
     {
         bool spell = !inputs.Attack;
         long additionalIncreased = inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
-        SupportedHitInputs WithChaos(long baseChaos) => baseChaos <= 0 ? inputs
-            : inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) };
-        PlacedSkills.DamageProfile Profile(long increased, long baseChaos = 0)
-        {
-            var source = WithChaos(baseChaos);
-            return new(
-                SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, spell, inputs.Caster, melee: inputs.Melee,
-                    additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
-        }
+        PlacedSkills.DamageProfile Profile(long increased, long paid = 0) =>
+            BuildPlacedDamageProfile(player, skill, inputs, increased, paid);
         var normal = Profile(0);
         var snapshot = new PlacedSkills.DamageSnapshot(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
@@ -582,8 +572,9 @@ public static partial class Game
         return snapshot;
     }
 
-    static PlacedSkills.DamageProfile BuildPlacedDamageProfile(Player player, ushort skill, SupportedHitInputs inputs, long increased)
+    static PlacedSkills.DamageProfile BuildPlacedDamageProfile(Player player, ushort skill, SupportedHitInputs inputs, long increased, long paid = 0)
     {
+        if (paid > 0) inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(paid, paid)) };
         bool spell = !inputs.Attack;
         return new(SupportedHitFrom(inputs, suppress: true, additionalIncreased: increased),
             SupportedIgnite(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: inputs),
@@ -604,6 +595,10 @@ public static partial class Game
         {
             Normal = normal,
             Blinded = blinded == 0 ? normal : BuildPlacedDamageProfile(player, skill, saved.Inputs, delta + blinded),
+            NormalWithBaseChaos = paid => BuildPlacedDamageProfile(player, skill, saved.Inputs, delta, paid),
+            BlindedWithBaseChaos = paid => BuildPlacedDamageProfile(player, skill, saved.Inputs, delta + blinded, paid),
+            RecomputeProfile = (blind, paid, extra) => BuildPlacedDamageProfile(player, skill, saved.Inputs,
+                delta + (blind ? blinded : 0) + extra, paid),
             Spider = snapshot.Spider is { } spider ? spider with { ExtraIncreased = spider.ExtraIncreased + delta } : null,
         };
     }
