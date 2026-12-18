@@ -27,6 +27,7 @@ public static partial class Game
 
         public double StartedAt;
         public int Pulses;
+        public int IncineratePulses;
         public SpawnedMonster? IncinerateTarget;
         public int StartingStages;
         public (int X, int Y) Aim;
@@ -231,6 +232,7 @@ public static partial class Game
             channel.ReaimNext = false;
             channel.PendingRelease = false;
             channel.IncinerateTarget = null;
+            channel.IncineratePulses = 0;
             bytes.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, channel.Sequence));
             if (channel.StageStat != 0)
                 bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]));
