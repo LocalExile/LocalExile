@@ -214,9 +214,9 @@ public static partial class Game
         {
             double scale = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinal) / 100d
                 + stages * (stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinalPerStack) / 100d));
-            return (1, scale);
+            return (scale, 1);
         }
-        return (1, stopped ? Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashChannellingDamageAtFullStacksPlusPctFinal) / 100d) : 1);
+        return (stopped ? Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ChargedDashChannellingDamageAtFullStacksPlusPctFinal) / 100d) : 1, 1);
     }
 
     static async Task ChargedDashWave(Player player, ChargedDashChannel dash, ChargedDashWavePath wave,
