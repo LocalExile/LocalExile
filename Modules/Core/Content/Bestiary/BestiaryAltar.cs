@@ -457,7 +457,7 @@ public static class BestiaryAltar
         {
             if (!Current(player) || SlotClosed(player) is not null)
             {
-                foreach (uint id in ids) await RemoveMonster(player, id, "Blood Altar preview cancelled");
+                foreach (uint prevId in ids) await RemoveMonster(player, prevId, "Blood Altar preview cancelled");
                 return;
             }
             var beast = preview[i];
@@ -836,7 +836,7 @@ public static class BestiaryAltar
     static async Task SendEach(IReadOnlyList<Player> clients, byte[] bytes, string log)
     {
         for (int i = 0; i < clients.Count; i++)
-            await TrySend(clients[i], (byte[])bytes.Clone(), i == 0 ? log : null);
+            await TrySend(clients[i], (byte[])bytes.Clone(), i == 0 ? log : "");
     }
 
     static async Task RefundReservedBeasts(Player player, ISavedData account, Guid ritualId)
