@@ -687,9 +687,6 @@ public static partial class Game
                 {
                     state.AdmittedGem = ReaveConversion(player, state.AdmittedGem, conversion);
                     state.SkillStats = state.AdmittedGem.Stats;
-        state.MirageProxy = overlay.RetainedAttack?.MirageProxy == true;
-        state.PresentAttacker = !state.MirageProxy || overlay.RetainedAttack?.ProxyActor is { } mirageActor
-            && player.Area.Monsters.ContainsKey(mirageActor.Id);
                 }
             }
             double reachLimit = state.Wave ? state.WaveLength : state.Radius;

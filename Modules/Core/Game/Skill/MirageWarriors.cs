@@ -1044,6 +1044,15 @@ public static partial class Game
                     cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
                 return;
             }
+            if (action == HolyHammersAction)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
+                ScheduleHolyHammersLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, w.Hand,
+                    weapon, offCritical: null, criticalRoll, radius, factor, RuthlessUse.None, exerted: false,
+                    now, rallyingDamage: null, mirage: w.Id);
+                return;
+            }
             if (action == TectonicFissures.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
