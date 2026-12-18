@@ -92,7 +92,7 @@ public static partial class Game
             {
                 if (GolemStat(relic.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
                 {
-                    var at = relic.Monster.Walk.Position(now);
+                    var at = player.Walk.Position(now);
                     var nearest = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
                             && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key))
                         .Where(p => Dist(at, p.Value.Walk.Position(now)) <= nova.Attack.Range)
