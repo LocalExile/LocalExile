@@ -12,6 +12,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
   and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
   Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
+  Conditional item-pool rebuilds clamp mana from the pools' own total inside stat steps, skip it when pools are
+  unchanged, and own-aura repricing resolves each aura's supported gem once using the already-built raw sources.
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell

@@ -254,7 +254,7 @@ public static partial class Game
             changed |= MadnessReconcileLocked(player, AreaTime(player));
             changed |= SuspendRestrictedOwnAuras(player, raw);
             changed |= RepriceCraftedAspectReservations(player, raw);
-            changed |= RepriceOwnAuras(player, out bool poolsRebuilt);
+            changed |= RepriceOwnAuras(player, raw, out bool poolsRebuilt);
             if (changed)
             {
                 if (!poolsRebuilt) player.Pools = PoolsFor(player, player.Pools.Level);
@@ -310,12 +310,15 @@ public static partial class Game
     sealed class AuraPriceCache { public AuraPriceInputs? Last; }
     static readonly Store<Player, AuraPriceCache> AuraPrices = new();
 
-    static bool RepriceOwnAuras(Player player, out bool poolsRebuilt)
+    static bool RepriceOwnAuras(Player player, out bool poolsRebuilt) =>
+        RepriceOwnAuras(player, new Dictionary<uint, int>(RawStatSourceValues(player)), out poolsRebuilt);
+
+    static bool RepriceOwnAuras(Player player, Dictionary<uint, int> raw, out bool poolsRebuilt)
     {
         poolsRebuilt = false;
         if (player.Auras.Count == 0) return false;
         var input = new AuraPriceInputs(player.StatSourcesCache, player.Pools, player.Stance,
-            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)), ReservationEquipment.Of(player));
+            [.. player.Auras.Values], raw, ReservationEquipment.Of(player));
         var cache = AuraPrices.GetOrCreateValue(player);
         if (cache.Last is { } old && ReferenceEquals(old.Qualified, input.Qualified)
             && old.Pools == input.Pools && old.Stance == input.Stance
@@ -341,7 +344,7 @@ public static partial class Game
                     CharacterSaves.SetAuraActive(CharacterName(player), aura.EffectId, false);
                 changed = true; continue;
             }
-            var reservation = SupportedReservationCost(player, aura.SkillId);
+            var reservation = SupportedReservationCost(player, aura.SkillId, gem, input.Raw);
             if (reservation is null)
             {
                 // A support/source that no longer supplies the reservation cannot remain active.
@@ -351,8 +354,8 @@ public static partial class Game
                 changed = true;
                 continue;
             }
-            var support = AuraSupport(player, aura.SkillId);
-            var context = ReservationContext(player, aura.SkillId, input.Raw);
+            var support = AuraSupport(gem);
+            var context = ReservationContext(player, aura.SkillId, gem, input.Raw);
             string? stance = StanceCatalog.IsStance(aura.EffectId)
                 ? StanceCatalog.SelectionOf(aura, player.Stance) : null;
             var repriced = aura with

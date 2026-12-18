@@ -658,10 +658,21 @@ public static partial class Game
             && before.Inactive.SetEquals(current.Inactive)
             && before.Sources.Count == current.Sources.Count
             && before.Sources.All(p => current.Sources.TryGetValue(p.Key, out int value) && value == p.Value))) return false;
-        player.Pools = PoolsFor(player, player.Pools.Level);
+        var oldPools = player.Pools;
+        var pools = PoolsFor(player, player.Pools.Level);
+        bool poolsChanged = !oldPools.Equals(pools);
+        if (poolsChanged) player.Pools = pools;
         player.ApplyMovementSpeed();
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
-        player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+        if (poolsChanged)
+        {
+            // Inside the stat graph auras are repriced right after the step (PlayerStatsUpdated); only the pools' own
+            // reservation total is needed here, not a synchronous own-aura reconciliation through stale skills.
+            uint unreserved = StatGraph.InRule
+                ? (uint)Math.Max(0, (int)pools.Mana - ReservedManaFor(player, pools))
+                : (uint)UnreservedMana(player);
+            player.PlayerMana = Math.Min(player.PlayerMana, unreserved);
+        }
         state.Revision++;
         return true;
     }
