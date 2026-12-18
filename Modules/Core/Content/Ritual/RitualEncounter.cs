@@ -932,7 +932,8 @@ public sealed class RitualEncounter
         if (state.Now >= state.ScanAt && HasShownInactiveAltar(state.Altars))
         {
             state.ScanAt = state.Now + ScanSeconds;
-            foreach (var (id, m) in player.Area.Monsters)
+            // Bind by spawn anchor even if the monster has already walked outside the altar.
+            foreach (var (id, m) in player.Area.SyncLivingMonsters())
             {
                 if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Life == 0) continue;
                 if (!m.Hostile || m.OwnerId is not null || m.SummonerId is not null || m.Variety is null) continue;
@@ -942,7 +943,9 @@ public sealed class RitualEncounter
                 for (int k = 0; k < state.Altars.Count; k++)
                 {
                     if (state.Altars[k].State != Inactive || !state.Altars[k].Shown) continue;
-                    double d = Distance(m.SpawnAnchor, state.Altars[k].Cell);
+                    var cell = state.Altars[k].Cell;
+                    if (Math.Abs(m.SpawnAnchor.X - cell.X) > radius || Math.Abs(m.SpawnAnchor.Y - cell.Y) > radius) continue;
+                    double d = Distance(m.SpawnAnchor, cell);
                     if (d <= radius && d < bestDistance) (best, bestDistance) = (k, d);
                 }
                 if (best < 0) continue;
