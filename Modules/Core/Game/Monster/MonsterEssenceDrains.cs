@@ -152,7 +152,7 @@ static partial class Game
             increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0)
-                * EssenceDrainPlacementMore(Own, mine);
+                * ChaosProjectilePlacementMore(Own, mine);
         }
         if (castingTotem is not null)
         {
@@ -186,7 +186,7 @@ static partial class Game
         return DamageFactor(state.FullEnergyShield ? full : 0) * DamageFactor(state.EnergyShield ? leeching : 0);
     }
 
-    static double EssenceDrainPlacementMore(Func<uint, int> own, bool mine) => mine
+    static double ChaosProjectilePlacementMore(Func<uint, int> own, bool mine) => mine
         ? Math.Max(0, 1 + own(Stat.SupportGemMineDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + own(Stat.SupportRemoteMine2DamagePlusPctFinal) / 100d)
         : Math.Max(0, 1 + own(Stat.SupportTrapDamagePlusPctFinal) / 100d);
