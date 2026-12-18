@@ -407,7 +407,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
-  Bestiary captures and species persist per account and league; itemising spends a Bestiary Orb and restored orbs
+  Bestiary captures and species persist per account and league; itemising a beast is free and restored orbs
   record species; mission identities and claims survive module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
@@ -811,6 +811,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
+    In lockstep, the Flare and Dynamite buttons also work as built-in `0x018e` skill presses.
     Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
     On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
     throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,
