@@ -132,8 +132,7 @@ public static class RitualFavours
         bool nameless = runeKind.Contains("Nameless", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Nameless", StringComparison.OrdinalIgnoreCase);
         var theme = PickRewardTheme(rune, vaal || nameless, opulent, LeagueFor(player).HardMode, rng);
 
-        // Priority: 2 = deferred, 1 = guaranteed (scarab corpses, splinter, nameless king/omen), 0 = rolled.
-        var candidates = new List<(Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey, int Priority)>();
+        var candidates = new List<(Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey)>();
 
         // 1. Pull due deferred items (up to 6 per page, CooldownMaps == 0).
         if (includeDeferred && state.Level >= RitualTables.MinDeferAreaLevel)
@@ -150,7 +149,7 @@ public static class RitualFavours
                     byte flag = entry.BuyCost >= entry.OriginalCost ? RitualWire.FlagDeferredExpiring
                         : entry.MissedCount == 1 ? RitualWire.FlagDeferredWarning
                         : RitualWire.FlagDeferred;
-                    candidates.Add((rebuilt, Math.Clamp(entry.BuyCost, 1, 65000), Math.Clamp(entry.OriginalCost, 1, 65000), flag, entry.Key, 2));
+                    candidates.Add((rebuilt, Math.Clamp(entry.BuyCost, 1, 65000), Math.Clamp(entry.OriginalCost, 1, 65000), flag, entry.Key));
                     addedDeferred++;
                 }
                 catch (Exception ex) when (ex is UnknownSavedItemException or InvalidDataException) { }
@@ -165,13 +164,16 @@ public static class RitualFavours
                 if (isReroll && corpse.Defeated) continue;
                 var item = ItemCatalog.Create(corpse.Item) with { ItemLevel = (byte)Math.Clamp(state.Level, 1, 100) };
                 int price = PriceWithModifiers(Band(rng, "scarab_corpse_price", 1800, 4200), state, isReroll, rng);
-                candidates.Add((item, price, price, RitualWire.FlagNormal, null, 1));
+                candidates.Add((item, price, price, RitualWire.FlagNormal, null));
                 corpseRewards.Add(item, corpse);
             }
 
-        // 3. Roll fresh items: base 39..46 (retail 3.30 captures: 39 and 46 offers), scaled by map_ritual_reward_count_+%.
-        int baseCount = Band(rng, "reward_count", 39, 47);
-        int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), Math.Max(64, (int)K("reward_count_clamp_max", 64)));
+        // 3. Roll fresh items: base 18..24, inferred from the 20-row 0x0166 capture and 1x/2x Abundance reports
+        // (39..46 was one Abundance +100% on this base), scaled by map_ritual_reward_count_+%.
+        int baseCount = Band(rng, "reward_count", 18, 25);
+        int clampMin = (int)K("reward_count_clamp_min", 12);
+        int clampMax = Math.Max(clampMin, (int)K("reward_count_clamp_max", 96));
+        int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, clampMin, clampMax);
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
         if ((theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
@@ -181,14 +183,14 @@ public static class RitualFavours
             stack = Math.Clamp(stack * Math.Max(100, 100 + state.SplinterStackPct) / 100, 1, Math.Max(1, (int)splinterType.MaxStack));
             var splinter = ItemCatalog.Create(splinterType) with { StackSize = (ushort)stack };
             int price = PriceWithModifiers(stack * Band(rng, "splinter_unit_price", 45, 75), state, isReroll, rng);
-            candidates.Add((splinter, price, price, RitualWire.FlagNormal, null, 1));
+            candidates.Add((splinter, price, price, RitualWire.FlagNormal, null));
         }
 
         if (!isReroll && RitualTables.CampaignForcedAltars(player.Layout.Id) > 0
             && RollOmen(drops, catalog, state.Level, rng) is { } tutorialOmen)
         {
             int price = PriceWithModifiers((int)K("currency_min_price", 200), state, isReroll, rng);
-            candidates.Add((tutorialOmen, price, price, RitualWire.FlagNormal, null, 1));
+            candidates.Add((tutorialOmen, price, price, RitualWire.FlagNormal, null));
         }
 
         // Nameless altar: guaranteed Omen and chance for An Audience With The King.
@@ -204,13 +206,13 @@ public static class RitualFavours
                 if (exclusive is not null)
                 {
                     int price = PriceWithModifiers(Band(rng, "nameless_king_price", 6500, 11500), state, isReroll, rng);
-                    candidates.Add((exclusive, price, price, RitualWire.FlagNormal, null, 1));
+                    candidates.Add((exclusive, price, price, RitualWire.FlagNormal, null));
                 }
             }
             if (RollOmen(drops, catalog, state.Level, rng) is { } omenItem)
             {
                 int price = PriceWithModifiers(Band(rng, "nameless_omen_price", 1600, 4800), state, isReroll, rng);
-                candidates.Add((omenItem, price, price, RitualWire.FlagNormal, null, 1));
+                candidates.Add((omenItem, price, price, RitualWire.FlagNormal, null));
             }
         }
 
@@ -233,43 +235,25 @@ public static class RitualFavours
             };
             if (rolled is not { } r) continue;
             int price = PriceWithModifiers(r.BasePrice, state, isReroll, rng);
-            candidates.Add((r.Item, price, price, RitualWire.FlagNormal, null, 0));
+            candidates.Add((r.Item, price, price, RitualWire.FlagNormal, null));
         }
 
-        // 4. Pack into the 12x10 (120-cell) grid using first-fit: deferred (2) and guaranteed (1) items take priority
-        // so they are never squeezed out; rolled items cap large (>2-cell) footprint so 39..46 offers fit cleanly.
+        // 4. Pack into the 12x10 (120-cell) grid: deferred offers come first, then every other offer in current
+        // Tribute cost order, highest first. First-fit scans columns left to right and rows top to bottom (x outer,
+        // y inner), as retail does; offers that do not fit are dropped from the low-cost tail.
         var occupied = new bool[GridWidth, GridHeight];
         var placed = new List<(byte X, byte Y, byte W, byte H, Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey)>();
         var ordered = candidates
-            .OrderByDescending(c => c.Priority)
-            .ThenByDescending(c => ItemArea(catalog, c.Item))
+            .OrderByDescending(c => c.DeferredKey is not null)
+            .ThenByDescending(c => c.BuyCost)
             .ToList();
 
-        const int maxRolledLargeCells = 40;
-        int rolledLargeCells = 0;
         foreach (var c in ordered)
         {
             var (w, h) = ItemSize(catalog, c.Item);
-            int area = w * h;
-            if (c.Priority == 0 && area > 2 && rolledLargeCells + area > maxRolledLargeCells) continue;
             if (!TryFindSlot(occupied, w, h, out byte x, out byte y)) continue;
             MarkSlot(occupied, x, y, w, h);
-            if (c.Priority == 0 && area > 2) rolledLargeCells += area;
             placed.Add((x, y, w, h, c.Item, c.BuyCost, c.OrigCost, c.Flag, c.DeferredKey));
-        }
-
-        // Backfill remaining free 1x1 cells with compact currency/omen/card/scarab offers up to targetCount.
-        int backfillAttempts = Math.Max(0, targetCount - placed.Count) * 3;
-        while (placed.Count < targetCount && backfillAttempts-- > 0 && TryFindSlot(occupied, 1, 1, out byte bx, out byte by))
-        {
-            var compact = RollCompactRewardItem(catalog, drops, state, level, opulent, rng);
-            if (compact is not { } cr) break;
-            if (!MatchesTheme(theme, cr.Item, catalog)) continue;
-            var (cw, ch) = ItemSize(catalog, cr.Item);
-            if (cw != 1 || ch != 1) continue;
-            int price = PriceWithModifiers(cr.BasePrice, state, isReroll, rng);
-            MarkSlot(occupied, bx, by, 1, 1);
-            placed.Add((bx, by, 1, 1, cr.Item, price, price, RitualWire.FlagNormal, null));
         }
 
         // Assign strictly ascending ItemIds (1..N) and smooth retail reveal thresholds across completed altars:
@@ -491,16 +475,6 @@ public static class RitualFavours
         return pick is null ? null : ItemCatalog.Create(pick) with { ItemLevel = (byte)level };
     }
 
-    static (Item Item, int BasePrice)? RollCompactRewardItem(ItemCatalog catalog, ItemDrops drops,
-        RitualEncounter.State state, int level, bool opulent, Random rng)
-    {
-        int roll = rng.Next(100);
-        if (roll < 62) return RollCurrency(catalog, state, level, rng, bonusStack: opulent);
-        if (roll < 78 && level >= 68 && RitualTables.RitualOmens.Count > 0 && RollOmen(drops, catalog, level, rng) is { } omen)
-            return (omen, Band(rng, "omen_price", 1400, 4600));
-        return RollDivCardOrScarab(drops, level, rng) ?? RollCurrency(catalog, state, level, rng, bonusStack: opulent);
-    }
-
     static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng,
         bool bonusStack, bool currencyOnly = false)
     {
@@ -598,12 +572,6 @@ public static class RitualFavours
     {
         var shape = catalog.ByHash(item.TypeHash);
         return ((byte)Math.Clamp((int)(shape?.Width ?? 1), 1, GridWidth), (byte)Math.Clamp((int)(shape?.Height ?? 1), 1, GridHeight));
-    }
-
-    static int ItemArea(ItemCatalog catalog, Item item)
-    {
-        var (w, h) = ItemSize(catalog, item);
-        return w * h;
     }
 
     static bool TryFindSlot(bool[,] occupied, byte w, byte h, out byte x, out byte y)
