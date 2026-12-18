@@ -1905,7 +1905,8 @@ public sealed partial class MercenaryModule
                 commonMore = MulMore(commonMore, selfBuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) ?? 0);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
-                commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(merc.Level, computed.EquippedUniqueCount);
+                commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(merc.Level, computed.EquippedUniqueCount)
+                    * global::Game.MapMinionDamageFactor(player);
 
             static double MulMore(double acc, int pct) => pct != 0 ? acc * Math.Max(0.0, 1.0 + pct / 100.0) : acc;
 

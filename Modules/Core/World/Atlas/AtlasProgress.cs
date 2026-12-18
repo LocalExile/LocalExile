@@ -526,9 +526,11 @@ public static class AtlasProgress
                 int[] rowAreas = [.. new[] { "Area1", "Area2" }
                     .Select(c => row.IntOrNull(c) ?? -1)
                     .Where(i => i >= 0 && i < areaRows.Count).Distinct()];
+                string id = row.Text("Id") ?? "";
                 if (map && rowAreas.Length > 0)
-                    Add(r, row.Text("Id") ?? "", (ushort)row.Int("HASH16"),
-                        areaRows[rowAreas[0]].Name, rowAreas);
+                    Add(r, id, (ushort)row.Int("HASH16"), areaRows[rowAreas[0]].Name, rowAreas);
+                else if (id == "ValdoMap")
+                    Add(r, id, (ushort)row.Int("HASH16"), "Valdo's Oubliette", []);
             }
             if (ClientTables.Has("MapDeviceRecipes"))
             {

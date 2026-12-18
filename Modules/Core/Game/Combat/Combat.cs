@@ -6035,6 +6035,7 @@ public static partial class Game
     public static async Task DropLoot(Player player, SpawnedMonster m, (int X, int Y) at, bool firstBossKill = false)
     {
         var rng = AreaRng(player);
+        bool animate = AnimateMapWeaponDrops(player, m);
         var stacked = RollKillLoot(player, m, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         int delay = m.Effects[Stat.MonsterDelayItemDropsMillis];
@@ -6044,6 +6045,8 @@ public static partial class Game
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, at, rng);
+            if (animate && drop.Type.Components.Contains("Weapon")
+                && await MapStrongboxes.SpawnAnimatedReward(player.Instance, player, drop, (x, y), m.Level)) continue;
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             string log = $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";

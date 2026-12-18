@@ -54,11 +54,11 @@ public static partial class Game
         return null;
     }
 
-    static void PlaceMercenaryFrostWall(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+    static void PlaceMonsterFrostWall(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int effect,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence)
     {
         var area = player.Area;
-        var own = GolemData.Skill(SkillsFor(player), MercenaryFrostWall, monster.Level).Stats;
+        var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
         var modifiers = monster.Effects;
         var struck = new HashSet<uint>();
         bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, monster);
@@ -66,7 +66,7 @@ public static partial class Game
             && own.GetValueOrDefault(Stat.WallMaximumLength) > 0);
         var session = EncounterProjectiles(player);
         session.ScheduleContact(ProjectileRuntime.Time(AreaTime(player)), Current, () =>
-            session.ReleaseFrostWall(id, MercenaryFrostWall, own, modifiers.Stats, from, aim, Current,
+            session.ReleaseFrostWall(id, effect, own, modifiers.Stats, from, aim, Current,
                 section => _ = HitSection(section), team: 1));
 
         async Task HitSection(FrostWallContact section)
@@ -80,7 +80,7 @@ public static partial class Game
                 await MonsterPeerAreaHit(peer, area, id, monster, attack, section.At, section.Radius, sequence,
                     hitOnce: struck, coverage: Covers, current: Current);
                 if (!push || !struck.Contains(peer.Id) || peer.PlayerUpdatesState is not PlayerUpdatesState updates) continue;
-                await AsPlayer(peer, updates, () => SendWorldRecord(peer, peer.Id, [], "mercenary Frost Wall knockback", atGate: () =>
+                await AsPlayer(peer, updates, () => SendWorldRecord(peer, peer.Id, [], "monster Frost Wall knockback", atGate: () =>
                 {
                     using var mutation = ProjectileMutation(peer, phase: "send");
                     double now = AreaTime(peer);

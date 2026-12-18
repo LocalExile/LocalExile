@@ -155,7 +155,7 @@ public static class ArenaHazards
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
             {
-                if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
+                if (g.Monster.Dead || GolemIgnoresDots(g) || g.Definition.Kind is "HolyRelic" or "RagingSpirit") continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
                 if (packet.IsZero) continue;
                 if (!e.TypedMinionCarry.TryGetValue(g.Id, out var carry)) e.TypedMinionCarry[g.Id] = carry = new double[5];

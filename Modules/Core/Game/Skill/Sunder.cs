@@ -323,16 +323,16 @@ public static partial class Game
         }
     }
 
-    static void ScheduleMirageSunder(Player player, MirageWarrior warrior, SupportedGem admitted,
+    static void ScheduleMirageSunder(Player player, uint actor,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, AttackHand hand, SupportedGem admitted,
         SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from, (int X, int Y) to, double now, double damageFactor)
     {
         var session = ProjectilesFor(player);
-        var gem = warrior.LinkedEffect;
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect);
         var wave = new SunderWave(player, from, to, admitted.Stats, area, 1, player.ProjectileEpoch,
             excluded: 0, onlyTarget: null, once: null, filter: null, mirage: true);
-        var attack = CaptureAreaAttack(player, gem.Id, admitted, warrior.Hand, weapon, null,
-            damageFactor, damageFactor, "wave") with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        var attack = CaptureAreaAttack(player, gem.Id, admitted, hand, weapon, null,
+            damageFactor, damageFactor, "wave") with { ProxyActor = (actor, from), MirageProxy = true };
         var shock = attack with
         {
             Phase = "shockwave",
@@ -352,7 +352,7 @@ public static partial class Game
             var hit = AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, centre, centre, immediate: true, sequence: 0xffff,
                 criticalRoll: critical, triggeredCurrent: Current, scheduledSession: session, retainedAttack: source,
                 contactTargets: targets.Select(t => t.Id).ToArray(), onDirectHit: onHit, allowMeleeSplash: false);
-            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Mirage Warrior Sunder must not yield.");
+            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled mirage Sunder must not yield.");
             hit.GetAwaiter().GetResult();
         }
         void Schedule(double when) => session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(when)), Advance);

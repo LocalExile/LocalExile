@@ -1117,7 +1117,7 @@ public static partial class Game
             if (action == SunderWave.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                ScheduleMirageSunder(player, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                ScheduleMirageSunder(player, w.Id, gem, w.Hand, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == IceCrashUse.Action
@@ -1608,7 +1608,8 @@ public static partial class Game
                     Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
-                var volley = use with { Payload = mirageShot };
+                var emitter = session.ActorKey(w.Id, w.Monster);
+                var volley = use with { Payload = mirageShot, Emitter = emitter, ReturnAnchor = emitter, ReturnAnchorFallback = use.Origin };
                 if (frostContact is { } contact)
                     volley = FrostBladesVolley(player, volley, skillStats, now, warriorPos, aim, contact, more: 1);
                 if (wildStrikeElement is { } followupElement && wildStrikeFollowup is { } followupSource
