@@ -18,6 +18,7 @@ public sealed class MonsterElementalAilments
         ShockChill? _chillOnShock;
         uint _source;
         ulong? _auraSource;
+        internal object? Attachment { get; init; }
 
         public Effect(Kind Kind, double From, double Until, double Magnitude)
         {
@@ -778,7 +779,7 @@ public sealed class MonsterElementalAilments
                     && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
                     && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
                     && (kind != Kind.Chill || e.Source == effect.Source)
-                    && e.AuraSource == effect.AuraSource)
+                    && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                     effects.RemoveAt(i);
             }
         }
@@ -1123,8 +1124,13 @@ public sealed class MonsterElementalAilments
 
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area, int? stated, ShockRules rules) =>
+        WithoutDamage(kind, seconds, now, attacker, target, area, stated, rules, attachment: null);
+
+    public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
+        double area, int? stated, ShockRules rules, object? attachment) =>
         Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
             {
+                Attachment = attachment,
                 Spread = SpreadRadius(kind, attacker, area),
                 ColdTaken = kind == Kind.Chill && attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
             }, attacker, target, new(rules, default));
@@ -1208,6 +1214,9 @@ public sealed class MonsterElementalAilments
         for (int i = effects.Count - 1; i >= 0; i--)
             if (effects[i].Kind == kind && effects[i].AuraSource == source) effects.RemoveAt(i);
     }
+
+    public void RemoveAttachedChill(object attachment) =>
+        effects.RemoveAll(e => e.Kind == Kind.Chill && ReferenceEquals(e.Attachment, attachment));
 
     // Chill and shock without damage: 10% and 15% base unless the source states its own (wiki Chill and Shock), through
     // the effect modifiers, up to the cap.
@@ -1413,7 +1422,7 @@ public sealed class MonsterElementalAilments
                     && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
                     && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
                     && (kind != Kind.Chill || e.Source == effect.Source)
-                    && e.AuraSource == effect.AuraSource)
+                    && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                     effects.RemoveAt(i);
             }
         }

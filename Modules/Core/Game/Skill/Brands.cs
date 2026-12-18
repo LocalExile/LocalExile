@@ -1467,7 +1467,9 @@ public static partial class Game
         }
         brand.SpreadRecipients.Clear();
 
-        if (brand.AttachedMonster is not { } monster || !BrandMonsterMarks.TryGetValue(monster, out var mark)) return;
+        if (brand.AttachedMonster is not { } monster) return;
+        if (brand.Family == BrandFamily.Immolation) monster.Ailments.RemoveAttachedChill(brand);
+        if (!BrandMonsterMarks.TryGetValue(monster, out var mark)) return;
         mark.TakenPct -= brand.AttachedTakenPct;
         brand.AttachedTakenPct = 0;
         brand.WintertidePrimaryDps = 0;
@@ -1966,13 +1968,14 @@ public static partial class Game
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
         if (MonsterElementalAilments.CannotInflict("chill", Get)) return;
-        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats);
+        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats, brand);
     }
 
     static void WintertideChillLocked(Player player, ActiveBrand brand, SpawnedMonster target, double duration,
-        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats)
+        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats, ActiveBrand? attachment = null)
     {
-        var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0);
+        var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0,
+            stated: null, rules: default, attachment: attachment);
         if (chill is null) return;
         if (brand.Placement is null && brand.Totem is null)
             InflictedLocked(player, target, chill, countAsInflicted: true, playerStats);
