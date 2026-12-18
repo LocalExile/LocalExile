@@ -199,16 +199,19 @@ public static partial class Game
                 }
                 for (int i = 0; i < wound.Effects.Count; i++)
                     wound.Effects[i](now, applied.Life > 0, i == 0 ? (wound.AilmentHit, wound.Critical) : null);
-                if (applied.Life > 0 && wound.IgniteDps > 0)
+                if (wound.IgniteDps > 0)
                 {
                     double dps = wound.IgniteDps;
                     var ignite = wound.Ignite.WithRanges(new(dps, dps, dps, dps)) with
                     {
                         Chance = int.MaxValue, ChilledTarget = null, NeverFromCrit = false, OnlyFromCrit = false,
                     };
-                    IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
-                        AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
-                        playerStats: stats, skillStats: source.Stats);
+                    if (applied.Life == 0)
+                        KillIgnitedLocked(player, target, ignite, wound.IgniteCritical, now, playerStats: stats, skillStats: source.Stats);
+                    else
+                        IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
+                            AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
+                            playerStats: stats, skillStats: source.Stats);
                 }
                 if (applied.Life == 0)
                 {
