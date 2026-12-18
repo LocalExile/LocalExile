@@ -55,6 +55,7 @@ static class DeliriumTouches
 
     static Kind[] kinds = [];
     static Kind? blast, grip, bones, stalker, distortion, flame, terror, storm, chase, skyfire, soul, pack, gang;
+    static Dictionary<ushort, Kind> byHash = [];
     static ushort light;
     // Each monster is rolled once, when the fog first reaches it. One that carries a modifier shows it itself.
     static readonly ConditionalWeakTable<SpawnedMonster, object> Rolled = [];
@@ -77,27 +78,21 @@ static class DeliriumTouches
         soul = Items.Mods.ById("MonsterAfflictionMagicRewardSoulMortarOnDeath") is { } mortar ? new(mortar, 0, SoulLight) : null;
         pack = Items.Mods.ById("MonsterAfflictionSpawnDemonPackOnDeath__") is { } demons ? new(demons, 0, TouchLight) : null;
         gang = Items.Mods.ById("MonsterAfflictionSpawnDemonPackOnDeathMagic") is { } magicDemons ? new(magicDemons, 0, TouchLight) : null;
+
+        Kind?[] all = [.. kinds, blast, grip, bones, stalker, distortion, flame, terror, storm, chase, skyfire, soul, pack, gang];
+        var lookup = new Dictionary<ushort, Kind>(all.Length);
+        foreach (var kind in all)
+            if (kind is not null) lookup.TryAdd(kind.Mod.Hash, kind);
+        byHash = lookup;
     }
 
     static (Kind Kind, ItemMod Mod)? Of(SpawnedMonster monster)
     {
-        foreach (var mod in monster.Mods.Mods)
+        var mods = monster.Mods.Mods;
+        for (int i = 0; i < mods.Count; i++)
         {
-            foreach (var kind in kinds)
-                if (mod.Hash == kind.Mod.Hash) return (kind, mod);
-            if (blast is not null && mod.Hash == blast.Mod.Hash) return (blast, mod);
-            if (grip is not null && mod.Hash == grip.Mod.Hash) return (grip, mod);
-            if (bones is not null && mod.Hash == bones.Mod.Hash) return (bones, mod);
-            if (stalker is not null && mod.Hash == stalker.Mod.Hash) return (stalker, mod);
-            if (distortion is not null && mod.Hash == distortion.Mod.Hash) return (distortion, mod);
-            if (flame is not null && mod.Hash == flame.Mod.Hash) return (flame, mod);
-            if (terror is not null && mod.Hash == terror.Mod.Hash) return (terror, mod);
-            if (storm is not null && mod.Hash == storm.Mod.Hash) return (storm, mod);
-            if (chase is not null && mod.Hash == chase.Mod.Hash) return (chase, mod);
-            if (skyfire is not null && mod.Hash == skyfire.Mod.Hash) return (skyfire, mod);
-            if (soul is not null && mod.Hash == soul.Mod.Hash) return (soul, mod);
-            if (pack is not null && mod.Hash == pack.Mod.Hash) return (pack, mod);
-            if (gang is not null && mod.Hash == gang.Mod.Hash) return (gang, mod);
+            var mod = mods[i];
+            if (byHash.TryGetValue(mod.Hash, out var kind)) return (kind, mod);
         }
         return null;
     }
