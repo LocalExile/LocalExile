@@ -34,7 +34,8 @@ public static partial class Game
                 bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
             {
                 critical &= !settings.NeverFromCrit;
-                if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical || !settings.CanIgnite(rolled)) return;
+                if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), at)
+                    || settings.OnlyFromCrit && !critical || !settings.CanIgnite(rolled)) return;
                 var ranges = settings.ChilledTarget is { } chilled
                     && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0 ? chilled : settings.Ranges;
                 double min = critical ? ranges.CriticalMin : ranges.Min;

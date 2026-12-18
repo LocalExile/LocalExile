@@ -359,6 +359,12 @@ public static partial class Game
 
     // The hit's ignite against this target: its chilled ranges, the chance against cursed enemies, and the target's own
     // ignite duration and chance to be ignited.
+    static double TargetIgniteDuration(SpawnedMonster target, double seconds) =>
+        seconds * MonsterIgnites.SelfDuration(name => target.Effects[name]);
+
+    static bool ValidIgniteDuration(SpawnedMonster target, double seconds, double now) =>
+        seconds > 0 && double.IsFinite(seconds) && double.IsFinite(now + seconds / target.Ignites.ExpiryRate);
+
     static MonsterIgnites.Settings IgniteAgainst(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, double now,
         bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
     {
@@ -367,7 +373,7 @@ public static partial class Game
         var e = target.Effects;
         return settings with
         {
-            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
+            Seconds = TargetIgniteDuration(target, settings.Seconds),
             Chance = IgniteChanceOnTarget(target, now, settings.Chance, playerIgnite,
                 playerStats ?? (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now)))
                     ? StatSourceValues(player) : null), skillStats, cursedBeforeHit),
@@ -393,6 +399,7 @@ public static partial class Game
     {
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        if (!ValidIgniteDuration(target, settings.Seconds, now)) return;
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
         if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
@@ -418,6 +425,7 @@ public static partial class Game
         igniteDps = 0;
         if (target.Invulnerable) return null;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        if (!ValidIgniteDuration(target, settings.Seconds, now)) return null;
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
         if (controlledBlaze is { } blaze && ControlledBlazeIgnitesLocked(player, blaze, now)?.Count is > 0 and int recent)

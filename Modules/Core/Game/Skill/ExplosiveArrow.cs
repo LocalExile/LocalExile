@@ -174,7 +174,8 @@ public static partial class Game
 
                 var settings = fuse.Damage.Ignite;
                 bool ailmentCrit = fuseCrit && !settings.NeverFromCrit;
-                if (settings.Seconds <= 0 || settings.OnlyFromCrit && !ailmentCrit || !settings.CanIgnite(fuseHit))
+                if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), at)
+                    || settings.OnlyFromCrit && !ailmentCrit || !settings.CanIgnite(fuseHit))
                     continue;
                 var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
                 double maximum = ailmentCrit ? ranges.CriticalMax : ranges.Max;
