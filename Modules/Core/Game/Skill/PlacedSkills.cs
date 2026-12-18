@@ -502,8 +502,13 @@ public static partial class Game
     static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedSkills.DamageSnapshot> RecentMineAreaProfiles = new();
     sealed record PlacedHitInputs(SupportedHitInputs Inputs, long DeviceDamage);
     static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedHitInputs> PlacedDeviceDamage = new();
-    static long ActiveDeviceDamage(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        (long)player.Placed.All.Count * stats.GetValueOrDefault(Stat.DamagePlusPctForEachTrapAndMineActive);
+    static long ActiveDeviceDamage(Player player, IReadOnlyDictionary<uint, int> stats)
+    {
+        int perDevice = stats.GetValueOrDefault(Stat.DamagePlusPctForEachTrapAndMineActive);
+        if (perDevice == 0) return 0;
+        var (mines, traps) = OwnedCountItemStats.ActivePlacements(player, AreaTime(player));
+        return (long)(mines + traps) * perDevice;
+    }
     sealed record HydrospherePlacedProfiles(PlacedSkills.DamageSnapshot? Lightning, PlacedSkills.DamageSnapshot? Mixed);
     static readonly RuleTable<PlacedSkills.DamageSnapshot, HydrospherePlacedProfiles> PlacedHydrosphereDamage = new();
     sealed record PlacedTornadoElement(DamageType Type);
