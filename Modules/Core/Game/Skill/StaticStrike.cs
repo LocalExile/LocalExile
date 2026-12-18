@@ -131,7 +131,8 @@ static partial class Game
         int interval = StaticStrikeIntervalMs(source);
         var state = StaticStrikeStates.GetOrCreateValue(player);
         bool sameArea = ReferenceEquals(state.Area, player.Area);
-        bool keepPulse = state.Running && sameArea && now < state.Until && state.IntervalMs == interval;
+        bool keepPulse = state.Running && sameArea && now < state.Until
+            && state.IntervalMs == interval && state.SkillId == skillId && state.Gem.Gem == gem.Gem;
         if (state.Running && !sameArea)
             state.Area?.Buffs.Clear(player.Id, StaticStrikeBuffRow, 0);
         long expiryGeneration = ++state.ExpiryGeneration;

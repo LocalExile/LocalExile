@@ -161,6 +161,7 @@ static partial class Game
     {
         m.Walk.Teleport(to.X, to.Y, now);
         m.KnockbackPending = (to.X, to.Y);
+        m.SlidePending = null;
         m.NativeKnockbackPending = null;
         m.LastTarget = null;
         ReleaseInterruptedAction(m);
@@ -199,6 +200,7 @@ static partial class Game
         if (m.NativeKnockbackPending is not { } kb) return null;
         m.NativeKnockbackPending = null;
         m.KnockbackPending = null;
+        m.SlidePending = null;
         return kb;
     }
 

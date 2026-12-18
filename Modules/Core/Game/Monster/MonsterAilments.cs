@@ -2040,12 +2040,15 @@ public static partial class Game
             if (plan is null) (packets ??= []).Add((MonsterPositionCorrection(id, m, (kx, ky)), log));
             else (plan.Knockbacks ??= []).Add((id, m, (kx, ky), log));
         }
-        if (m.SlidePending is (int sx, int sy, float slideSeconds))
+        if (m.SlidePending is (int sx, int sy, float slideSeconds, int slideGen))
         {
             m.SlidePending = null;
-            string log = $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s";
-            if (plan is null) (packets ??= []).Add((InstanceProtocol.MoveTo(id, sx, sy, slideSeconds, InstanceProtocol.FollowTerrain), log));
-            else (plan.Slides ??= []).Add((id, m, (sx, sy), slideSeconds, log));
+            if (m.ActionGeneration == slideGen && m.KnockbackPending is null && m.NativeKnockbackPending is null)
+            {
+                string log = $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s";
+                if (plan is null) (packets ??= []).Add((InstanceProtocol.MoveTo(id, sx, sy, slideSeconds, InstanceProtocol.FollowTerrain), log));
+                else (plan.Slides ??= []).Add((id, m, (sx, sy), slideSeconds, slideGen, log));
+            }
         }
         var a = m.Ailments;
         const ushort HoarfrostBuffRow = 2513;

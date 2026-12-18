@@ -152,7 +152,9 @@ public static partial class Game
             if (seconds <= 0) continue;
             CancelVaalCyclonePullAction(player, enemy, now);
             enemy.Walk.Slide(to.X, to.Y, seconds, now);
-            enemy.SlidePending = (to.X, to.Y, (float)seconds);
+            enemy.KnockbackPending = null;
+            enemy.NativeKnockbackPending = null;
+            enemy.SlidePending = (to.X, to.Y, (float)seconds, enemy.ActionGeneration);
         }
     }
 
@@ -166,9 +168,9 @@ public static partial class Game
 
     static void CancelVaalCyclonePullAction(Player player, SpawnedMonster enemy, double now)
     {
+        enemy.ActionGeneration++;
         if (enemy.SwingGeneration is null && enemy.QueuedActionGeneration is null && now >= enemy.BusyUntil) return;
         ReleaseInterruptedAction(enemy);
-        enemy.ActionGeneration++;
         CancelMonsterAction(player.Area, enemy);
         enemy.MeleeClock = null;
         enemy.BusyUntil = Math.Min(enemy.BusyUntil, now);
