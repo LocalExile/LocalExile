@@ -934,6 +934,32 @@ public static partial class Game
         public readonly SupportedGem? Supported = supported;
     }
 
+    // The skill popup reads the per-minute burn separately from the hit. Scorching Ray shows one stage.
+    static void AddFireDotDisplay(Player player, string? effect, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
+    {
+        uint key = Stat.IntermediaryFireSkillDotAreaDamageToDealPerMinute;
+        double dps;
+        if (IsScorchingRay(effect))
+        {
+            key = Stat.IntermediaryFireSkillDotDamageToDealPerMinute;
+            dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1);
+        }
+        else if (IsRighteousFireEffect(effect))
+        {
+            double PoolDamage(uint pool, uint rate) => (double)stats.GetValueOrDefault(pool) * own.GetValueOrDefault(rate);
+            double basis = (PoolDamage(Stat.MaximumLife, Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute)
+                + PoolDamage(Stat.MaximumEnergyShield, Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute)
+                + PoolDamage(Stat.MaximumMana, Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute)) / 6000d;
+            double scaled = RighteousFireEnemyDps(player, basis, caster, own);
+            dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, scaled, 1)).DamagePerSecond;
+        }
+        else if (effect is "FireTrap" or "FireTrapAltX")
+            dps = FireSpellGroundDps(player, own, caster, stats, 1, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), trap: true);
+        else return;
+        if (dps > 0) stats[key] = (int)Math.Min(int.MaxValue, Math.Round(dps * 60));
+    }
+
     static GrantedSkill? BuildGemSkill(Player player, GemSkillInfo gemInfo,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> basePlayerStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
@@ -953,6 +979,7 @@ public static partial class Game
         var stats = new SkillStatMap(basePlayerStats, tracker);
         MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
             LightningCostShock(player, costScope, playerStats, own));
+        AddFireDotDisplay(player, skills.EffectId(effect), characterInputs, own, stats);
         // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
         // read off_hand_total_base_weapon_attack_duration_ms 0, and Shield Charge's end-of-charge attack never finished
         // (Frida 2026-11-01, 11-skills.md "Shield Charge"). Its base time is the gem's own AttackTime.
