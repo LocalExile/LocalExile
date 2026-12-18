@@ -22,7 +22,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Every monster's Orb of Storms stands, charges from its caster's lightning skills and strikes whoever is in range
-  ([11](../docs/protocol/11-skills.md)).
+  ([11](../docs/protocol/11-skills.md)); a cloud whose skill lacks `storm_cloud_destroy_when_caster_dies` (e.g.
+  Bearded Skycaller's) keeps striking after its caster dies, until its time ends.
 - A monster's landed Static Strike discharges around it when its time is over (`MonsterStaticStrike.cs`).
 - Every monster's Ice Spear changes to its second form on the way, which pierces and has its own damage
   (`IceSpear.cs`).

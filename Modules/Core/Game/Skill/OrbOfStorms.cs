@@ -71,7 +71,7 @@ public static partial class Game
         readonly HashSet<uint> stormOrbBeams = [];
 
         sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
-            int chargeCount, double chargedDamageScale)
+            int chargeCount, double chargedDamageScale, bool diesWithCaster)
         {
             public readonly uint Caster = caster, Id = id, AreaId = areaId;
             public readonly (int X, int Y) At = at;
@@ -79,6 +79,7 @@ public static partial class Game
             public readonly MonsterAttack Hit = hit;
             public readonly int ChargeCount = chargeCount;
             public readonly double ChargedDamageScale = chargedDamageScale;
+            public readonly bool DiesWithCaster = diesWithCaster;
             public int Charges;
             public bool Charged => ChargeCount > 0 && Charges >= ChargeCount;
             public MonsterAttack EffectiveHit => Charged && ChargedDamageScale != 1
@@ -120,6 +121,16 @@ public static partial class Game
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
             if (radius <= 0) return;
 
+            bool CloudPresent(Player p, HostileStormOrb o)
+            {
+                if (MonsterPresent(p, caster, monster)) return true;
+                if (o.DiesWithCaster) return false;
+                // A cloud without the flag outlives its caster: the only remaining reason is the caster's death.
+                if (!CurrentGameWork || p.Closed || p.LeavingArea || p.RageRetired || p.PendingTransfer is not null) return false;
+                if (monster.Binding is not { } binding || binding.Id != caster) return false;
+                return ReferenceEquals(binding.Area, p.Area);
+            }
+
             var standing = hostileStormOrbs.Where(o => o.Caster == caster).ToArray();
             foreach (var oldest in standing.Take(Math.Max(0, standing.Length + 1 - StormOrbLimit(stats)))) Remove(oldest.Id);
             uint orb = Player.TakeObjectId();
@@ -127,8 +138,9 @@ public static partial class Game
             int chargedPct = Own(Stat.StormCloudChargedDamagePlusPctFinal);
             int chargeCount = chargedPct > 0 ? Math.Max(1, Own(Stat.StormCloudChargeCount)) : 0;
             double chargedScale = Math.Max(0, 1 + chargedPct / 100d);
+            bool diesWithCaster = Own(Stat.StormCloudDestroyWhenCasterDies) != 0;
             var entry = new HostileStormOrb(caster, orb, area, at, radius,
-                attack with { AreaRadius = 0 }, chargeCount, chargedScale);
+                attack with { AreaRadius = 0 }, chargeCount, chargedScale, diesWithCaster);
             hostileStormOrbs.Add(entry);
             ShowStormOrbObjects(orb, area, at, radius);
             long expires = duration > 0 ? Runtime.Now + ProjectileRuntime.Time(duration / 1000d) : long.MaxValue;
@@ -159,7 +171,7 @@ public static partial class Game
             void Pulse()
             {
                 if (!Standing()) return;
-                if (!Active || remaining == 0 || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
+                if (!Active || remaining == 0 || !CloudPresent(Player, entry) || !monster.Hostile) { Remove(orb); return; }
                 SchedulePulse();
                 double now = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                 var hit = entry.EffectiveHit;
@@ -222,7 +234,7 @@ public static partial class Game
                 {
                     using var mutation = ProjectileMutation(owner, advance: false);
                     if (!Active || !Standing()
-                        || !MonsterPresent(Player, caster, monster) || !monster.Hostile || !CanStrike(owner)) return null;
+                        || !CloudPresent(owner, entry) || !monster.Hostile || !CanStrike(owner)) return null;
                     double now = Math.Max(AreaTime(owner), ProjectileWorldTime(owner));
                     if (target.Ally is { } struck)
                     {
