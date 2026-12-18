@@ -182,7 +182,7 @@ public static partial class Game
                 chance = TargetStateCriticalChance(owner, target, chance, stats, shot.SkillStats, shot.Spell,
                     includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false);
                 bool twice = false;
-                bool fuseCrit = !target.Effects.CannotBeCrit
+                bool fuseCrit = CanCritTarget(target, stats, at)
                     && RollCriticalStrike(owner, WeaponCriticalChanceOverride(chance, weapon), out twice,
                         shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: stats);
                 var fuseHit = FuseHit(fuse, addedPhysical, burning);
