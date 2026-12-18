@@ -66,6 +66,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     || use.Profile.Acceleration < 0 && s * s + 2 * use.Profile.Acceleration * use.Profile.Range <= 1e-6)
                     throw new ArgumentOutOfRangeException(nameof(use), "Per-projectile speed must be finite and positive across its range.");
         }
+        if (use.Profile.NativeVolley is { InitialContactTargets: { } contacts } native)
+        {
+            var snapshot = contacts.ToArray();
+            if (snapshot.Length != use.Profile.Count)
+                throw new ArgumentException("Initial contact target count must match initial projectile count.", nameof(use));
+            use = use with { Profile = use.Profile with { NativeVolley = native with { InitialContactTargets = snapshot } } };
+        }
         long useId = ++sequence, emission = ++sequence;
         // One sample per released use, independent of spread, damage and child RNG streams.
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
