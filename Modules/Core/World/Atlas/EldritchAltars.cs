@@ -631,6 +631,11 @@ public static class EldritchAltars
     public static async Task<SpawnedAltar?> TrySpawnAltarAt(Player player, EldritchInfluence.InstanceContext ctx,
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
     {
+        var instance = player.Instance;
+        var world = player.Area;
+        bool Current(Player peer) => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance)
+            && ReferenceEquals(peer.Area, world);
+        if (!Current(player) || !ReferenceEquals(EldritchInfluence.ContextOf(player), ctx)) return null;
         rng ??= Random.Shared;
         // Not inside another league encounter's own space (a Hive Fortress's interior).
         if (GameEvents.BlocksLeagueContentAt(player, at)) return null;
@@ -671,6 +676,7 @@ public static class EldritchAltars
             if (rolled is null) return null;
             lock (ctx.Gate)
             {
+                if (!Current(player)) return null;
                 // Registrations are append-only. Reroll if another offer reserved a downside.
                 if (ctx.Altars.Count != registered || allowBossTarget && ctx.MapBossDead) continue;
                 uint entityId = player.TakeObjectId();
@@ -696,13 +702,13 @@ public static class EldritchAltars
             altar.ToWireObject().Blob());
 
         await global::Game.SendToAreaMembers(
-            (peers ?? InstanceClients(player)).Where(p => p.Connection.PlayerSent),
+            (peers ?? InstanceClients(player)).Where(p => p.Connection.PlayerSent && Current(p)),
             async peer =>
             {
                 try
                 {
                     await global::Game.SendWorldCreate(peer, altar.EntityId, createPacket,
-                        $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})");
+                        $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})", still: () => Current(peer));
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             });

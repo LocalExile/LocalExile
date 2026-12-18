@@ -409,6 +409,10 @@ public static class EldritchInfluence
         if (boss == PrimordialBoss.None) return;
         if (!global::Game.IsBossOptionEligible(run.BossOption, run.Area.Tier, run.Mods.MapRarity)) return;
 
+        var instance = player.Instance;
+        var world = player.Area;
+        bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+            && ReferenceEquals(player.Area, world);
         var ctx = GetOrCreateContext(player, boss, run.Area.Tier);
         if (!_packs.TryGetValue(boss, out var packPool) || packPool.Count == 0) return;
 
@@ -432,16 +436,19 @@ public static class EldritchInfluence
         (int X, int Y)? firstSpawned = null;
         foreach (var center in centers)
         {
-            int spawned = await SpawnInfluencePack(player, ctx, packTypes[rng.Next(packTypes.Length)],
+            if (!Current()) return;
+            int spawned = await SpawnInfluencePack(player, instance, world, ctx, packTypes[rng.Next(packTypes.Length)],
                 monsterLevel, center, rng, bulk: true);
+            if (!Current()) return;
             if (spawned > 0 && firstSpawned is null)
             {
                 firstSpawned = center;
                 int chance = boss == PrimordialBoss.Tangle ? mods?.Get(Stat.MapTangleDoubleProgressChancePct) ?? 0 : 0;
                 if (chance > 0)
                 {
+                    int delta = rng.Next(100) < chance ? 2 : 1;
                     lock (ctx.Gate)
-                        if (ctx.TrackerDelta == 0) ctx.TrackerDelta = rng.Next(100) < chance ? 2 : 1;
+                        if (ctx.TrackerDelta == 0) ctx.TrackerDelta = delta;
                     if (ctx.TrackerDelta == 2 && !MirageAfterMapBoss(player, run))
                         await TryAdvanceRepeatableTrack(player, ctx, boss, run.Area.Tier,
                             new MonsterInfo("", "Etched by Acid", monsterLevel, MonsterRarity.Normal, center.X, center.Y),
@@ -451,10 +458,11 @@ public static class EldritchInfluence
             totalSpawned += spawned;
         }
 
+        if (!Current()) return;
         if (firstSpawned is { } first)
             await EldritchAltars.TrySpawnFirstInfluenceAltar(player, ctx, first, rng);
         if (totalSpawned > 0)
-            Console.WriteLine($"[atlas] {player.Layout.Id}: spawned {totalSpawned} {boss} Eldritch monster(s) across {ctx.PackRemaining.Count} pack(s)");
+            Console.WriteLine($"[atlas] {layout.Id}: spawned {totalSpawned} {boss} Eldritch monster(s) across {ctx.PackRemaining.Count} pack(s)");
     }
 
     internal static async Task SpawnAltarPack(Player player, InstanceContext ctx, (int X, int Y) at)
@@ -462,14 +470,14 @@ public static class EldritchInfluence
         var types = ctx.PackTypes;
         if (types.Count == 0) return;
         var rng = global::Game.AreaRng(player);
-        await SpawnInfluencePack(player, ctx, types[rng.Next(types.Count)], ctx.MonsterLevel, at, rng, bulk: false);
+        await SpawnInfluencePack(player, player.Instance, player.Area, ctx, types[rng.Next(types.Count)], ctx.MonsterLevel, at, rng, bulk: false);
     }
 
-    static async Task<int> SpawnInfluencePack(Player player, InstanceContext ctx, EldritchPack pack, byte level,
-        (int X, int Y) centre, Random rng, bool bulk)
+    static async Task<int> SpawnInfluencePack(Player player, InstanceState instance, GameArea world,
+        InstanceContext ctx, EldritchPack pack, byte level, (int X, int Y) centre, Random rng, bool bulk)
     {
+        if (!Current() || !ReferenceEquals(ContextOf(player), ctx)) return 0;
         var layout = player.Layout;
-        var world = player.Area;
         var mods = global::Game.MapModsOf(player);
         int influencePackSizePct = mods?.Get(ctx.Boss == PrimordialBoss.Tangle
             ? Stat.MapTangleInfluencePackSizePlusPct : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
@@ -482,7 +490,6 @@ public static class EldritchInfluence
             : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
 
         int packIndex = Interlocked.Increment(ref ctx.LastPackIndex);
-        var instance = player.Instance;
         bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, world)
             && ReferenceEquals(player.Instance, instance);
         int spawned = 0;
