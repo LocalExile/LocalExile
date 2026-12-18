@@ -1210,12 +1210,17 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public MonsterCatalog.Variety? CachedAilmentThresholdVariety;
     public bool CachedAilmentThresholdValid;
     uint life = maxLife;
+    /// <summary>When true, Life never drops below 1: damage, ailments, reflect and culling leave it at 1 and never mark
+    /// it <see cref="Dead"/>. Mods set it to make a dummy or an invulnerable target; the damage event still reports the
+    /// full damage, and LifeLost counts only what was removed.</summary>
+    public bool CannotDie { get; set; }
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
     {
         get => life;
         set
         {
+            if (CannotDie && value == 0) value = 1;
             value = ClampToUnreservedLife(value);
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);

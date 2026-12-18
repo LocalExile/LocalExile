@@ -5570,6 +5570,13 @@ public static partial class Game
     // (BossFights; the stage is then taken, so it runs once).
     public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, GameArea? area = null)
     {
+        var (life, starts) = TakeDamageCoreLocked(m, damage, area);
+        // A CannotDie monster keeps at least 1 Life, whichever path computed the loss.
+        return m.CannotDie && life == 0 ? (1, starts) : (life, starts);
+    }
+
+    static (uint Life, bool StageStarts) TakeDamageCoreLocked(SpawnedMonster m, int damage, GameArea? area)
+    {
         // While the stage runs the boss cannot die: its life fills up at the end anyway. The humanoid King also waits for
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the
         // phase 2 trigger), while the treant's emergence grace refuses all damage. A Mystic Fetish is immune until the
