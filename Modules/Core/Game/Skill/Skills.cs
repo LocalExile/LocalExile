@@ -2947,12 +2947,6 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
         }
-        if (!player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic")
-            && player.Summons.HolyRegenerations.Count > 0)
-        {
-            player.Summons.HolyRegenerations.Clear();
-            UpdateHolyRegenerationLocked(player, AreaTime(player));
-        }
         if (ended.Count > 0 || petrifiedEnded)
         {
             player.AuraStatsDirty = true;
