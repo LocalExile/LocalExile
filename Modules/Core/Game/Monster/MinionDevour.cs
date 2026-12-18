@@ -19,6 +19,7 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Golem, SpectreSoulEaterWindow> SpectreSoulEaters = new();
     static readonly RuleTable<GolemState.Golem, MinionSoulSentState> MinionSoulEaterSent = new();
+    static readonly RuleTable<GolemState.Golem, SoulEaterState> InheritedSoulEaters = new();
     static readonly RuleTable<GolemState.Golem, SoulEaterState> GuardianWeaponSouls = new();
 
     static void GuardianWeaponSoulEaterOnKillLocked(Player player, GolemState.Golem guardian, SpawnedMonster victim, double now)
@@ -33,8 +34,18 @@ public static partial class Game
 
     const ushort MinionSoulEaterBuffRow = 278;
 
-    static double MinionSoulEaterDamageTaken(GolemState.Golem fighter, double now) =>
-        (100 - Math.Min(90, 2 * (fighter.DevouredSouls?.Stacks(now) ?? 0))) / 100.0;
+    static bool InheritsSoulEater(GolemState.Golem fighter) =>
+        fighter.InheritedMods.Effects[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath] > 0;
+
+    static int InheritedSoulEaterStacks(GolemState.Golem fighter, double now) =>
+        InheritedSoulEaters.TryGetValue(fighter, out var souls) ? souls.Stacks(now) : 0;
+
+    static double MinionSoulEaterDamageTaken(GolemState.Golem fighter, double now)
+    {
+        int reduction = 2 * (fighter.DevouredSouls?.Stacks(now) ?? 0)
+            - InheritedSoulEaterStacks(fighter, now) * fighter.InheritedMods.Effects[Stat.GrantDamageReductionPctToAuraOwnerOnDeath];
+        return (100 - Math.Clamp(reduction, 0, 90)) / 100.0;
+    }
 
     static void MinionDevourKillingBlowLocked(Player player, GolemState.Golem fighter, uint id,
         SpawnedMonster corpse, IReadOnlyDictionary<uint, int> skill, double now)
@@ -86,16 +97,22 @@ public static partial class Game
         if (victim.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
         Player? bestOwner = null;
         GolemState.Golem? bestFighter = null;
-        SpectreSoulEaterWindow? bestWindow = null;
+        SoulEaterState? bestSouls = null;
         double bestDist = double.PositiveInfinity;
         void Consider(Player owner)
         {
             if (owner.Summons.Fighters.Count == 0) return;
             foreach (var fighter in owner.Summons.Fighters.Values)
             {
-                if (fighter.Definition.Kind != "Spectre" || fighter.Monster.Dead || !GolemCurrent(owner, fighter)) continue;
-                if (!SpectreSoulEaters.TryGetValue(fighter, out var window) || now >= window.Until) continue;
-                if (window.Souls.Stacks(now) >= window.Souls.Limit) continue;
+                if (fighter.Monster.Dead || !GolemCurrent(owner, fighter)) continue;
+                SoulEaterState? souls;
+                if (InheritsSoulEater(fighter))
+                    InheritedSoulEaters.TryGetValue(fighter, out souls);
+                else if (SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until)
+                    souls = window.Souls;
+                else
+                    continue;
+                if (souls is not null && souls.Stacks(now) >= souls.Limit) continue;
                 double dist = Dist(at, fighter.Monster.Walk.Position(now));
                 if (dist > SoulEaterRadius) continue;
                 if (dist < bestDist || (dist == bestDist && fighter.Id < bestFighter!.Id))
@@ -103,7 +120,7 @@ public static partial class Game
                     bestDist = dist;
                     bestOwner = owner;
                     bestFighter = fighter;
-                    bestWindow = window;
+                    bestSouls = souls;
                 }
             }
         }
@@ -112,14 +129,20 @@ public static partial class Game
             foreach (var peer in instance.PlayersExcept(player.Id))
                 if (peer is { Closed: false, LeavingArea: false } other && ReferenceEquals(other.Area, player.Area))
                     Consider(other);
-        if (bestOwner is null || bestFighter is null || bestWindow is null) return;
-        bestWindow.Souls.Soul(now);
+        if (bestOwner is null || bestFighter is null) return;
+        if (bestSouls is null)
+        {
+            bestSouls = InheritedSoulEaters.GetValue(bestFighter, static _ => new(nonPlayer: true));
+            bestOwner.Area.Buffs.Set(bestFighter.Id, new(SoulEaterAuraRow, bestFighter.Id, AuraSource: true));
+        }
+        bestSouls.Soul(now);
         PresentMinionDevouredSoulsLocked(bestOwner, bestFighter, now);
         bestFighter.InputHash = 0;
     }
 
     static bool MinionSoulEaterAuraActiveLocked(GolemState.Golem fighter, double now) =>
-        SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until;
+        InheritedSoulEaters.TryGetValue(fighter, out _)
+        || SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until;
 
     static int MinionSoulEaterStacksLocked(GolemState.Golem fighter, double now)
     {
@@ -127,7 +150,7 @@ public static partial class Game
         int spectre = SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until
             ? window.Souls.Stacks(now) : 0;
         int weapon = GuardianWeaponSouls.TryGetValue(fighter, out var souls) ? souls.Stacks(now) : 0;
-        return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre + weapon);
+        return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre + weapon + InheritedSoulEaterStacks(fighter, now));
     }
 
     internal static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
@@ -151,7 +174,7 @@ public static partial class Game
         }
         var sentState = MinionSoulEaterSent.GetValue(fighter, static _ => new());
         ushort row = count == 0 ? (ushort)0
-            : fighter.DevouredSouls is not null ? MinionSoulEaterBuffRow : SoulEaterBuffRow;
+            : fighter.DevouredSouls is not null || InheritsSoulEater(fighter) ? MinionSoulEaterBuffRow : SoulEaterBuffRow;
         if (sentState.Row != 0 && sentState.Row != row)
             player.Area.Buffs.Clear(fighter.Id, sentState.Row, fighter.Id);
         if (row != 0 && (sentState.Row != row || count != sentState.Stacks))
@@ -168,6 +191,7 @@ public static partial class Game
     static void ClearMinionSoulEaterLocked(Player player, GolemState.Golem fighter)
     {
         fighter.DevouredSouls = null;
+        InheritedSoulEaters.Remove(fighter);
         SpectreSoulEaters.Remove(fighter);
         GuardianWeaponSouls.Remove(fighter);
         MinionSoulEaterSent.Remove(fighter);

@@ -1118,10 +1118,11 @@ public sealed partial class DelveModule : IModule
         foreach (var e in context.Exits)
         {
             var o = e.Object;
-            bool isHub = o.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true;
-            bool isMine = o.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true;
+            if (o.Model is not { } model) continue;
+            bool isHub = model.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase);
+            bool isMine = model.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase);
             if (!isHub && !isMine) continue;
-            string what = $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})";
+            string what = $"{model.Split('/')[^1]} at ({o.X}, {o.Y})";
             float? height = float.IsNaN(o.Z) ? null : o.Z;
             var counterpart = isHub ? mineGate : hubGate;
             var pair = counterpart is not null ? (counterpart.Object.X, counterpart.Object.Y)

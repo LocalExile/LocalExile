@@ -151,7 +151,8 @@ static partial class Game
         {
             increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
-            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0)
+                * ChaosProjectilePlacementMore(Own, mine);
         }
         if (castingTotem is not null)
         {
@@ -184,6 +185,11 @@ static partial class Game
         var state = LeechContext(player);
         return DamageFactor(state.FullEnergyShield ? full : 0) * DamageFactor(state.EnergyShield ? leeching : 0);
     }
+
+    static double ChaosProjectilePlacementMore(Func<uint, int> own, bool mine) => mine
+        ? Math.Max(0, 1 + own(Stat.SupportGemMineDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + own(Stat.SupportRemoteMine2DamagePlusPctFinal) / 100d)
+        : Math.Max(0, 1 + own(Stat.SupportTrapDamagePlusPctFinal) / 100d);
 
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
     public static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)

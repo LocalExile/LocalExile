@@ -61,9 +61,10 @@ public static class LabBootEnchantMechanics
         int coldMaxWhenHit = stats.GetValueOrDefault(Stat.EnchantmentBootsAddedColdDamageWhenHitMaximum);
         int lifeRegenWhenHit = stats.GetValueOrDefault(Stat.EnchantmentBootsLifeRegenPerMinutePctFor4SecondsWhenHit);
         int manaCostWhenHit = stats.GetValueOrDefault(Stat.EnchantmentBootsManaCostsWhenHitPlusPct);
-        int moveSpeedNotHit = stats.GetValueOrDefault(Stat.EnchantmentBootsMovementSpeedPlusPctWhenNotHitFor4Seconds);
+        long moveSpeedNotHit = (long)stats.GetValueOrDefault(Stat.EnchantmentBootsMovementSpeedPlusPctWhenNotHitFor4Seconds)
+            + stats.GetValueOrDefault(Stat.MovementVelocityWhileNotHitPlusPct);
 
-        if ((coldMinWhenHit | coldMaxWhenHit | lifeRegenWhenHit | manaCostWhenHit | moveSpeedNotHit) != 0)
+        if ((coldMinWhenHit | coldMaxWhenHit | lifeRegenWhenHit | manaCostWhenHit) != 0 || moveSpeedNotHit != 0)
         {
             if (player.RecentEvents.Happened(StatConditions.BeenHit, now))
             {

@@ -351,6 +351,13 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
+            var action = SkillsFor(player).ActionHash(gem.Effect);
+            if (action == IceCrashUse.Action && IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                ScheduleMirageIceCrash(player, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
+                    criticalRoll, origin, aim, now, factor);
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
@@ -390,6 +397,10 @@ public static partial class Game
                 var centre = isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), origin, aim, radius + weapon.Range)
                     : aim;
+                if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
+                    ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, 0xffff, AttackHand.Main,
+                        weapon, null, criticalRoll, now, radiusMore: 1, damageMore: factor, ruthlessUse: RuthlessUse.None,
+                        cryExerted: false, seismicExerted: false, rallyingDamage: null, mirage: (chieftain.Id, origin));
                 var splashMore = new Dictionary<uint, double>();
                 (int Radius, double More)? splash = !isArea && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
                     ? MeleeSplash.Settings(SkillAreaStats(player, skillStats, gem.Effect, playerStats).GetValueOrDefault)
@@ -472,7 +483,8 @@ public static partial class Game
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods, pen,
-                        targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
+                        targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player),
+                        additionalElementalTakenPct: WitheredElementalHitTaken(m, chieftain.Id, now, playerStats));
                     if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
@@ -505,7 +517,8 @@ public static partial class Game
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
-                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            witherAttacker: chieftain.Id);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)

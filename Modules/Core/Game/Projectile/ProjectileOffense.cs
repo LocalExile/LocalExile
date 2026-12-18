@@ -182,6 +182,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public Game.GroundCritical? VsGroundCriticalChance { get; init; }
     public string? AreaVisual { get; init; }
     public string? FlightVisual { get; init; }
+    internal uint? MirageAttacker { get; init; }
     public Game.SupportedGem? MirageSource { get; init; }
     /// <summary>A Mirage Archer's shot: damage it deals later (Caustic Arrow's ground) takes the mirage's less damage.</summary>
     public bool Mirage { get; init; }
