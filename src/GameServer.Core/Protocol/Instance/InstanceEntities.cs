@@ -1130,14 +1130,17 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
         return s == 0 ? (byte)1 : s;
     }
 
-    public static bool CanSerialize(IEnumerable<string> components) => CanSerialize(components, false, false);
+    public static bool CanSerialize(IEnumerable<string> components) => CanSerialize(components, false, false, true);
 
-    public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable = false, bool allowCustomOrder = false)
+    public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable = false, bool allowCustomOrder = false) =>
+        CanSerialize(components, allowTransitionable, allowCustomOrder, true);
+
+    public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable, bool allowCustomOrder, bool haveStateMachine)
     {
         var list = components.Where(c => c is not ("BaseEvents" or "ControlZone")).ToArray();
         if (list.Length != list.Distinct(StringComparer.Ordinal).Count()) return false;
         if (list.SequenceEqual(ComponentOrder)) return true;
-        if (list.Length == ComponentOrder.Length + 1
+        if (haveStateMachine && list.Length == ComponentOrder.Length + 1
             && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
             && list[^1] == "StateMachine") return true;
         if (allowTransitionable && list.Length == ComponentOrder.Length + 1
@@ -1156,15 +1159,16 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
         w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
         w.U8(0);            // base data entry count
         bool explicitComponents = Components is { Count: > 0 };
-        if (explicitComponents && !CanSerialize(Components!, allowTransitionable: true, allowCustomOrder: true))
+        if (explicitComponents && !CanSerialize(Components!, allowTransitionable: true, allowCustomOrder: true, haveStateMachine: StateMachine is not null))
             throw new ArgumentException($"unsupported area transition components: {string.Join(", ", Components!)}");
         IReadOnlyList<string> order = explicitComponents ? Components! : ComponentOrder;
-        bool wroteTransitionable = false;
         foreach (string c in order)
         {
             switch (c)
             {
-                case "BaseEvents": break;
+                case "BaseEvents":
+                case "ControlZone":
+                    break;
                 // the float after x, y is stored at +0x29c: the object's rotation (radians), which turns its model.
                 // flags0 bit2: a fixed height, i32 +0x290 (−z / 7.8125, 0x7fffffff = none; world z points down) and the float
                 // world z +0x2b4, used instead of the terrain height (0x141e38b40). Tile objects need it: their .tmd
@@ -1195,17 +1199,18 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                     break;
                 case "MinimapIcon": w.U8(0); break;
                 case "InteractionAction": w.U8((byte)(InteractionState & ~0x04)); break;
-                case "StateMachine": StateMachine?.Write(w); break;
+                case "StateMachine": StateMachine!.Write(w); break;
                 case "Transitionable":
                     w.U8(NormalizeTransitionState(TransitionState));
-                    wroteTransitionable = true;
                     break;
             }
         }
-        // Legacy callers (and types resolved before the component list was attached) wrote Transitionable after the
-        // standard order; keep that when the list did not already include it.
-        if (!wroteTransitionable && TransitionState is byte state) w.U8(NormalizeTransitionState(state));
-        if (!explicitComponents || !order.Contains("StateMachine")) StateMachine?.Write(w);
+        // Implicit Transitionable/StateMachine tails belong strictly to legacy callers without an explicit component list.
+        if (!explicitComponents)
+        {
+            if (TransitionState is byte state) w.U8(NormalizeTransitionState(state));
+            StateMachine?.Write(w);
+        }
         w.U8(0);            // tasks
         return w.ToArray();
     }

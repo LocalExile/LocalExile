@@ -23,20 +23,29 @@ public static partial class Game
     public static bool SlavePensTowerExitReady(Player player) =>
         player.Instance?.ContentState.TryGetValue(LadderStateKey, out var state) == true && state == "4";
 
+    sealed class SlavePensDoorState(uint id, GlyphQuest.Placement placement, byte state = 1)
+    {
+        public uint Id { get; } = id;
+        public GlyphQuest.Placement Placement { get; } = placement;
+        public byte State = state;
+        public bool Triggered;
+        public double CloseAt;
+    }
+
     sealed class SlavePensRuntime
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public uint LadderId;
+        public GlyphQuest.Placement? LadderPlacement;
         public byte LadderState = 1;
         public double FallEndsAt;
         public bool LadderSpawned;
         public uint BloodWingId;
+        public GlyphQuest.Placement? BloodWingPlacement;
         public bool BloodWingSpawned, BloodWingTriggered;
-        public readonly List<(uint Id, byte State)> Doors = [];
-        public readonly List<GlyphQuest.Placement> DoorPlacements = [];
-        public double DoorsCloseAt;
-        public bool DoorAmbushTriggered;
+        public readonly List<SlavePensDoorState> Doors = [];
         public int IntroSent = 1;
+        public readonly HashSet<uint> SeenViewers = [];
     }
 
     static readonly RuleTable<InstanceState, SlavePensRuntime> SlavePensRuntimes = new();
@@ -76,32 +85,69 @@ public static partial class Game
             }
             bool killedBoss = ClientHasQuestFlag(player, "a5q1-KilledBoss");
 
+            if (killedBoss && (!runtime.LadderSpawned || runtime.LadderState < 4))
+            {
+                runtime.LadderState = 4;
+                instance.ContentState[LadderStateKey] = "4";
+            }
+
             if (!runtime.LadderSpawned && FindSlavePensObject(player, SpearLadderType) is { } ladder
                 && QuestObjectTypes.Find(SpearLadderType) is { } ladderInfo && QuestObject.CanSerialize(ladderInfo.Components))
             {
-                runtime.LadderSpawned = true;
-                runtime.LadderState = killedBoss ? (byte)4 : (byte)1;
+                runtime.LadderPlacement = ladder;
+                runtime.LadderState = killedBoss ? (byte)4 : runtime.LadderState;
                 instance.ContentState[LadderStateKey] = runtime.LadderState.ToString();
                 runtime.LadderId = instance.World.TakeObjectId();
                 var blob = SlavePensObjectBlob(ladderInfo, ladder, runtime.LadderState);
-                await SendWorldCreate(player, runtime.LadderId,
+                if (await SendWorldCreate(player, runtime.LadderId,
                     () => InstanceEntities.CreateObject(runtime.LadderId, InstanceEntities.ObjectTypeHash(SpearLadderType), blob),
                     $"0x02bb ProximitySpearLadderOnce 0x{runtime.LadderId:x} state={runtime.LadderState} at ({ladder.X}, {ladder.Y})",
-                    wake: true, awaitBirth: false);
+                    wake: true, awaitBirth: false))
+                {
+                    runtime.LadderSpawned = true;
+                }
             }
-            if (runtime.LadderSpawned && runtime.LadderState == 4 && killedBoss)
+            else if (runtime.LadderSpawned && !runtime.SeenViewers.Contains(player.Id) && runtime.LadderPlacement is { } existingLadder
+                && QuestObjectTypes.Find(SpearLadderType) is { } existingLadderInfo && QuestObject.CanSerialize(existingLadderInfo.Components))
+            {
+                var blob = SlavePensObjectBlob(existingLadderInfo, existingLadder, runtime.LadderState);
+                await Private(player, () => SendWorldCreate(player, runtime.LadderId,
+                    () => InstanceEntities.CreateObject(runtime.LadderId, InstanceEntities.ObjectTypeHash(SpearLadderType), blob),
+                    $"0x02bb ProximitySpearLadderOnce 0x{runtime.LadderId:x} state={runtime.LadderState} at ({existingLadder.X}, {existingLadder.Y}) (replay)",
+                    wake: true, awaitBirth: false));
+            }
+
+            if (killedBoss && SlavePensTowerExitReady(player))
+            {
                 await UpdateShownTransitions(player, "Slave Pens spear ladder already fallen");
+                await SpawnSlavePensTowerExit(player);
+            }
+
             if (!runtime.BloodWingSpawned && FindSlavePensObject(player, BloodWingIntroType) is { } bw
                 && QuestObjectTypes.Find(BloodWingIntroType) is { } bwInfo && QuestObject.CanSerialize(bwInfo.Components))
             {
-                runtime.BloodWingSpawned = true;
+                runtime.BloodWingPlacement = bw;
                 runtime.BloodWingId = instance.World.TakeObjectId();
-                var blob = SlavePensObjectBlob(bwInfo, bw, 1);
-                await SendWorldCreate(player, runtime.BloodWingId,
+                var blob = SlavePensObjectBlob(bwInfo, bw, runtime.BloodWingTriggered ? (byte)2 : (byte)1);
+                if (await SendWorldCreate(player, runtime.BloodWingId,
                     () => InstanceEntities.CreateObject(runtime.BloodWingId, InstanceEntities.ObjectTypeHash(BloodWingIntroType), blob),
-                    $"0x02bb BloodWingIntro 0x{runtime.BloodWingId:x} state=1 at ({bw.X}, {bw.Y})",
-                    wake: true, awaitBirth: false);
+                    $"0x02bb BloodWingIntro 0x{runtime.BloodWingId:x} state={(runtime.BloodWingTriggered ? 2 : 1)} at ({bw.X}, {bw.Y})",
+                    wake: true, awaitBirth: false))
+                {
+                    runtime.BloodWingSpawned = true;
+                }
             }
+            else if (runtime.BloodWingSpawned && !runtime.SeenViewers.Contains(player.Id) && runtime.BloodWingPlacement is { } existingBw
+                && QuestObjectTypes.Find(BloodWingIntroType) is { } existingBwInfo && QuestObject.CanSerialize(existingBwInfo.Components))
+            {
+                byte bwState = runtime.BloodWingTriggered ? (byte)2 : (byte)1;
+                var blob = SlavePensObjectBlob(existingBwInfo, existingBw, bwState);
+                await Private(player, () => SendWorldCreate(player, runtime.BloodWingId,
+                    () => InstanceEntities.CreateObject(runtime.BloodWingId, InstanceEntities.ObjectTypeHash(BloodWingIntroType), blob),
+                    $"0x02bb BloodWingIntro 0x{runtime.BloodWingId:x} state={bwState} at ({existingBw.X}, {existingBw.Y}) (replay)",
+                    wake: true, awaitBirth: false));
+            }
+
             if (runtime.Doors.Count == 0 && player.Layout.Level is { } level
                 && QuestObjectTypes.Find(SlavePensDoorsType) is { } doorInfo && QuestObject.CanSerialize(doorInfo.Components))
             {
@@ -112,13 +158,29 @@ public static partial class Game
                     var at = new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, 0);
                     uint id = instance.World.TakeObjectId();
                     var blob = SlavePensObjectBlob(doorInfo, at, 1);
-                    runtime.Doors.Add((id, 1));
-                    runtime.DoorPlacements.Add(at);
-                    await SendWorldCreate(player, id,
+                    if (await SendWorldCreate(player, id,
                         () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(SlavePensDoorsType), blob),
-                        $"0x02bb SlavePensDoubleDoors 0x{id:x} state=1 at ({o.X}, {o.Y})", wake: true, awaitBirth: false);
+                        $"0x02bb SlavePensDoubleDoors 0x{id:x} state=1 at ({o.X}, {o.Y})", wake: true, awaitBirth: false))
+                    {
+                        runtime.Doors.Add(new SlavePensDoorState(id, at, 1));
+                    }
                 }
             }
+            else if (runtime.Doors.Count > 0 && !runtime.SeenViewers.Contains(player.Id)
+                && QuestObjectTypes.Find(SlavePensDoorsType) is { } existingDoorInfo && QuestObject.CanSerialize(existingDoorInfo.Components))
+            {
+                foreach (var door in runtime.Doors)
+                {
+                    var blob = SlavePensObjectBlob(existingDoorInfo, door.Placement, door.State);
+                    await Private(player, () => SendWorldCreate(player, door.Id,
+                        () => InstanceEntities.CreateObject(door.Id, InstanceEntities.ObjectTypeHash(SlavePensDoorsType), blob),
+                        $"0x02bb SlavePensDoubleDoors 0x{door.Id:x} state={door.State} at ({door.Placement.X}, {door.Placement.Y}) (replay)",
+                        wake: true, awaitBirth: false));
+                }
+            }
+
+            if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                runtime.SeenViewers.Add(player.Id);
         }
         finally { runtime.Gate.Release(); }
     }
@@ -198,35 +260,37 @@ public static partial class Game
                     $"0x02bc BloodWingIntro 0x{runtime.BloodWingId:x} Transitionable → 2 (approach)");
             }
 
-            // Double doors: open (comp 2 → 5) when the ambush packs wake near them, close again (→ 4) after ~3 s.
+            // Double doors: track each door placement independently; open (comp 2 → 5) when nearby ambush packs wake,
+            // close again (→ 4) after ~3 s, and never resend unchanged gate state.
             if (runtime.Doors.Count > 0)
             {
-                if (runtime.DoorsCloseAt == 0 && !runtime.DoorAmbushTriggered && runtime.DoorPlacements.Count > 0)
+                foreach (var door in runtime.Doors)
                 {
-                    bool ambushAwake = player.Area.Monsters.Values.Any(m => m.Hostile && !m.Dead && m.Life > 0 && !m.Asleep
-                        && runtime.DoorPlacements.Any(dp => Distance(m.Walk.Position(now), (dp.X, dp.Y)) <= 45));
-                    if (ambushAwake)
+                    if (!door.Triggered && door.CloseAt == 0)
                     {
-                        runtime.DoorAmbushTriggered = true;
-                        runtime.DoorsCloseAt = now + 3.0;
-                        for (int i = 0; i < runtime.Doors.Count; i++)
+                        bool ambushAwake = player.Area.Monsters.Values.Any(m => m.Hostile && !m.Dead && m.Life > 0 && !m.Asleep
+                            && Distance(m.Walk.Position(now), (door.Placement.X, door.Placement.Y)) <= 45);
+                        if (ambushAwake)
                         {
-                            var (id, _) = runtime.Doors[i];
-                            runtime.Doors[i] = (id, 5);
-                            await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 5),
-                                $"0x02bc SlavePensDoubleDoors 0x{id:x} Transitionable → 5 (ambush packs awake)");
+                            door.Triggered = true;
+                            door.CloseAt = now + 3.0;
+                            if (door.State != 5)
+                            {
+                                door.State = 5;
+                                await SendWorldRecord(player, door.Id, InstanceEntities.TransitionableUpdate(door.Id, 2, 5),
+                                    $"0x02bc SlavePensDoubleDoors 0x{door.Id:x} Transitionable → 5 (ambush packs awake)");
+                            }
                         }
                     }
-                }
-                else if (runtime.DoorsCloseAt > 0 && now >= runtime.DoorsCloseAt)
-                {
-                    runtime.DoorsCloseAt = -1;
-                    for (int i = 0; i < runtime.Doors.Count; i++)
+                    else if (door.CloseAt > 0 && now >= door.CloseAt)
                     {
-                        var (id, _) = runtime.Doors[i];
-                        runtime.Doors[i] = (id, 4);
-                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 4),
-                            $"0x02bc SlavePensDoubleDoors 0x{id:x} Transitionable → 4 (closing)");
+                        door.CloseAt = -1;
+                        if (door.State != 4)
+                        {
+                            door.State = 4;
+                            await SendWorldRecord(player, door.Id, InstanceEntities.TransitionableUpdate(door.Id, 2, 4),
+                                $"0x02bc SlavePensDoubleDoors 0x{door.Id:x} Transitionable → 4 (closing)");
+                        }
                     }
                 }
             }

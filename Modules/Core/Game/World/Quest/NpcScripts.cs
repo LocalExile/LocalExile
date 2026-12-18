@@ -85,13 +85,56 @@ public static partial class Game
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
     // the objects of the named types transition (Quests.OnScriptTransition), DropQuestItem drops the named quest item
     // at the NPC, and SetMavenRegionFlag dispatches the general "set_maven_region_flag" ruleset event.
-    sealed class PendingTalkScript(uint npcId, NpcCatalog.Talk talk)
+    sealed class PendingTalkScript(uint npcId, NpcCatalog.Talk talk, InstanceState? instance, string area, HashSet<string> deferrableFlags)
     {
         public uint NpcId { get; } = npcId;
         public NpcCatalog.Talk Talk { get; } = talk;
+        public InstanceState? Instance { get; } = instance;
+        public string Area { get; } = area;
+        public HashSet<string> DeferrableFlags { get; } = deferrableFlags;
         public readonly HashSet<string> DeferredEffective = [];
     }
     static readonly RuleTable<Player, PendingTalkScript> PendingTalk534 = new();
+
+    static HashSet<string> TalkDeferrableFlags(Player player, NpcCatalog.Talk talk)
+    {
+        HashSet<string> flags = new(StringComparer.Ordinal);
+        if (TalkStartFlag(player, talk) is { Length: > 0 } start) flags.Add(start);
+        if (QuestsOf(player).OnTalkRow(talk.Row) is { Count: > 0 } byRow) flags.UnionWith(byRow);
+        if (talk.ScriptSets is { Count: > 0 } sets) flags.UnionWith(sets);
+        if (talk.ScriptClears is { Count: > 0 } clears) flags.UnionWith(clears);
+        return flags;
+    }
+
+    // Only defer the row 534 talk's own flags while that talk is open in the same area/instance; unrelated quest
+    // updates proceed immediately, and area transfer or interrupted dialogue clears stale deferral state.
+    internal static bool TryDeferTalk534Flags(Player player, List<string> effective, out List<string> remaining)
+    {
+        remaining = effective;
+        if (!PendingTalk534.TryGetValue(player, out var pending)) return false;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
+            || player.Layout.Id != pending.Area || player.TalkingTo != pending.NpcId)
+        {
+            PendingTalk534.Remove(player);
+            return false;
+        }
+        List<string>? immediate = null;
+        bool deferredAny = false;
+        foreach (string flag in effective)
+        {
+            if (pending.DeferrableFlags.Contains(flag))
+            {
+                pending.DeferredEffective.Add(flag);
+                deferredAny = true;
+            }
+            else (immediate ??= []).Add(flag);
+        }
+        if (!deferredAny) return false;
+        remaining = immediate ?? [];
+        return true;
+    }
+
+    internal static void ClearPendingTalk534(Player player) => PendingTalk534.Remove(player);
 
     // NPCTalk 534 (DiallaRapture at the Rapture Device): the row's world transitions run on the dialogue close (C→S
     // 0x85 / retail 0x8b) rather than at the choice, matching retail seq 674525..674542. The row's quest flag
@@ -99,16 +142,22 @@ public static partial class Game
     // DiallaRapture to state 3 (hides/disables her permanently) and the doors/devices step to 2 on close.
     public static void DeferTalkWorldScript(Player player, uint npcId, NpcCatalog.Talk talk)
     {
-        if (!PendingTalk534.TryGetValue(player, out var existing) || existing.NpcId != npcId || existing.Talk.Row != talk.Row)
-            PendingTalk534.AddOrUpdate(player, new PendingTalkScript(npcId, talk));
+        if (!PendingTalk534.TryGetValue(player, out var existing)
+            || existing.NpcId != npcId || existing.Talk.Row != talk.Row
+            || !ReferenceEquals(existing.Instance, player.Instance) || existing.Area != player.Layout.Id)
+            PendingTalk534.AddOrUpdate(player,
+                new PendingTalkScript(npcId, talk, player.Instance, player.Layout.Id, TalkDeferrableFlags(player, talk)));
     }
 
     public static async Task RunPendingTalk534(Player player)
     {
         if (!PendingTalk534.TryGetValue(player, out var pending)) return;
         PendingTalk534.Remove(player);
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
+            || player.Layout.Id != pending.Area)
+            return;
         string[] deferredFlags = [.. pending.DeferredEffective];
-        if (deferredFlags.Length > 0 && !player.Closed && !player.LeavingArea && player.Instance is not null)
+        if (deferredFlags.Length > 0 && player.Instance is not null)
         {
             string why = "quest flags " + string.Join(", ", deferredFlags);
             await SyncCampaignTransitionsForFlags(player, deferredFlags);
@@ -135,16 +184,8 @@ public static partial class Game
         }
         // Row 534's flag-driven transitions were applied together in RunPendingTalk534; do not send them twice.
         bool flagDriven534 = deferred && talk.Row == 534;
-        if (!flagDriven534)
-        {
-            if (talk.Row == 534 && (talk.TransitionsSelf || talk.IncrementsCounter))
-            {
-                await StepNpcTransitionTo(player, npcId, npc, NpcTransitionStates(npc.Npc),
-                    $"{talk.Option} (NPCTalk {talk.Row}, close)");
-            }
-            else if (talk.TransitionsSelf || talk.IncrementsCounter)
-                await StepNpcTransition(player, npcId, npc, $"{talk.Option} (NPCTalk {talk.Row})");
-        }
+        if (!flagDriven534 && (talk.TransitionsSelf || talk.IncrementsCounter))
+            await StepNpcTransition(player, npcId, npc, $"{talk.Option} (NPCTalk {talk.Row})");
         if (talk.StartsTimer && npc.Npc.Id == "Metadata/NPC/Act3/Fairgraves" && !ClientHasQuestFlag(player, "AudioEventFairgraves2Dead"))
         {
             // Fairgraves.ot Timer fires IncrementCounter(2) after 23.3 s if the player stays in The Docks without clicking Farewell.
@@ -180,19 +221,6 @@ public static partial class Game
         npc.State++;
         await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
             $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})"));
-    }
-
-    // An NPC's Transitionable to an explicit state (NPCTalk 534's DiallaRapture 1 → 3).
-    public static async Task StepNpcTransitionTo(Player player, uint npcId, SpawnedNpc npc, byte target, string why)
-    {
-        int component = npc.Npc.Components?.ToList().IndexOf("Transitionable") ?? -1;
-        if (component < 0) return;
-        byte last = NpcTransitionStates(npc.Npc);
-        target = (byte)Math.Clamp((int)target, 1, last);
-        if (npc.State == target) return;
-        npc.State = target;
-        await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, target),
-            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {target} ({why})"));
     }
 
     // The NPC type's Transitionable num_states (object-types.json; 2 when the type does not say).

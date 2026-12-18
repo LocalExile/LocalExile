@@ -264,9 +264,17 @@ public static partial class Game
                 _ => null,
             };
             if (flag is null || !effective.Contains(flag)) continue;
-            byte next = Has(flag)
-                ? (type == "Metadata/QuestObjects/SouthBeachTownEntrance" ? (byte)3 : (byte)2)
-                : (byte)1;
+            byte next;
+            if (Has(flag))
+            {
+                if (type == "Metadata/QuestObjects/SouthBeachTownEntrance")
+                {
+                    byte current = CampaignTransitionStateOf(player, id, transition);
+                    next = current >= 3 ? (byte)3 : (byte)2;
+                }
+                else next = 2;
+            }
+            else next = 1;
             await SetCampaignTransitionState(player, id, next, "quest flags " + string.Join(", ", effective));
         }
     }
@@ -298,43 +306,78 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} ResonatorLever: already used");
                 return;
             }
+            const string leverType = "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceLever";
+            const string deviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
             uint? leverId = null, deviceId = null;
             lock (player.QuestObjects)
                 foreach (var (id, value) in player.QuestObjects)
                 {
-                    if (value.Rule.ObjectType == "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceLever") leverId = id;
-                    else if (value.Rule.ObjectType == "Metadata/Terrain/Act4/Area7/Objects/PortalDevice") deviceId = id;
+                    if (value.Rule.ObjectType == leverType) leverId = id;
+                    else if (value.Rule.ObjectType == deviceType) deviceId = id;
                 }
-            if (leverId is uint lever)
+            int leverIa = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
+            int leverTr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
+            int deviceTr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
+            bool startedSpinUp = false;
+            bool committed = false;
+            try
             {
-                const string leverType = "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceLever";
-                int ia = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
-                int tr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
-                if (ia >= 0)
-                    await SendWorldRecord(player, lever, InstanceEntities.ComponentUpdate(lever, (byte)ia, [0]),
-                        $"0x02bc PortalDeviceLever 0x{lever:x} InteractionAction → 0");
-                if (tr >= 0)
-                    await SendWorldRecord(player, lever, InstanceEntities.TransitionableUpdate(lever, (byte)tr, 2),
-                        $"0x02bc PortalDeviceLever 0x{lever:x} Transitionable → 2");
+                if (leverId is uint lever)
+                {
+                    if (leverIa >= 0)
+                    {
+                        startedSpinUp = true;
+                        await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.ComponentUpdate(lever, (byte)leverIa, [0]),
+                            $"0x02bc PortalDeviceLever 0x{lever:x} InteractionAction → 0"));
+                    }
+                    if (leverTr >= 0)
+                    {
+                        startedSpinUp = true;
+                        await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.TransitionableUpdate(lever, (byte)leverTr, 2),
+                            $"0x02bc PortalDeviceLever 0x{lever:x} Transitionable → 2"));
+                    }
+                }
+                if (deviceId is uint device && deviceTr >= 0)
+                {
+                    startedSpinUp = true;
+                    await Private(player, () => SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)deviceTr, 2),
+                        $"0x02bc PortalDevice 0x{device:x} Transitionable → 2"));
+                }
+                Console.WriteLine($"[gateway] {player.Connection.Remote} Resonator lever pulled: PortalDeviceLever/PortalDevice transitioned; 2.6 s spin-up");
+                await AreaDelay(player, 2.6);
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
+                    || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7") return;
+                await SetQuestFlags(player, ["a5q1-UsedResonator"]);
+                committed = true;
             }
-            if (deviceId is uint device)
+            finally
             {
-                const string deviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
-                int tr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
-                if (tr >= 0)
-                    await SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)tr, 2),
-                        $"0x02bc PortalDevice 0x{device:x} Transitionable → 2");
+                if (startedSpinUp && !committed && !player.Closed && !player.LeavingArea
+                    && ReferenceEquals(player.Instance, instance) && player.Layout.Id == "1_4_7"
+                    && !ClientHasQuestFlag(player, "a5q1-UsedResonator"))
+                {
+                    if (leverId is uint lever)
+                    {
+                        if (leverTr >= 0)
+                            await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.TransitionableUpdate(lever, (byte)leverTr, 1),
+                                $"0x02bc PortalDeviceLever 0x{lever:x} Transitionable → 1 (cancelled)"));
+                        if (leverIa >= 0)
+                            await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.ComponentUpdate(lever, (byte)leverIa, [1]),
+                                $"0x02bc PortalDeviceLever 0x{lever:x} InteractionAction → 1 (cancelled)"));
+                    }
+                    if (deviceId is uint device && deviceTr >= 0)
+                    {
+                        await Private(player, () => SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)deviceTr, 1),
+                            $"0x02bc PortalDevice 0x{device:x} Transitionable → 1 (cancelled)"));
+                    }
+                }
             }
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Resonator lever pulled: PortalDeviceLever/PortalDevice transitioned; 2.6 s spin-up");
-            await AreaDelay(player, 2.6);
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
-                || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7") return;
-            await SetQuestFlags(player, ["a5q1-UsedResonator"]);
         }
         finally
         {
             if (PlayerActionCurrent(player, action) && ReferenceEquals(player.Instance, instance))
-                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                    still: () => PlayerActionCurrent(player, action) && ReferenceEquals(player.Instance, instance));
         }
     }
 

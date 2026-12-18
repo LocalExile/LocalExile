@@ -1,5 +1,6 @@
 using System.Globalization;
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
@@ -334,10 +335,27 @@ public static class MalachaiEncounter
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
-        try { await UpdateShownTransitions(player, "Malachai death portal ready (area time)"); }
+        try
+        {
+            foreach (var (id, transition) in player.Layout.AreaTransitions)
+            {
+                if (transition.SourceType == MalachaiDeathPortalType)
+                    await SetCampaignTransitionState(player, id, 2, "Malachai death portal ready (area time)", syncClient: false);
+            }
+            await UpdateShownTransitions(player, "Malachai death portal ready (area time)");
+            foreach (var (id, transition) in player.Layout.AreaTransitions)
+            {
+                if (transition.SourceType != MalachaiDeathPortalType) continue;
+                bool shown;
+                lock (player.Connection.ShownTransitions) shown = player.Connection.ShownTransitions.Contains(id);
+                if (!shown) continue;
+                if (CampaignTransitionStateOf(player, id, transition) < 2)
+                    await SetCampaignTransitionState(player, id, 2, "Malachai death portal ready (area time)");
+            }
+        }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            Console.WriteLine($"[gateway] Malachai death portal for {player.Connection.Remote}: {ex.Message}");
+            if (ServerTrace.Packets) Console.WriteLine($"[gateway] Malachai death portal for {player.Connection.Remote}: {ex.Message}");
         }
         finally { Program.ViewOf.Value = previous; }
     }
@@ -364,7 +382,7 @@ public static class MalachaiEncounter
             try { await ReconcileDeathPortalViewer(member); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
             {
-                Console.WriteLine($"[gateway] Malachai death portal reconcile: {ex.Message}");
+                if (ServerTrace.Packets) Console.WriteLine($"[gateway] Malachai death portal reconcile: {ex.Message}");
             }
         }
     }
@@ -546,7 +564,7 @@ public static class MalachaiEncounter
     }
 
     sealed record RuneTrap(uint EffectId, (int X, int Y) At, double ArmedAt, double ExpiresAt);
-    sealed record DelayedBurst(double At, (int X, int Y) Spot, double Radius, string BurstAo, DamageType Element, double Scale, uint SourceId, SpawnedMonster Source);
+    sealed record DelayedBurst(double At, (int X, int Y) Spot, double Radius, string BurstAo, DamageType Element, double Scale, uint SourceId, SpawnedMonster Source, uint DaemonId = 0);
 
     sealed class Fight
     {
@@ -585,7 +603,7 @@ public static class MalachaiEncounter
         double nextRuneAt, nextTriBombAt, nextTeleportSlamAt, nextAddAt;
         double p1PietySpawnFailedSince = double.NaN, p1AllySpawnFailedSince = double.NaN;
 
-        bool p2Initialized, p2Cleaned;
+        bool p2Initialized, p2Cleaned, p2Seen;
         uint p2BossId, syncedP2BossId;
         int p2HeartsCompleted;
         int activeHeartIndex = -1;
@@ -677,6 +695,15 @@ public static class MalachaiEncounter
                 ClearInvulnerableOnUnload(area, p1PietyAllyId, ally);
                 area.Buffs.Clear(p1PietyAllyId, PietyAllyBeamBuff, p1PietyAllyId);
             }
+            if (triBombDaemons.Count > 0)
+            {
+                foreach (uint did in triBombDaemons)
+                    area.Monsters.Remove(did, out _);
+                triBombDaemons.Clear();
+            }
+            runes.Clear();
+            bursts.Clear();
+            effects.Clear();
         }
 
         public void BindPlayer(Player player)
@@ -864,10 +891,15 @@ public static class MalachaiEncounter
 
             if (p2 is not null)
             {
+                p2Seen = true;
                 if (Alive(p2))
                     return StepPhase2(runner, p2BossId, p2, now);
                 if (!p2Cleaned)
                     return CleanupPhase2(runner);
+            }
+            else if (!p2Cleaned && (p2Initialized || p2Seen || (!isCoreMap && TryReadDeathPortalDeadline(runner.Instance, out _))))
+            {
+                return CleanupPhase2(runner);
             }
             return Task.CompletedTask;
         }
@@ -946,6 +978,7 @@ public static class MalachaiEncounter
                 }
                 else if (IsP2Variety(vid))
                 {
+                    p2Seen = true;
                     if (p2 is null || (Alive(m) && !Alive(p2)))
                     {
                         p2 = m;
@@ -1300,6 +1333,7 @@ public static class MalachaiEncounter
                 }
                 SetInvulnerable(runner, p1BossId, b, false, MalachaiInvulnBuff);
             }
+            bool playedPietyAudio = false;
             if (p1PietyAllyId != 0)
             {
                 if (runner.Area.Monsters.TryGetValue(p1PietyAllyId, out var ally) && Alive(ally))
@@ -1307,12 +1341,19 @@ public static class MalachaiEncounter
                     await SetMonsterTransition(runner, p1PietyAllyId, ally, 3, "[Malachai] PietyMalachaiAlly Transitionable → 3 (impaled)");
                     await Send(runner, InstanceNpcs.TextAudio(p1PietyAllyId, 108, 583),
                         "0x01c7 PietyMalachaiDeath1 (NPCTextAudio 583) on P1 retreat");
+                    playedPietyAudio = true;
                 }
                 runner.Area.Buffs.Clear(p1PietyAllyId, PietyAllyBeamBuff, p1PietyAllyId);
-                if (!isCoreMap && !ClientHasQuestFlag(runner, "a4q1-PietySacrifice"))
+            }
+            if (!isCoreMap)
+            {
+                if (!playedPietyAudio)
+                    await Send(runner, InstanceNpcs.TextAudio(p1BossId != 0 ? p1BossId : runner.Id, 108, 583),
+                        "0x01c7 PietyMalachaiDeath1 (NPCTextAudio 583) on P1 retreat");
+                if (!ClientHasQuestFlag(runner, "a4q1-PietySacrifice"))
                     await SetQuestFlags(runner, ["a4q1-PietySacrifice"]);
             }
-            if (groundHoleId != 0 && QuestObjectTypes.Find(MalachaiGroundHoleType) is { } ghInfo && QuestObject.TransitionableIndex(ghInfo.Components) is int ghIdx)
+            if (groundHoleId != 0 && QuestObjectTypes.Find(MalachaiGroundHoleType) is { } ghInfo && QuestObject.TransitionableIndex(ghInfo.Components) is int ghIdx and >= 0)
                 await SendWorldRecord(runner, groundHoleId, InstanceEntities.TransitionableUpdate(groundHoleId, (byte)ghIdx, 2),
                     "[Malachai] MalachaiGroundHole Transitionable → 2");
             if (triBombDaemons.Count > 0)
@@ -1553,9 +1594,9 @@ public static class MalachaiEncounter
             {
                 var spot = RingSpot(runner, aim, baseAngle + i * (Math.Tau / 3.0), 10);
                 await SpawnTimedEffect(runner, effects, spot, TriBombChargeArt, now + 2.0, scale: 1.1f);
-                await SpawnAdd(runner, MalachaiTriBombDaemonType, boss.Level, spot, bossId, triBombDaemons,
-                    ownedCurrent: () => !stopped);
-                bursts.Add(new(now + 1.9, spot, 13, TriBombExplosionArt, DamageType.Fire, 1.45, bossId, boss));
+                uint daemonId = await SpawnAdd(runner, MalachaiTriBombDaemonType, boss.Level, spot, bossId, triBombDaemons,
+                    ownedCurrent: () => !stopped && !p2Cleaned);
+                bursts.Add(new(now + 1.9, spot, 13, TriBombExplosionArt, DamageType.Fire, 1.45, bossId, boss, daemonId));
             }
         }
 
@@ -1694,6 +1735,8 @@ public static class MalachaiEncounter
                 var b = bursts[i];
                 if (now < b.At) continue;
                 bursts.RemoveAt(i);
+                if (b.DaemonId != 0 && triBombDaemons.Remove(b.DaemonId))
+                    await RetireMonsters(runner, [b.DaemonId]);
                 if (!Alive(b.Source)) continue;
                 await SpawnTimedEffect(runner, effects, b.Spot, b.BurstAo, now + 1.2, scale: 1.2f);
                 var atk = b.Element == DamageType.Physical
@@ -1749,7 +1792,7 @@ public static class MalachaiEncounter
             await ClearAllEffects(runner, effects);
             if (instance is not null && !isCoreMap) RecordDeathPortalDeadline(instance, AreaTime(runner));
             p2Cleaned = true;
-            Console.WriteLine("[gateway] Malachai P2: defeated; Black Core hearts and hazards cleared");
+            if (ServerTrace.Packets) Console.WriteLine("[gateway] Malachai P2: defeated; Black Core hearts and hazards cleared");
         }
     }
 }

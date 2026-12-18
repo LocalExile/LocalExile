@@ -167,7 +167,6 @@ public sealed class QuestObjectsModule : IModule
             {
                 await SpawnQuestRoomObjects(player);
                 await SpawnOpeningTutorial(player);
-                await OnSlavePensEntered(player);
                 await SpawnGlyphQuest(player);
                 await SpawnTrialObjects(player);
                 // Existing saves that spoke to HelenaTown before she was gated have HelenaIntroduced without a2q6-HelenaInTown,
@@ -191,6 +190,7 @@ public sealed class QuestObjectsModule : IModule
                     await AreaEnvironments.Sync(player, "0x00df sync Act 2 Ancient Seal darkness");
             }
             finally { Program.ViewOf.Value = null; }
+            await OnSlavePensEntered(player);
             QuestobjectsRules.RestoreIzaroChests(player);
             await BanditChoices.OnAreaGenerated(player);
         });
