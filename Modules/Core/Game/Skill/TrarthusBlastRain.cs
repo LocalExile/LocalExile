@@ -63,7 +63,7 @@ public static partial class Game
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * more * dotMultiplier * (shot?.Mirage == true ? MirageDamageFactor(own) : 1) * damageFactor
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: player is null);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }

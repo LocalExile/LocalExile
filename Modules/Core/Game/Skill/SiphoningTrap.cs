@@ -78,7 +78,7 @@ public static partial class Game
             var links = new SiphoningLinks(placed, stats);
             if (links.Limit == 0 || radius <= 0) return;
 
-            double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true)
+            double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true, liveSupports: true)
                 * Math.Max(0, 1 + Get(Stat.IceSiphonTrapDamagePlusPct) / 100d)
                 * LifetapDamageOverTimeMore(Player, now, own.GetValueOrDefault)
                 * InspirationElementalDamageMore(Player, own.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge))

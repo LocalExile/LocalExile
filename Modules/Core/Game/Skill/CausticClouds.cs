@@ -5,7 +5,10 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
+    public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own) =>
+        CausticGroundDps(get, own, lifetap: true);
+
+    static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own, bool lifetap)
     {
         if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
@@ -25,7 +28,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * Game.SupportedDotMore(DamageType.Chaos, get);
+            * Game.SupportedDotMore(DamageType.Chaos, get, lifetap: lifetap);
     }
 
     static readonly uint[] FireGroundMore =
@@ -84,7 +87,7 @@ public static partial class Game
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false, powerSupport: false);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
     }
 

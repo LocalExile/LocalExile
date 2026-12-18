@@ -42,7 +42,8 @@ public static partial class Game
         (session ?? ProjectilesFor(player)).AddChillingGround(at, radius, duration, stats, proxy: proxy);
     }
 
-    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
+    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false,
+        bool liveSupports = false)
     {
         if (DamageStats.ProhibitedOverTime(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
@@ -56,7 +57,7 @@ public static partial class Game
             if (get(Stat.HasArcaneSurge) != 0)
                 more *= Math.Max(0, 1 + own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
         }
-        if (own(Stat.ElementalDamagePlusPctFinalPerRighteousCharge) is > 0 and var perInspiration
+        if (!liveSupports && own(Stat.ElementalDamagePlusPctFinalPerRighteousCharge) is > 0 and var perInspiration
             && get(Stat.CurrentRighteousCharges) is > 0 and var inspirationCharges)
             more *= 1 + (double)perInspiration * inspirationCharges / 100d;
         if (mine || trap)
@@ -69,7 +70,7 @@ public static partial class Game
                 * DamageFactor(own(Stat.SupportClustertrapDamagePlusPctFinal));
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * Game.SupportedDotMore(DamageType.Cold, get)
+            * Game.SupportedDotMore(DamageType.Cold, get, lifetap: !liveSupports)
             * DamageStats.ElementalMore(get(Stat.OccultistColdDamagePlusPctFinal))
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }

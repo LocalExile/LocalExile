@@ -24,7 +24,7 @@ public static partial class Game
         double more = shot.DotProfileMore
             * LifetapDamageOverTimeMore(context.Player, ProjectileWorldTime(context.Player), context.Own)
             * Math.Max(0, 1 + context.Own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
-        double dps = damage.Suppressed ? 0 : CausticGroundDps(context.Get, context.Own) * more;
+        double dps = damage.Suppressed ? 0 : CausticGroundDps(context.Get, context.Own, lifetap: false) * more;
         if (radius > 0 && duration > 0 && dps > 0)
             shot = shot with { CausticTrail = new(radius, duration, dps, context.Get(Stat.VaalCausticArrowGroundArtVariation)) };
         return use with { Profile = profile, Payload = shot };
