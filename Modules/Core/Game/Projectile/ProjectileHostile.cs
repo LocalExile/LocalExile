@@ -1420,21 +1420,6 @@ public static partial class Game
         });
     }
 
-    static async Task ShareMercenaryKineticBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
-        ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
-    {
-        if (!ReferenceEquals(firingView.Area, area)) return;
-        double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
-        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
-        HashSet<uint> hit = [];
-        foreach (var peer in AreaPlayers(firingView)
-            .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
-            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
-                hitOnce: hit,
-                current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
-                minionDamageFactor: shot.MinionDamageFactor);
-    }
-
     static async Task ShareMercenaryExplosion(Player firingView, GameArea area, HostileProjectileOffense shot,
         ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
     {

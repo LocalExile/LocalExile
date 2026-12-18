@@ -2019,7 +2019,7 @@ public static partial class Game
                 var area = Player.Area;
                 double multiplier = p.DamageMultiplier * cluster.Multiplier;
                 RainArt(value.Position, "Metadata/Effects/Spells/cluster_burst/mini.ao", 1, value.Radius);
-                Enqueue(() => ShareMercenaryKineticBlast(Player, area, kineticBlast, value.Projectile, (x, y), value.Radius, multiplier));
+                Enqueue(() => ShareMercenaryExplosion(Player, area, kineticBlast, value.Projectile, (x, y), value.Radius, multiplier));
             }
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense explosion
                 && (explosion.Attack.Effect, value.Stage) is (MercenaryVaalBurningArrow, HostileVaalBurningArrowBlast)
