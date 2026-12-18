@@ -132,7 +132,7 @@ public static partial class Game
             }
             if (minionRate <= 0) return;
             foreach (var minion in UtilityFighters(ally))
-                if (GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= radius)
+                if (minion.Id != source && GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= radius)
                 {
                     minion.Regeneration += HolyRelicRecoveryBetween(minion, minion.LastStep, at);
                     minion.HolyRegenerationSince = at;
