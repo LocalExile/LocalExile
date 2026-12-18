@@ -5855,6 +5855,8 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
@@ -5946,7 +5948,6 @@ public static partial class Game
             }
             QueueEquipmentKillTriggersLocked(player, m, at);
         }
-        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (playerKill)
         {
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
