@@ -419,7 +419,7 @@ public static class RitualFavours
         {
             var item = RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
             if (item is not null)
-                return (item.Value.Item with { Corrupted = true }, (int)(item.Value.BasePrice * K("vaal_price_multiplier", 1.15)));
+                return (item.Value.Item with { Corrupted = true }, item.Value.BasePrice);
         }
 
         // Standard + themed distribution:
