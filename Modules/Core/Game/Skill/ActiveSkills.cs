@@ -423,21 +423,17 @@ public static partial class Game
     static bool ActiveSkillsExpired(Player player) =>
         ActiveSkillSets.TryGetValue(player, out var set) && !set.DynamicValidity.IsValid(player);
 
-    // The player's skills as the last build left them, while still current.
+    // Uses between Stats phases share the last published skills. Dynamic marks and deadlines belong to the
+    // next PlayerSkills refresh, just as pending stat rules belong to the next graph step.
     static ActiveSkillSet? CurrentActiveSkills(Player player)
     {
         if (!ActiveSkillSets.TryGetValue(player, out var set)) return null;
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph
             || !ReferenceEquals(graph.Values, set.Values)
             || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
-        ulong dynamicMarks = Volatile.Read(ref player.SkillDynamicChangedMask);
-        long dynamicRevision = Volatile.Read(ref player.SkillDynamicRevision);
-        bool dynamicStale = dynamicMarks != 0 ? (dynamicMarks & set.Dynamic.Mask) != 0 : set.DynamicRevision != dynamicRevision;
         if (!PlayerSkillsStates.TryGetValue(player, out var skillsState)
             || !ReferenceEquals(skillsState.Inputs.Dynamic, set.Dynamic)
-            || dynamicStale
-            || set.Dynamic.Conflicts != 0
-            || !set.DynamicValidity.IsValid(player)) return null;
+            || set.Dynamic.Conflicts != 0) return null;
         var items = ItemsOf(player);
         return ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges ? set : null;
     }

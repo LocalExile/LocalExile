@@ -148,6 +148,9 @@ public static partial class Game
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
         ResolveSupportedSkill(player, skillId, requirements, null);
 
+    static bool IndependentGemSources => GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+        || GameEvents.GemLevelStats.Any;
+
     static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
         SkillBuildScope? build)
     {
@@ -155,8 +158,7 @@ public static partial class Game
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
-        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
-            || GameEvents.GemLevelStats.Any)) build = null;
+        if (build is not null && IndependentGemSources) build = null;
         rawSources.Build = build;
         var snapshot = SkillSourcesFor(player, requirements, build);
         var equipment = snapshot.Equipment;

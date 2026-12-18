@@ -74,7 +74,8 @@ public static partial class Game
         public (long Flat, long Percent) TimedLifeRegeneration;
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them,
         /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
-        internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock, int TattooRevision);
+        internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
+            int TattooRevision, PlayerInventories Items, long ItemChanges, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
         public IReadOnlyDictionary<uint, int>? Sources => Volatile.Read(ref SourcesState)?.Sources;
     }
@@ -103,12 +104,16 @@ public static partial class Game
                 long beforeClock = SourceRevisionClock.Value;
                 long beforeRevision = PlayerSourceInputRevision(player);
                 int beforeTattoo = player.Character.TattooRevision;
+                var items = ItemsOfUnread(player);
+                long itemChanges = items.Changes;
+                long outsideRuns = GameEventOwners.OutsideRuns;
                 sources = CharacterStatSources(player, nodes).Stats;
                 if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
                     && player.Character.TattooRevision == beforeTattoo)
                 {
                     Volatile.Write(ref outputs.SourcesState,
-                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo));
+                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo,
+                            items, itemChanges, Environment.CurrentManagedThreadId, outsideRuns));
                     break;
                 }
                 if (attempt >= 2)

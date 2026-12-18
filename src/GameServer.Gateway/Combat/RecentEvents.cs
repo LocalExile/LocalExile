@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 /// <summary>
 /// The events that happened to a character in the last four seconds, for the "recently" stats (issue #504). PoE's
@@ -118,6 +119,42 @@ public sealed class RecentEvents
     Dictionary<string, List<(int Kind, double At, double Retention)>>? indexed;
     Queue<double>? attackCriticals;
 
+    // Direct reads belong to the synchronous calculation on this thread. A cached snapshot keeps its own
+    // membership reads, including absent keys, so a cache hit can recover them without rerunning the calculation.
+    [ThreadStatic] static ReadScope? reading;
+    public sealed class ReadScope : IDisposable
+    {
+        readonly ReadScope? outer = reading;
+        internal readonly RecentEvents Owner;
+        internal readonly HashSet<string> Keys = new(StringComparer.Ordinal);
+        internal ReadScope(RecentEvents owner) { Owner = owner; reading = this; }
+        public IReadOnlySet<string>? IncludingSnapshot(IReadOnlySet<string>? snapshot)
+        {
+            if (snapshot is not EventSnapshot tracked) return null;
+            Keys.UnionWith(tracked.Reads);
+            return Keys;
+        }
+        public void Dispose() => reading = outer;
+    }
+
+    public ReadScope TrackReads() => new(this);
+
+    void Read(string key)
+    {
+        if (reading is { } scope && ReferenceEquals(scope.Owner, this)) scope.Keys.Add(key);
+    }
+
+    sealed class EventSnapshot(RecentEvents owner) : HashSet<string>(StringComparer.Ordinal), IReadOnlySet<string>
+    {
+        internal ImmutableHashSet<string> Reads = ImmutableHashSet<string>.Empty;
+        bool IReadOnlySet<string>.Contains(string key)
+        {
+            owner.Read(key);
+            ImmutableInterlocked.Update(ref Reads, static (reads, key) => reads.Add(key), key);
+            return Contains(key);
+        }
+    }
+
     public void RecordIndexed(string key, int kind, double now, double retention)
     {
         lock (gate)
@@ -180,7 +217,7 @@ public sealed class RecentEvents
             entries.RemoveAll(e => !Recent(e.At, now, WindowSeconds));
             entries.Add((now, amount));
         }
-        if (changed) Changed?.Invoke();
+        if (changed) NotifyWindowChanged(key);
         AmountChanged?.Invoke(key);
     }
 
@@ -189,12 +226,29 @@ public sealed class RecentEvents
     /// <see cref="NextExpiry"/> tells.)</summary>
     public Action? Changed;
 
-    /// <summary>A counted recent amount increased for the given key; consumers only dirty cached stats that actually
+    /// <summary>A boolean event or one of its derived windows changed. Null means all windows were cleared.</summary>
+    public Action<string?>? WindowChanged;
+    /// <summary>A new per-effect critical strike window opened.</summary>
+    public Action? SkillCritChanged;
+
+    void NotifyWindowChanged(string key)
+    {
+        if (WindowChanged is { } notify)
+        {
+            notify(key);
+            if (Volatile.Read(ref _extraWindows).TryGetValue(key, out var extra))
+                foreach (var window in extra) notify(window.DerivedKey);
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>A counted recent amount changed for the given key; consumers only dirty cached stats that actually
     /// read that key's count.</summary>
     public Action<string>? AmountChanged;
 
     public long Amount(string key, double now)
     {
+        Read(key);
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -270,7 +324,7 @@ public sealed class RecentEvents
             }
             else changed = RecordLocked(key, now, seconds);
         }
-        if (changed) Changed?.Invoke();
+        if (changed) NotifyWindowChanged(key);
     }
 
     bool RecordLocked(string key, double now, double? seconds)
@@ -357,7 +411,11 @@ public sealed class RecentEvents
         }
         // Opening a new eight-second window changes what the derived caches read; refreshing an open window only
         // extends its expiry, which NextExpiry/NextSkillCritExpiry covers.
-        if (opened) Changed?.Invoke();
+        if (opened)
+        {
+            SkillCritChanged?.Invoke();
+            Changed?.Invoke();
+        }
     }
 
     public bool SkillCritRecently(string effect, double now)
@@ -413,6 +471,7 @@ public sealed class RecentEvents
     /// <summary>Whether the event happened within its window.</summary>
     public bool Happened(string key, double now)
     {
+        Read(key);
         lock (gate) return HappenedLocked(key, now);
     }
 
@@ -422,6 +481,7 @@ public sealed class RecentEvents
 
     public (double From, double Until)? LastWindow(string key)
     {
+        Read(key);
         lock (gate) return last.TryGetValue(key, out double at) ? (at, at + Window(key)) : null;
     }
 
@@ -429,7 +489,7 @@ public sealed class RecentEvents
     /// happened, or whose last one has aged out, is absent, which is what a "not X recently" stat reads as true.</summary>
     public IReadOnlySet<string> Snapshot(double now)
     {
-        var set = new HashSet<string>(StringComparer.Ordinal);
+        var set = new EventSnapshot(this);
         lock (gate)
         {
             foreach (var (key, at) in last)
@@ -441,14 +501,14 @@ public sealed class RecentEvents
     /// <summary>Removes the pending event and its window data when an admitted skill consumes it.</summary>
     public void Forget(string key)
     {
-        bool removed;
+        bool removed, removedAmount;
         var extraMap = Volatile.Read(ref _extraWindows);
         ExtraWindow[]? extra = extraMap.Count > 0 && extraMap.TryGetValue(key, out var list) ? list : null;
         lock (gate)
         {
             removed = last.Remove(key);
             windows.Remove(key);
-            amounts.Remove(key);
+            removedAmount = amounts.Remove(key);
             if (extra is not null)
                 foreach (var w in extra)
                 {
@@ -457,7 +517,8 @@ public sealed class RecentEvents
                     amounts.Remove(w.DerivedKey);
                 }
         }
-        if (removed) Changed?.Invoke();
+        if (removed) NotifyWindowChanged(key);
+        if (removedAmount) AmountChanged?.Invoke(key);
     }
 
     /// <summary>Forgets every event (a new area, a death, a login).</summary>
@@ -471,6 +532,7 @@ public sealed class RecentEvents
             attackCriticals?.Clear();
             indexed?.Clear();
         }
+        WindowChanged?.Invoke(null);
         Changed?.Invoke();
     }
 }
