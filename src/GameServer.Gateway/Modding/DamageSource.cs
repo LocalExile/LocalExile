@@ -1,5 +1,5 @@
 /// <summary>Where a damage event came from, for <see cref="GameEvents.MonsterHitDealt"/> and <see cref="GameEvents.MonsterDamageOverTime"/>.
-/// <paramref name="Kind"/> is one of "hit", "ignite", "bleed", "poison", "dot", "minion", "totem", "reflect", "unknown";
+/// <paramref name="Kind"/> is one of "hit", "ignite", "bleed", "poison", "dot", "minion", "totem", "mine", "trap", "reflect", "unknown";
 /// <paramref name="Skill"/> is the granting skill's display name or id when known.</summary>
 public readonly record struct DamageSource(string Kind, string? Skill = null)
 {

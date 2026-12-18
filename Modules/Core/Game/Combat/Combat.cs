@@ -2176,8 +2176,8 @@ public static partial class Game
             locationInstant, dashReceipt, swingAt, leap, guardStart, movedByCast);
 
     // The damage source of a player's skill use: the skill's catalog name, for the DPS breakdown.
-    static DamageSource SkillDamageSource(Player player, ushort skillId) =>
-        new("hit", SkillsFor(player).ActionName(skillId) ?? skillId.ToString("x4"));
+    static DamageSource SkillDamageSource(Player player, ushort skillId, string kind = "hit") =>
+        new(kind, SkillsFor(player).ActionName(skillId) ?? skillId.ToString("x4"));
 
     // Each player's most recent skill use: the damage source of hits no scope covers (deferred from the cast's flow).
     static readonly RuleTable<Player, string> LastSkillName = new();
