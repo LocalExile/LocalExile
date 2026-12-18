@@ -423,8 +423,9 @@ public static partial class Game
             var equity = player.Instance is not { } lootInstance ? null
                 : award ? LootStateOf(lootInstance).Equity
                 : LootStateIfAny(lootInstance)?.Equity.Copy() ?? new MapDropEquity();
+            double monsterMapFactor = Math.Max(0, 1 + m.Effects[Stat.MapItemDropChancePlusPct] / 100d);
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng,
-                (modded?.MapRelated ?? 1) * synthesised.Maps, equity) is { } mapDrop)
+                (modded?.MapRelated ?? 1) * synthesised.Maps * monsterMapFactor, equity) is { } mapDrop)
             {
                 if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);

@@ -473,6 +473,7 @@ public static partial class Game
         return saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
+                extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
                 dropsAreaCard: saved.DropsAreaCard)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
@@ -1952,6 +1953,13 @@ public static partial class Game
         MonsterModSet? ModsOf(AreaPopulation.Spawn s) => s.AdditionalSource == MapStatMonsters.TricksterSource && tricksterMod is not null
             ? RollRareWithForced(player, Monsters.Find(s.Variety.ToString())!, level, AreaRng(player), tricksterMod)
             : mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
+        MonsterModSet PlannedMods(AreaPopulation.Spawn s)
+        {
+            var rolled = ModsOf(s);
+            var additional = MapScarabPacks.ExtraPackMods(s);
+            if (rolled is null) return additional ?? MonsterModSet.None;
+            return additional is null ? rolled : rolled with { Effects = rolled.Effects.Plus(additional.Effects) };
+        }
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
@@ -1961,7 +1969,7 @@ public static partial class Game
                     Life: uint.MaxValue, Unrisen: true)
                     {
                         Planned = true, PackId = s.PackId, DropsAreaCard = s.DropsAreaCard,
-                        Mods = ModsOf(s) ?? MonsterModSet.None,
+                        Mods = PlannedMods(s),
                     });
                 continue;
             }
@@ -1972,7 +1980,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
+            mods: ModsOf(s), extraMods: MapScarabPacks.ExtraPackMods(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
