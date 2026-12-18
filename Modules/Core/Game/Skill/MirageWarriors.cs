@@ -698,7 +698,14 @@ public static partial class Game
                             }
                             if (w.ContactsRemaining == 0 && now >= w.FinishAt)
                             {
-                                w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
+                                if (IsTrarthusChainHook(SkillsFor(player).EffectId(w.LinkedGem.Effect))
+                                    && ProjectilesFor(player).HasTrarthusLinks(w.Id))
+                                {
+                                    w.Phase = MirageWarriorPhase.Releasing;
+                                    w.FinishAt = w.ExpiresAt;
+                                }
+                                else w.Phase = w.Repeating && now < w.ExpiresAt
+                                    ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
                                 w.ContactStarted = false;
                                 actions.Add((w.Id, InstanceProtocol.ActionEnded(w.Id), null));
                             }
@@ -1042,6 +1049,14 @@ public static partial class Game
                 ScheduleSnakingFissureLocked(player, skillId, gem, attack, null, false, warriorPos, aim, now, fissureAction,
                     sequence: 0xffff, repeat: 0, radiusMore: 1, criticalRoll, RuthlessUse.None,
                     cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
+                return;
+            }
+            if (IsTrarthusChainHook(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                AttachTrarthusLocked(player, gem, admittedGem, aim, targetId, now, w.Hand, weapon, offCritical: null,
+                    criticalRoll, sequence: 0xffff, radiusMore: 1, damageMore: factor, RuthlessUse.None,
+                    cryExerted: false, rallyingDamage: null, mirage: (w.Id, warriorPos));
                 return;
             }
             if (action == HolyHammersAction)
