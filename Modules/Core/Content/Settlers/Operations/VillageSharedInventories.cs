@@ -171,6 +171,7 @@ public static class VillageSharedInventories
         {
             var items = host.GetSharedInventoryItems(account, league, row, catalog);
             if (items.Count == 0) continue;
+            if (row == MappingRow) items = VillageMappingService.MarkRunningMaps(items, host.ReadSnapshot(account, league));
             uint invId = PlayerInventories.InventoryId(row);
             yield return (
                 $"0x00bf shared village row {row} ({items.Count} item(s))",
