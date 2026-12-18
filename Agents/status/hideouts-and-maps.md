@@ -185,6 +185,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
+  sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
 - Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
@@ -215,8 +217,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
-- Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29, 1 with
+- Ritual guards bind at spawn and snapshot wisp tribute at death. Blood-filled Vessels restore their
+  captured counts and exclude fresh splinters. Valuable offers unlock later and deferral cooldowns
+  depend on cost. The reward weights and price bands remain estimates.
+- Ritual favours have 39–46 offers (cost floor 29, 1 with
   Variable Costs), and `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
+- Ritual favours sort deferred offers first and then by current Tribute cost (highest first) into the 12×10 grid
+  column-major, roll 18-24 base offers scaled by `map_ritual_reward_count_+%` (overflow drops the lowest-cost
+  tail), reveal tier-1 at 0/4 and 100% at 3/4, have cost floor 29 (1 with Variable Costs), and send
+  `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
@@ -251,10 +260,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
   all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
-  witnessing advances on first influenced pack engagement (`0x01a3`), `Portals` (`0x008f`) carries all five header
+  witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
+  Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
+  Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
+  members, fixed entries and a data-driven pack-boss chance (old Tentacle Mass / Flame Wraith chance modifiers no
+  longer affect champions); Altars roll two distinct targets, non-repeating downsides and spawn an Eldritch pack on
+  activation (not checked live).
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
@@ -319,6 +333,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
+- Delirium reward pacing: Simulacrum pays one reward per active reward type per full wave (4-7, average 5.4 across
+  the fifteen waves, matching the 5-6 tile-progress estimate), and the Mirror's tile goals are `45 + 20n` (about 20
+  items on a 600-kill full map instead of ~60).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
 - In Ruthless, two players kept Mirror fog without reward tiles through reload and re-entry with Unending Nightmare.
@@ -390,7 +407,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
   inhabitants, extra packs, extra random mods, rare-mods-on-kill, guarded Smuggler's Caches, Incursion architect
   possession, player instability, Sirus storms, Union of Souls, roaming Hexfields, Creeping Agony and Ruinous Ghosts
-  (seven Ruin fails the reward) act; the daemons, apparitions, Maven, fatal timer, portal decay, solo mode, Void on
+  (seven Ruin fails the reward) act. Meteors, Maddening Tentacles, volatile cores, reviving packs,
+  animated weapon drops, Corrupting Tempest and Lethality are active. Other apparitions, Maven,
+  the fatal timer, portal decay, solo mode, Void on
   death and league-completion requirements do not.
 - Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
@@ -406,7 +425,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
-  Bestiary captures and species persist per account and league; itemising spends a Bestiary Orb and restored orbs
+  Bestiary captures and species persist per account and league; itemising a beast is free and restored orbs
   record species; mission identities and claims survive module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
@@ -665,13 +684,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Delve, first steps (verified live, 2026-10-21):** View Subterranean Chart opens the chart (S→C 0x7b kind 0x1c,
   from the client's screen table); its data request C→S 0x23f is answered with S→C 0x240, and one entry draws the
   first mine section (the other fields are being worked out with `/delve_chart`).
-  Visit Mine Encampment goes to `Delve_Hub` (generated by the server level generator via `server_level_areas`), which
-  has its tile's waypoint (still drawn inactive: no 0x4c bit), `DelveMinerHub` Niko (with `DelveOwner` and clean
-  `NpcClose` transitions from Act 4), the stash and the guild stash; reward trips award Azurite and progress `delve2`.
+  Visit Mine Encampment goes to `Delve_Main` (with `Delve_Hub` as its embedded sub-area), which places its waypoint
+  (drawn inactive: no 0x4c bit), `DelveMinerHub` Niko (`DelveOwner`, Act 4 `NpcClose`), stash, and guild stash;
+  intro and reward Azurite trips are implemented (live-client verification pending).
   The World panel's special pins are all shown (league quest flags for every character, the Labyrinth's waypoint
   always activated). The Hideout, Menagerie, Mine Encampment, Forbidden Sanctum, Kingsmarch, Rogue Harbour and
-  Monastery of the Keepers pins lead to their hubs, which have a clickable waypoint back, a stash, a guild stash and
-  their NPCs (Einhar, Divinia, the Kingsmarch villagers, the Heist crew, Ailith; Einhar also in every hideout).
+  Monastery of the Keepers pins lead to their hubs, which have a clickable waypoint back, a stash, a guild stash
+  (except the Menagerie, whose room has no guild stash) and their NPCs (Einhar, Divinia, the Kingsmarch villagers,
+  the Heist crew, Ailith; Einhar also in every hideout).
   The hub waypoints stay unlit (client area-type rule).
   The upper hub entrance now reaches an initial Delve_Main mine section and its return gate leads back to the hub.
   Delve_Main emits the 0x1d return-area hash (flag byte 0 bit 0x08) and handles C→S 0x186 (Return to World).
@@ -810,6 +830,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
+    In lockstep, the Flare and Dynamite buttons also work as built-in `0x018e` skill presses.
     Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
     On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
     throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,

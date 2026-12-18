@@ -218,9 +218,13 @@ Rules the code cannot tell:
   The doubles of Vaal Double Strike get it. Thrown traps and mines keep the factor of the use that placed them, each for the souls of one use.
   Totems that use a Vaal skill (Vaal Ancestral Warchief too) do not get it yet.
 - Cryogenesis (Breachlord): added damage becomes Lightning (Intelligence strictly highest) or Cold (Dexterity strictly
-  highest), in the stat snapshot and in each hit.
+  highest), in the stat snapshot, in each hit, for target-state added damage, and for warcry global base damage.
   The weapon's own damage and Elemental Hit's added damage keep their type.
-  Added damage that depends on the target's state and warcry global base damage are not converted yet.
+- Farrul's Will (Farrul): raised Spectres whose `MonsterVarieties` carry the `beast` tag roll three random distinct-family
+  rare-pool monster modifiers per area (preserved on same-area reform/rescale/hot-reload, re-rolled on area entry,
+  reconciled on mid-area allocation/respec; hostile-only special/aura monster triggers apply only their stat components
+  on friendly spectres) and emit the chosen Farric, Fertile or Wild Presence aura (`BuffTemplates` 725–727, radius 50)
+  to the player, party, minions, beast spectre and mercenary.
 
 ## Validation and limits
 

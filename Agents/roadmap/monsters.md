@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
@@ -63,7 +64,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Automated cadence and lifecycle checks retain interruption and stage-completion guards.
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
 - **Start:** the systems the 74 unsupported monster mods need (auras on allies, retaliation and on-death skills, ailments and
-  curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration of Act 1–10 boss controllers,
+  curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration and passivity retest of
+  Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
@@ -75,7 +77,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
   Compare hostile mercenary channel release timing and strike visuals with reference encounters.
+  Calibrate hostile mercenary landing radii, hit timing and secondary projectile visuals against client traces.
   Check mercenary attack timing on additional weapon stances when animation event data changes.
+  Compare hostile Warchief leap animations and Lightning Warp trap timing with reference encounters.
   Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.
   Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
   Calibrate Tunnelslam travel speed against reference timings at known distances.

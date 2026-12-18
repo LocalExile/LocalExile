@@ -37,7 +37,8 @@ public static partial class Game
             .ThenBy(c => Dist(aim, c.At)).ThenBy(c => c.Pair.Key).Take(beamCount).ToArray();
         var selected = first.Select(c => c.Pair).ToList();
         if (selected.Count == 0 || Get(Stat.SkillCannotChainFromEnemies) != 0) return selected;
-        int chains = (int)Math.Clamp(Get(Stat.NumberOfChains), 0, 256);
+        int chains = Math.Min(256, FinalChainCount(Get(Stat.NumberOfChains),
+            (int)Math.Clamp(Get(Stat.SupportChainCountPlusPctFinal), int.MinValue, int.MaxValue)));
         int extraChainChance = (int)Math.Clamp(Get(Stat.ExsanguinateAdditionalChainChancePct)
             + Get(Stat.AdditionalChainChancePct), 0, 100);
         if (chains == 0 && extraChainChance == 0) return selected;

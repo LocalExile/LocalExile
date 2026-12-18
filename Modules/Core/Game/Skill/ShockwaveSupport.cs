@@ -8,9 +8,11 @@ public static partial class Game
     const string VoidShockwaveEffect = "TriggeredSupportVoidShockwave";
     const string GoreShockwaveEffect = "GoreShockwave";
     const string VoidShockwaveArt = "Metadata/Effects/Spells/supports/void_shockwave/void_shockwave.ao";
+    const double VoidShockwaveChainDelay = 0.10;
 
     static void TriggerShockwaveLocked(Player player, ushort drivingSkill, SupportedGem parent,
-        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now)
+        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now,
+        uint triggerTargetId = 0)
     {
         const uint chance = Stat.SupportBluntChanceToTriggerShockwaveOnHitPct;
         if (parent.Supports.FirstOrDefault(s => SupportHas(s, chance)) is not { } support
@@ -23,7 +25,8 @@ public static partial class Game
             source = PlayerSkillSourcesLocked(player).FirstOrDefault(row => row.Active && row.Level == support.Gem.Level
                 && row.WornGrant is { } grant && grant.Host == (parent.WornGrant?.Host ?? parent.Host)
                 && grant.EffectId == ShockwaveEffect && grant.ModId.StartsWith("WeaponTreeSupportShockwave", StringComparison.Ordinal));
-        ScheduleShockwaveLocked(player, source, parent.Stats.GetValueOrDefault(chance), hand, weapon, offCritical, at, now);
+        ScheduleShockwaveLocked(player, source, parent.Stats.GetValueOrDefault(chance), hand, weapon, offCritical, at, now,
+            triggerTargetId);
     }
 
     static PlayerSkillSource? GoreShockwaveForHit(Player player, IReadOnlyDictionary<uint, int> playerStats) =>
@@ -39,7 +42,8 @@ public static partial class Game
     }
 
     static void ScheduleShockwaveLocked(Player player, PlayerSkillSource? source, int chance,
-        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now)
+        AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, double now,
+        uint triggerTargetId = 0)
     {
         if (source is null || chance <= 0 || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null
             || CooldownForSkill(player, source.Id) is not { } cooldown) return;
@@ -75,34 +79,84 @@ public static partial class Game
             if (preventsCooldown || !lockstep) session.Enqueue(() => SendNativeCooldownRefresh(player));
             var use = (source.Id, source.Effect, Name: label, gem.Level, gem.Quality, source.Gem);
             int radius = SkillRadius(player, gem.Stats, spell: false, source.Effect);
-            int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.VoidShockwaveChainsXTimes), 0, 10);
-            List<(int X, int Y)>? repeats = count > 0 ? new(count) : null;
+            int chains = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.VoidShockwaveChainsXTimes), 0, 10);
 
-            void Collect(uint id)
-            {
-                if (repeats is { } points && points.Count < count && player.Area.Monsters.TryGetValue(id, out var enemy))
-                    points.Add(enemy.Walk.Position(ProjectileWorldTime(player)));
-            }
-
-            void Hit((int X, int Y) centre, RetainedAreaAttack damage, Action<uint>? onHit)
+            void Hit((int X, int Y) centre, RetainedAreaAttack damage, Action<uint>? onHit, ISet<uint>? once)
             {
                 var hit = AreaSkillHitForUse(null, player, source.Id, use, centre, centre, immediate: true,
-                    sequence: sequence, melee: true, criticalRoll: critical, radiusOverride: radius, onHit: onHit,
-                    triggeredCurrent: Current, scheduledSession: session, cryExerted: false, allowMeleeSplash: false,
-                    nearbyOnly: true, retainedAttack: damage);
+                    sequence: sequence, melee: true, criticalRoll: critical, radiusOverride: radius, once: once,
+                    onHit: onHit, triggeredCurrent: Current, scheduledSession: session, cryExerted: false,
+                    allowMeleeSplash: false, nearbyOnly: true, retainedAttack: damage);
                 if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Shockwave must not yield.");
                 hit.GetAwaiter().GetResult();
             }
 
-            Hit(at, attack, repeats is null ? null : Collect);
-            if (repeats is null) return;
+            if (chains <= 0)
+            {
+                Hit(at, attack, null, null);
+                return;
+            }
+
+            var chainedOrigins = new HashSet<uint>();
+            if (triggerTargetId != 0) chainedOrigins.Add(triggerTargetId);
+            var queuedIds = new HashSet<uint>();
+            var repeatHits = new HashSet<uint>();
+            // Prefer chaining outward from enemies hit by the latest wave; fall back to earlier waves on a dead end.
+            var stack = new Stack<(uint Id, (int X, int Y) Pos)>();
+
+            void EnqueueWaveHits((int X, int Y) waveCentre, List<(uint Id, (int X, int Y) Pos)> hits)
+            {
+                // Push closer targets first so further (non-origin) targets sit on top and chain forward across a pack.
+                hits.Sort((a, b) => Dist(waveCentre, a.Pos).CompareTo(Dist(waveCentre, b.Pos)));
+                foreach (var entry in hits)
+                    if (!chainedOrigins.Contains(entry.Id) && queuedIds.Add(entry.Id))
+                        stack.Push(entry);
+            }
+
+            List<(uint Id, (int X, int Y) Pos)> initialHits = [];
+            Hit(at, attack, id =>
+            {
+                if (player.Area.Monsters.TryGetValue(id, out var enemy))
+                    initialHits.Add((id, enemy.Walk.Position(ProjectileWorldTime(player))));
+            }, null);
+            EnqueueWaveHits(at, initialHits);
+            if (stack.Count == 0) return;
+
             double more = Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.ShockwaveChainedDamagePlusPctFinal) / 100d);
             var repeated = attack with { HitMore = more, AilmentMore = more, Phase = "repeat" };
-            foreach (var origin in repeats)
+            long delayQuanta = ProjectileRuntime.Time(VoidShockwaveChainDelay);
+
+            void Step(int hop)
             {
+                (uint Id, (int X, int Y) Pos) next = default;
+                bool found = false;
+                while (stack.Count > 0)
+                {
+                    var candidate = stack.Pop();
+                    if (chainedOrigins.Add(candidate.Id))
+                    {
+                        next = candidate;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) return;
+                double stepNow = ProjectileWorldTime(player);
+                var origin = player.Area.Monsters.TryGetValue(next.Id, out var mob)
+                    ? mob.Walk.Position(stepNow) : next.Pos;
                 session.ShowVoidShockwaveRepeat(origin, radius);
-                Hit(origin, repeated, null);
+                List<(uint Id, (int X, int Y) Pos)> hopHits = [];
+                Hit(origin, repeated, id =>
+                {
+                    if (!chainedOrigins.Contains(id) && player.Area.Monsters.TryGetValue(id, out var enemy))
+                        hopHits.Add((id, enemy.Walk.Position(stepNow)));
+                }, repeatHits);
+                EnqueueWaveHits(origin, hopHits);
+                if (hop < chains && stack.Count > 0)
+                    session.ScheduleContact(session.Runtime.Now + delayQuanta, Current, () => Step(hop + 1));
             }
+
+            session.ScheduleContact(session.Runtime.Now + delayQuanta, Current, () => Step(1));
         });
     }
 

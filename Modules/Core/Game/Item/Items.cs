@@ -522,6 +522,9 @@ public static partial class Game
         (InventoryItem Item, InventoryItem Held)? done = null;
         Item? removedBefore = null;
         IReadOnlyList<PlayerSkillSource> removedSources = [];
+        List<(MonsterCatalog.Variety Variety, (int X, int Y) At, byte Level)> releasedSpectres = [];
+        var instance = player.Instance;
+        int epoch = player.ProjectileEpoch;
         string why = "unknown inventory";
         byte row = default;
         (AccountStash Stash, int Tab)? at = null;
@@ -544,6 +547,14 @@ public static partial class Game
                     done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
                     if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                     {
+                        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+                        {
+                            double now = AreaTime(player);
+                            foreach (var fighter in player.Summons.Fighters.Values)
+                                if (fighter.Definition.Id == "RaiseSpectre" && removedSources.Any(source => source.Id == fighter.Source)
+                                    && fighter.Monster is { Dead: false, Life: > 0, Variety: { } variety } && IsItemisedCorpseBody(variety))
+                                    releasedSpectres.Add((variety, fighter.Monster.Walk.Position(now), fighter.Monster.Level));
+                        }
                         RetireDirectMinionSourcesLocked(player, removedSources);
                         ForgetGemActivation(player, done.Value.Held.Item);
                         RecomputePoolsAndSpeed(player);
@@ -577,6 +588,10 @@ public static partial class Game
             $"0x00bf inventory {s.InventoryId}: item {item.Id} without the gem in socket {s.Socket}");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: hold gem {held.Id}");
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, instance) && player.ProjectileEpoch == epoch;
+        foreach (var (variety, corpseAt, level) in releasedSpectres)
+            await PlaceSpectralCorpse(player, variety, corpseAt, level, Current);
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
     }
@@ -2958,12 +2973,6 @@ public static partial class Game
                     if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, errorCode);
                     return;
                 }
-                if (target.Item.Vestigial)
-                {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is vestigial{where}");
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
-                    return;
-                }
                 result = currencyContext.Result;
                 handledByCurrencyUse = true;
             }
@@ -2973,7 +2982,7 @@ public static partial class Game
         {
             if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : target.Item.Vestigial ? "vestigial" : "corrupted")}{where}");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(stateError == InstanceItems.ItemErrorItemMirrored ? "mirrored" : stateError == ItemErrorCannotApplyToVestigialItem ? "vestigial" : "corrupted")}{where}");
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, stateError);
                 return;
             }
@@ -3028,8 +3037,8 @@ public static partial class Game
             // currency (a Reflective Oil is not modelled).
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
-                : target.Item.Vestigial && type?.Id != CurrencyEffects.AncientOrb
-                    || (target.Item.Mirrored && type?.Id != Wisdom) ? null
+                : target.Item.Mirrored && type?.Id != Wisdom ? null
+                : target.Item.Vestigial && type is not null && RefusesVestigial(ItemsFor(player), used.Item, type) ? null
                 : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
                     && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
@@ -3098,11 +3107,9 @@ public static partial class Game
                 });
             else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
             {
-                if (target.Item.Vestigial)
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
-                else if (target.Item.Mirrored)
+                if (target.Item.Mirrored)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemMirrored);
-                else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
+                else if (ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorTargetCorrupted);
                 else if (!target.Item.Identified)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotIdentified);
@@ -3118,11 +3125,9 @@ public static partial class Game
             }
             else if (type?.Id == MemoryStrands.OrbOfUnravelling || refusedAction == "consume_zana_influence_upgrade_mods")
             {
-                if (target.Item.Vestigial)
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
-                else if (target.Item.Mirrored)
+                if (target.Item.Mirrored)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemMirrored);
-                else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
+                else if (ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorTargetCorrupted);
                 else if (target.Item.MemoryStrands == 0)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorNoMemoryStrands);
@@ -3142,7 +3147,7 @@ public static partial class Game
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
                 bool tainted = type?.Id == CurrencyEffects.TaintedJewellersOrb;
-                bool socketEligible = !target.Item.Mirrored && !target.Item.Vestigial
+                bool socketEligible = !target.Item.Mirrored
                     && (tainted ? target.Item.Corrupted : !ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods));
                 if (socketEligible)
                 {
@@ -3255,9 +3260,28 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem)
-    // except an Ancient Orb, which makes it a regular unique (poewiki), and a corrupted one takes only a Scroll of
-    // Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
+    // (a Reflective Oil is not modelled); a vestigial item refuses only retail's 0x11D1 transform currencies (3.29 client:
+    // Tainted Mythic Orb 0x141f8cca0, Orb of Chance 0x141f88400, Conqueror/Shaper/Elder Exalted Orbs 0x141f88c00, Eldritch
+    // Ichors/Embers 0x141f8ea90, Ukatoa's Ducat 0x141f8ed20, Fracturing Orb / Fractured Fossil, Enshrouding Crystals, Flesh
+    // of Xesht); and a corrupted item takes only a Scroll of Wisdom, Djinn-Touched Vaal Orb and Tainted currency unless a
+    // local modifier permits modification while corrupted (0x141f84a30 / 0x1421f0350).
+    static bool RefusesVestigial(ItemCatalog catalog, Item currency, ItemCatalog.BaseType type)
+    {
+        if (type.Id is CurrencyEffects.TaintedMythicOrb or CurrencyEffects.OrbOfChance or CurrencyEffects.FracturingOrb
+            or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor
+            or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor
+            or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber
+            or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
+            or "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral"
+            || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id))
+            return true;
+        if (catalog.CurrencyAction(type) is "upgrade_to_unique_hellscape" or "transmute_to_random"
+            or "add_influence_mod_to_rare" or "add_eldritch_implicit_amulet" or "fracture_random_mod"
+            or "legion_cocoon_unique")
+            return true;
+        return CurrencyEffects.ResonatorFractures(currency, catalog);
+    }
+
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id is OrbOfIntentionId or MemoryStrands.OrbOfUnravelling
@@ -3267,16 +3291,16 @@ public static partial class Game
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
-        if (!target.Mirrored && !target.Corrupted && !target.Vestigial || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
+        var catalog = ItemsFor(player);
+        if (!target.Mirrored && !target.Corrupted && !target.Vestigial || catalog.ByHash(currency.TypeHash) is not { } type
             || type.Id is not (CurrencyEffects.MirrorOfKalandra or CurrencyEffects.HinekorasLock)
                 && !RecognizedItemCurrency(player, type, EssencesFor(player).Contains(type.Hash)))
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
-        if (target.Vestigial && type.Id != CurrencyEffects.AncientOrb) return ItemErrorCannotApplyToVestigialItem;
-        if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
-            && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
-                or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
+        if (target.Vestigial && RefusesVestigial(catalog, currency, type))
+            return ItemErrorCannotApplyToVestigialItem;
+        if (!ItemModStats.IsLockedByCorruption(target, catalog.Mods))
             return null;
         return type.Id is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb || CurrencyEffects.TaintedIds.Contains(type.Id)
             ? null : InstanceItems.ItemErrorTargetCorrupted;
@@ -3304,7 +3328,6 @@ public static partial class Game
     static ushort? AffixCurrencyRefusalError(Player player, Item target, string? currencyId, string? action)
     {
         var catalog = ItemsFor(player);
-        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
         if (target.Mirrored) return InstanceItems.ItemErrorItemMirrored;
         if (ItemModStats.IsLockedByCorruption(target, catalog.Mods)) return InstanceItems.ItemErrorTargetCorrupted;
         if (!target.Identified) return ItemErrorTargetNotIdentified;

@@ -12,10 +12,15 @@ using GameServer.Core.World;
 /// </summary>
 public static partial class Game
 {
+    internal const int MercenaryDoubleStrike = 9566;
+    const int MercenaryDoubleVariety = 3617;
+    const int DoubleMeleeEffect = 406;
+
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
     internal const int ParasiteTreeSummonEffect = 884;
     internal const int MassSummonBloodRavensEffect = 6252;
+    internal const int GhostMonkeysEffect = 3711;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -33,8 +38,23 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == MercenaryDoubleStrike)
+        {
+            var doubleStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(doubleStats, Stat.NumberOfMonstersToSummon);
+            int duration = NativeMonsterStat(doubleStats, Stat.BaseSkillEffectDuration);
+            int limit = NativeMonsterStat(doubleStats, Stat.MaximumNumberOfSummonedDoubles);
+            return count > 0 && duration > 0 && limit > 0 && Monsters.Find(MercenaryDoubleVariety) is { Supported: true }
+                ? new(MercenaryDoubleVariety, count, 0, NoRewards: true,
+                    catalog.CastTimeMs(effect) / 1000d, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                { Lifetime = duration / 1000d, Limit = limit, KeepsAttack = true }
+                : null;
+        }
+        if (effect == MercenarySummonHolyRelic)
+            return MercenaryHolyRelicSummon(catalog, effect, level);
         if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie)
             return MercenaryZombieSummon(catalog, effect, level);
+        if (effect == MercenarySummonSkitterbots) return MercenarySkitterbotSummon(catalog, effect, level);
         if (effect == ParasiteTreeSummonEffect)
         {
             var treeStats = NativeMonsterSkillStats(catalog, effect, level);
@@ -59,6 +79,20 @@ public static partial class Game
                 {
                     Lifetime = duration / 1000d,
                     DiesWithParent = NativeMonsterStat(ravenStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
+        if (effect == GhostMonkeysEffect)
+        {
+            // Simi, the Nature Touched: the skill has a count of its own and names no monster. The client has one variety
+            // for them, "Aspect of Simi", without loot and experience. That they die with Simi is our own choice.
+            int count = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, level), Stat.NumGhostMonkeysToSummon);
+            return count > 0 && Monsters.Find("Metadata/Monsters/Monkeys/MonkeySideAreaMinion") is { Supported: true } aspect
+                ? new(aspect.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    DiesWithParent = true,
+                    DiesWhenParentDeleted = true,
                 }
                 : null;
         }
@@ -93,6 +127,10 @@ public static partial class Game
                 return BrutusCloneSummon(catalog, effect, level);
             case "SummonSpawn":
                 return SeaWitchSpawnSummon(catalog, effect, level);
+            case "StatueSummonWaterElementals" or "MonsterSummonWaterElementals" or "SummonWaterElementalsSideAreaBoss":
+                return WaterElementalSummon(catalog, effect, level);
+            case "SummonSandSpittersSideArea" or "SummonSandSpittersOnDamageTakenSideArea" or "SummonSandSpittersDexMission":
+                return SandSpitterSummon(catalog, effect, level);
         }
         if (effectId is not null && (effectId.StartsWith("AfflictionSplit", StringComparison.Ordinal)
             || effectId.StartsWith("AfflictionUniqueSplit", StringComparison.Ordinal)))
@@ -199,6 +237,53 @@ public static partial class Game
             catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0);
     }
 
+    /// <summary>The water elementals of the Goddess of Purity, Asphyxia and the Torrent of Fear. The skill's stats give how many
+    /// come at a use (<c>number_of_water_elementals_to_summon</c>: 2, the Torrent's 6) and how many the boss keeps
+    /// (<c>number_of_water_elementals_allowed</c>: 4, the Torrent's 10), not the monster. The client has two summoned water
+    /// elementals, "Pure Water": one casts Ice Nova when it dies, the weak one has no skill but its attack. The elementals of the
+    /// Goddess and of Asphyxia in the maps cast Ice Nova when killed (the wiki), and both bosses use StatueSummonWaterElementals,
+    /// so the skills without <c>alternate_minion</c> bring the first; MonsterSummonWaterElementals sets it to 1 and brings the
+    /// weak one (ours). As the guessed boss summons did: 65 units ahead, no loot or experience, gone with the boss.</summary>
+    static SkillCatalog.MonsterSummonInfo? WaterElementalSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        var stats = NativeMonsterSkillStats(catalog, effect, level);
+        int count = NativeMonsterStat(stats, Stat.NumberOfWaterElementalsToSummon);
+        string id = NativeMonsterStat(stats, Stat.AlternateMinion) == 1
+            ? "Metadata/Monsters/WaterElemental/SummonedWaterElementalWeak"
+            : "Metadata/Monsters/WaterElemental/SummonedWaterElemental";
+        if (count <= 0 || Monsters.Find(id) is not { Supported: true } elemental) return null;
+        return BossMinionSummon(catalog, effect, level, elemental.Row, count) with
+        {
+            Limit = Math.Max(0, NativeMonsterStat(stats, Stat.NumberOfWaterElementalsAllowed)),
+        };
+    }
+
+    /// <summary>The sand spitters of the Mother of the Hive and the Mutated Winterclaw. The skill's stats give how many come at a
+    /// use by its level (<c>num_sandspitters_to_summon</c>: 2 to 5, 3 to 8, 3 to 5) and no limit; <c>alternate_minion</c> picks
+    /// the monster (ours, by the client's names): none brings the Mother's own "SandSpitterEmergeMinionSideArea", 2 the
+    /// crab's "SandSpitterColdFromShieldCrab" (1, the Dweller's minion, is the skill no monster holds).</summary>
+    static SkillCatalog.MonsterSummonInfo? SandSpitterSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        var stats = NativeMonsterSkillStats(catalog, effect, level);
+        int count = NativeMonsterStat(stats, Stat.NumSandspittersToSummon);
+        string? id = NativeMonsterStat(stats, Stat.AlternateMinion) switch
+        {
+            0 => "Metadata/Monsters/SandSpitterEmerge/SandSpitterEmergeMinionSideArea",
+            1 => "Metadata/Monsters/SandSpitters/SandSpitterColdDwellerMinion",
+            2 => "Metadata/Monsters/SandSpitters/SandSpitterColdFromShieldCrab",
+            _ => null,
+        };
+        if (count <= 0 || id is null || Monsters.Find(id) is not { Supported: true } spitter) return null;
+        return BossMinionSummon(catalog, effect, level, spitter.Row, count);
+    }
+
+    static SkillCatalog.MonsterSummonInfo BossMinionSummon(SkillCatalog catalog, int effect, byte level, int variety, int count)
+    {
+        double cast = catalog.CastTimeMs(effect) / 1000d;
+        double cooldown = catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d;
+        return new(variety, count, 65, NoRewards: true, cast > 0 ? cast : 1, cooldown > 0 ? cooldown : 14) { DiesWithParent = true };
+    }
+
     static Dictionary<int, int> AfflictionSplitVarieties = [];
 
     static Dictionary<int, int> LoadAfflictionSplitDemons()
@@ -276,11 +361,15 @@ public static partial class Game
             : catalog.IsSpell(effect) ? 3 : Get(Stat.IsRangedAttackTotem) != 0 ? 2 : -1;
         if (!TotemSkins.TryGetValue((key, skin), out int body) || Monsters.Find(body.ToString()) is not { Supported: true }) return null;
         double seconds = Get(Stat.BaseTotemDuration) / 1000.0 * Math.Max(0, 100 + Get(Stat.TotemDurationPlusPct)) / 100;
-        return new(body, Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation)), 0, true, catalog.CastTimeMs(effect) / 1000.0,
+        int ring = effect == MercenaryRingBallista && Get(Stat.TotemFireInFormation) != 0
+            ? Get(Stat.ActiveSkillSummonXTotemsInRingOverride) : 0;
+        int count = ring > 0 ? ring : Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation));
+        return new(body, count, 0, true, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
-            Limit = MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
+            Limit = ring > 0 ? ring : MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
             Lifetime = seconds > 0 ? seconds : double.PositiveInfinity,
+            AtTarget = ring > 0,
             Effect = effect,
             FillTotemFormation = Get(Stat.SummonYourMaximumNumberOfTotemsInFormation) != 0,
             ParentActivationRange = Math.Max(0, Get(Stat.AncestorTotemParentActiviationRange)),

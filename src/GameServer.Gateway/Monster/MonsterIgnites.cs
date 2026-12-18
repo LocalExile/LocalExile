@@ -189,14 +189,17 @@ public sealed class MonsterIgnites
         return code * Math.Max(0, 1 + target(Stat.SelfIgniteDurationPlusPctFinal) / 100d);
     }
 
-    /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments
-    /// (support_faster_ailments_ailment_duration_+%_final). Its "deal damage faster" stat alone shortens the duration
-    /// proportionally and raises the damage per second, so without this the ailment's total damage would not fall.</summary>
+    /// <summary>Sadism's "Supported Skills have 70% less Duration" (support_faster_ailments_ailment_duration_+%_final)
+    /// and Swift Affliction's "Supported Skills have 25% less Duration"
+    /// (support_swift_affliction_skill_effect_and_damaging_ailment_duration_+%_final) on their damaging ailments.</summary>
     public static double DurationMultiplier(Func<uint, int> get)
     {
         int moreDur = get(Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal);
         double code = Math.Max(0, 1 + moreDur / 100.0);
-        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ailment_faster_duration_multiplier", code, MoreDurInputs, [moreDur]);
+        if (Quantities.HasOverrides)
+            code = Quantities.OfDouble("ailment_faster_duration_multiplier", code, MoreDurInputs, [moreDur]);
+        int swiftDur = get(Stat.SupportSwiftAfflictionSkillEffectAndDamagingAilmentDurationPlusPctFinal);
+        return swiftDur == 0 ? code : code * Math.Max(0, 1 + swiftDur / 100.0);
     }
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
@@ -509,7 +512,12 @@ public sealed class MonsterIgnites
     }
 
     public bool Burning => active.Count > 0;
-    public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
+    public bool BurningAt(double now)
+    {
+        for (int i = 0; i < active.Count; i++)
+            if (active[i].From <= now && now < active[i].Until) return true;
+        return false;
+    }
 
     public void SetLastPhysicalConversion(int percent)
     {

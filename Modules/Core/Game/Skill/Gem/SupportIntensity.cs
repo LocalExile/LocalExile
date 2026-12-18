@@ -58,7 +58,7 @@ public static partial class Game
         public int Stacks { get; private set; }
         public int Presented { get; set; }
         public int IntervalMs { get; set; }
-        public int OverloadDurationMs { get; set; }
+        public double OverloadDurationSeconds { get; set; }
         public int OverloadedStacks { get; private set; }
         public double OverloadedUntil { get; private set; }
         public int PresentedOverloadedStacks { get; set; }
@@ -72,7 +72,7 @@ public static partial class Game
 
         void RecordLoss(int lost, double at)
         {
-            if (lost <= 0 || OverloadDurationMs <= 0) return;
+            if (lost <= 0 || OverloadDurationSeconds <= 0) return;
             if (OverloadedStacks > 0 && at >= OverloadedUntil)
             {
                 OverloadedStacks = 0;
@@ -83,7 +83,7 @@ public static partial class Game
             {
                 lostForOverload -= OverloadedIntensityLossThreshold;
                 OverloadedStacks = Math.Min(OverloadedStacks + 1, OverloadedIntensityMaxStacks);
-                OverloadedUntil = Math.Max(OverloadedUntil, at + OverloadDurationMs / 1000d);
+                OverloadedUntil = Math.Max(OverloadedUntil, at + OverloadDurationSeconds);
             }
         }
 
@@ -187,6 +187,23 @@ public static partial class Game
             }
         }
 
+        public double? NextChangeAt(Player player, double now)
+        {
+            if (!Current(player) || player.PlayerLife == 0) return null;
+            double next = double.PositiveInfinity;
+            if (OverloadedStacks > 0 && OverloadedUntil > now) next = Math.Min(next, OverloadedUntil);
+            double interval = IntervalMs / 1000d;
+            if (Stacks > 0 && interval > 0 && player.Walk.Moving(now))
+            {
+                double active = player.Walk.ObserveTravel(now).Moving - observed.Moving;
+                next = Math.Min(next, now + Math.Max(0, interval - active));
+            }
+            if (double.IsFinite(nextLoss) && nextLoss > now && nextLoss < recentlyUntil) next = Math.Min(next, nextLoss);
+            if (double.IsFinite(nextGain) && nextGain > now && nextGain < recentlyUntil) next = Math.Min(next, nextGain);
+            if (recentlyUntil > now) next = Math.Min(next, recentlyUntil);
+            return double.IsFinite(next) ? next : null;
+        }
+
         public SupportedGem Project(ushort id, SupportedGem gem, int stacks, int overloadedStacks)
         {
             if (projections.TryGetValue(id, out var previous)
@@ -250,11 +267,21 @@ public static partial class Game
         }
 
         state.Refresh(player, now);
+        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
+        int baseOverloadMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
+        if (baseOverloadMs > 0)
+        {
+            var playerStats = CharacterPlayerStats(player);
+            state.OverloadDurationSeconds = Math.Max(0, SkillDurationModifiers.Seconds(baseOverloadMs,
+                playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault,
+                DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff));
+        }
+        else
+            state.OverloadDurationSeconds = 0;
         int before = state.Stacks;
         state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
         if (state.Stacks == before) return;
-        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
-        state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Intensity);
         PresentStats(player);
     }
 
@@ -267,18 +294,33 @@ public static partial class Game
         return state.CurrentOverloadedStacks(now);
     }
 
+    internal static long IntensityDynamicToken(Player player, double now)
+    {
+        if (!Intensities.TryGetValue(player, out var state)) return 0;
+        state.Refresh(player, now);
+        return ((long)state.Stacks) | ((long)state.CurrentOverloadedStacks(now) << 32);
+    }
+
+    internal static double? IntensityNextChangeAt(Player player, double now)
+    {
+        if (!Intensities.TryGetValue(player, out var state)) return null;
+        state.Refresh(player, now);
+        return state.NextChangeAt(player, now);
+    }
+
     internal static SupportedGem ApplyCurrentIntensity(Player player, ushort skillId, SupportedGem gem)
     {
-        if (gem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) == 0
-            || !Intensities.TryGetValue(player, out var state)) return gem;
+        if (gem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) == 0) return gem;
         double now = AreaTime(player);
-        int stacks;
-        if (CastingIntensity(player, skillId) is { } cast) stacks = cast.Stacks;
-        else
+        if (!Intensities.TryGetValue(player, out var state))
         {
-            state.Refresh(player, now);
-            stacks = Math.Min(state.Stacks, gem.Stats[Stat.VirtualMaximumIntensity]);
+            if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Intensity, 0);
+            return gem;
         }
+        long token = IntensityDynamicToken(player, now);
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Intensity, token);
+        int stacks = CastingIntensity(player, skillId) is { } cast
+            ? cast.Stacks : Math.Min(state.Stacks, gem.Stats[Stat.VirtualMaximumIntensity]);
         int overloadedStacks = state.CurrentOverloadedStacks(now);
         return stacks > 0 || overloadedStacks > 0 ? state.Project(skillId, gem, stacks, overloadedStacks) : gem;
     }

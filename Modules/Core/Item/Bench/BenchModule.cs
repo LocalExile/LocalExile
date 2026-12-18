@@ -87,16 +87,6 @@ static class BenchFeature
 
     static byte[]? TownBenchBlob(TownBench.Placement bench)
     {
-        if (bench.Type == TownBench.MenagerieType)
-        {
-            var type = ObjectTypes.All().FirstOrDefault(entry => entry.Type == bench.Type);
-            if (type.Type is null || ObjectTypes.StateMachine(type.Row, ObjectTypes.SharedStates()) is not { } state) return null;
-            var components = ObjectTypes.Components(type.Row);
-            return QuestObject.CanSerialize(components, haveStateMachine: true)
-                ? (new QuestObject(bench.X, bench.Y, components, bench.Rotation, Model: bench.Model) { StateMachine = state }).Blob()
-                : null;
-        }
-
         if (HideoutCatalog.TypeOf(bench.Type) is not { } definition) return null;
         var (townComponents, states) = definition;
         return HideoutObject.CanSerialize(townComponents)

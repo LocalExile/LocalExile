@@ -68,7 +68,7 @@ public static partial class Game
         Add(Stat.MapMinionMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
     }
 
-    static double MapMinionDamageFactor(Player player)
+    public static double MapMinionDamageFactor(Player player)
     {
         if (MapModsOf(player)?.Get(Stat.MapPlayersMinionDamagePlusPctFinalPerEquippedItem) is not int perItem || perItem == 0) return 1;
         return Math.Max(0, 1 + (double)perItem * ItemsOf(player).EquipmentSnapshot().Count / 100);
@@ -133,13 +133,26 @@ public static partial class Game
     /// in their own subscriber and their areas are not map areas, so they are not counted twice.</summary>
     public static void MapExperience(ExperienceGain gain)
     {
-        int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
-        if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
-        double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        if (!MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
+        int mapInc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
+        int altarInc = gain.Player.Instance is { } instance ? LootStateOf(instance).AltarExperiencePct : 0;
+        long inc = (long)mapInc + altarInc;
+        if (inc == 0) return;
+        long factor = inc > long.MaxValue - 100 ? long.MaxValue : inc + 100;
+        if (factor <= 0 || gain.Experience == 0)
+        {
+            gain.Experience = 0;
+            return;
+        }
+        UInt128 exact = (UInt128)gain.Experience * (ulong)factor / 100;
+        uint scaled = exact >= uint.MaxValue ? uint.MaxValue : (uint)exact;
         if (Quantities.HasOverrides)
-            scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
+        {
+            double code = gain.Experience * Math.Max(0.0, 100.0 + inc) / 100.0;
+            scaled = (uint)Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", code,
                 MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
-        gain.Experience = (uint)scaled;
+        }
+        gain.Experience = scaled;
     }
 
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>

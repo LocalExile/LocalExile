@@ -28,10 +28,12 @@ public static class SkillArea
     static int? KnownBaseRadius(string? effect) =>
         effect == Game.WitherEffect ? 18 : Game.IsLightningWarpEffect(effect) ? 16
             : effect == Game.VaalReapEffect ? 23
-            : effect == "VaalGroundSlam" ? GroundSlamWave.VaalBaseRadius : IsCyclone(effect) ? 16 : effect == "RollingMagma" ? 14
+            : effect == "VaalGroundSlam" ? GroundSlamWave.VaalBaseRadius
+            // Vaal Cyclone::HitSweep (0x141be7140) computes (0x14193efd0 * 0x18) / 100 = 24 base cells, not 16.
+            : effect == "VaalCyclone" ? 24 : IsCyclone(effect) ? 16 : effect == "RollingMagma" ? 14
             : effect == Game.SmokeMineEffect ? Game.SmokeMineCloudRadius
             : effect is "Earthquake" or Game.VaalEarthquakeEffect or "Earthshatter" or "EarthshatterAltX" or "EarthshatterAltY" ? 18
-            : effect is "ConsecratedPath" or "ConsecratedPathAltX" ? 23
+            : effect is "ConsecratedPath" or "ConsecratedPathAltX" or "ConsecratedPathMercenary" ? 23
             : Game.LacerateEffect(effect) ? LacerateWaves.BaseRadius
             : Game.CleaveAttack(effect) ? Game.CleaveBaseRadius
             : Game.IsBladestorm(effect) ? 24
@@ -54,6 +56,8 @@ public static class SkillArea
             : effect == "TectonicSlamAltX" ? 15
             : effect == Game.WitheringStepEffect ? Game.WitheringStepBaseRadius
             : effect == Game.PlagueBearerEffect ? Game.PlagueBearerBaseRadius
+            : effect is "MoltenShell" or "VaalMoltenShell" ? 15
+            : Game.IsWinterOrb(effect) ? 16
             : GatewayProjectileSkillProfiles.IsMoltenStrike(effect) ? 9 : 12;
 
     static readonly uint[] MoreArea =

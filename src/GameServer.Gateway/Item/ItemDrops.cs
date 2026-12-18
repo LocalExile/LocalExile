@@ -236,7 +236,8 @@ public sealed class ItemDrops
         List<ItemCatalog.BaseType> RegularGems,
         List<ItemCatalog.BaseType> ExceptionalGems,
         List<ItemCatalog.BaseType> RareDropOnlyGems,
-        List<(ItemCatalog.BaseType Type, double Chance, int DropLevel)> GlobalRareDrops);
+        List<(ItemCatalog.BaseType Type, double Chance, int DropLevel)> GlobalRareDrops,
+        Dictionary<string, List<(ItemCatalog.BaseType Type, double Weight, int DropLevel)>> AtlasCurrencyDrops);
 
     sealed record ResolvedOverlayEntry(DropPoolEntry Entry, ItemCatalog.BaseType? BaseType, UniqueCatalog.Definition? Unique);
 
@@ -472,7 +473,7 @@ public sealed class ItemDrops
         bool KnownUnique(string name)
         {
             if (uniques is null) return true;
-            uniqueKeys ??= [.. uniques.All.Select(d => UniqueCatalog.NameKey(d.Name))];
+            uniqueKeys ??= [.. uniques.All.SelectMany(uniques.Selectable).Select(s => UniqueCatalog.NameKey(s.Name))];
             return uniqueKeys.Contains(UniqueCatalog.NameKey(name));
         }
         void Report(string table, IEnumerable<string> ids)
@@ -1518,6 +1519,9 @@ public sealed class ItemDrops
             if (pool[i].Type.Id == type.Id) return true;
         return false;
     }
+
+    public IReadOnlyList<(ItemCatalog.BaseType Type, double Weight, int DropLevel)> AtlasCurrencyPool(string source) =>
+        CurrentState().Pools.AtlasCurrencyDrops.GetValueOrDefault(source) ?? [];
 
     /// <summary>A weighted currency drop using this instance's resolved, DropDataProvider-backed currency pool
     /// (respecting <c>drop_currency_weights.drop_level</c> and runtime currency overlays).</summary>
@@ -3294,6 +3298,12 @@ public sealed class ItemDrops
         }
         Inspect(definition.Implicits);
         Inspect(definition.Mods);
+        if (definition.RollGroups is { } groups)
+            foreach (var group in groups)
+                Inspect(group.Options);
+        if (definition.Variants is { } variants)
+            foreach (var variant in variants)
+                Inspect(variant.Mods);
         int level = over is int o ? Math.Max(0, o) : Math.Max(0, required + plus);
         return Math.Max(baseDropLevel, level);
     }
@@ -3516,12 +3526,21 @@ public sealed class ItemDrops
                 }
         }
         var globalRareDrops = new List<(ItemCatalog.BaseType Type, double Chance, int DropLevel)>();
+        Dictionary<string, List<(ItemCatalog.BaseType Type, double Weight, int DropLevel)>> atlasCurrencyDrops =
+            new(StringComparer.OrdinalIgnoreCase);
         foreach (var src in dropData.CurrencySources.Values)
-            if (src is { Enabled: true, Weight: > 0 }
-                && src.SourceKind.Equals("core", StringComparison.OrdinalIgnoreCase)
-                && src.SourceId.Equals("GlobalRare", StringComparison.OrdinalIgnoreCase)
-                && catalog.Find(src.CurrencyId) is { Supported: true } gt)
-                globalRareDrops.Add((gt, Math.Clamp(src.Weight, 0, 1), Math.Max(gt.DropLevel, src.DropLevel)));
+        {
+            if (src is not { Enabled: true, Weight: > 0 } || catalog.Find(src.CurrencyId) is not { Supported: true } type)
+                continue;
+            int dropLevel = Math.Max(type.DropLevel, src.DropLevel);
+            if (src.SourceKind.Equals("core", StringComparison.OrdinalIgnoreCase)
+                && src.SourceId.Equals("GlobalRare", StringComparison.OrdinalIgnoreCase))
+                globalRareDrops.Add((type, Math.Clamp(src.Weight, 0, 1), dropLevel));
+            if (!src.SourceKind.Equals("atlas", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!atlasCurrencyDrops.TryGetValue(src.SourceId, out var atlasPool))
+                atlasCurrencyDrops[src.SourceId] = atlasPool = [];
+            atlasPool.Add((type, src.Weight, dropLevel));
+        }
         var equipment = new Dictionary<string, List<(ItemCatalog.BaseType Type, bool Atlas)>>(StringComparer.Ordinal);
         var recoveryFlasks = new List<ItemCatalog.BaseType>();
         var utilityFlasks = new List<ItemCatalog.BaseType>();
@@ -3552,6 +3571,7 @@ public sealed class ItemDrops
                 else if (GemSources.IsRareDropOnlyGem(type)) rareDropOnlyGems.Add(type);
                 else regularGems.Add(type);
             }
-        return new(currency, equipment, recoveryFlasks, utilityFlasks, tinctures, regularGems, exceptionalGems, rareDropOnlyGems, globalRareDrops);
+        return new(currency, equipment, recoveryFlasks, utilityFlasks, tinctures, regularGems, exceptionalGems, rareDropOnlyGems,
+            globalRareDrops, atlasCurrencyDrops);
     }
 }

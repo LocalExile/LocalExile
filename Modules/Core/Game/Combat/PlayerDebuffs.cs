@@ -71,7 +71,7 @@ public static partial class Game
         public double SiphonUntil = double.NegativeInfinity;
     }
 
-    static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
+    static readonly Store<Player, PlayerDebuffSet> DebuffsOf = new();
 
     // GroundEffectTypes.Ice and Lightning inflict their ailments through held debuffs.
     internal const ushort ChilledGroundBuff = 168, ShockedGroundBuff = 232;
@@ -132,6 +132,43 @@ public static partial class Game
         if (gone.Count == 0) return;
         set.Active.RemoveAll(d => ReferenceEquals(d.Holder, holder));
         await EndPlayerDebuffs(player, set, gone);
+    }
+
+    /// <summary>Release a content module's held debuff in the owning frame, without retaining its code.</summary>
+    public static void RetireHeldDebuff(Player player, object holder)
+    {
+        void Remove(GameArea area)
+        {
+            if (!DebuffsOf.TryGetValue(player, out var set)) return;
+            for (int i = set.Active.Count - 1; i >= 0; i--)
+            {
+                var debuff = set.Active[i];
+                if (!ReferenceEquals(debuff.Holder, holder)) continue;
+                set.Active.RemoveAt(i);
+                if (!player.Closed && ReferenceEquals(area, player.Area))
+                {
+                    ClearPlayerDebuff(player, debuff);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                }
+            }
+        }
+        var area = player.Area;
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    /// <summary>Clears held buffs from <see cref="GameArea.Buffs"/> synchronously during module unload before
+    /// <see cref="DebuffsOf"/> is emptied, without mutating frame-owned debuff lists off-frame.</summary>
+    internal static void ClearHeldPlayerDebuffOnUnload(Player player, object holder)
+    {
+        if (player.Closed || !DebuffsOf.TryGetValue(player, out var set)) return;
+        var active = set.Active;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var debuff = active[i];
+            if (ReferenceEquals(debuff.Holder, holder))
+                ClearPlayerDebuff(player, debuff);
+        }
     }
 
     /// <summary>Ends a timed debuff when its gameplay condition breaks it before its normal expiry.</summary>
@@ -306,7 +343,7 @@ public static partial class Game
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.ObjectId == 0) return;
-        int chance = target.Effects[Stat.CurseWhenHitPctSilence];
+        int chance = target.Effects.CurseWhenHitPctSilenceValue;
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         _ = AddPlayerDebuff(player, SilencePlayerBuffRow, target.ObjectId, SilencePlayerDebuffStats, 3);
     }

@@ -17,7 +17,9 @@ public static partial class Game
     public static PlayerElementalAilments.HitSettings IncomingAilmentSettings(Func<uint, int> get) => new(
         IncomingChance(get, Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct),
         IncomingChance(get, Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct),
-        IncomingChance(get, Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct),
+        get(Stat.AlwaysCauseElementalStatusAilment) != 0 || get(Stat.AlwaysShock) != 0 ? 100
+            : ActorScale.Saturate((long)get(Stat.BaseChanceToShockPct) + get(Stat.ChanceToShockPct)
+                + get(Stat.ChanceToFreezeShockIgnitePct) + get(Stat.BaseChanceToShockPctFromSkill)),
         get(Stat.ActiveSkillChillEffectPlusPctFinal), get(Stat.ActiveSkillShockDurationPlusPctFinal),
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
@@ -133,9 +135,13 @@ public static partial class Game
             ? (damagePerSecond, seconds) => TryRedirectIgniteToMinionLocked(player, attackerId, now, redirectChance,
                 damagePerSecond, seconds)
             : null;
+        bool marked = source is not null && Get(Stat.AlchemistsMarkIgniterCreatesBurningGroundPctIgniteDamage) > 0;
+        long igniteBefore = marked ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.Pools.LifeBasedHitThreshold, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor, canInflict: null, redirectIgnite: redirectIgnite), stats);
+        if (marked && source is uint igniter && player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > igniteBefore)
+            MercenaryAlchemistGroundOnAilmentLocked(player, igniter, DamageType.Fire, now, stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -276,9 +282,12 @@ public static partial class Game
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats, System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
+        if (player.PlayerLife > 0) ClearMercenaryPestilentMark(player, until);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
             DissolutionOfTheFlesh.Reset(player);
+            if (player.PlayerLife == 0 && !player.Closed && !player.LeavingArea)
+                ResolveMercenaryPestilentPlayerDeath(player, until);
             player.ElementalAilments.Clear();
             player.ElementalAilments.ReleaseActionStops();
             player.RuleAilments.Clear();
@@ -500,7 +509,7 @@ public static partial class Game
     static void ApplyMonsterDamagingAilmentsLocked(Player player, uint source, SpawnedMonster m,
         DamagePacket hit, bool blocked, double now, bool attack, IReadOnlyDictionary<uint, int>? prepared,
         int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds,
-        Func<uint, int>? skillStats = null, bool spell = false, bool melee = false)
+        Func<uint, int>? skillStats = null, bool spell = false, bool melee = false, int skillBleedChance = 0)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         var effects = m.Effects;
@@ -523,7 +532,7 @@ public static partial class Game
         bool alwaysBleed = skillAlwaysBleeds || Source(Stat.GlobalBleedOnHit) != 0
             || attack && cursed && Source(Stat.AttacksCauseBleedingVsCursedEnemies) != 0;
         int bleedChance = Math.Max(alwaysBleed ? 100 : 0, attack ? Source(Stat.BleedOnHitWithAttacksPct) : 0);
-        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + Player(Stat.ReceiveBleedingChancePctWhenHitByAttack)
+        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + skillBleedChance + Player(Stat.ReceiveBleedingChancePctWhenHitByAttack)
             + (melee ? Source(Stat.BleedOnMeleeAttackChancePct) : 0)
             + (critical ? Source(Stat.BleedOnCritPctWithAttacks) : 0)
             + (cursed ? 25L * Source(Stat.AttacksChanceToBleed25PctVsCursedEnemies) : 0));
@@ -636,10 +645,12 @@ public static partial class Game
             double seconds = MonsterPoisons.BaseSeconds(Source) * durationMultiplier / speed
                 * (skillPoisonSeconds > 0 ? skillPoisonSeconds / Ailments.PoisonDurationSeconds : 1)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
-            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
+            if (player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
                 * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source, reflected: false,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player),
-                sourceCategory: m.Hostile ? m.Variety?.Category : null);
+                sourceCategory: m.Hostile ? m.Variety?.Category : null)
+                && Player(Stat.AlchemistsMarkPoisonerCreatesCausticGroundPctPoisonDamage) > 0)
+                MercenaryAlchemistGroundOnAilmentLocked(player, source, DamageType.Chaos, now, playerStats);
         }
     }
 
@@ -811,7 +822,11 @@ public static partial class Game
                 return StatSourceValues(player).GetValueOrDefault(key);
     }
 
-    public static double PlayerActionFactor(Player player) => Math.Max(.01, EffectivePlayerActionFactor(player));
+    public static double PlayerActionFactor(Player player)
+    {
+        double factor = Math.Max(.01, EffectivePlayerActionFactor(player));
+        return SkillDynamic.Tracker is null ? factor : SkillDynamic.RecordDouble(SkillDynamicKey.ActionFactor, factor);
+    }
 
     static double EffectivePlayerActionFactor(Player player)
     {

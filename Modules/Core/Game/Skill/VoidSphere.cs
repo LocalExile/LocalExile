@@ -18,11 +18,12 @@ public static partial class Game
     }
 
     static readonly RuleTable<GameArea, Dictionary<uint, VoidSphere>> VoidSpheres = new();
+    static volatile bool AnyVoidSpheres;
 
     static int VoidSphereHinder(GameArea area, SpawnedMonster target, double now)
     {
         if (!double.IsFinite(now)) return 0;
-        if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+        if (!AnyVoidSpheres || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null
             || target.Effects[Stat.ImmuneToHinder] != 0 || target.Effects[Stat.YouCannotBeHindered] != 0) return 0;
         var at = target.Walk.Position(now);
@@ -111,7 +112,7 @@ public static partial class Game
     static int VoidSphereDamageTaken(SpawnedMonster target, double now)
     {
         if (!double.IsFinite(now)) return 0;
-        if (target.ActiveArea is not { } area || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+        if (!AnyVoidSpheres || target.ActiveArea is not { } area || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || target is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null }) return 0;
         double taken = 0;
         foreach (var sphere in spheres.Values)
@@ -124,7 +125,7 @@ public static partial class Game
     {
         HinderModifiers strongest = default;
         if (!double.IsFinite(now)) return strongest;
-        if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+        if (!AnyVoidSpheres || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null) return strongest;
         double effect = Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d);
         if (effect <= 0) return strongest;
@@ -237,6 +238,7 @@ public static partial class Game
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             uint id = Player.TakeObjectId();
             var area = Player.Area;
+            AnyVoidSpheres = true;
             if (!VoidSpheres.TryGetValue(area, out var spheres)) VoidSpheres.AddOrUpdate(area, spheres = []);
             if (spheres.TryGetValue(caster, out var previous)) previous.Source.RemoveVoidSphere(spheres, previous, retire: false);
             var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, damageTaken, modifiers, ProjectileWorldTime(Player),
@@ -291,7 +293,7 @@ public static partial class Game
 
         void SuspendVoidSphere((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, VoidSpherePattern pattern,
-            double damageMore, double hitAndAilmentMore)
+            double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
@@ -300,12 +302,12 @@ public static partial class Game
                 bool Current() => Active && Player.PlayerLife > 0
                     && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
                 var saved = snapshot with { Actor = id, Origin = from };
-                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable);
                 long end = ReleaseVoidSphere(id, pattern, aim, Current, (at, radius, _) =>
                     ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
                         damageMore, hitAndAilmentMore * suspension.More));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
 
         public void RemoveVoidSphereForCaster(uint caster)

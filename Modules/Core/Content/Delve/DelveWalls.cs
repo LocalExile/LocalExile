@@ -112,6 +112,8 @@ public sealed partial class DelveModule
             var observers = instance.PlayersExcept(player.Id).Prepend(player)
                 .Where(p => !p.Closed && !p.LeavingArea && p.Instance == instance && ClearWall(p, wall.Id)).ToArray();
             foreach (var observer in observers) await SendBrokenWall(observer, wall.Id);
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoDestroyedWall))
+                await SetLeagueQuestFlags(player, [Quests.League.NikoDestroyedWall]);
         }
     }
 }

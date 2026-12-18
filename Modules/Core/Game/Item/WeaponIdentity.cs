@@ -40,11 +40,14 @@ public static class WeaponIdentity
         || get(MainAllOneHandMelee) != 0 || get(OffAllOneHandMelee) != 0;
 
     // Varunastra alone qualifies. Ordinary/thrusting swords share a type here; mace/sceptre and dagger/rune dagger do not.
-    public static bool WieldingDifferentTypes(Func<uint, int> get)
+    public static bool WieldingDifferentTypes(Func<uint, int> get) =>
+        WieldingDifferentTypes(get(Stat.MainHandWeaponType), get(Stat.OffHandWeaponType),
+            get(MainAllOneHandMelee) != 0 || get(OffAllOneHandMelee) != 0);
+
+    public static bool WieldingDifferentTypes(int main, int off, bool allOneHandMelee)
     {
-        if (get(MainAllOneHandMelee) != 0 || get(OffAllOneHandMelee) != 0) return true;
+        if (allOneHandMelee) return true;
         static bool OneHand(int type) => type is 0 or 1 or 3 or 5 or 6 or 7 or 10 or 12 or 16;
-        int main = get(Stat.MainHandWeaponType), off = get(Stat.OffHandWeaponType);
         return OneHand(main) && OneHand(off) && (main == 1 ? 0 : main) != (off == 1 ? 0 : off);
     }
 

@@ -59,6 +59,7 @@ faulted one attack later), and the server only sees the disconnect, so these are
 | `ticks` | every 50th 0x1b tick with its bytes |
 | `ai` | every monster chase order (0x1ab); a monster giving up is always logged |
 | `combat` | each kill explosion and each monster it hits |
+| `hits` | each per-victim hit feedback, stun recovery and life line (off by default: three lines per victim) |
 | `skills` | each gem skill a stat rebuild resolves (`gem skill 0x…`) |
 | `packets` | every message in both directions but the clock messages, in full hex (`[packets] …`, besides the usual 96-byte line): large logs, for short sessions |
 
@@ -78,6 +79,19 @@ call; with the probe off each measuring point is one check. Times are millisecon
 | `[load]` | one per area entry: the seconds from connect to the client's "area generated" (its own loading) and the server's entry work after it; `latency` alone prints it too, with the entry's phases |
 | `[slow-lock]`, `[slow-send]` | one hold or wait of 50 ms or more, as it happens |
 | `[cold]` | the first item-stat build of the process: one-time loads, not a steady cost |
+
+`LockstepResponse` appears in `[latency-totals]` only with the lag probe or verbose latency trace (`Game_TRACE=lag` or
+`latency`): it times a matching accepted lockstep request's read time to the action record written for this player (S→C
+`0x1ab`, `0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation. Rejected/ignored requests are not recorded:
+a `0x192` update is accepted only while a hold is active, a `0x195`/`0x196` stop when it releases a running channel or
+a pending channelled skill that can still answer `0x1ae`, and a ground-placeable `0x18f` object use only when its aim
+cell resolves (rejection happens before holds/channels are cleared). Pending accepted
+requests are kept for one second, newer overlapping requests drop older ones (a stop also drops older start/update/use),
+and a matching response consumes older compatible requests (`0x1ab` ← `0x18e`/`0x18f`/`0x192`, `0x1ad` ←
+`0x18e`/`0x192`, `0x1ae` ← `0x195`/`0x196`, `0x1b7` ← `0x18e`/`0x18f`/`0x192`), so a superseded request or an older
+request from the same batch cannot charge a later continuation echo. Acceptance here is request-level only: an accepted
+use can still be refused by later skill validation (cooldown, resource, disabled skill or interaction) or superseded
+without answering, so it can expire after one second; an ordinary server pays one static check and records nothing.
 
 Set it in the PowerShell session before `live.ps1`, for example `$env:Game_TRACE = 'move,packets'`.
 

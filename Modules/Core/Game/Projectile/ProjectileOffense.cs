@@ -159,7 +159,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public int DamageMorePerGroundBounce { get; init; }
     public int DamageMoreAfterPierce { get; init; }
     public int DamageMorePerElementalAilment { get; init; }
-    internal sealed class LancingSteelHitSeries(double repeatMultiplier)
+    public sealed class LancingSteelHitSeries(double repeatMultiplier)
     {
         public readonly HashSet<ProjectileActorKey> Targets = [];
         public double RepeatMultiplier { get; } = repeatMultiplier;
@@ -182,6 +182,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public Game.GroundCritical? VsGroundCriticalChance { get; init; }
     public string? AreaVisual { get; init; }
     public string? FlightVisual { get; init; }
+    internal uint? MirageAttacker { get; init; }
     public Game.SupportedGem? MirageSource { get; init; }
     /// <summary>A Mirage Archer's shot: damage it deals later (Caustic Arrow's ground) takes the mirage's less damage.</summary>
     public bool Mirage { get; init; }
@@ -199,6 +200,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal uint? KillerId { get; init; }
     public ushort? ActionSequence { get; init; }
     public IReadOnlyDictionary<uint, int> SkillStats { get; init; } = new Dictionary<uint, int>();
+    internal int ArtVariation { get; init; }
     internal int ScourgePods { get; init; }
     internal bool ScourgePodsPerProjectile { get; init; }
     internal Game.SomaticShellApplications? SomaticApplications { get; init; }

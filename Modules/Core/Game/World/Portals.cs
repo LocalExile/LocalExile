@@ -490,14 +490,27 @@ public static partial class Game
         CustomPortals.GetOrCreateValue(player)[id] = portal;
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
+        bool sent = false;
         try
         {
             if (standing) await ListStandingPortal(player, id, targetArea, "custom return portal", owner: opts.Owner, variation: opts.Variation);
-            await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+            sent = await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(px, py, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
                 $"0x02bb create custom portal 0x{id:x} at ({px}, {py}) -> 0x{targetArea:x4}", wake: true, awaitBirth: false);
         }
+        catch
+        {
+            if (CustomPortals.TryGetValue(player, out var portals)) portals.TryRemove(id, out _);
+            if (SinglePortals.TryGetValue(player, out var singles)) singles.TryRemove(id, out _);
+            throw;
+        }
         finally { Program.ViewOf.Value = previousView; }
+        if (!sent)
+        {
+            if (CustomPortals.TryGetValue(player, out var portals)) portals.TryRemove(id, out _);
+            if (SinglePortals.TryGetValue(player, out var singles)) singles.TryRemove(id, out _);
+            return null;
+        }
         ListPortal(player, id, targetArea, "custom portal", MapPortalEntryMs, owner: opts.Owner, variation: opts.Variation);
         return id;
     }
@@ -647,6 +660,11 @@ public static partial class Game
                     InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                     new MapPortalObject(px, py, -1, MapPortalType, Open: 1, Rotation: driver.PortalRotationRadians).Blob()),
                 $"0x02bb create shared custom portal 0x{id:x} at ({px}, {py}) -> 0x{targetArea:x4}", wake: true, awaitBirth: false);
+        }
+        catch
+        {
+            RemoveSharedCustomPortalRegistration(instance, id);
+            throw;
         }
         finally { Program.ViewOf.Value = previousView; }
         if (!sent)

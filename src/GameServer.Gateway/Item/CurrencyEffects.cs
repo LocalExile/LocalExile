@@ -420,7 +420,12 @@ public static class CurrencyEffects
     /// mean 35 and deviation 25 rounded and redrawn outside 10-100 (proposed in the post's comments; it matches
     /// every 5-strand bucket of the data within sampling noise).</summary>
     public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random) =>
-        item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored && !type.Unmodifiable
+        Remembrance(item, type, random, null);
+
+    public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random, ModCatalog? mods) =>
+        item.Rarity == ItemRarity.Normal
+        && !(mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods))
+        && !item.Mirrored && !type.Unmodifiable
         && item.Components.Contains("Mods")
         && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
             || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
@@ -517,7 +522,7 @@ public static class CurrencyEffects
                 ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
-            "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
+            "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random, items.Mods) : null,
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),
@@ -1065,6 +1070,21 @@ public static class CurrencyEffects
         return first with { Values = values };
     }
 
+    /// <summary>True when <paramref name="resonator"/> carries a Fractured Fossil (<c>FractureRandomMod</c>), which
+    /// refuses Vestigial items with <c>ItemErrorCannotApplyToVestigialItem</c>.</summary>
+    public static bool ResonatorFractures(Item resonator, ItemCatalog items)
+    {
+        if (items.ByHash(resonator.TypeHash) is not { } resType || !IsResonatorAction(items.CurrencyAction(resType)))
+            return false;
+        var tables = _delveTables;
+        foreach (var socket in resonator.Sockets)
+            if (socket.Colour == SocketColour.Delve && socket.Gem is { } fossil
+                && items.ByHash(fossil.TypeHash) is { IsFossil: true } fossilType
+                && tables.ByBaseRow.TryGetValue(fossilType.Row, out var modifier) && modifier.FractureRandomMod)
+                return true;
+        return false;
+    }
+
     /// <summary>Filled Delve Resonator (<c>delve_currency_upgrade</c> on normal items, <c>delve_currency_reroll</c> on rare items):
     /// requires every <see cref="SocketColour.Delve"/> socket to hold a distinct Fossil, validates fossil tag restrictions,
     /// applies DelveCraftingModifiers tag weights/blocks/added/forced/special effects, and rolls a Rare item.</summary>
@@ -1111,7 +1131,7 @@ public static class CurrencyEffects
                     extraModifiers.Add(tables.RandomOutcomes[random.Next(tables.RandomOutcomes.Count)]);
             }
         }
-        if (fracture && (target.FracturedCount > 0 || target.Influences != ItemInfluence.None || target.Synthesised || !targetType.CanBeFractured))
+        if (fracture && (target.Vestigial || target.FracturedCount > 0 || target.Influences != ItemInfluence.None || target.Synthesised || !targetType.CanBeFractured))
             return null;
 
         // Each fossil (and each Tangled outcome) weighs a mod once, even when several of its tags match (poewiki
@@ -1279,17 +1299,51 @@ public static class CurrencyEffects
         mods.AddRange(newExplicits);
 
         // Bloodstained Fossil: corrupt item and roll a corrupted implicit before Gilded Fossil appends its sell-price
-        // implicit, preserving Eldritch / multi-implicit items by replacing one random implicit (matching VaalCorruption).
+        // implicit, honouring LocalItemImplicitModifierLimit and protecting {vestigial} implicits (matching VaalCorruption).
         if (corruptImplicit)
         {
-            if (rolls.RollCorruptedImplicit(targetType, target.ItemLevel, random) is { } corruptedImp)
+            var implicitIndices = new List<int>();
+            for (int i = 0; i < mods.Count; i++)
+                if (mods[i].Section == ModSection.Implicit) implicitIndices.Add(i);
+            int implicitLimit = ItemModStats.ImplicitModifierLimit(target, items.Mods);
+            bool append = implicitLimit > 1 && implicitIndices.Count < implicitLimit;
+            bool preserveOthers = !append && (rolls.HasEldritchImplicit(target) || implicitIndices.Count > 1);
+            int? replaceAt = null;
+            if (preserveOthers && implicitIndices.Count > 0)
             {
-                var implicitIndices = new List<int>();
-                for (int i = 0; i < mods.Count; i++)
-                    if (mods[i].Section == ModSection.Implicit) implicitIndices.Add(i);
-                bool preserveOthers = rolls.HasEldritchImplicit(target) || implicitIndices.Count > 1;
-                if (preserveOthers && implicitIndices.Count > 0)
-                    mods[implicitIndices[random.Next(implicitIndices.Count)]] = corruptedImp;
+                var replaceable = implicitIndices
+                    .Where(i => !ItemModStats.IsVestigialImplicit(items.Mods.ByHash(mods[i].Hash)))
+                    .ToList();
+                if (replaceable.Count == 0) replaceable = implicitIndices;
+                replaceAt = replaceable[random.Next(replaceable.Count)];
+            }
+            var staying = new List<ModCatalog.Mod>();
+            if (append || preserveOthers)
+                foreach (int i in implicitIndices)
+                    if (i != replaceAt && items.Mods.ByHash(mods[i].Hash) is { } existing)
+                        staying.Add(existing);
+            var pool = rolls.CorruptedImplicitPool(targetType, target.ItemLevel, null, target)
+                .Where(p => !staying.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))
+                .ToList();
+            if (pool.Count > 0)
+            {
+                long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
+                var chosenMod = pool[^1].Mod;
+                foreach (var (candidate, weight) in pool)
+                {
+                    if (pick < weight) { chosenMod = candidate; break; }
+                    pick -= weight;
+                }
+                var corruptedImp = chosenMod.Roll(ModSection.Implicit, random);
+                if (append)
+                {
+                    int insertAt = implicitIndices.Count > 0
+                        ? implicitIndices[^1] + 1
+                        : mods.FindLastIndex(m => m.Section == ModSection.Enchant) + 1;
+                    mods.Insert(insertAt, corruptedImp);
+                }
+                else if (replaceAt is int at)
+                    mods[at] = corruptedImp;
                 else
                 {
                     mods.RemoveAll(m => m.Section == ModSection.Implicit);
@@ -1300,9 +1354,15 @@ public static class CurrencyEffects
 
         // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present, picked by
         // the DoubleModSellPrice mods' spawn weights (6000 for the common payouts down to 1 for the Mirror Shard one).
+        // Items with Can be modified while Corrupted / LocalItemImplicitModifierLimit cap at 5 total implicits (retail:
+        // 1 vestigial + 4 corrupted).
+        int implicitCap = ItemModStats.ImplicitModifierLimit(target, items.Mods) is int lim and > 0
+            ? Math.Max(5, lim)
+            : ItemModStats.AllowsModificationWhileCorrupted(target, items.Mods) ? 5 : int.MaxValue;
         foreach (var f in fossils)
         {
             if (f.SellPriceModRows.Count == 0) continue;
+            if (mods.Count(m => m.Section == ModSection.Implicit) >= implicitCap) break;
             var sellMods = f.SellPriceModRows.Select(items.Mods.Row).OfType<ModCatalog.Mod>().ToArray();
             if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash))
                 && PickByWeight(sellMods, itemTags, random) is { } sellMod)

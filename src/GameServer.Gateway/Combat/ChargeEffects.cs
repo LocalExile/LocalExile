@@ -344,6 +344,7 @@ public static class ChargeEffects
             Volatile.Write(ref _globalMerged, null);
             _leagueTables.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
         }
         if (compiled.LoadedRules + compiled.LoadedConditions > 0)
             Console.WriteLine($"[rules] {compiled.LoadedRules} per-charge stat(s) and {compiled.LoadedConditions} charge condition(s) from the fx tables");
@@ -371,6 +372,7 @@ public static class ChargeEffects
             Volatile.Write(ref _globalMerged, null);
             _leagueTables.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasOverlays, 1);
         }
         var handle = new OverlayHandle(entry);
@@ -389,6 +391,7 @@ public static class ChargeEffects
             _leagueTables.Clear();
             Volatile.Write(ref _hasOverlays, 0);
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
         }
     }
 
@@ -411,6 +414,7 @@ public static class ChargeEffects
                     Volatile.Write(ref _globalMerged, null);
                     _leagueTables.Clear();
                     Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
                     Volatile.Write(ref _hasOverlays, _overlays.Count > 0 ? 1 : 0);
                 }
             }
@@ -517,31 +521,39 @@ public static class ChargeEffects
     }
 
     /// <summary>The panel stats of the counts (<paramref name="held"/>: effective, <paramref name="limits"/>: per type):
-    /// <c>current_*_charges</c> (the Charges tab's "x / y" rows), <c>actual_current_*_charges</c> (BuffDefinitions
-    /// <c>Current_StatsKey</c> of the charge buffs), <c>minimum_*_charges</c> and
-    /// <c>current_removable_*_charges</c> (those above the minimum, which charge-consuming skills may spend).
+    /// <c>current_*_charges</c> (the Charges tab's "x / y" rows and counted standard charge count, respecting
+    /// <paramref name="countsAsMax"/>), <c>actual_current_*_charges</c> (BuffDefinitions <c>Current_StatsKey</c> of the
+    /// charge buffs, always actual non-converted held charges), <c>minimum_*_charges</c> and
+    /// <c>current_removable_*_charges</c> (actual held charges above the minimum, which charge-consuming skills may spend).
     /// A converted type (<paramref name="converted"/>, <see cref="Charges.Converted"/>) shows its count on the special
     /// type's rows instead: <c>current_brutal_charges</c> (the Charges tab's row and the buff's <c>Current_StatsKey</c>)
     /// and <c>minimum_brutal_charges</c> (when <paramref name="minimumConverted"/>, the "modifiers to minimum … instead
-    /// apply" flag), and zero on its own. The special rows are always sent, so a removed flag clears them.</summary>
+    /// apply" flag), and zero on its own actual/removable rows (while <c>current_*_charges</c> still reflects the maximum
+    /// when <paramref name="countsAsMax"/> holds). The special rows are always sent, so a removed flag clears them.</summary>
     static readonly string[] RemovableInputs = ["count", "minimum"];
     static readonly string[] DamageMoreInputs = ["per_charge", "charges"];
     static readonly string[] PhysReductionInputs = ["no_pdr", "flat_pdr"];
     static readonly string[] EleReductionInputs = ["flat_ele"];
 
     public static IEnumerable<(uint Stat, int Value)> Display(Func<ChargeType, int> held, Func<ChargeType, Charges.Limits> limits,
-        Func<ChargeType, bool>? converted = null, Func<ChargeType, bool>? minimumConverted = null)
+        Func<ChargeType, bool>? converted = null, Func<ChargeType, bool>? minimumConverted = null) =>
+        Display(held, limits, converted, minimumConverted, countsAsMax: null);
+
+    public static IEnumerable<(uint Stat, int Value)> Display(Func<ChargeType, int> held, Func<ChargeType, Charges.Limits> limits,
+        Func<ChargeType, bool>? converted, Func<ChargeType, bool>? minimumConverted, Func<ChargeType, bool>? countsAsMax)
     {
         foreach (var type in Charges.Types)
         {
             var names = DisplayNames[(int)type];
             bool isConverted = converted?.Invoke(type) == true;
-            int count = isConverted ? 0 : held(type), minimum = limits(type).Minimum;
-            int removable = Math.Max(0, count - minimum);
+            var limit = limits(type);
+            int actual = isConverted ? 0 : held(type), minimum = limit.Minimum;
+            int current = countsAsMax?.Invoke(type) == true && limit.Maximum >= 0 ? limit.Maximum : actual;
+            int removable = Math.Max(0, actual - minimum);
             if (Quantities.HasOverrides)
-                removable = (int)Math.Clamp(Quantities.Of("charge_removable_count", removable, RemovableInputs, [count, minimum]), 0, int.MaxValue);
-            yield return (names.Current, count);
-            yield return (names.ActualCurrent, count);
+                removable = (int)Math.Clamp(Quantities.Of("charge_removable_count", removable, RemovableInputs, [actual, minimum]), 0, int.MaxValue);
+            yield return (names.Current, current);
+            yield return (names.ActualCurrent, actual);
             yield return (names.Minimum, minimum);
             yield return (names.CurrentRemovable, removable);
             yield return (names.CurrentSpecial, isConverted ? held(type) : 0);
@@ -599,11 +611,12 @@ public static class ChargeEffects
     public static (int Physical, int Elemental) Reduction(Func<uint, int> get)
     {
         int noPdr = get(Stat.NoPhysicalDamageReduction), flatPdr = get(PhysicalReduction), flatEle = get(AdditionalElementalReduction);
-        int phys = noPdr != 0 ? 0 : Math.Clamp(flatPdr, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
+        // Additional physical damage reduction may be negative (Eldritch Altar downside): negative PDR increases hit damage taken.
+        int phys = noPdr != 0 ? 0 : Math.Min(flatPdr, GameServer.Core.World.DamageModel.DamageReductionCap);
         int ele = Math.Clamp(flatEle, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
         if (Quantities.HasOverrides)
         {
-            phys = (int)Math.Clamp(Quantities.Of("charge_physical_reduction_capped", phys, PhysReductionInputs, [noPdr, flatPdr]), 0, 90);
+            phys = (int)Math.Clamp(Quantities.Of("charge_physical_reduction_capped", phys, PhysReductionInputs, [noPdr, flatPdr]), int.MinValue, GameServer.Core.World.DamageModel.DamageReductionCap);
             ele = (int)Math.Clamp(Quantities.Of("charge_elemental_reduction_capped", ele, EleReductionInputs, [flatEle]), 0, 90);
         }
         return (phys, ele);

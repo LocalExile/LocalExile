@@ -287,6 +287,26 @@ public static class BlightAnointing
         return ItemAnoints.HasCanBeAnointed(item, mods);
     }
 
+    /// <summary>What oils can give this item, for the item crafter's catalog: passives on an amulet or Blight unique, tower
+    /// enchantments on a ring.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog items, Item item)
+    {
+        if (items.ByHash(item.TypeHash) is not { Unmodifiable: false } type) yield break;
+        var mods = items.Mods;
+        int most = Math.Clamp(1 + ItemAnoints.AdditionalEnchantments(item, mods), 1, ItemAnoints.GrantedPassiveModIds.Length);
+        if (IsUniqueOrAmulet(item, type, mods))
+        {
+            var oilNames = _oilsByHash.Values.ToDictionary(o => o.Row, o => o.NameShort);
+            yield return new("Anointment (Oils)", [.. ItemAnoints.GrantedPassiveModIds.Select(mods.ById).OfType<ModCatalog.Mod>()], most,
+                [.. _recipes.Where(r => r.Key.TypeRow == _uniqueOrAmuletType && r.Value.PassiveGraphId is not null)
+                    .Select(r => (r.Value.PassiveGraphId!.Value,
+                        (IReadOnlyList<string>)[.. r.Key.OilKey.Split(',').Select(o => oilNames.GetValueOrDefault(int.Parse(o), o))]))]);
+        }
+        else if (type.Class == "Ring")
+            yield return new("Anointment (Oils)", [.. _recipes.Where(r => r.Key.TypeRow == _ringType && r.Value.ModRow is not null)
+                .OrderBy(r => r.Value.RecipeRow).Select(r => mods.Row(r.Value.ModRow!.Value)).OfType<ModCatalog.Mod>()], most);
+    }
+
     static int BlightedMapCap(Item item)
     {
         int cap = 0;
@@ -909,7 +929,7 @@ public static class BlightAnointing
                 || GameEvents.HoldsItems(player, usedSpot.Row))) return null;
             if (targetSpot.Tab is null && (items.IsOffered(target.Id) || Worn(targetSpot) || PlayerInventories.IsMercenaryRow(targetSpot.Row)
                 || GameEvents.HoldsItems(player, targetSpot.Row))) return null;
-            if (target.Item.Vestigial || target.Item.MercenaryLocked) return null;
+            if (target.Item.MercenaryLocked) return null;
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return null;
             if (!TryExtractOil(target.Item, catalog, rng, out var extracted, out string reason) || extracted is null)
             {

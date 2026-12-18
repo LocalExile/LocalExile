@@ -6,7 +6,157 @@ using GameServer.Core.Protocol.Login;
 // Lockstep.Differences.cs, not here.
 public static partial class Game
 {
-    const double MovingChannelAimInterval = .05;
+    // Stationary aimed channels coalesce ground aim updates on a 50 ms gate; CycloneChannelled::Tick repaths every 100 ms.
+    const double StationaryChannelAimInterval = .05;
+    const double CycloneRepathInterval = .10;
+
+    sealed class LockstepPreFrameWork
+    {
+        public readonly List<(double Due, Func<double, Task> Run, Action? Cancel)> Pending = [];
+    }
+    static readonly RuleTable<Player, LockstepPreFrameWork> LockstepPreFrames = new();
+    static readonly object LockstepPreFramesGate = new();
+    static bool LockstepPreFramesRetired;
+
+    // Runs a continuation inside the lockstep pre-frame pass of the frame at/after `due`. Used by Multistrike Flicker
+    // Strike repeats so their 0x01b7 lands on the repeat's exact frame before Move cut-ins are considered.
+    internal static void ScheduleLockstepPreFrame(Player player, double due, Func<double, Task> run, Action? cancel = null)
+    {
+        bool rejected = false;
+        lock (LockstepPreFramesGate)
+        {
+            if (LockstepPreFramesRetired)
+                rejected = true;
+            else
+            {
+                var work = LockstepPreFrames.GetValue(player, static _ => new());
+                work.Pending.Add((due, run, cancel));
+            }
+        }
+        if (rejected) cancel?.Invoke();
+    }
+
+    static async Task RunLockstepPreFrames(Player player, double frameStart)
+    {
+        while (true)
+        {
+            Func<double, Task>? run = null;
+            lock (LockstepPreFramesGate)
+            {
+                if (LockstepPreFramesRetired || !LockstepPreFrames.TryGetValue(player, out var work)) return;
+                int best = -1;
+                for (int i = 0; i < work.Pending.Count; i++)
+                    if (work.Pending[i].Due <= frameStart + 1e-6
+                        && (best < 0 || work.Pending[i].Due < work.Pending[best].Due)) best = i;
+                if (best >= 0)
+                {
+                    run = work.Pending[best].Run;
+                    work.Pending.RemoveAt(best);
+                }
+            }
+            if (run is null) return;
+            await run(frameStart);
+        }
+    }
+
+    internal static void ClearLockstepPreFrames(Player player)
+    {
+        List<Action>? cancels = null;
+        lock (LockstepPreFramesGate)
+        {
+            if (!LockstepPreFrames.TryGetValue(player, out var work)) return;
+            for (int i = 0; i < work.Pending.Count; i++)
+                if (work.Pending[i].Cancel is { } cancel) (cancels ??= []).Add(cancel);
+            work.Pending.Clear();
+            LockstepPreFrames.Remove(player);
+        }
+        if (cancels is not null)
+            foreach (var cancel in cancels) cancel();
+    }
+
+    internal static void ClearAllLockstepPreFramesOnUnload()
+    {
+        List<Action>? cancels = null;
+        lock (LockstepPreFramesGate)
+        {
+            LockstepPreFramesRetired = true;
+            foreach (var (player, work) in LockstepPreFrames.ToArray())
+            {
+                for (int i = 0; i < work.Pending.Count; i++)
+                    if (work.Pending[i].Cancel is { } cancel) (cancels ??= []).Add(cancel);
+                work.Pending.Clear();
+                LockstepPreFrames.Remove(player);
+            }
+        }
+        if (cancels is not null)
+            foreach (var cancel in cancels) cancel();
+    }
+
+    internal static void ResetLockstepPreFramesOnLoad()
+    {
+        lock (LockstepPreFramesGate) LockstepPreFramesRetired = false;
+    }
+
+    internal static double LockstepFrameStartOr(Player player, double fallback) =>
+        player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : fallback;
+
+    // Skills whose action start emits an immediate 0x01b7 Teleport (or a pre-queued travel slide) must not be
+    // pre-queued in Actor+0x1c0: the queued 0x01ab records Actor+0x264=oldStand, then the teleport moves the client
+    // and StartQueuedAction reverts it. They also wait out the client's 30 ms action throttle so CanStartAction
+    // accepts the 0x01ab synchronously before 0x01b7.
+    static bool LockstepSkillCannotPreQueue(Player player, ushort skill)
+    {
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem = default;
+        bool found = false;
+        foreach (var row in GemSkillEffects(player))
+            if (row.Id == skill) { gem = row; found = true; break; }
+        if (!found || gem.Name is null) return false;
+        var skills = SkillsFor(player);
+        string? effect = skills.EffectId(gem.Effect);
+        if (effect is null) return false;
+        if (skills.ActionHash(gem.Effect) == FlickerStrike.Action) return true;
+        if (effect is "FlickerStrike" or "VaalFlickerStrike" or "Ambush" or "Bodyswap" or "BodyswapAltX"
+            or "BodyswapTriggered" or "ConsecratedPath" or "ConsecratedPathAltX"
+            or "LightningWarp" or "LightningWarpHardMode" or "LightningWarpRoyale" or "VaalLightningWarpInstant"
+            or "ChargedDash" or "ChargedDashAltX" or "FlameDash" or "FlameDashAltX" or "FlameDashAltY"
+            or "FlameDashHardMode" or "FlameDashRoyale" or "ChainHook" or "SmokeMine"
+            || effect.StartsWith("WhirlingBlades", StringComparison.Ordinal)
+            || effect.StartsWith("Frostblink", StringComparison.Ordinal)
+            || IsLeapSlam(player, gem.Effect)) return true;
+        var supported = SupportedSkill(player, skill);
+        return SocketedFlameDashTriggerEquipped(player, supported)
+            || TriggeredTeleportPayloadForSource(player, supported, skill);
+    }
+
+    static bool IsTeleportTriggerPayloadKind(TriggerPayloadKind kind) =>
+        kind is TriggerPayloadKind.Frostblink or TriggerPayloadKind.WintryBlast or TriggerPayloadKind.FlameDash
+            or TriggerPayloadKind.Ambush or TriggerPayloadKind.LightningWarp or TriggerPayloadKind.Bodyswap
+            or TriggerPayloadKind.BodyswapSacrifice;
+
+    // A queued source skill may trigger a linked or item-granted teleport payload during its pre-tick window.
+    // Those payloads emit 0x01b7, so they must share the same no-pre-queue and 30 ms throttle guard as direct teleports.
+    static bool TriggeredTeleportPayloadForSource(Player player, SupportedGem source, ushort sourceSkill)
+    {
+        uint host = source.WornGrant?.Host ?? source.Host;
+        foreach (var row in GemSkillEffects(player))
+        {
+            if (row.Id == sourceSkill || row.Name is null) continue;
+            var payload = SupportedSkill(player, row.Id);
+            if (payload.Host != host) continue;
+            if (source.WornGrant is null && payload.WornGrant is null && payload.Group != source.Group) continue;
+            TriggerPayloadResolution resolution;
+            if (TriggerSourceFamilyOfGem(payload) is { } family)
+                resolution = ResolveTriggerPayload(player, row.Id, payload, family);
+            else
+            {
+                resolution = ResolveTriggerPayload(player, row.Id, payload, TriggerSourceFamily.Spell);
+                if (!resolution.Available)
+                    resolution = ResolveTriggerPayload(player, row.Id, payload, TriggerSourceFamily.ItemGrant);
+            }
+            if (resolution.Available && IsTeleportTriggerPayloadKind(resolution.Kind)) return true;
+        }
+        return false;
+    }
 
     static bool HeldLockstepAimedChannel(Player player) =>
         player.Connection.LockstepClient && player.LockstepSkill.Held
@@ -24,7 +174,11 @@ public static partial class Game
     // rest from the player's own tick. The offsets are from the client's cell, and GGG's target is that cell plus the
     // offset: where the cursor is (median 0.8 cells off over 5 300 requests, moving or not). The newest request wins. A request made during a
     // swing comes with u8 3, and is served like any other.
-    public static void OnLockstepRequest(Player player, ushort id, byte[] bytes)
+    public static void OnLockstepRequest(Player player, ushort id, byte[] bytes) => ApplyLockstepRequest(player, id, bytes);
+
+    // Returns false when the request was ignored/rejected and will produce no action response, so telemetry does not
+    // leave a stale pending wait.
+    internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes)
     {
         var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
         if (id == InstanceProtocol.LockstepMoveStartId)
@@ -34,7 +188,7 @@ public static partial class Game
             // interactable (chest/stash/waypoint/transition) releases it once the walk-up/interaction finishes.
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
-                && LockstepInteractionActive(player, used)) return;
+                && LockstepInteractionActive(player, used)) return false;
             WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
@@ -43,15 +197,27 @@ public static partial class Game
             {
                 player.LockstepSkill.Clear(finishChannel: true);
                 player.LockstepHold.Press(aim, click.SkillId, click.Flags, (click.Dx, click.Dy));
+                LockstepMoveInputOf(player).FreshPress = true;
             }
             else
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x018e skill 0x{click.SkillId:x4} at ({aim.X}, {aim.Y}), flags 0x{click.Flags:x4}, u8 {click.Extra}");
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
+                // Delve Flare/Dynamite are built-in HUD skills, not gems: a lockstep client sends them as 0x018e
+                // skill presses. Hand the new press to the owning module instead of queueing an unknown gem cast.
+                if (click.SkillId is InstanceDelve.ThrowFlareSkillId or InstanceDelve.ThrowDynamiteSkillId)
+                {
+                    if ((click.Flags & InstanceTransfer.InitialPressFlag) != 0)
+                        _ = AreaFrames.Start(() => GameEvents.RunLockstepBuiltinSkill(player, click.SkillId, aim.X, aim.Y));
+                    // The Delve module answers with its own world records; there is no generic action echo to time.
+                    return false;
+                }
                 if (player.ChannelSkill == click.SkillId && HeldLockstepAimedChannel(player))
                 {
                     player.LockstepSkill.Retarget(null, aim);
                     player.LockstepChannelAimPending = true;
+                    AimChannelTriggers(player, aim);
                 }
                 else player.LockstepSkill.Press(aim, null, click.SkillId, click.Flags, LockstepRepeats(player, click.SkillId));
             }
@@ -59,76 +225,100 @@ public static partial class Game
         else if (id == InstanceProtocol.LockstepMoveUpdateId)
         {
             var (dx, dy) = InstanceProtocol.ReadLockstepMoveUpdate(bytes);
+            bool holdActive = player.LockstepHold.Held || player.LockstepSkill.Held;
+            // Both hold updates are no-ops while the button is up: no state changed, so do not mutate any state or
+            // leave a pending telemetry wait for a response that will never come.
+            if (!holdActive) return false;
             player.LockstepHold.Update((here.X + dx, here.Y + dy), (dx, dy));
-            player.LockstepSkill.Update((here.X + dx, here.Y + dy));
-            if (HeldLockstepAimedChannel(player)) player.LockstepChannelAimPending = true;
-            else if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
-            {
-                player.LastChannelUpdateAt = AreaTime(player);
-                SnipeAimedAt(player, (here.X + dx, here.Y + dy));
-            }
+            UpdateHeldChannelAim(player, (here.X + dx, here.Y + dy));
+            return true;
         }
         else if (id == InstanceProtocol.LockstepMoveStopId)
         {
+            ClearFreshLockstepMovePress(player);
+            bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
             player.LockstepHold.Release();
             player.LockstepSkill.Release();
+            // An active channel answers a release (0x1ae); a pending channel can still start and then answer, while a
+            // held walk or non-channel skill release is unanswered.
+            return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
         {
-            if (InstanceProtocol.ReadLockstepSkillStop(bytes) == player.LockstepSkill.Skill) player.LockstepSkill.Release();
+            if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
+            bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
+            player.LockstepSkill.Release();
+            return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
         {
             var (target, skill, flags, _) = InstanceProtocol.ReadLockstepUseOnObject(bytes);
             skill = InteractionSkill(player, target, skill);
             if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
-                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
-            WalkOffNpcList(player);
-            player.LockstepInteractionTarget = null;
-            player.LockstepHold.Clear();
-            player.LockstepSkill.Clear(finishChannel: true);
-            if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
+                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return false;
+            bool gemOrDefault = SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId;
+            int effect = gemOrDefault && SkillsFor(player).IsGemSkill(skill)
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+            var animated = gemOrDefault ? AnimatedCastDefinition(player, effect) : null;
+            // Rejection checks happen before mutating lockstep holds/channels so a rejected use cannot queue an 0x1ae
+            // (or clear an existing hold) while reporting no response.
+            if (gemOrDefault && animated is not null && AnimatedGroundTargetHidden(player, target)) return false;
+            var m = gemOrDefault ? player.Area.Monsters.GetValueOrDefault(target) : null;
+            bool groundPlaceable = gemOrDefault
+                && m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target);
+            (int X, int Y)? groundCell = null;
+            (int X, int Y) aim = here;
+            string? effectId = null;
+            bool corpseRaise = false;
+            (int X, int Y)? animatedAim = null;
+            uint? pressedTarget = target;
+            bool keepTarget = false;
+            if (gemOrDefault)
             {
-                int effect = SkillsFor(player).IsGemSkill(skill)
-                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
-                var animated = AnimatedCastDefinition(player, effect);
-                // An inaccessible equipment click must not become an untargeted cast or proxy placement.
-                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
-
-                var m = player.Area.Monsters.GetValueOrDefault(target);
-                if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target))
+                if (groundPlaceable)
                 {
-                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is { } cell)
-                        player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
-                    return;
-                }
-                var animatedAim = animated is not null
-                    ? AnimatedObjectAim(player, animated, target) : null;
-                var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
-                string? effectId = SkillsFor(player).EffectId(effect);
-                bool corpseRaise = CorpseRaiseEffect(effectId);
-                uint? pressedTarget = target;
-                bool keepTarget;
-                if (corpseRaise)
-                {
-                    // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
-                    if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return;
-                    if (target != player.Id && m is { Dead: true })
-                        keepTarget = true;
-                    else
-                    {
-                        pressedTarget = null;
-                        keepTarget = false;
-                    }
+                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is not { } cell) return false;
+                    groundCell = cell;
                 }
                 else
                 {
-                    keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
-                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                    animatedAim = animated is not null ? AnimatedObjectAim(player, animated, target) : null;
+                    aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
+                    effectId = SkillsFor(player).EffectId(effect);
+                    corpseRaise = CorpseRaiseEffect(effectId);
+                    if (corpseRaise)
+                    {
+                        // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
+                        if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return false;
+                        if (target != player.Id && m is { Dead: true })
+                            keepTarget = true;
+                        else
+                        {
+                            pressedTarget = null;
+                            keepTarget = false;
+                        }
+                    }
+                    else
+                    {
+                        keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                            && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                    }
                 }
-                player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
-                    (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
-                    keepObjectTarget: keepTarget);
+            }
+            WalkOffNpcList(player);
+            player.LockstepInteractionTarget = null;
+            ClearFreshLockstepMovePress(player);
+            player.LockstepHold.Clear();
+            player.LockstepSkill.Clear(finishChannel: true);
+            if (gemOrDefault)
+            {
+                if (groundPlaceable)
+                    player.LockstepSkill.Press(groundCell!.Value, null, skill, flags,
+                        target != player.Id && LockstepRepeats(player, skill));
+                else
+                    player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
+                        (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
+                        keepObjectTarget: keepTarget);
             }
             else
             {
@@ -137,6 +327,25 @@ public static partial class Game
                     player.LockstepInteractionTarget = target;
             }
         }
+        return true;
+    }
+
+    // Both ground-update forms change the same held aim. Release skills such as Scourge Arrow
+    // consume their own aim before the next frame, while moving channels repath on the frame clock.
+    static void UpdateHeldChannelAim(Player player, (int X, int Y) aim)
+    {
+        var hold = player.LockstepSkill;
+        if (!hold.Held) return;
+        hold.Update(aim);
+        if (player.ChannelSkill == 0 || hold.Channel != player.ChannelSkillSequence) return;
+        double now = AreaTime(player);
+        player.LastChannelUpdateAt = now;
+        if (HeldLockstepAimedChannel(player))
+        {
+            player.LockstepChannelAimPending = true;
+            AimChannelTriggers(player, aim);
+        }
+        else ChannelAimedAt(player, aim.X, aim.Y, now);
     }
 
     static bool CorpseRaiseEffect(string? effect) => SummonData.Find(effect) is { Corpse: true };
@@ -171,13 +380,18 @@ public static partial class Game
         !(GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
             && SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skill));
 
+    // A pending, not-yet-started channelled skill still starts on a release and answers with 0x1ae.
+    static bool LockstepPendingChannel(Player player) =>
+        player.LockstepSkill.Pending && player.LockstepSkill.Skill != 0
+        && !LockstepRepeats(player, player.LockstepSkill.Skill);
+
     static double LockstepScheduledAt(Player player, double fallback) =>
         player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
             ? (player.LockstepActionScheduledAt >= frame.Start && player.LockstepActionScheduledAt <= frame.End
                 ? player.LockstepActionScheduledAt : frame.Start)
             : fallback;
 
-    static ushort NextLockstepSequence(Player player)
+    internal static ushort NextLockstepSequence(Player player)
     {
         player.LockstepSequence = (ushort)((player.LockstepSequence + 1) & 0x7fff);
         return (ushort)(player.LockstepSequence | 0x8000);
@@ -190,7 +404,7 @@ public static partial class Game
     // does not take the frame the Move claims.
     public static bool LockstepPlayerFree(Player player, double at, bool forMove = false)
     {
-        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at)) return false;
+        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at) || VaalFlickerHolds(player, at)) return false;
         if (player.Walk.Slides && at < player.Walk.ArrivesAt) return false;
         if (!MeleeRepeatAllowsMove(player, at)) return false;
         if (at >= player.LockstepBusyUntil) return true;
@@ -220,6 +434,7 @@ public static partial class Game
         (int X, int Y) target = default, from = default;
         int action = 0;
         ushort sequence = 0, ended = 0;
+        bool endedMovingChannel = false;
         (ushort Sequence, (int X, int Y) Aim)? channelAim = null;
         (int X, int Y)? channelLanding = null;
         bool skill = false, moveFromClient = false;
@@ -229,11 +444,13 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject? use = null, staleUse = null;
         using (ProjectileMutation(player, phase: "lockstep"))
         {
-            if (player.Closed || player.LeavingArea) return;
+            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); return; }
             // What a dead player asked for dies with it: a skill kept for the revival moved it off its checkpoint.
             if (player.PlayerLife == 0)
             {
                 EndShieldChargeIfInterrupted(player);
+                ClearLockstepPreFrames(player);
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 player.LockstepSkill.Clear();
                 player.LockstepChannelAimPending = false;
@@ -253,16 +470,20 @@ public static partial class Game
             // the get-up, never the walk or use asked for, and WakeUpOnBeach holds the player until its clip has played.
             if (LyingOnBeach(player) && (player.LockstepHold.Active || player.LockstepUse is not null || player.LockstepSkill.Pending))
             {
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 player.LockstepSkill.Clear();
                 player.LockstepUse = null;
                 sequence = NextLockstepSequence(player);
             }
             StepWalkers(player, frameStart);
+            await RunLockstepPreFrames(player, frameStart);
+            ExpireVaalCyclone(player, frameStart);
             RecordLockstepTrail(player, frameStart);
             var channelAimAtRelease = player.LockstepSkill.Aim;
             if (player.LockstepSkill.ChannelReleased() is { } channel)
             {
+                endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
                 if (player.LockstepChannelAimPending)
                 {
                     AimChargedDash(player, channelAimAtRelease, at);
@@ -275,18 +496,51 @@ public static partial class Game
                 player.LockstepChannelAimPending = false;
                 channelLanding = EndChannel(player, at);
             }
-            else if (player.LockstepChannelAimPending && HeldLockstepAimedChannel(player)
-                && !PlayerActionBlocked(player, at, at))
+            else if (HeldLockstepAimedChannel(player) && !PlayerActionBlocked(player, at, at))
             {
                 var aim = player.LockstepSkill.Aim;
-                if (player.LastLockstepChannelAim is { } last && aim == last.Aim)
-                    player.LockstepChannelAimPending = false;
-                else if (player.LastLockstepChannelAim is not { } previous || at - previous.At >= MovingChannelAimInterval)
+                bool movingWalk = player.ChannelMovement.Skill != 0
+                    && player.ChannelMovement.Skill == player.ChannelSkill;
+                if (movingWalk)
                 {
-                    ChannelAimedAt(player, aim.X, aim.Y, at);
-                    player.LastLockstepChannelAim = (aim, at);
-                    player.LockstepChannelAimPending = false;
-                    channelAim = (player.ChannelSkillSequence, aim);
+                    // CycloneChannelled::Tick repaths every 100 ms even when the cursor cell stays fixed, so speed
+                    // tiers (16/12/8/4 cells) and the deadzone re-evaluate as the player approaches the aim point.
+                    bool repathDue = player.LastLockstepChannelAim is not { } previous
+                        || at - previous.At >= CycloneRepathInterval - 1e-9;
+                    if (player.LockstepChannelAimPending && player.LastLockstepChannelSentAim != aim)
+                    {
+                        // 0x01ad target updates and CwC trigger aim stay responsive; walk repath waits for the 100 ms cadence.
+                        AimChannelTriggers(player, aim);
+                        channelAim = (player.ChannelSkillSequence, aim);
+                        player.LastLockstepChannelSentAim = aim;
+                    }
+                    if (repathDue && (player.LockstepChannelAimPending || player.Walk.Moving(at)
+                        || player.LastLockstepChannelAim is not { } last || aim != last.Aim))
+                    {
+                        ChannelAimedAt(player, aim.X, aim.Y, at);
+                        double repathAt = player.LastLockstepChannelAim is { } prev
+                            ? prev.At + Math.Floor((at - prev.At + 1e-9) / CycloneRepathInterval) * CycloneRepathInterval
+                            : at;
+                        player.LastLockstepChannelAim = (aim, repathAt);
+                        player.LockstepChannelAimPending = false;
+                    }
+                    else if (!player.Walk.Moving(at) && player.LastLockstepChannelAim is { } settled && aim == settled.Aim)
+                    {
+                        player.LockstepChannelAimPending = false;
+                    }
+                }
+                else if (player.LockstepChannelAimPending)
+                {
+                    if (player.LastLockstepChannelAim is { } last && aim == last.Aim)
+                        player.LockstepChannelAimPending = false;
+                    else if (player.LastLockstepChannelAim is not { } previous || at - previous.At >= StationaryChannelAimInterval - 1e-9)
+                    {
+                        ChannelAimedAt(player, aim.X, aim.Y, at);
+                        player.LastLockstepChannelAim = (aim, at);
+                        player.LockstepChannelAimPending = false;
+                        channelAim = (player.ChannelSkillSequence, aim);
+                        player.LastLockstepChannelSentAim = aim;
+                    }
                 }
             }
             // Readiness belongs to the client's frame. Projectile time may already be ahead of it; using that
@@ -303,14 +557,22 @@ public static partial class Game
             // when a 0x01ab is pre-queued in Actor +0x1c0 before the running clip ends mid-frame, while Actor +0x29c
             // enforces at most one 0x01ab start per 33 ms tick (30.303 actions/s). Only early-queue once the previous
             // action has actually begun (frameStart >= LockstepActionStartedAt) so +0x1c0 is never overwritten.
-            bool canQueueSkill = !ShieldChargeTraveling(player, frameStart)
+            bool canQueueSkill = !free && !ShieldChargeTraveling(player, frameStart)
+                && !VaalCycloneHolds(player, frameStart) && !VaalFlickerHolds(player, frameStart)
                 && (!player.Walk.Slides || frameStart >= player.Walk.ArrivesAt)
                 && frameStart >= player.LockstepActionStartedAt - 1e-9
                 && player.LockstepBusyUntil <= queueHorizon
                 && player.LockstepActionBackswingUntil <= queueHorizon;
-            bool skillFree = free || canQueueSkill;
-            if (!PlayerActionBlocked(player, frameStart, frameStart) && (skillFree || moveFree))
+            if (!endedMovingChannel && (free || canQueueSkill || moveFree) && !PlayerActionBlocked(player, frameStart, frameStart))
             {
+                // A running channel cannot start again, but a vanished object target still needs cleanup.
+                // Share the linked-skill scan with the hold calculation for the action admitted this frame.
+                bool skillCandidate = (free || canQueueSkill) && player.LockstepSkill.Active;
+                bool cannotPreQueue = skillCandidate && player.LockstepSkill.Channel is null
+                    && LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill);
+                // Actor+0x29c would still queue a teleport within 30 ms of the previous action.
+                bool skillFree = skillCandidate && (!cannotPreQueue
+                    || free && frameStart - player.LockstepActionStartedAt >= 0.030 - 1e-9);
                 // Only the skill's own readiness reaches the target and pending-request clean-up below: a Move taken
                 // inside a totem placement's hold does not touch the held skill's request.
                 if (skillFree && player.LockstepSkill is { Active: true, Target: { } aimedAt } request && aimedAt != player.Id
@@ -334,11 +596,13 @@ public static partial class Game
                 bool earlySkillCancel = free && player.LockstepCastWindow is { } cw
                     && frameStart < cw.Start + cw.Duration;
                 int? effect = null;
-                bool canStartSkill = player.LockstepSkill.Active && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
+                bool canStartSkill = skillFree && player.LockstepSkill is { Active: true, Channel: null }
+                    && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
                 // Due consumes a released tap. Leave it queued until the frame containing the next leap.
                 double leapRepeatAt = LockstepLeapRepeatAt(player, effect, frameStart);
-                bool attackReadyForSkill = leapRepeatAt <= queueHorizon && (earlySkillCancel
-                    || player.NextAttackAt <= queueHorizon && player.LockstepActionBackswingUntil <= queueHorizon);
+                double skillCutoff = cannotPreQueue ? frameStart + 1e-9 : queueHorizon;
+                bool attackReadyForSkill = leapRepeatAt <= skillCutoff && (earlySkillCancel
+                    || player.NextAttackAt <= skillCutoff && player.LockstepActionBackswingUntil <= skillCutoff);
                 if (skillFree && !canStartSkill && player.LockstepSkill.Pending) player.LockstepSkill.ClearPending();
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
                 bool pinned = Pinned(player, at);
@@ -366,7 +630,7 @@ public static partial class Game
                     skillStartedBefore = player.LockstepActionStartedAt;
                     skillScheduledBefore = player.LockstepActionScheduledAt;
                     skillTotemBefore = player.LockstepTotemHoldUntil;
-                    HoldLockstepSkill(player, sequence, frameStart, at);
+                    HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags, cannotPreQueue);
                     skillBusySet = player.LockstepBusyUntil;
                 }
                 else if (moveFree && !pinned && LockstepMoveDue(player, frameStart) is { } due)
@@ -432,6 +696,7 @@ public static partial class Game
                         if (PlaceLockstepPlayerMove(player, target, gateAt, moveFromClient) is not { } placed) return null;
                         from = placed;
                         moved = true;
+                        player.LockstepActionStartedAt = gateAt;
                         RefreshBlinkOnMove(player);
                         player.Connection.Performance.LockstepMove(player.Connection.ServerFrame, sequence, from, target);
                         return LockstepActionStart(player, from, target, sequence);
@@ -473,7 +738,20 @@ public static partial class Game
         return player.Walk.Order(target.X, target.Y, at);
     }
 
-    static readonly double LockstepHoldLookaheadSeconds = FrameMs / 1000.0 + 0.005;
+    // GGG's player tick starts a held Move every two frames (~66 ms) while walking, whether or not a new 0x192 came.
+    static readonly double LockstepHeldMoveTickSeconds = 2 * FrameMs / 1000.0;
+
+    sealed class LockstepMoveInput
+    {
+        // The pending Move request is a fresh 0x18e click (echoes at the next frame start), not a 0x192 update.
+        public bool FreshPress;
+    }
+    static readonly Store<Player, LockstepMoveInput> LockstepMoveInputs = new();
+    static LockstepMoveInput LockstepMoveInputOf(Player player) => LockstepMoveInputs.GetValue(player, static _ => new());
+    static void ClearFreshLockstepMovePress(Player player)
+    {
+        if (LockstepMoveInputs.TryGetValue(player, out var input)) input.FreshPress = false;
+    }
 
     static bool LockstepHeldDirection((int Dx, int Dy) off) => (long)off.Dx * off.Dx + (long)off.Dy * off.Dy >= 4;
 
@@ -494,17 +772,28 @@ public static partial class Game
     /// <summary>
     /// Chooses the lockstep Move target due at <paramref name="frameStart"/>. While held, stops cleanly on the
     /// character's feet (<c>|offset| &lt; 2</c>), extends very close offsets along their exact direction so walks last
-    /// across the 69–99 ms <c>0x0192</c> cadence without 33 ms integer-cell snaps or stutters, projects forward when
-    /// lagged <see cref="LockstepClientCell"/> lands shorter than <c>|offset|</c> or behind <c>here</c>, and extends
-    /// within 1 frame of arrival if <c>0x0192</c> is delayed.
+    /// across the 2-frame player tick without 33 ms integer-cell snaps or stutters, and projects forward when lagged
+    /// <see cref="LockstepClientCell"/> lands shorter than <c>|offset|</c> or behind <c>here</c>. A held walk starts
+    /// its next Move on the 2-frame tick (~66 ms) whether or not a fresh <c>0x0192</c> arrived: updates only move the
+    /// target (and a held walk blocked from stepping is retried every frame). A fresh <c>0x18e</c> click bypasses the
+    /// tick wait and starts at the next frame start.
     /// </summary>
     public static (int X, int Y)? LockstepMoveDue(Player player, double frameStart)
     {
         var here = player.Walk.Position(frameStart);
         bool walking = player.Walk.Moving(frameStart);
+        bool held = player.LockstepHold.Held;
+        var input = LockstepMoveInputs.TryGetValue(player, out var state) ? state : null;
+        bool freshPress = input?.FreshPress == true;
+        double nextHeldTick = player.LockstepActionStartedAt + LockstepHeldMoveTickSeconds;
+        // A fresh 0x18e click answers at the next frame start (07 §6), even while a held walk is active. A 0x192
+        // update on a walking held Move waits for the next 2-frame tick instead of echoing a frame after the last
+        // start (retail held Move echo intervals are all ~2 frames, p5 58 ms).
+        if (walking && held && !freshPress && frameStart < nextHeldTick - 1e-6) return null;
         if (player.LockstepHold.Due(walking, here) is { } due)
         {
-            if (player.LockstepHold.Held && player.LockstepHold.Offset is { } off)
+            if (freshPress && input is not null) input.FreshPress = false;
+            if (held && player.LockstepHold.Offset is { } off)
             {
                 if (!LockstepHeldDirection(off)) return null;
                 double minDist = CloseHeldMoveMinDist(player);
@@ -520,9 +809,9 @@ public static partial class Game
             }
             return LockstepTakesMove(here, due) ? due : null;
         }
-        if (walking && player.LockstepHold.Held && player.LockstepHold.Offset is { } heldOff
-            && LockstepHeldDirection(heldOff)
-            && player.Walk.ArrivesAt - frameStart <= LockstepHoldLookaheadSeconds)
+        // No fresh 0x192: the player tick still restarts the held walk on its 2-frame tick with the latest cursor
+        // offset (retail sends those continuation echoes too, ~one per 0x192 while walking).
+        if (walking && held && player.LockstepHold.Offset is { } heldOff && LockstepHeldDirection(heldOff))
         {
             var projected = ExtendCloseHeldMove(player, here, heldOff);
             player.LockstepHold.SetTarget(projected);
@@ -683,7 +972,7 @@ public static partial class Game
         int precision = 1;
         if (skills.IsProjectile(gem.Effect))
         {
-            int variation = SkillArtVariation(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0);
+            int variation = ProjectileApproachArt(player, skills, skill, gem.Effect, stats);
             precision = (skills.SkillArtProjectile(gem.Effect, 0, variation) ?? skills.SkillArtProjectile(gem.Effect))
                 is { } art ? Math.Clamp(art.CollisionRadius + 2, 1, 5) : 3;
         }
@@ -986,7 +1275,12 @@ public static partial class Game
     // A spell or attack advances in its first native frame and carries leftover dt across 33 ms ticks when the next
     // 0x01ab is pre-queued in Actor +0x1c0 (0x141dbf670). Preserve the continuous start time inside [frameStart, frameEnd]
     // so both attacks and spells match Predictive APS/CPS up to the client's 1-start-per-frame (+0x29c) ceiling.
-    public static void HoldLockstepSkill(Player player, ushort sequence, double frameStart, double at)
+    public static void HoldLockstepSkill(Player player, ushort sequence, double frameStart, double at) =>
+        HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags,
+            LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill));
+
+    static void HoldLockstepSkill(Player player, ushort sequence, double frameStart, double at,
+        (int X, int Y) requestAim, ushort requestFlags, bool cannotPreQueue)
     {
         bool monster = player.LockstepSkill.Target is { } target && target != player.Id;
         ushort requested = player.LockstepSkill.Skill;
@@ -1000,9 +1294,10 @@ public static partial class Game
         bool earlyCancel = player.LockstepCastWindow is { } cw && frameStart < cw.Start + cw.Duration
             && LockstepPlayerFree(player, frameStart);
         player.LockstepCastWindow = null;
-        double prevEnd = earlyCancel ? frameStart
+        double prevEnd = earlyCancel || cannotPreQueue ? frameStart
             : Math.Max(player.LockstepActionBackswingUntil, Math.Max(player.NextAttackAt, player.LockstepBusyUntil));
-        prevEnd = Math.Max(prevEnd, LockstepLeapRepeatAt(player, gem.Name is null ? null : gem.Effect, frameStart));
+        if (!cannotPreQueue)
+            prevEnd = Math.Max(prevEnd, LockstepLeapRepeatAt(player, gem.Name is null ? null : gem.Effect, frameStart));
         double actualStart = prevEnd > frameStart && prevEnd <= frameEnd ? prevEnd : frameStart;
         player.LockstepActionStartedAt = actualStart;
         player.LockstepActionScheduledAt = actualStart;
@@ -1013,15 +1308,16 @@ public static partial class Game
             ? requested == SkillCatalog.FirstSkillId
                 || gem.Name is not null && !thrown && !IsTotemSkill(player, requested)
                     && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect)
-                    && (player.LockstepSkill.Flags & 0x1) == 0
-            : LockstepGroundAttack(player, requested, player.LockstepSkill.Flags)
-                || LockstepSpellWalksUp(player, requested, player.LockstepSkill.Flags, player.LockstepSkill.Aim, frameStart) is not null;
+                    && (requestFlags & 0x1) == 0
+            : LockstepGroundAttack(player, requested, requestFlags)
+                || LockstepSpellWalksUp(player, requested, requestFlags, requestAim, frameStart) is not null;
         if (defersHold)
         {
             player.LockstepTotemHoldUntil = 0;
             return;
         }
-        double hold = LockstepActionHold(player, requested, sequence, startingInFrame: player.Connection.LockstepFrame.HasValue);
+        double hold = LockstepActionHold(player, requested, sequence,
+            startingInFrame: player.Connection.LockstepFrame.HasValue, requestAim: requestAim, requestFlags: requestFlags);
         if (spell) HoldLockstepSpell(player, requested, gem.Effect, sequence, actualStart, hold);
         else if (hold <= 0)
         {
@@ -1033,8 +1329,17 @@ public static partial class Game
             // LockstepAttackCutIn already reads the clip's lock_cancelling keyframe (or contact) from client.db;
             // hold directly to it (clamped to duration) without an extra +frameLen frame that makes Move-cancels sluggish.
             player.LockstepTotemHoldUntil = 0;
-            double duration = LockstepAttackSeconds(player, requested, sequence);
-            player.LockstepBusyUntil = Math.Min(actualStart + duration, actualStart + hold);
+            string? effectId = gem.Name is null ? null : SkillsFor(player).EffectId(gem.Effect);
+            if (effectId is VaalCycloneEffect or VaalFlickerStrikeEffect)
+            {
+                double duration = LockstepAttackSeconds(player, requested, sequence);
+                player.LockstepBusyUntil = actualStart + duration;
+            }
+            else
+            {
+                double duration = LockstepAttackSeconds(player, requested, sequence);
+                player.LockstepBusyUntil = Math.Min(actualStart + duration, actualStart + hold);
+            }
         }
         else
         {
@@ -1078,7 +1383,8 @@ public static partial class Game
     public static double LockstepActionHold(Player player, ushort skill, ushort sequence) =>
         LockstepActionHold(player, skill, sequence, startingInFrame: false);
 
-    static double LockstepActionHold(Player player, ushort skill, ushort sequence, bool startingInFrame)
+    static double LockstepActionHold(Player player, ushort skill, ushort sequence, bool startingInFrame,
+        (int X, int Y)? requestAim = null, ushort? requestFlags = null)
     {
         if (GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem)
         {
@@ -1095,6 +1401,31 @@ public static partial class Game
             }
             if (IsTotemSkill(player, skill))
                 return Math.Max(TickSeconds, TotemPlacementSeconds(player, skill, gem.Effect));
+            string? effectId = SkillsFor(player).EffectId(gem.Effect);
+            if (effectId == VaalCycloneEffect)
+            {
+                double duration = SkillDurationModifiers.Seconds(supported.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    n => CharacterPlayerStats(player).GetValueOrDefault(n), n => supported.Stats.GetValueOrDefault(n),
+                    SkillDurationModifiers.Kinds.Vaal);
+                return Math.Max(TickSeconds, duration);
+            }
+            if (effectId == VaalFlickerStrikeEffect)
+                return VaalFlickerDuration(player, skill, sequence);
+            if (IsWhirlingBlades(effectId))
+            {
+                // 3.29 Whirling Blades flurry (0x141b5d9a0): attackSeconds * length / 55 * (433 / 1100) to hit_ground,
+                // measured over the same clamped/obstacle-resolved landing the travel action uses.
+                double attack = SupportedAttackSeconds(player, skill, sequence);
+                if (requestAim is null && !player.LockstepSkill.Active) return Math.Max(TickSeconds, attack);
+                double frameAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } wbFrame
+                    ? wbFrame.Start : AreaTime(player);
+                var start = player.Walk.Position(frameAt);
+                var aim = requestAim ?? player.LockstepSkill.Aim;
+                ushort flags = requestFlags ?? player.LockstepSkill.Flags;
+                var landing = MovementLanding(player, gem.Effect, start, aim, skill, flags);
+                double length = Dist(start, landing);
+                return Math.Max(TickSeconds, attack * length / 55 * (433d / 1100));
+            }
             if (SkillsFor(player).IsChannelled(gem.Effect)) return 0;
             if (IsDashEffect(SkillsFor(player).EffectId(gem.Effect)))
                 return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);

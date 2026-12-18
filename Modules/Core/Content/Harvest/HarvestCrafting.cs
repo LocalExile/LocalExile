@@ -148,6 +148,18 @@ public sealed class HarvestCrafting
     }
 
     public IReadOnlyList<Recipe> All => _data.All;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, IReadOnlyList<Recipe>> EnchantRecipes = new();
+
+    /// <summary>The station's enchantments for this item, for the item crafter's catalog.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog catalog, Item item)
+    {
+        if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type) yield break;
+        var recipes = EnchantRecipes.GetValue(catalog, c =>
+            [.. new HarvestCrafting(c, new ItemRolls(c)).All.Where(r => r.Operation == Operation.AddEnchant && r.InMode(hardMode: false))]);
+        yield return new("Harvest", [.. recipes.Where(r => r.AllowedClasses.Contains(type.Class))
+            .Select(r => catalog.Mods.ById(r.EnchantModId!)).OfType<ModCatalog.Mod>()]);
+    }
+
     public Recipe? ByHash(ushort hash) => _data.ByHash.GetValueOrDefault(hash);
 
     /// <summary>Computes the effective lifeforce/Sacred/Rancour cost for applying <paramref name="recipe"/> to
@@ -266,7 +278,7 @@ public sealed class HarvestCrafting
     // Unique weapons and body armours are permitted (client validator does not restrict rarity or socketed gems).
     Item? ApplyEnchant(Recipe recipe, Item item, Random rng)
     {
-        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || !item.Identified || !item.Components.Contains("Mods") ||
             recipe.EnchantModId is null) return null;
         var catalog = _catalog;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type ||
@@ -368,7 +380,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || item.Rarity == ItemRarity.Unique ||
             item.Synthesised || item.FracturedCount > 0 || HasSocketedGems(item) ||
             (item.Influences & ~AllClassicInfluences) != ItemInfluence.None ||
             !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) || rolls.HasEldritchImplicit(item) ||
@@ -416,7 +428,7 @@ public sealed class HarvestCrafting
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (!item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Rarity != ItemRarity.Rare ||
+        if (!item.Corrupted || item.Mirrored || !item.Identified || item.Rarity != ItemRarity.Rare ||
             !item.Components.Contains("Mods") ||
             !_data.MapsByHash.TryGetValue(item.TypeHash, out var info) ||
             catalog.ByHash(item.TypeHash) is not { Supported: true } sourceType)

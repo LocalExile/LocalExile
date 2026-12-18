@@ -9,6 +9,13 @@ public static partial class Game
 {
     internal static bool NativeProjectileTotem(Player player, int effect) =>
         GatewayProjectileSkillProfiles.IsHolyFlameTotem(SkillsFor(player).EffectId(effect));
+    internal const string HolyFlameTotemProjectile = "Metadata/Projectiles/TotemHolyFireSpray";
+    internal const int MercenaryHolyFlameTotem = 2348;
+
+    static int HolyFlameTotemGroundRadius(Func<uint, int> get) =>
+        SkillArea.Radius(16, key => get(key)
+            + (key == SkillArea.Increase ? get(Stat.HolyFlameTotemConsecratedGroundAreaPlusPct) : 0), spell: true);
+
     sealed class TotemChannel
     {
         public bool Active;
@@ -20,6 +27,8 @@ public static partial class Game
 
         public double StartedAt;
         public int Pulses;
+        public int IncineratePulses;
+        public SpawnedMonster? IncinerateTarget;
         public int StartingStages;
         public (int X, int Y) Aim;
         public uint StageStat;
@@ -88,6 +97,19 @@ public static partial class Game
         TotemCastSeconds(player, totem.SkillId,
             AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
                 ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0, totem.Ailments.ActionFactor(now));
+
+    static int TotemAdditiveCastSpeedPct(Player player, TotemState.Totem totem, double now,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        var owner = CharacterPlayerStats(player);
+        int arcaneSurge = AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
+            ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0;
+        return CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            + GolemStat(own, Stat.BaseCastSpeedPlusPct)
+            + owner.GetValueOrDefault(Stat.TotemSkillCastSpeedPlusPct) + own.GetValueOrDefault(Stat.TotemSkillCastSpeedPlusPct)
+            + arcaneSurge
+            + TaggedCastSpeedBonusPct(player, totem.EffectRow, owner.GetValueOrDefault, own.GetValueOrDefault);
+    }
 
     static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed, double actionRate = 1)
     {
@@ -218,9 +240,13 @@ public static partial class Game
     {
         if (TotemChannels.TryGetValue(totem, out var channel) && channel.Active)
         {
+            EndStormBurstTotem(player, totem, totem.DiedAt ?? AreaTime(player));
             channel.Active = false;
             channel.ReaimNext = false;
             channel.PendingRelease = false;
+            channel.IncinerateTarget = null;
+            channel.IncineratePulses = 0;
+            if (ScorchingRayAreas.TryGetValue(player.Area, out var rays)) rays.TotemBeams.Remove(totem);
             bytes.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, channel.Sequence));
             if (channel.StageStat != 0)
                 bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]));
@@ -240,6 +266,8 @@ public static partial class Game
             channel.Active = true;
             channel.Sequence = ++totem.Sequence;
             channel.StartedAt = now;
+            channel.IncineratePulses = 0;
+            channel.IncinerateTarget = null;
             channel.Pulses = 0;
             channel.StartingStages = 0;
             channel.Aim = aim;
@@ -546,7 +574,7 @@ public static partial class Game
             bool affliction = IsAfflictionEffect(effect);
             bool cremation = CremationEffect(effect);
             bool fallingStorm = IsFallingStorm(player, gem.Effect);
-            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
+            bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect) || IsStormBurst(effect) || IsScorchingRay(effect);
             if (effect == WitheringStepEffect)
                 range = Math.Min(range, SkillRadius(player, WitheringStepBaseRadius, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             bool righteousFire = IsRighteousFireTotem(effect);
@@ -869,7 +897,10 @@ public static partial class Game
                 session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), Pending, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, SkillArtVariation(player, gem.Gem), spell, TotemCasterStats(CharacterPlayerStats(player)), Current,
+                    int variation = SentSkillStat(player, totem.SkillId, Stat.SkillArtVariation, totem.Effect)
+                        ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                            spell.Stats.GetValueOrDefault(Stat.SkillArtVariation));
+                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, variation, spell, TotemCasterStats(CharacterPlayerStats(player)), Current,
                         (radius, scale, critIncrease, critMulti) => TotemNovaLocked(player, session, totem, totem.At, radius + BladeVortexSizeReach, sequence,
                             damageMore: scale, extraCriticalIncrease: critIncrease,
                             targetFilter: (id, p) => BladeVortexReaches(player, totem.At, radius, id, p),
@@ -1110,11 +1141,15 @@ public static partial class Game
                     }
                     else if (nova)
                     {
-                        int radius = SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect);
+                        var stats = SupportedSkill(player, totem.SkillId).Stats;
+                        int radius = SkillRadius(player, stats, spell: true, gem.Effect);
                         if (daggerDetonation)
                             TotemNovaLocked(player, session, totem, aim, radius, sequence);
                         else
-                            ReleaseTotemNova(player, session, totem, radius, sequence, SkillArtVariation(player, gem.Gem));
+                            ReleaseTotemNova(player, session, totem, radius, sequence,
+                                SentSkillStat(player, totem.SkillId, Stat.SkillArtVariation, totem.Effect)
+                                ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                                    stats.GetValueOrDefault(Stat.SkillArtVariation)));
                     }
                     else if (shockNova)
                     {

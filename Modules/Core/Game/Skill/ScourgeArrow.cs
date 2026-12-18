@@ -5,8 +5,9 @@ public static partial class Game
     const string ScourgeEffect = "ScourgeArrow";
     const string ScourgeRoyaleEffect = "ScourgeArrowRoyale";
     const string ScourgeMenaceEffect = "ScourgeArrowAltX";
+    internal const int MercenaryScourgeMenace = 9771;
     const string ScourgeProjectile = "Metadata/Projectiles/VirulentArrow";
-    const string ScourgeMenaceProjectile = "Metadata/Projectiles/VirulentArrowLesser";
+    internal const string ScourgeMenaceProjectile = "Metadata/Projectiles/VirulentArrowLesser";
     const string ScourgeThorn = "Metadata/Projectiles/VirulentBloomArrow";
     const string ScourgePodArt = "Metadata/Effects/Spells/virulent_arrow/bloompod.ao";
     const ushort ScourgeStageBuff = 1180;
@@ -156,7 +157,19 @@ public static partial class Game
                 ClientPredicted = false, Presentation = null, AreaVisual = null
             };
             ScheduleScourgePods(arrow, count, shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowNumberOfPodProjectiles),
-                SkillArtVariation(Player, shot.Gem), thornOffense, () => Active && Player.PlayerLife > 0);
+                shot.ArtVariation, thornOffense, () => Active && Player.PlayerLife > 0);
+        }
+
+        void ScheduleMercenaryScourgePods(ProjectileEntity arrow, HostileProjectileOffense shot)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(Player), MercenaryScourgeMenace, shot.Monster.Level);
+            int Get(uint key) => NativeMonsterStat(stats, key);
+            int count = Math.Clamp(Get(Stat.ScourgeArrowXPodsPerProjectile), 0, 32);
+            int thorns = Math.Clamp(Get(Stat.VirulentArrowNumberOfPodProjectiles), 0, 256);
+            double thornMore = DamageFactor(Get(Stat.VirulentArrowPodProjectileDamagePlusPctFinal));
+            if (count <= 0 || thorns <= 0) return;
+            var thornOffense = shot with { Presentation = null, Attack = shot.Attack with { Damage = shot.Attack.Damage.Scale(thornMore) } };
+            ScheduleScourgePods(arrow, count, thorns, Get(Stat.SkillArtVariation), thornOffense, () => Active);
         }
 
         public void ScheduleScourgePods(ProjectileEntity arrow, int count, int thorns, int variation, object thornOffense, Func<bool> current)
@@ -199,9 +212,11 @@ public static partial class Game
                     Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(bloom), () =>
                     {
                         if (!current()) return;
-                        Runtime.Release(arrow.Use with { Profile = thorn, Origin = point,
+                        var release = arrow.Use with { Profile = thorn, Origin = point,
                             Aim = point + arrow.Direction, Payload = thornOffense, ProjectileTargets = null, ProjectileSpeeds = null,
-                            ProjectilePayloads = null, TargetSplit = null, TargetPierce = null });
+                            ProjectilePayloads = null, TargetSplit = null, TargetPierce = null };
+                        if (Runtime.Release(release) != 0 && thornOffense is HostileProjectileOffense hostile)
+                            ShareStagedProjectile(this, release, hostile);
                     });
                 });
             }

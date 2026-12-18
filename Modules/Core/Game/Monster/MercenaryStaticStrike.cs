@@ -22,14 +22,18 @@ public static partial class Game
             case MercenaryFrostBladesEffect when attack.Projectile is null:
                 ReleaseMercenaryFrostBlades(player, id, source, attack, target, at, now, sequence);
                 break;
-            case MercenaryVaalMoltenStrikeEffect when attack.Projectile is null && target != player.Id:
-                ReleaseMercenaryVaalMoltenStrike(player, id, source, attack, ProjectileSession.Vector(at), at, now, sequence);
+            case int effect when attack.Projectile is null
+                && (IsMercenaryMoltenStrike(effect) || effect == MercenaryVaalMoltenStrikeEffect && target != player.Id):
+                ReleaseMercenaryMoltenStrike(player, id, source, attack, ProjectileSession.Vector(at), at, now, sequence);
                 break;
             case MercenaryWildStrikeEffect when attack.Projectile is null:
                 ReleaseMercenaryWildStrike(player, id, source, attack, target, at, now, sequence);
                 break;
             case MercenaryStaticStrikeEffect:
                 StartMercenaryStaticStrike(player, id, source, attack, now, sequence);
+                break;
+            case MercenaryHolyStrike:
+                QueueMercenaryHolyArmament(player, id, source, attack.SkillId, target, at, now);
                 break;
         }
     }

@@ -147,7 +147,7 @@ public static partial class Game
         uint gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         if (gem != 0)
             foreach (var (key, cosmetic) in CharacterSaves.SkillCosmetics(CharacterName(player)))
-                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(cosmetic) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
+                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(cosmetic) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
                     foreach (var (k, v) in fx.Stats) worn[k] = v;
         var derived = SkillCosmeticDerivedStats(player, worn).ToDictionary(s => s.Stat, s => s.Value);
         var noted = AilmentArt.GetOrCreateValue(player);
@@ -337,7 +337,7 @@ public static partial class Game
         };
         var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            1.0);
+            1.0, targetEffects.HasAddedBase ? AddedDamageTarget(Get) : null);
         var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);
@@ -598,7 +598,7 @@ public static partial class Game
             foreach (uint id in activeSet)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
-                if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
+                if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
                 int damage = 0, chaosDamage = 0;

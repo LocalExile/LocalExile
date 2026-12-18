@@ -284,6 +284,7 @@ public static partial class Game
             replacement.DeathsOathUntil = oldGolem.DeathsOathUntil;
             replacement.DeathsOathDps = oldGolem.DeathsOathDps;
             replacement.DeathsOathCarry = oldGolem.DeathsOathCarry;
+            ClearMinionPestilentLocked(player, oldGolem);
             ClearGuardianDeathsOathLocked(player, oldGolem);
             player.Area.Buffs.Set(replacement.Id, new(DeathsOathDebuffRow, replacement.Id,
                 U68: Buff.Seconds(replacement.DeathsOathUntil - now)));
@@ -404,9 +405,15 @@ public static partial class Game
         GolemAdd(own, Stat.MinionChanceToTauntOnHitPct, GolemStat(local, Stat.LocalDisplaySocketedGolemChanceToTauntPct));
         GolemAdd(own, Stat.MinionLifeRegenerationRatePerMinutePct,
             GolemStat(local, Stat.LocalDisplaySocketedGolemLifeRegenerationRatePerMinutePct));
-        // This display row is global in Stats.dat but refers to gems in this exact item.
+        GolemAdd(own, Stat.GolemBuffEffectPlusPct, GolemStat(local, Stat.LocalDisplaySocketedGolemBuffEffectPlusPct));
+        GolemAdd(own, Stat.MaximumLifePctToAddAsMaximumEnergyShield,
+            GolemStat(local, Stat.LocalDisplaySocketedGolemSkillsMinionsLifePctToAddAsEnergyShield));
+        // These display rows are global in Stats.dat (IsLocal = 0) but refer to gems in this exact item.
+        var hostMods = PlainItemSum(host, ItemsFor(player).Mods);
+        GolemAdd(own, Stat.AttackAndCastSpeedPlusPct,
+            hostMods.GetValueOrDefault(Stat.LocalDisplaySocketedGolemAttackAndCastSpeedPlusPct));
         GolemAdd(own, Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned,
-            PlainItemSum(host, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned));
+            hostMods.GetValueOrDefault(Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned));
     }
 
     internal static Task<bool> CastGolem(Player player,
@@ -654,8 +661,11 @@ public static partial class Game
     {
         bool shown = golem.Monster.Dead || golem.Monster.Life == 0;
         ClearMinionAfflictionLocked(player, golem);
+        ClearMinionPestilentLocked(player, golem);
         ClearGuardianDeathsOathLocked(player, golem);
+        ClearGuardianBootEffectsLocked(golem);
         SyncGuardianTyrantResistance(player, golem, 0, now);
+        ClearAllyEquipmentEnemyAuras(player, golem.Id);
         ClearSharedMinionAuras(player, golem.Id);
         ClearMinionFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);
@@ -731,8 +741,7 @@ public static partial class Game
                         if (check.Effect == definition.Effect && check.RequirementsMet
                             && GemSkillInstanceDisabled(player, check.Effect, source, triggered: true) is null
                             && Monsters.Find(definition.Variety) is { Supported: true }
-                            && GolemCatalog.Limit(GolemStat(check.Stats, Stat.BaseNumberOfGolemsAllowed),
-                                n => GolemStat(CharacterPlayerStats(player), n)) > 0
+                            && GolemRosterLimit(check.Stats, CharacterPlayerStats(player)) > 0
                             && ++guard.Retries < MaxMinionRestoreRetries)
                         {
                             transientAbort = true;

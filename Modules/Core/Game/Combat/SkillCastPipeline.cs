@@ -232,6 +232,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {ailmentBearerRefused}");
             return false;
         }
+        if (gem.Name is not null && RighteousFireRequiresMana(player, gem.Effect))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: requires maximum mana");
+            return false;
+        }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
             using var mutation = ProjectileMutation(player, advance: false);
@@ -490,10 +495,26 @@ public static partial class Game
             }
             else
             {
+                if (effectId == "TemporalRift")
+                {
+                    state.RecordSpellWindup();
+                    if (state.Context.TriggeredCurrent is null && !state.Context.LocationInstant
+                        && state.SpellCastMs is int castMs and > 0)
+                    {
+                        await AreaDelay(player, castMs / 1000d);
+                        await WhilePaused(player);
+                        if (!state.Current()) return false;
+                    }
+                }
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
-                if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+                if (accepted)
+                {
+                    if (effectId == "TemporalRift" && state.CooldownUse?.Instant != true)
+                        RecordNonInstantSpellUseLocked(player, gem.Effect, AreaTime(player));
+                    RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+                }
                 return accepted;
             }
             if (accepted)
@@ -504,7 +525,8 @@ public static partial class Game
             return accepted;
         }
         state.Dash = gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect));
-        if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
+        if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo,
+            skill: skillId, flags: state.Context.Flags))
             return false;
         state.CriticalRoll = state.VaalUse?.CriticalRoll;
         return null;
@@ -524,7 +546,8 @@ public static partial class Game
         int? channelWalk = ChannelWalkPercent(player, skillId, gem.Effect);
         {
             if (!state.Current()) return false;
-            if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
+            if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo,
+                skill: skillId, flags: context.Flags))
                 return false;
             // Dispose the pre-payment scope before opening the fresh post-payment scope so disposing on
             // lifeCost > 0 does not fall back to pre-payment stats, while lifeCost == 0 reuses this snapshot.
@@ -736,12 +759,29 @@ public static partial class Game
                 state.PaidMomentum = null;
             }
             bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
+            double at = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+                ? frame.Start : AreaTime(player);
             player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
-            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
-            if (walkChanges) player.ApplyMovementSpeed();
+            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, at);
+            if (player.ChannelMovement.Skill != 0) SyncCycloneMovementStats(player, at);
+            else if (walkChanges) player.ApplyMovementSpeedAt(at);
+            if (IsMovingChannel(player, gem.Effect))
+            {
+                // Cyclone starts moving on Frame 0 at the action's frame start (no Walk.Cancel stall): apply its initial
+                // cursor aim now; the lockstep aim bookkeeping below remembers it so the first 0x192 does not duplicate.
+                ChannelAimedAt(player, state.To.X, state.To.Y, at);
+            }
         }
         player.LastLockstepChannelAim = null;
+        player.LastLockstepChannelSentAim = null;
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
+        if (IsMovingChannel(player, gem.Effect) && player.Connection.LockstepClient)
+        {
+            double at = player.Connection.LockstepFrame?.Start ?? AreaTime(player);
+            player.LastLockstepChannelAim = (state.To, at);
+            player.LastLockstepChannelSentAim = state.To;
+            player.LockstepChannelAimPending = false;
+        }
         if (bladeFlurry || chargedDash
             || GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
             BeginChannelTriggers(player, ProjectilesFor(player), skillId,
@@ -815,7 +855,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             {
                 if (!CanDetonateMines(player)) return false;
-                if (!context.DeferMineDetonation) DetonateMinesLocked(player, AreaTime(player), state.To);
+                if (!context.DeferMineDetonation) DetonateMinesLocked(player, AreaTime(player), state.To, skillId);
             }
             return true;
         }
@@ -894,7 +934,7 @@ public static partial class Game
                 state.VaalUse?.TotemPlacements ?? state.CooldownUse?.TotemPlacements ?? TotemsPerUse(player, skillId));
             return true;
         }
-        if (gem.Name is not null && UseWarcryInstance(player, skillId, gem.Effect)) return true;
+        if (gem.Name is not null && UseWarcryInstance(player, skillId, gem.Effect, state.To)) return true;
         if (gem.Name is not null && IsBrandSkill(player, gem.Effect))
             return CompleteSupportedUse(await CastBrand(player, skillId, gem, state.From, state.To, state.RecoveryGeneration, state.Current, state.CriticalRoll));
         if (gem.Name is not null && IsBrandRecall(player, gem.Effect))

@@ -82,13 +82,16 @@ public static partial class Game
         {
             var costStats = SupportedStats(player, id);
             mana = (uint)Math.Max(0, costStats.GetValueOrDefault(Stat.ManaCost));
-            if (Lifetap.ConvertsCostToLife(gem.Stats, costStats))
+            if (Lifetap.ConvertsCostToLife(gem.Stats, costStats, SkillsFor(player).IsAttack(gem.Effect)))
             {
                 life = mana;
                 mana = 0;
             }
         }
         if (mana > 0 && NoManaCostFor(player, Get(Stat.NoManaCost))) mana = 0;
+        if (mana > player.PlayerMana && Get(Stat.ReclaimedMalevolenceNotableAbyssHypnotic) != 0
+            && SkillsFor(player).IsSpell(gem.Effect))
+            mana = player.PlayerMana;
         int preventionMs = SkillsFor(player).SoulGainPreventionMs(gem.Effect, gem.Level);
         // Vaal auras: "Modifiers to Buff Duration also apply to this Skill's Soul Gain Prevention".
         bool buffScaled = Get(Stat.ModifiersToBuffEffectDurationAlsoAffectSoulPreventionDuration) != 0;
@@ -303,7 +306,7 @@ public static partial class Game
         return OwnAuraAcknowledgementAllowed(player, effect, skillId, nativeUse);
     }
 
-    static void PublishVaalRageCost(Player player, ushort id, Dictionary<uint, int> stats)
+    static void PublishVaalRageCost(Player player, ushort id, SkillStatMap stats)
     {
         if (PlanVaalUse(player, id) is not { } plan) return;
         void Put(uint name, int value) { if (name is var key) stats[key] = value; }

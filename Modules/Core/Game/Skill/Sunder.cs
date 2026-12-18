@@ -17,6 +17,10 @@ public static partial class Game
         internal const ushort Action = 0x5fdd;
         const int FirstImpactDistance = 7, WaveBaseRadius = 9, ShockwaveBaseRadius = 12;
         const int BaseStepDistance = 10, RedirectRange = 120;
+        // The client times each step from a fixed 250 ms scaled by sunder_wave_delay_+% (Game.exe 0x141a748a0 and
+        // 0x1413cd7bc: 250 * max(1, 100 + delay%) / 100 in integer milliseconds); it never reads base_sunder_wave_delay_ms
+        // (400, or 300 for SunderAltY), so the server steps on the client's clock instead.
+        const int ClientStepDelayMs = 250;
 
         readonly Player player;
         readonly ProjectileSession? session;
@@ -66,9 +70,7 @@ public static partial class Game
             if (!mirage && mercenary is null && minimumSegments > 0) generation = ++session!.SunderWaveGeneration;
             radiusGrowth = skillStats.GetValueOrDefault(Stat.SunderWaveRadiusPlusPerStep);
             baseRadiusPlus = areaStats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
-            int delay = skillStats.GetValueOrDefault(Stat.BaseSunderWaveDelayMs);
-            interval = Math.Max(FrameMs / 1000d, delay / 1000d *
-                (1 + skillStats.GetValueOrDefault(Stat.SunderWaveDelayPlusPct) / 100d));
+            interval = Math.Max(FrameMs / 1000d, StepDelayMs(skillStats.GetValueOrDefault(Stat.SunderWaveDelayPlusPct)) / 1000d);
             shockwaveLimit = skillStats.GetValueOrDefault(Stat.SunderShockwaveLimitPerCascade);
             redirects = skillStats.GetValueOrDefault(Stat.SunderNumberOfFakeChains);
             ShockwaveMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.ShockwaveSlamExplosionDamagePlusPctFinal) / 100d);
@@ -92,6 +94,8 @@ public static partial class Game
             var impact = Offset(from, FirstImpactDistance);
             centre = ClientPathfinder.LineBelow(from, impact, terrain, 1, out var floor) ? floor : impact;
         }
+
+        internal static int StepDelayMs(int delayPlusPct) => ClientStepDelayMs * Math.Max(1, 100 + delayPlusPct) / 100;
 
         bool Active => CurrentGameWork && session is { Active: true } && player.ProjectileActive(epoch) && player.PlayerLife > 0;
         bool Superseded => segments >= minimumSegments && (generation is int use && session is { } active
@@ -319,16 +323,16 @@ public static partial class Game
         }
     }
 
-    static void ScheduleMirageSunder(Player player, MirageWarrior warrior, SupportedGem admitted,
+    static void ScheduleMirageSunder(Player player, uint actor,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, AttackHand hand, SupportedGem admitted,
         SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from, (int X, int Y) to, double now, double damageFactor)
     {
         var session = ProjectilesFor(player);
-        var gem = warrior.LinkedEffect;
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect);
         var wave = new SunderWave(player, from, to, admitted.Stats, area, 1, player.ProjectileEpoch,
             excluded: 0, onlyTarget: null, once: null, filter: null, mirage: true);
-        var attack = CaptureAreaAttack(player, gem.Id, admitted, warrior.Hand, weapon, null,
-            damageFactor, damageFactor, "wave") with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        var attack = CaptureAreaAttack(player, gem.Id, admitted, hand, weapon, null,
+            damageFactor, damageFactor, "wave") with { ProxyActor = (actor, from), MirageProxy = true };
         var shock = attack with
         {
             Phase = "shockwave",
@@ -348,7 +352,7 @@ public static partial class Game
             var hit = AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, centre, centre, immediate: true, sequence: 0xffff,
                 criticalRoll: critical, triggeredCurrent: Current, scheduledSession: session, retainedAttack: source,
                 contactTargets: targets.Select(t => t.Id).ToArray(), onDirectHit: onHit, allowMeleeSplash: false);
-            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Mirage Warrior Sunder must not yield.");
+            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled mirage Sunder must not yield.");
             hit.GetAwaiter().GetResult();
         }
         void Schedule(double when) => session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(when)), Advance);

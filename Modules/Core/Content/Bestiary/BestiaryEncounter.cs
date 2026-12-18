@@ -234,6 +234,8 @@ public sealed partial class BestiaryEncounter
             && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
             && (campChance >= 100 || rng.Next(100) < campChance);
         if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced, nativeEncounter)) return;
+        if (guaranteedIntro && !player.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionReceived))
+            await SetLeagueQuestFlags(player, [Quests.League.EinharMissionReceived]);
         if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, stats) is not { } plan) return;
         var taken = area.Taken.ToList();
         (int X, int Y)? Spot()
@@ -762,8 +764,9 @@ public sealed partial class BestiaryEncounter
         foreach (var peer in Clients(player))
         {
             var missing = new List<int>();
-            if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
-                missing.Add(Quests.League.MenagerieUnlocked);
+            // MenagerieUnlocked (409) is granted by Einhar's NPCTalk rows 1560/1572/1593, not on a capture.
+            if (capture.Beast.Red && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharCapturedRedBeast))
+                missing.Add(Quests.League.EinharCapturedRedBeast);
             if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
             {
                 missing.Add(Quests.League.EinharMissionComplete);

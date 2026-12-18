@@ -100,7 +100,7 @@ public static class ManaRecoveryRules
             scaled = (decimal)codeMore;
         }
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
-        if (inspiration != 0)
+        if (!isLife && inspiration != 0)
         {
             decimal insp = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
             scaled = !hasOverrides ? insp : Quantities.Of("mana_cost_inspiration_scaled", insp, s_manaCostInspirationScaledInputs, [scaled, inspiration]);
@@ -361,7 +361,8 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
             recoup[i] = r with { Remaining = r.Remaining - earned };
         }
         at = Math.Max(now, at);
-        recoup.RemoveAll(r => r.Until <= now);
+        for (int i = recoup.Count - 1; i >= 0; i--)
+            if (recoup[i].Until <= now) recoup.RemoveAt(i);
     }
     // Keep sub-point recoup owned here in decimal. Handing repeated double fractions to another carry loses a point
     // at exact expiry; publishing whole earned points is the resource writer's existing visible granularity.

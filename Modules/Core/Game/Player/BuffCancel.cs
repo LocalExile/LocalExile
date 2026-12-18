@@ -230,6 +230,7 @@ public static partial class Game
                 && player.PhasingUntil > now)
             {
                 player.PhasingUntil = 0;
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
                 postPublish = () => SyncPhasing(player);
                 return true;
             }

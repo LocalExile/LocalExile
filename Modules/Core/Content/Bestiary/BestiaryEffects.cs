@@ -82,6 +82,7 @@ public static class BestiaryEffects
     /// <summary>The Blood Altar's effects (preloaded by MenagerieCraftingBench and MenagerieCraftSpawner): the altar lighting
     /// up, a released beast's soul bursting where it dies, and the blood rig at the altar as each soul arrives.</summary>
     public const string AltarActiveAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/altar_active/altaractive.ao";
+    public const string AltarSoulBeamAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/altar_soulcharge/altar_soulbeam.ao";
     public const string SoulBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/beasts_death/soul_burst.ao";
     public const string AltarBloodAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/monster_death/rig_bloodVariation.ao";
 

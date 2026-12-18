@@ -247,6 +247,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 5's Cathedral Rooftop: the flame wall is created from an `ObjectRule` (it has no `Transitionable`, so it goes
   when `a5q6-SeenItem` arrives) and the rooftop exit stands only with that flag. Code: `Act5.cs`.
 
+- Acts 1, 4 and 5 have personal scripted exits, including the Strand gate. Vaal Vessels keep their ID on reload.
+  See [Act 4 bosses](../docs/game/campaign/act4.md).
+
 ## Not working yet
 
 Nothing yet.

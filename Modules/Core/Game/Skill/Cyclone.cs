@@ -28,10 +28,17 @@ public static partial class Game
             gem.SourceGem is { } item && ReferenceEquals(Source, PlayerInventories.GemIdentity(item));
     }
 
-    static int CycloneStageCount(Player player, ushort skill) =>
-        CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
+    internal static long CycloneStagesToken(Player player) =>
+        CycloneStages.TryGetValue(player, out var state) && state.InArea(player) && player.PlayerLife > 0
+            ? ((long)state.Skill << 32) | (uint)state.Stages : 0;
+
+    static int CycloneStageCount(Player player, ushort skill)
+    {
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.CycloneStages, CycloneStagesToken(player));
+        return CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
             && state.Skill == skill && player.PlayerLife > 0
             ? state.Stages : 0;
+    }
 
     internal static int CycloneHitRadius(Player player, ushort skill, int effect, IReadOnlyDictionary<uint, int> own)
     {
@@ -55,7 +62,8 @@ public static partial class Game
                 if (state.Stages != previous.Stages) PublishCycloneStages(player, state.Stages);
             }
             CycloneStages.AddOrUpdate(player, state);
-            player.ChannelMovement = (state.Skill, CycloneMovementPercent(state));
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+            player.ChannelMovement = (state.Skill, CycloneMovementPercent(player, state));
             if (state.Stages < state.Maximum) ScheduleCycloneStep(player, state, held: true);
         }
     }
@@ -76,10 +84,14 @@ public static partial class Game
             if (player.ChannelMovement.Skill == state.Skill)
             {
                 player.ChannelMovement = default;
-                player.ApplyMovementSpeedAt(state.LastTransition);
+                SyncCycloneMovementStats(player, state.LastTransition);
             }
             if (state.Stages > 0) ScheduleCycloneStep(player, state, held: false);
-            else CycloneStages.Remove(player);
+            else
+            {
+                CycloneStages.Remove(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+            }
         }
     }
 
@@ -108,20 +120,86 @@ public static partial class Game
             if (held ? state.Stages < state.Maximum : state.Stages > 0)
                 ScheduleCycloneStep(player, state, held);
             else if (!held)
+            {
                 CycloneStages.Remove(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+            }
         });
     }
 
     static void ApplyCycloneMovement(Player player, CycloneStageState state, double at)
     {
-        int percent = CycloneMovementPercent(state);
+        int percent = CycloneMovementPercent(player, state);
         if (player.ChannelMovement == (state.Skill, percent)) return;
         player.ChannelMovement = (state.Skill, percent);
-        player.ApplyMovementSpeedAt(at);
+        SyncCycloneMovementStats(player, at);
     }
 
-    static int CycloneMovementPercent(CycloneStageState state) =>
-        ActorScale.Saturate((long)state.BaseMovement + (long)state.MovementPerStage * state.Stages);
+    // The moving channel's movement stats: cyclone_movement_speed_+%_final is a multiplicative final factor on the
+    // player's movement_velocity_+% (Progression's final-movement fold), and the client's Pathfinding::GetSpeed
+    // (0x141e827a0) reads movement_velocity_+% (0xf5), virtual_action_speed_+% (0xce6) and movement_velocity_cap
+    // (0x44f). Publish all four values in the same frame as the channel's start/stage/end (0x01b3) and keep the
+    // server walker on the same published speed. Also publishes the Cyclone intrinsic cannot_be_knocked_back.
+    internal static void SyncCycloneMovementStats(Player player, double at)
+    {
+        bool active = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
+        int basePct = player.Pools.MovementVelocityPct
+            + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
+        int finalPct = active ? player.ChannelMovement.Percent : 0;
+        int publishedPct = finalPct == 0 ? basePct
+            : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
+        if (player.Frames.Running && player.Area.Stats.HasWritten(player.Id))
+        {
+            player.Area.Stats.Set(player.Id, Stat.MovementVelocityPlusPct, publishedPct);
+            player.Area.Stats.Set(player.Id, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            player.Area.Stats.Set(player.Id, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            player.Area.Stats.Set(player.Id, Stat.IsChannelling, active ? 1 : 0);
+            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack,
+                active ? 1 : CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotBeKnockedBack));
+        }
+        player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
+    }
+
+    // Full player stat snapshots (PublishPlayerStats -> ClientStats) carry the same channel keys so a republish during
+    // Cyclone cannot drop the -30% final speed or its knockback immunity.
+    internal static void ApplyActiveChannelClientStats(Player player, List<(uint Key, int Value)> stats)
+    {
+        if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
+        {
+            int finalPct = player.ChannelMovement.Percent;
+            int index = stats.FindIndex(row => row.Key == Stat.MovementVelocityPlusPct);
+            int basePct = index >= 0 ? stats[index].Value
+                : player.Pools.MovementVelocityPct
+                    + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
+            int publishedPct = finalPct == 0 ? basePct
+                : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
+            Upsert(Stat.MovementVelocityPlusPct, publishedPct);
+            Upsert(Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            Upsert(Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            Upsert(Stat.IsChannelling, 1);
+            Upsert(Stat.CannotBeKnockedBack, 1);
+        }
+        else if (player.Area is not null && VaalCycloneHoldsQuiet(player))
+        {
+            Upsert(Stat.CannotBeKnockedBack, 1);
+            Upsert(Stat.BaseCannotBeStunned, 1);
+            Upsert(Stat.CannotBeStunned, 1);
+            Upsert(Stat.CannotBeStunnedBySpells, 1);
+        }
+
+        void Upsert(uint key, int value)
+        {
+            int at = stats.FindIndex(row => row.Key == key);
+            if (at < 0) stats.Add((key, value));
+            else stats[at] = (key, value);
+        }
+    }
+
+    // A predictive client walks its own Cyclone without the per-stage slow-down (live: Cyclone of Tumult at 5 stages
+    // walked 84-88 cells/s, this walker 44), so the walker leaves it out too, or the client is pulled back.
+    static int CycloneMovementPercent(Player player, CycloneStageState state) =>
+        ActorScale.Saturate((long)state.BaseMovement
+            + (player.Connection.LockstepClient ? (long)state.MovementPerStage * state.Stages : 0));
 
     static void PublishCycloneStages(Player player, int count)
     {
@@ -130,6 +208,18 @@ public static partial class Game
             player.Area.Buffs.Set(player.Id, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
         else
             player.Area.Buffs.Clear(player.Id, CycloneStagesBuffRow, player.Id);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+    }
+
+    internal static double? CycloneNextChangeAt(Player player, double now)
+    {
+        if (!CycloneStages.TryGetValue(player, out var state) || !state.InArea(player) || player.PlayerLife == 0) return null;
+        if (!state.Held && state.Stages == 0) return null;
+        double seconds = state.Held ? state.GainSeconds : state.DecaySeconds;
+        if (seconds <= 0) return null;
+        if (state.Held && state.Stages >= state.Maximum) return null;
+        double next = state.LastTransition + seconds;
+        return next > now ? next : now;
     }
 
     static void ClearCycloneStages(Player player)
@@ -138,12 +228,13 @@ public static partial class Game
         {
             if (!CycloneStages.TryGetValue(player, out var state)) return;
             CycloneStages.Remove(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
             if (!state.InArea(player) || player.LeavingArea || player.Closed) return;
             if (state.Stages != 0) PublishCycloneStages(player, 0);
             if (state.Held && player.ChannelMovement.Skill == state.Skill)
             {
                 player.ChannelMovement = default;
-                player.ApplyMovementSpeedAt(AreaTime(player));
+                SyncCycloneMovementStats(player, AreaTime(player));
             }
         }
     }

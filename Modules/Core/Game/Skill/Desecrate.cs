@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int DesecrateBaseRadius = 20;
+
     static bool IsDesecrateEffect(string? effect) => effect is "Desecrate" or "DesecrateRoyale";
 
     public static async Task<bool> Desecrate(Player player,
@@ -28,7 +30,7 @@ public static partial class Game
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
             // A spell-totem proxy originates its cascade from the totem, not the owner.
             var origin = totem && casterAt is { } proxy ? proxy : player.Walk.Position(ProjectileWorldTime(player));
-            int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
+            int radius = SkillRadius(player, DesecrateBaseRadius, gem.Stats, spell: true, gem.Effect);
             areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)
                 AppendBeidatAreas(player, gem.Effect, gem.Stats, origin, aim, beidat.ExtraAreas, areas);
@@ -50,15 +52,13 @@ public static partial class Game
     public static async Task<bool> SpawnDesecratedCorpses(Player player, IReadOnlyList<(int X, int Y)> areas,
         Queue<uint> corpses, int count, int maximum, byte level, int lifePlusPct, Func<bool> current, uint? summoner = null)
     {
-        EnsureSpectreBankLoaded(player);
-        var area = player.Area.Monsters.Values.Where(m => m.Variety is { Supported: true } && m.Variety.LifeData.IsUsableAsCorpse(0)
-            && m.Rarity != MonsterRarity.Unique && (m.Hostile || player.Summons.Fighters.Values.Any(g => g.Monster == m && g.Definition.Kind == "Spectre")))
-            .Select(m => m.Variety!);
-        var bank = player.Summons.SpectreBank.Select(id => Monsters.Find(id))
-            .OfType<MonsterCatalog.Variety>()
-            .Where(v => v.Supported && v.LifeData.IsUsableAsCorpse(0));
-        MonsterCatalog.Variety[] pool = [.. area.Concat(bank).Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
-            .DistinctBy(v => v.Row)];
+        MonsterCatalog.Variety[] pool = [.. player.Area.Monsters.Values
+            .Where(m => m is { Hostile: true, CreatedAsCorpse: false, Rarity: not MonsterRarity.Unique }
+                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0)
+                && !ItemisedCorpses.Bodies.Contains(v.Row))
+            .Select(m => m.Variety!).DistinctBy(v => v.Row)];
+        var random = AreaRng(player);
+        bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback) pool = [fallback];
         if (pool.Length == 0) return false;
         int total = count * areas.Count;
@@ -68,8 +68,10 @@ public static partial class Game
             double angle = Math.Tau * (i % count) / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses,
-                maximum, current, lifePlusPct: lifePlusPct, summoner: summoner);
+            var spectral = RecentSpectralCorpse(player, random, hideout);
+            var chosen = spectral ?? pool[random.Next(pool.Length)];
+            await SpawnSkillCorpse(player, chosen, level, at, corpses,
+                maximum, current, spectral: spectral is not null, lifePlusPct: lifePlusPct, summoner: summoner);
         }
         return true;
     }
@@ -92,6 +94,8 @@ public static partial class Game
                 increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             if (totem) increased += Get(Stat.TotemDamagePlusPct);
             double more = ghorrMore * Math.Max(0, 1 + Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportBrandDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportSpellCascadeDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
@@ -106,7 +110,7 @@ public static partial class Game
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));
-            int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
+            int radius = SkillRadius(Player, DesecrateBaseRadius, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
             {
                 Visual? visual = null;
@@ -134,7 +138,7 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false, int lifePlusPct = 0, uint? summoner = null)
+        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true)
     {
         var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
         if (lifePlusPct != 0)
@@ -147,8 +151,11 @@ public static partial class Game
                 corpse.SummonerId = summoner;
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.NoRewards = true;
-                double now = AreaTime(player);
-                NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
+                if (playerCreated)
+                {
+                    double now = AreaTime(player);
+                    NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
+                }
                 corpses.Enqueue(id);
                 if (corpses.Count > maximum)
                 {

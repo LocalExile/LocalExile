@@ -44,6 +44,8 @@ public sealed class PlacedSkills
         public int Chain;
         // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
         public int Sequence;
+        // Two active sequences may use different Detonate Mines gems.
+        public (int SpeedPct, int RadiusPct) DetonationBonus;
         public double LandAt;
         public double TrapProtectedUntil { get; init; }
         public bool Landed = true;
@@ -68,9 +70,7 @@ public sealed class PlacedSkills
     public bool Dirty;
     public bool DetonationPublished;
     public static int Reserved(CharacterStats.Pools pools, IEnumerable<Placed> all, bool life) =>
-        AuraCatalog.Required(life ? pools.Life : pools.Mana, life ? pools.LifeReservationEfficiencyPct : pools.ManaReservationEfficiencyPct,
-            all.Where(p => p.ReservesLife == life).Select(p => new AuraCatalog.Aura(p.Skill, p.Effect, "", "", 0, 0,
-                p.Flat, p.Percent, ReservationEfficiencyPct: p.Efficiency)));
+        AuraCatalog.RequiredPlaced(pools, all, life);
 }
 
 public sealed partial class Player

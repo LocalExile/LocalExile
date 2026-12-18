@@ -11,12 +11,16 @@ public static partial class Game
     /// </summary>
     sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, PlayerInventories items, long itemChanges,
         long skillHooksRevision, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems,
-        Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final)
+        Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final,
+        SkillDynamicSnapshot dynamic, long dynamicRevision, SkillDynamicValidity dynamicValidity)
     {
         public readonly IReadOnlyDictionary<uint, int> Values = values;
         public readonly PlayerInventories Items = items;
         public readonly long ItemChanges = itemChanges;
         public readonly long SkillHooksRevision = skillHooksRevision;
+        public readonly SkillDynamicSnapshot Dynamic = dynamic;
+        public readonly long DynamicRevision = dynamicRevision;
+        public readonly SkillDynamicValidity DynamicValidity = dynamicValidity;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
         public SocketedHitHex[]? HitHexes;
@@ -32,7 +36,7 @@ public static partial class Game
         // A cast time without a skill (SpellTimingFor of an effect alone), by effect; a skill's is its graph's.
         public readonly Dictionary<int, SpellCastTiming?> SpellTimings = [];
         // A gem's skill effect cosmetic (SkillArtVariation), by gem.
-        public readonly Dictionary<uint, int> ArtVariations = [];
+        public readonly Dictionary<uint, int?> ArtVariations = [];
         // Why a gem's requirements are not met (GemRequirementsUnmet), by gem item.
         public readonly Dictionary<Item, string?> Requirements = new(ReferenceEqualityComparer.Instance);
         // Each skill's own graph (SupportedStats): kept while its gem and supports are, across the player's stat changes.
@@ -52,9 +56,14 @@ public static partial class Game
             return skill;
         }
         // The same gems with the stats of a later step (a build that found its skills unchanged).
-        public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
+        public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next,
+            IReadOnlyList<(uint, int)>? final = null, Dictionary<uint, int>? finalMap = null,
+            HashSet<uint>? finalChanged = null, Dictionary<ushort, SupportedGem>? supported = null,
+            bool preserveCaches = false, SkillDynamicSnapshot? dynamic = null, long? dynamicRevision = null,
+            SkillDynamicValidity? dynamicValidity = null)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, Supported, null)
+            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, supported ?? Supported, final,
+                dynamic ?? Dynamic, dynamicRevision ?? DynamicRevision, dynamicValidity ?? DynamicValidity)
             {
                 Sources = Sources,
                 PassiveMoltenBurst = PassiveMoltenBurst,
@@ -63,7 +72,15 @@ public static partial class Game
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
-            later.FinalMap = FinalMap;
+            later.FinalMap = finalMap is null ? FinalMap : new Dictionary<uint, int>(finalMap);
+            if (finalMap is not null && final is not null)
+            {
+                later.FinalMapOf = final;
+                if (finalChanged is { Count: > 0 })
+                    foreach (var graph in later.Graphs.Values) graph.Changed(finalChanged);
+            }
+            if (preserveCaches)
+                foreach (var (gem, reason) in Requirements) later.Requirements[gem] = reason;
             return later;
         }
     }
@@ -230,13 +247,165 @@ public static partial class Game
 
     static readonly Store<Player, ActiveSkillSet> ActiveSkillSets = new();
 
+    /// <summary>
+    /// When each tracked dynamic key can next change by itself, in that key's own clock domain (a key that can change
+    /// for another reason is invalidated by <see cref="SkillDynamic.MarkChanged"/>). A positive infinity field means
+    /// no tracked key on that clock has a timed change.
+    /// </summary>
+    internal readonly record struct SkillDynamicValidity(
+        double AreaUntil, double ResourceEffectsUntil, double ProjectileWorldUntil, double VaalResourceUntil, double PlayerClockUntil)
+    {
+        public static readonly SkillDynamicValidity Forever =
+            new(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        public bool IsValid(Player player) =>
+            (AreaUntil == double.PositiveInfinity || AreaTime(player) < AreaUntil) &&
+            (ResourceEffectsUntil == double.PositiveInfinity || ResourceEffectsTime(player) < ResourceEffectsUntil) &&
+            (ProjectileWorldUntil == double.PositiveInfinity || ProjectileWorldTime(player) < ProjectileWorldUntil) &&
+            (VaalResourceUntil == double.PositiveInfinity || VaalResourceTime(player) < VaalResourceUntil) &&
+            (PlayerClockUntil == double.PositiveInfinity || player.Clock.Elapsed.TotalSeconds < PlayerClockUntil);
+    }
+
+    // The next time a tracked dynamic key can change by itself, in each key's read clock domain; a key without a
+    // known timed change is invalidated by MarkChanged instead.
+    static SkillDynamicValidity DynamicValidityOf(Player player, SkillDynamicSnapshot dynamic)
+    {
+        if (dynamic.Mask == 0) return SkillDynamicValidity.Forever;
+        bool Tracks(SkillDynamicKey key) => (dynamic.Mask & (1UL << (int)key)) != 0;
+        double areaNow = 0, resourceNow = 0, pwtNow = 0, vaalNow = 0, clockNow = 0;
+        bool areaReady = false, resourceReady = false, pwtReady = false, vaalReady = false, clockReady = false;
+        double AreaNow() { if (!areaReady) { areaNow = AreaTime(player); areaReady = true; } return areaNow; }
+        double ResourceNow() { if (!resourceReady) { resourceNow = ResourceEffectsTime(player); resourceReady = true; } return resourceNow; }
+        double PwtNow() { if (!pwtReady) { pwtNow = ProjectileWorldTime(player); pwtReady = true; } return pwtNow; }
+        double VaalNow() { if (!vaalReady) { vaalNow = VaalResourceTime(player); vaalReady = true; } return vaalNow; }
+        double ClockNow() { if (!clockReady) { clockNow = player.Clock.Elapsed.TotalSeconds; clockReady = true; } return clockNow; }
+        double area = double.PositiveInfinity, resource = double.PositiveInfinity, pwt = double.PositiveInfinity,
+            vaal = double.PositiveInfinity, clock = double.PositiveInfinity;
+        void Since(ref double slot, double? at, double now)
+        {
+            if (at is double t && double.IsFinite(t) && t >= now && t < slot) slot = t;
+        }
+        if (Tracks(SkillDynamicKey.ChargeEndurance) || Tracks(SkillDynamicKey.ChargeFrenzy) || Tracks(SkillDynamicKey.ChargePower))
+        {
+            var charges = ChargesOf(player);
+            double now = PwtNow();
+            foreach (var type in Charges.Types)
+            {
+                var key = type switch
+                {
+                    ChargeType.Endurance => SkillDynamicKey.ChargeEndurance,
+                    ChargeType.Frenzy => SkillDynamicKey.ChargeFrenzy,
+                    _ => SkillDynamicKey.ChargePower,
+                };
+                if (!Tracks(key) || charges.State.Held(type) <= 0) continue;
+                Since(ref pwt, charges.State.ExpiresAt(type), now);
+            }
+        }
+        if (Tracks(SkillDynamicKey.CrueltyPct)) Since(ref area, CrueltyNextChangeAt(player, AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.ShockForCost))
+        {
+            double now = PwtNow();
+            Since(ref pwt, player.ElementalAilments.Until(PlayerElementalAilments.Kind.Shock, now), now);
+        }
+        if (Tracks(SkillDynamicKey.RecentShatteredEnemy) || Tracks(SkillDynamicKey.RecentConsumedCorpse)
+            || Tracks(SkillDynamicKey.RecentDetonatedMine) || Tracks(SkillDynamicKey.RecentChangedStance))
+            Since(ref area, player.RecentEvents.NextExpiry(AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.RecentVaalUses))
+            Since(ref vaal, player.RecentEvents.NextExpiry(VaalNow()), VaalNow());
+        if (Tracks(SkillDynamicKey.ElementalOverloadWindows))
+            Since(ref area, player.RecentEvents.NextSkillCritExpiry(AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.CombatRush))
+            Since(ref area, player.CombatRushUntil, AreaNow());
+        if (Tracks(SkillDynamicKey.InspirationCharges) && player.SupportGems.InspirationCharges > 0)
+            Since(ref area, player.SupportGems.InspirationUntil, AreaNow());
+        if (Tracks(SkillDynamicKey.ElusiveActive) || Tracks(SkillDynamicKey.NightbladeElusive))
+            Since(ref resource, ElusiveNextChangeAt(player, ResourceNow()), ResourceNow());
+        if (Tracks(SkillDynamicKey.LivingSpectres))
+        {
+            double now = AreaNow();
+            foreach (var minion in player.Summons.Fighters.Values)
+                if (minion.Definition.Kind == "Spectre" && !minion.Monster.Dead && minion.Monster.Life > 0
+                    && player.Summons.Until.TryGetValue(minion.Id, out double until) && until > now)
+                    Since(ref area, until, now);
+        }
+        if (Tracks(SkillDynamicKey.PaidChannel) && player.PaidChannel is { } channel
+            && ReferenceEquals(channel.Rules, CombatLifetime) && channel.Rules.IsActive
+            && ChannelCurrent(player, channel.Skill, channel.Action, channel.Generation))
+        {
+            double deadline = channel.StartedAt + 1;
+            Since(ref area, deadline, AreaNow());
+        }
+        if (Tracks(SkillDynamicKey.RampageStacks) && player.Rampage.Current.ExpiresAt is double rampageEnd)
+            Since(ref pwt, rampageEnd, PwtNow());
+        if (Tracks(SkillDynamicKey.ActionFactor))
+        {
+            double now = AreaNow();
+            Since(ref area, player.ElementalAilments.NextChangeAt(now), now);
+            if (MapSkillActionSpeedPerUse(player) != 0)
+                Since(ref area, player.RecentEvents.NextExpiry(now), now);
+            if (player.PlayerLife > 0 && player.SpiritChieftains.Active(now) is { } leadership)
+                Since(ref area, leadership.Until, now);
+            Since(ref area, SlipstreamNextExpiryAt(player, now), now);
+        }
+        if (Tracks(SkillDynamicKey.PlayerBlind) && player.ResourceEffectsState is ResourceEffectsState blind)
+            Since(ref resource, blind.PlayerBlind.NextEnd, ResourceNow());
+        if (Tracks(SkillDynamicKey.Intensity))
+            Since(ref area, IntensityNextChangeAt(player, AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.Momentum))
+            Since(ref area, MomentumNextChangeAt(player, AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.BrandRecentCast))
+            Since(ref area, BrandRecentCastUntil(player, AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.StationaryWalk))
+        {
+            double now = AreaNow(), rest = player.Walk.ArrivesAt;
+            double nextTick = rest + Math.Floor(Math.Max(0, now - rest)) + 1;
+            if (nextTick > now && Math.Floor(now - rest) < 50) Since(ref area, nextTick, now);
+        }
+        if (Tracks(SkillDynamicKey.Phasing))
+            Since(ref clock, player.TimedPhasingUntil, ClockNow());
+        if (Tracks(SkillDynamicKey.VaalMinionRoster))
+        {
+            double now = AreaNow();
+            foreach (var minion in player.Summons.Fighters.Values)
+                if (LivingSummonAt(player, minion, now) && player.Summons.Until.TryGetValue(minion.Id, out double until))
+                    Since(ref area, until, now);
+        }
+        if (Tracks(SkillDynamicKey.TotemLiving))
+        {
+            double now = AreaNow();
+            foreach (var totem in player.Totems.Living(now))
+                if (totem.Until > now) Since(ref area, totem.Until, now);
+        }
+        if (Tracks(SkillDynamicKey.CycloneStages))
+            Since(ref area, CycloneNextChangeAt(player, AreaNow()), AreaNow());
+        if (Tracks(SkillDynamicKey.DoubleStrikeStages))
+        {
+            double now = AreaNow();
+            if (player.Walk.MovingChangesIn(now) is double walkChange and > 0)
+                Since(ref area, now + walkChange, now);
+        }
+        if (Tracks(SkillDynamicKey.TraumaStacks))
+        {
+            double now = PwtNow();
+            Since(ref pwt, TraumaNextExpiryAt(player, now), now);
+        }
+        if (Tracks(SkillDynamicKey.PlayerBurning))
+        {
+            double now = PwtNow();
+            Since(ref pwt, player.ElementalAilments.Until(PlayerElementalAilments.Kind.Ignite, now), now);
+            if (HerEmbraces.TryGetValue(player, out var embrace)) Since(ref pwt, embrace.Until, now);
+        }
+        return new(area, resource, pwt, vaal, clock);
+    }
+
     // The skill build's results, kept for the uses until the next build.
-    static void KeepActiveSkills(Player player, SkillBuildScope build, IReadOnlyList<(uint, int)> final)
+    static void KeepActiveSkills(Player player, SkillBuildScope build, IReadOnlyList<(uint, int)> final,
+        SkillDynamicSnapshot dynamic, long dynamicRevision)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
+        var validity = DynamicValidityOf(player, dynamic);
         ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, GameHooks.SkillHooksRevision,
-            build.Gems, new(build.Supported), [.. final]));
+            build.Gems, new(build.Supported), [.. final], dynamic, dynamicRevision, validity));
     }
 
     // A build found the skills unchanged (PlayerSkillsInputs): their gems stay, with the stats of this step.
@@ -250,6 +419,10 @@ public static partial class Game
             ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values));
     }
 
+    // A cached skill set whose timed dynamic validity passed is revalidated in the next Stats phase.
+    static bool ActiveSkillsExpired(Player player) =>
+        ActiveSkillSets.TryGetValue(player, out var set) && !set.DynamicValidity.IsValid(player);
+
     // The player's skills as the last build left them, while still current.
     static ActiveSkillSet? CurrentActiveSkills(Player player)
     {
@@ -257,6 +430,14 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph
             || !ReferenceEquals(graph.Values, set.Values)
             || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
+        ulong dynamicMarks = Volatile.Read(ref player.SkillDynamicChangedMask);
+        long dynamicRevision = Volatile.Read(ref player.SkillDynamicRevision);
+        bool dynamicStale = dynamicMarks != 0 ? (dynamicMarks & set.Dynamic.Mask) != 0 : set.DynamicRevision != dynamicRevision;
+        if (!PlayerSkillsStates.TryGetValue(player, out var skillsState)
+            || !ReferenceEquals(skillsState.Inputs.Dynamic, set.Dynamic)
+            || dynamicStale
+            || set.Dynamic.Conflicts != 0
+            || !set.DynamicValidity.IsValid(player)) return null;
         var items = ItemsOf(player);
         return ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges ? set : null;
     }

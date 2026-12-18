@@ -103,7 +103,7 @@ public static partial class Game
         var sourceWeapon = weapon ?? WeaponFor(player);
         var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            1.0);
+            1.0, targetEffects.HasAddedBase ? AddedDamageTarget(Get) : null);
         var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         return PoisonSettingsFrom(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true)
@@ -156,6 +156,18 @@ public static partial class Game
         double duration = playerOwned && settings.RecentDuration is { } recent
             ? recent.Seconds(RecentPoisonDurationPct(player, recent.PerPoison, now)) : settings.Seconds;
         if (duration <= 0) return false;
+        return TryPoisonOnHitLockedCore(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+            poisonSkill, duration, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance, ownHit,
+            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly);
+    }
+
+    static bool TryPoisonOnHitLockedCore(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell, bool critical,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, MonsterPoisons.Settings settings,
+        double now, Random random, SkillPoisonStats poisonSkill, double duration, out double perSecond, out double seconds,
+        bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit, bool? wasNotChilledBefore,
+        List<double>? appliedPoisonDamage, bool scriptedAlly)
+    {
+        perSecond = seconds = 0;
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int Get(uint name) => Player(name) + Skill(name);
@@ -384,7 +396,7 @@ public static partial class Game
             foreach (uint id in active)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
-                if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
+                if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 MonsterPoisons dots;
                 if (leechReflection)
                 {

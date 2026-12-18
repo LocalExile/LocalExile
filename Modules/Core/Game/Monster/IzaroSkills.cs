@@ -343,7 +343,7 @@ static class IzaroSkills
                 double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
                 var here = player.Walk.Position(now);
                 if (!Inside(move, from, aim, here)) return null;
-                outcome = CommitMonsterHitLocked(player, id, boss, use, now, here, aim, checkRange: false, sequence: sequence);
+                outcome = CommitMonsterHitLocked(player, id, boss, use, now, here, aim, checkRange: false, sequence: sequence, areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(player, id, outcome);
@@ -446,7 +446,7 @@ static class IzaroSkills
                     GolemTakeHitLocked(player, golem, id, boss, use, now, area: true);
             var here = player.Walk.Position(now);
             if (!Inside(move, from, aim, here, spike)) return null;
-            outcome = CommitMonsterHitLocked(player, id, boss, use, now, here, aim, checkRange: false, sequence: sequence);
+            outcome = CommitMonsterHitLocked(player, id, boss, use, now, here, aim, checkRange: false, sequence: sequence, areaHit: true);
             return outcome?.HitPacket;
         }, $"0x01af {boss.Variety?.Name ?? "Izaro"} 0x{id:x} {move.Name} hits the player")) return false;
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);

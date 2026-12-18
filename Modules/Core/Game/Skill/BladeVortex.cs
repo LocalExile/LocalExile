@@ -349,8 +349,8 @@ public static partial class Game
         }
 
         void SuspendBladeVortex((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, int art,
-            BladeVortexPattern pattern, SacrificeUse sacrifice)
+            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim,
+            BladeVortexPattern pattern, SacrificeUse sacrifice, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension) return;
             int blades = RollVortexBlades(pattern);
@@ -368,13 +368,13 @@ public static partial class Game
                     Origin = from,
                     HitInputs = WithSuspendedChaos(snapshot.HitInputs, sacrifice.CapturedAddedChaos),
                 };
-                long expiry = ReleaseBladeVortex(actor, gem.Id, art, spell, pattern, blades, Current,
+                long expiry = ReleaseBladeVortex(actor, gem.Id, suspendedArt, spell, pattern, blades, Current,
                     (radius, scale, _, critMulti) => ReplayDelayedMirageHit(gem, saved, from, radius + BladeVortexSizeReach,
-                        new SkillCriticalRoll(saved.CriticalExtraRolls), Current, 1, scale * suspension.More,
+                        new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable), Current, 1, scale * suspension.More,
                         targetFilter: (id, at) => BladeVortexReaches(Player, from, radius, id, at),
                         extraCriticalMultiplier: critMulti));
                 return Task.FromResult(expiry);
-            });
+            }, art: suspendedArt);
         }
 
         void RemoveExpiredBladeVortex(uint actor, BladeVortexRun run, ushort row)

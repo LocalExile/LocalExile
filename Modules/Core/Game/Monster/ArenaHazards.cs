@@ -121,7 +121,7 @@ public static class ArenaHazards
             if (p.PlayerLife > 0 && inside(p.Walk.Position(now)) && contact?.Invoke(p.Id) != false)
             {
                 outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
-                    source.Walk.Position(now), false, p.NextActionSequence());
+                    source.Walk.Position(now), false, p.NextActionSequence(), areaHit: true);
                 if (actorSource && outcome is not null) bytes.World(id, outcome.HitPacket);
             }
             return bytes.Count > 0 ? bytes.Build() : null;
@@ -155,7 +155,7 @@ public static class ArenaHazards
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
             {
-                if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
+                if (g.Monster.Dead || GolemIgnoresDots(g) || g.Definition.Kind is "HolyRelic" or "RagingSpirit") continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
                 if (packet.IsZero) continue;
                 if (!e.TypedMinionCarry.TryGetValue(g.Id, out var carry)) e.TypedMinionCarry[g.Id] = carry = new double[5];

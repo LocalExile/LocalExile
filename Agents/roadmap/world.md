@@ -52,7 +52,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   data the server sends (`data/areas-unavailable.txt`). They come with each league's server side, not with the
   generator:
   - Delve (82): the mine cells and biomes (`Delve_*`); the client needs the server's cell data.
-    An initial Delve_Main block, hub entrance and mine return gate now work with native generation and captured movement.
+    Delve_Main now embeds the Hub sub-area, Azurite1_Q intro, DelveMinerMine and native mine nodes with captured movement.
     The initial Crawler has attached wheels, engine idle and a torch; the hub's native equipment console is placed.
     Equipment and completed chart points/edges persist per account/league; each trip saves one destination and parks
     for manual selection. Unfinished trips reset on interruption/death.
@@ -151,9 +151,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Ship Upgrades → Fairgraves → Vesper Crafting → Kishara's Rest Velka & Cressie → Velka Bloodline) with live-client
   verification.
 
-### Unstable Breaches
+### Breaches
 
-- Compare the ring speed, enraged duration and loot spacing against 3.29 captures. The available 3.30
+- Verify the full ground Hive defence and payout on Summit and Forbidden Woods after the stabiliser appears.
+- Compare the Unstable Breach ring speed, enraged duration and loot spacing against 3.29 captures. The available 3.30
   captures cover payouts of 42–133 items, leaving smaller drops unverified.
 
 ### Unimplemented campaign league mechanics
@@ -247,7 +248,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     On the 3.29.3b client held walks and pack fights (wand, bow, sword) stayed on the client's cells within GGG's
     margin, and single probes followed natural packs, a dense area, pick-ups, spells after a Move, a reconnect and
     two players.
-    Dense Kinetic Blast hits have a local server benchmark. The reported Dunes stall near a strongbox still needs a matching trace.
+    `PerfBench` covers dense area hits, stat refresh and lockstep request/frame response against retail figures;
+    the reported Dunes stall near a strongbox still needs a matching trace.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;

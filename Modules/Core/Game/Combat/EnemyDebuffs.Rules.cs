@@ -415,8 +415,10 @@ public static partial class Game
     internal static int NearbyExposureOn(SpawnedMonster target, DamageType type)
     {
         int index = ExposureIndex(type);
-        return index >= 0 && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
+        return index >= 0 && AnyNearbyExposures && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
     }
+
+    static volatile bool AnyNearbyExposures;
 
     static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied)
     {
@@ -424,6 +426,7 @@ public static partial class Game
         if (!NearbyExposuresOf.TryGetValue(target, out var exposure))
         {
             if (value == 0) return false;
+            AnyNearbyExposures = true;
             exposure = NearbyExposuresOf.GetOrCreateValue(target);
         }
         var map = exposure.BySource[index];
@@ -478,13 +481,16 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, HashSet<uint>> NearbyAshSourcesOf = new();
 
     internal static bool HasNearbyAsh(SpawnedMonster target) =>
-        NearbyAshSourcesOf.TryGetValue(target, out var sources) && sources.Count > 0;
+        AnyNearbyAsh && NearbyAshSourcesOf.TryGetValue(target, out var sources) && sources.Count > 0;
+
+    static volatile bool AnyNearbyAsh;
 
     static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active)
     {
         if (!NearbyAshSourcesOf.TryGetValue(target, out var sources))
         {
             if (!active) return false;
+            AnyNearbyAsh = true;
             sources = NearbyAshSourcesOf.GetOrCreateValue(target);
         }
         bool changed = active ? sources.Add(source) : sources.Remove(source);
@@ -681,6 +687,103 @@ public static partial class Game
         foreach (var (display, applied, template, buff, name) in HelmetEnemyAuras)
             if (ItemModStats.LocalValue(helmet.Item, mods, display) is int value and not 0)
                 auras.Add(new(template, name, buff, 60, [3], [(applied, value)]));
+    }
+
+    sealed class AllyEquipmentEnemyAuraState
+    {
+        public (ushort Buff, uint Stat, int Value)[] HelmetAuras = [];
+        public bool GarbNoCrit;
+    }
+
+    static readonly RuleTable<GameArea, Dictionary<uint, AllyEquipmentEnemyAuraState>> AllyEquipmentEnemyAurasByArea = new();
+
+    /// <summary>Extracts influenced-helmet nearby-enemy auras and Garb of the Ephemeral's no-crit aura from an ally's
+    /// equipped helmet and body armour.</summary>
+    public static ((ushort Buff, uint Stat, int Value)[] HelmetAuras, bool GarbNoCrit) ReadAllyEquipmentEnemyAuras(
+        Item? helmet, Item? bodyArmour, ModCatalog mods)
+    {
+        List<(ushort Buff, uint Stat, int Value)>? found = null;
+        if (helmet is not null)
+            foreach (var (display, applied, _, buff, _) in HelmetEnemyAuras)
+                if (ItemModStats.LocalValue(helmet, mods, display) is int value and not 0)
+                    (found ??= []).Add((buff, applied, value));
+        bool garb = bodyArmour is not null
+            && ItemModStats.ModifierStatValue(bodyArmour, mods, Stat.LocalDisplayNearbyEnemiesCannotCrit) > 0;
+        return (found is null ? [] : [.. found], garb);
+    }
+
+    /// <summary>Projects influenced-helmet and Garb of the Ephemeral enemy auras around an allied Mercenary or Animate
+    /// Guardian's own position (radius 60), merging non-stacking with the player's own passive enemy auras.</summary>
+    public static void SyncAllyEquipmentEnemyAuras(Player player, uint entityId,
+        (ushort Buff, uint Stat, int Value)[] helmetAuras, bool garbNoCrit)
+    {
+        if (player.Frames.Area is not { } area) return;
+        bool active = !InTown(player) && (helmetAuras.Length > 0 || garbNoCrit);
+        var map = AllyEquipmentEnemyAurasByArea.GetOrCreateValue(area);
+        map.TryGetValue(entityId, out var existing);
+        if (!active && existing is null) return;
+        bool changed = existing is null
+            || existing.GarbNoCrit != garbNoCrit
+            || !existing.HelmetAuras.AsSpan().SequenceEqual(helmetAuras);
+        var state = existing ?? (map[entityId] = new());
+        state.HelmetAuras = active ? helmetAuras : [];
+        state.GarbNoCrit = active && garbNoCrit;
+        if (!active) map.Remove(entityId);
+
+        void Refresh(EntityId id)
+        {
+            if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+            bool inside = active && InZone(player, entityId, ZoneKind.AllyEquipmentEnemyAura, 1, id.Value);
+            Dictionary<uint, int>? passiveStats = null;
+            if (inside && state.HelmetAuras.Length > 0)
+            {
+                passiveStats = new Dictionary<uint, int>(state.HelmetAuras.Length);
+                foreach (var (_, sKey, sVal) in state.HelmetAuras)
+                {
+                    if (!passiveStats.TryGetValue(sKey, out int cur)) passiveStats[sKey] = sVal;
+                    else if (sVal < 0 || cur < 0) passiveStats[sKey] = Math.Min(cur, sVal);
+                    else passiveStats[sKey] = Math.Max(cur, sVal);
+                }
+            }
+            SetPassiveEnemyAuraStats(target, entityId, passiveStats);
+            foreach (var (_, _, _, buff, _) in HelmetEnemyAuras)
+            {
+                bool hasBuff = inside && Array.Exists(state.HelmetAuras, a => a.Buff == buff);
+                if (hasBuff)
+                {
+                    target.PlayerAuras[(entityId, buff)] = 1;
+                    player.Area.Buffs.Keep(id.Value, new(buff, entityId));
+                }
+                else if (target.PlayerAuras.Remove((entityId, buff)) || player.Area.Buffs.Has(id.Value, buff, entityId))
+                    player.Area.Buffs.Clear(id.Value, buff, entityId);
+            }
+            if (inside && state.GarbNoCrit)
+            {
+                target.PlayerAuras[(entityId, GarbCriticalBuff)] = 1;
+                player.Area.Buffs.Keep(id.Value, new(GarbCriticalBuff, entityId, Values: [1u]));
+            }
+            else if (target.PlayerAuras.Remove((entityId, GarbCriticalBuff))
+                || player.Area.Buffs.Has(id.Value, GarbCriticalBuff, entityId))
+                player.Area.Buffs.Clear(id.Value, GarbCriticalBuff, entityId);
+        }
+
+        var rules = new ZoneRules(ReachesHostileMonsters(player, body: false), new(entityId), Refresh);
+        SyncZones(player, entityId, ZoneKind.AllyEquipmentEnemyAura, active ? [(1u, 60, default)] : [], rules);
+        if (active && changed)
+            foreach (var id in ZoneMembers(player, entityId, ZoneKind.AllyEquipmentEnemyAura, 1))
+                Refresh(id);
+    }
+
+    public static void ClearAllyEquipmentEnemyAuras(Player player, uint entityId) =>
+        SyncAllyEquipmentEnemyAuras(player, entityId, [], garbNoCrit: false);
+
+    static void SyncGuardianEquipmentEnemyAuras(Player player, GolemState.Golem guardian)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        var helmet = guardian.Equipment.GetValueOrDefault(PlayerInventories.Helmet);
+        var armour = guardian.Equipment.GetValueOrDefault(PlayerInventories.BodyArmour);
+        var (helmetAuras, garbNoCrit) = ReadAllyEquipmentEnemyAuras(helmet, armour, ItemsFor(player).Mods);
+        SyncAllyEquipmentEnemyAuras(player, guardian.Id, helmetAuras, garbNoCrit);
     }
 
     // The player's own side of the step: what every monster's step reads. Its Hash changes when any of it does.
@@ -1514,10 +1617,11 @@ public static partial class Game
     // Algor Mortis: the players of an area whose Chilling Areas also grant increased Lightning Damage taken. A hit or a
     // burn asks where the monster stands then, so a monster that enters or leaves a Chilling Area needs no step.
     static readonly RuleTable<GameArea, ConcurrentDictionary<Player, int>> ChillingAreaLightning = new();
+    static volatile bool AnyChillingAreaLightning;
 
     static void KeepChillingAreaLightning(Player player, int pct)
     {
-        if (pct > 0) ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct;
+        if (pct > 0) { AnyChillingAreaLightning = true; ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct; }
         else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.TryRemove(player, out _);
     }
 
@@ -1525,7 +1629,7 @@ public static partial class Game
     /// same modifier from each of them, so only the strongest counts.</summary>
     static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
     {
-        if (monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
+        if (!AnyChillingAreaLightning || monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
         int taken = 0;
         foreach (var (player, pct) in players)

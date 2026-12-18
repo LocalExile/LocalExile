@@ -78,13 +78,16 @@ public static partial class Game
             && (!killed || GolemStat(knownStats, Stat.ChanceToSummonSupportGhostOnKillingBlowPct) <= 0)) return;
         var gem = SupportedSkill(player, source);
         if (!gem.RequirementsMet || !gem.Supports.Any(s => IsPhantasmSupport(s.Effect.Id))) return;
-        var target = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, victim));
-        if (target.Value is null) return;
+        uint targetId = 0;
+        bool found = false;
+        foreach (var entry in player.Area.Monsters)
+            if (ReferenceEquals(entry.Value, victim)) { targetId = entry.Key; found = true; break; }
+        if (!found) return;
         void Roll(uint stat)
         {
             int chance = GolemStat(gem.Stats, stat);
             if (chance > 0 && random.Next(100) < chance)
-                player.Summons.HitSummons.Add(new(target.Key, victim, source, gem.Effect, gem.SourceGem, false,
+                player.Summons.HitSummons.Add(new(targetId, victim, source, gem.Effect, gem.SourceGem, false,
                     "Phantasm", SummonSupportStamp(gem)) { WornGrant = gem.WornGrant });
         }
         if (rareOrUnique)

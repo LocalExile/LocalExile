@@ -94,16 +94,19 @@ public static partial class Game
         return true;
     }
 
+    internal static int PolaricFrostSecondsOnFreeze(Player player, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
+                Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
+            (playerStats ?? CharacterPlayerStats(player)).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
+
     public static bool ApplyPolaricFrostOnFreezeLocked(Player player, SpawnedMonster m, double now)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return false;
-        int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
-            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
-            CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
+        int seconds = PolaricFrostSecondsOnFreeze(player);
         return ApplyPolaricFrostOnFreezeLocked(m, now, seconds);
     }
 
-    static bool ApplyPolaricFrostOnFreezeLocked(SpawnedMonster m, double now, int seconds)
+    internal static bool ApplyPolaricFrostOnFreezeLocked(SpawnedMonster m, double now, int seconds)
     {
         if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
         m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
@@ -444,8 +447,11 @@ public static partial class Game
         return hit;
     }
 
+    static volatile bool AnyIntimidateStunDurations;
+
     internal static int IntimidateStunDuration(SpawnedMonster monster, double now) =>
-        IntimidateStunDurations.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+        AnyIntimidateStunDurations && IntimidateStunDurations.TryGetValue(monster, out var modifiers)
+            ? modifiers.Strongest(now) : 0;
 
     /// <summary>Whether a hit intimidates and unnerves: chance_to_intimidate_on_hit_% (and attacks_intimidate_on_hit_%
     /// for an attack), chance_to_unnerve_on_hit_% (and chance_to_unnerve_on_hit_with_spells_% for a spell), and Grattus
@@ -657,6 +663,7 @@ public static partial class Game
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
         AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);
+        AnyIntimidateStunDurations = true;
         bool gaze = get(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is > 0 and var needed
             && get(Stat.NumberOfMeleeAbyssJewels) >= needed;
         int taken = get(Stat.IntimidateYouApplyCausesAttackDamageTakenPlusPct)
@@ -801,6 +808,14 @@ public static partial class Game
         m.MaimedUntil = Math.Max(m.MaimedUntil, until);
         if (get is not null)
         {
+            int maimEffect = get(Stat.MaimEffectPlusPct);
+            int scaledSlow = (int)Math.Truncate(30 * Math.Max(0, 100L + maimEffect) / 100d);
+            if (scaledSlow > 30)
+            {
+                var maims = StrongMaims.GetOrCreateValue(m);
+                maims.ForgetEnded(now);
+                maims.Add(now, until, scaledSlow);
+            }
             bool gaze = get(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
                 && get(Stat.NumberOfRangedAbyssJewels) >= needed;
             int crit = get(Stat.MaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelf)
@@ -978,7 +993,10 @@ public static partial class Game
                 if (seconds > 0) Expose(m, index, magnitude, now, seconds, recordPlayerEvent: recordPlayerEvent);
             }
         }
-        if (get(Stat.KeystoneElementalEquilibrium) == 0 || !ExposureTypes.Any(t => mitigated[t].Max > 0)) return;
+        bool anyElementalDamage = false;
+        for (int i = 0; i < ExposureTypes.Length; i++)
+            if (mitigated[ExposureTypes[i]].Max > 0) { anyElementalDamage = true; break; }
+        if (get(Stat.KeystoneElementalEquilibrium) == 0 || !anyElementalDamage) return;
         double effect = Math.Max(0, 1 + get(Stat.ElementalEquilibriumEffectPlusPct) / 100.0);
         for (int i = 0; i < ExposureTypes.Length; i++)
         {
@@ -1237,8 +1255,9 @@ public static partial class Game
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;
 
     static int ActiveWitherResistances(SpawnedMonster m, double now) =>
-        !double.IsNaN(now) && (TimedWitherResistances.TryGetValue(m, out _) || HasToxicWitherResistancePods(m))
-        && m.Mods.Effects[Stat.ImmuneToWither] == 0 ? ReadWithered(m, now).Resistances : 0;
+        !double.IsNaN(now) && (m.Withered.Count > 0 || AnyToxicVines)
+        && (TimedWitherResistances.TryGetValue(m, out _) || HasToxicWitherResistancePods(m))
+        && !m.Mods.Effects.ImmuneToWitherValue ? ReadWithered(m, now).Resistances : 0;
 
     static int WitheredElementalHitTaken(SpawnedMonster m, uint source, double now, IReadOnlyDictionary<uint, int> stats) =>
         WitheredElementalHitTaken(m, source, now,
@@ -1255,7 +1274,7 @@ public static partial class Game
     static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
-        if (!double.IsFinite(now)) return default;
+        if (!double.IsFinite(now) || m.Withered.Count == 0 && !AnyToxicVines) return default;
         int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
@@ -1293,6 +1312,7 @@ public static partial class Game
 
     internal static bool HasPlayerAura(SpawnedMonster m, ushort buffRow)
     {
+        if (m.PlayerAuras.Count == 0) return false;
         foreach (var key in m.PlayerAuras.Keys)
             if (key.Definition == buffRow) return true;
         return false;

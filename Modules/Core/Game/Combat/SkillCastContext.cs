@@ -84,6 +84,7 @@ public static partial class Game
         public IncinerateWave? IncinerateWave { get; init; }
         public FrostboltNovaUse? FrostboltNova { get; init; }
         public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
+        public int? RingArt { get; init; }
         public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
         // Hit callbacks & scheduled projectile session
@@ -106,7 +107,9 @@ public static partial class Game
         public (int X, int Y) To { get; init; }
         public uint TargetId { get; init; }
         public ushort Sequence { get; init; }
+        public ushort Flags { get; init; }
         public byte ChannelActionByte { get; init; }
+        public byte FeedbackDerived { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
         public bool Immediate { get; init; }
@@ -135,9 +138,18 @@ public static partial class Game
     /// Hoisted, target-independent offensive snapshot built once at first accepted sweep contact and reused for every
     /// victim in the sweep (including cached target-independent critical-strike inputs).
     /// </summary>
+    sealed class SweepHitCoreFast
+    {
+        public bool LifeFlaskChargeOnHit, NonUniqueFlaskChargeOnHit, DivineChargeOnHit, HallowOnHit,
+            MonsterChargeWhenHit, MapRadiusBlock;
+    }
+
     sealed class AreaSweepSnapshot
     {
-        public required Dictionary<uint, int> PlayerStats { get; init; }
+        public required IReadOnlyDictionary<uint, int> PlayerStats { get; init; }
+        public required Func<uint, int> PlayerGet { get; init; }
+        public required Func<uint, int> SkillGet { get; init; }
+        public double AilmentArea { get; init; } = 1;
         public required IReadOnlyDictionary<uint, int> AilmentSkillStats { get; init; }
         public required IReadOnlyDictionary<uint, int> FortifySkill { get; init; }
         public Penetration.PerType Penetration { get; init; }
@@ -165,6 +177,13 @@ public static partial class Game
         public int OffHandSourceMultiplier { get; init; }
         public Penetration.PerType OffHandPenetration { get; init; }
         public LeechSources? Leech { get; init; }
+        public bool LeechSourcesZero { get; init; }
+        public bool CrueltyPossible { get; init; }
+        public bool OnHitChargeBuffsPossible { get; init; }
+        public SweepCritical CritParams { get; init; }
+        public bool CritRequiresShock { get; init; }
+        public SweepStun? SweepStun { get; init; }
+        public SweepHitCoreFast HitCoreFast { get; init; } = null!;
         public bool WeaponAttack { get; init; }
         public bool ClawAttack { get; init; }
         public int TotalExertWarcries { get; init; }
@@ -193,6 +212,7 @@ public static partial class Game
         public int ExertedCritBonus { get; init; }
         public int BaseSourceMultiplier { get; init; }
         public int PerChill { get; init; }
+        public int OverlordFortifyMs { get; init; }
         public int OverwhelmPhysicalPct { get; init; }
         public bool HasTargetStateCritMod { get; init; }
         public bool IsMeleeSkill { get; init; }
@@ -209,9 +229,26 @@ public static partial class Game
         public Cull CullCritical { get; init; }
         public KillLootSupport SweepKillLoot { get; init; }
         public BlindHitInput SweepBlind { get; init; }
+        public required HitAilmentContext AilmentContext { get; init; }
+        public bool GloveOnHit { get; init; }
+        public bool ItemElementalOnHit { get; init; }
         public AttackAilmentGains SweepAttackGains { get; init; }
         public BloodSpellCast? BloodDebuff { get; init; }
         public string BaseHitLabel { get; init; } = "";
+        public bool HasConditionalSupportDamage { get; init; }
+        public bool HasResonance { get; init; }
+        public bool HasStrikeDamageModifier { get; init; }
+        public int WitheredElementalTakenPct { get; init; }
+        public bool CannotSuppressSpell { get; init; }
+        public bool MarkedCannotBlockOrSuppress { get; init; }
+        public RageState.Inputs RageInputs { get; init; }
+        public bool RageSpellFastPath { get; init; }
+        public bool RageSoulGainPrevention { get; init; }
+        public bool HitChargeEventPossible { get; init; }
+        public bool StunEventsPossible { get; init; }
+        public bool SkipNearbyCharges { get; init; }
+        public bool StunCruciblePossible { get; init; }
+        public GameEvents.OutgoingDamageCache? OutgoingDamageCache = null;
 
         // Hoisted critical-strike evaluation cache (invalidated across travelling wave pauses or elusive flips)
         public bool SweepCritReady { get; set; }
@@ -266,6 +303,7 @@ public static partial class Game
         public SupportedGem AdmittedGem = default!;
         public (uint Id, (int X, int Y) At)? ProxyActor;
         public bool OwnerContact;
+        public int? SuspendedArt;
         public bool LinkedSource;
         public bool MirageProxy;
         public bool PresentAttacker;
@@ -281,7 +319,6 @@ public static partial class Game
         public bool PyreSupport;
         public bool WildStrike;
         public bool Retaliation;
-        public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
         public double TectonicSlamMore = 1;
@@ -383,7 +420,7 @@ public static partial class Game
         public double SweepStart;
         public double[] Reach = [];
         public (int X, int Y) FissureEnd;
-        public HashSet<uint> Struck = [];
+        public HashSet<uint>? Struck;
         public int Epoch;
         public SunderWave? Sunder;
         public IceCrashUse? IceCrash;
@@ -396,6 +433,7 @@ public static partial class Game
         // Stage 3-5: Offensive Snapshot, Delivery & Settlement
         public AreaSweepSnapshot? Snapshot;
         public PlayerStatScope? SweepStats;
+        public bool SharedCastStats;
         public bool FortificationGranted;
         public bool VigilGranted;
         public bool OffHandSplash;
@@ -415,6 +453,9 @@ public static partial class Game
 
         public int SkillStat(uint key) => SkillStats.GetValueOrDefault(key);
 
+        bool? vaalBudget;
+        bool HasVaalBudget() => vaalBudget ??= SkillsFor(Player).VaalBudget(Gem.Effect, Gem.Level) is not null;
+
         public bool TokenCurrent() => Overlay.FrostboltNova is { Attached: true } nova
             ? nova.Current(Player)
             : HoldsItsSwing || PreservesSwing ? PlayerStateAllowsAction(Player)
@@ -423,7 +464,7 @@ public static partial class Game
         public bool Current() => (Context.TriggeredCurrent?.Invoke() ?? true) && TokenCurrent()
             && (Lacerate?.Current(Player) ?? true)
             && (Context.Repeat == 0 || Spell || Player.ActionInterruptionGeneration == InterruptionGeneration)
-            && (SkillsFor(Player).VaalBudget(Gem.Effect, Gem.Level) is null
+            && (!HasVaalBudget()
                 || PaidVaal is { } payment && (Overlay.SavedVaalPayment is not null
                     ? Context.TriggeredCurrent is not null && RetainedVaalPaymentCurrent(Player, payment, SkillId, Gem.Effect)
                     : VaalAdmissionCurrent(Player, payment)))
@@ -446,4 +487,5 @@ public static partial class Game
             return true;
         }
     }
+
 }

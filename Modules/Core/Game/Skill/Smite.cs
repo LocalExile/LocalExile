@@ -1,9 +1,119 @@
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenarySmite = 9633;
+
+    static async Task MercenarySmiteContact(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        int action, ushort sequence)
+    {
+        var area = player.Area;
+        var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+        var stats = GolemData.Skill(SkillsFor(player), MercenarySmite, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        int addedMin = Math.Max(0, Get(Stat.MinimumAddedLightningDamageFromSkill));
+        int addedMax = Math.Max(addedMin, Get(Stat.MaximumAddedLightningDamageFromSkill));
+        var addedLightning = addedMax > 0 || addedMin > 0
+            ? source.Mods.Effects.Hit(DamagePacket.Of(DamageType.Lightning, addedMin, addedMax), source.Level) : DamagePacket.Empty;
+        DamagePacket WithAddedLightning(DamagePacket packet)
+        {
+            if (addedLightning.IsZero) return packet;
+            foreach (var (type, range) in addedLightning.Components) packet = packet.Add(type, range);
+            return packet;
+        }
+        var melee = attack with
+        {
+            Range = (source.Variety?.AttackRange ?? 0) + Get(Stat.MeleeWeaponRangePlus),
+            Damage = WithAddedLightning(attack.Damage),
+        };
+        bool hitLanded = false;
+        var lightning = attack with
+        {
+            Damage = WithAddedLightning(attack.Damage).Scale(DamageFactor(Get(Stat.ActiveSkillAreaDamagePlusPctFinal))),
+            AreaHitConfirmed = () => hitLanded = true,
+        };
+        double lightningRange = Math.Max(1, Get(Stat.SmiteLightningTargetRange));
+        double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false)
+            * source.Effects.AreaScaleFactor;
+        (int X, int Y)? centre = null;
+        HashSet<uint>? targets = null;
+        MonsterHitOutcome? direct = null;
+        bool sent = await SendMonsterAction(player, id, source, action, () =>
+        {
+            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+            if (!ReferenceEquals(player.Area, area) || MonsterActionFactor(source, now) == 0) return null;
+            var from = source.Walk.Position(now);
+            var aim = player.Walk.Position(now);
+            var candidates = MercenaryCombatTargets(peers, area, source, now).ToArray();
+            var selected = candidates.Where(target => Dist(from, target.Position) <= lightningRange
+                && MeleeArcSight(player, from, target.Position))
+                .OrderBy(target => target.Id == player.Id ? 0 : 1)
+                .ThenBy(target => Dist(aim, target.Position)).ThenBy(target => target.Id).FirstOrDefault();
+            if (selected.Id != 0)
+            {
+                centre = selected.Position;
+                targets = candidates.Select(target => target.Id).ToHashSet();
+            }
+            if (player.PlayerLife > 0 && !InGracePeriod(player) && Dist(from, aim) <= melee.Range + 2)
+            {
+                direct = CommitMonsterMeleeContact(player, id, source, melee, now, aim, aim, sequence);
+                if (direct is { Blocked: false }) hitLanded = true;
+            }
+            return direct?.HitPacket;
+        });
+        if (sent && direct is not null)
+        {
+            await PresentMonsterHit(player, id, direct);
+            MapEssences.MiseryOnAttack(player, source, player);
+        }
+        if (centre is { } at && targets is not null)
+        {
+            var struck = new HashSet<uint>();
+            if (direct is not null) struck.Add(player.Id);
+            foreach (var peer in peers)
+                await MonsterPeerAreaHit(peer, area, id, source, lightning, at, radius, sequence, hitOnce: struck,
+                    current: () => MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(peer)),
+                    targets: targets);
+        }
+        if (hitLanded) StartMercenarySmiteAuraLocked(player, id, source);
+    }
+
+    static void StartMercenarySmiteAuraLocked(Player player, uint id, SpawnedMonster source)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), MercenarySmite, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            key => source.Effects[key], Get, SkillDurationModifiers.Kinds.Buff);
+        if (seconds <= 0) return;
+        int min = Math.Max(0, Get(Stat.MinimumAddedLightningDamageFromSkill));
+        int max = Math.Max(min, Get(Stat.MaximumAddedLightningDamageFromSkill));
+        int shock = Math.Max(0, Get(Stat.BaseChanceToShockPctFromSkill));
+        var auraStats = new Dictionary<uint, int>
+        {
+            [Stat.AttackMinimumAddedLightningDamage] = min,
+            [Stat.AttackMaximumAddedLightningDamage] = max,
+            [Stat.SpellMinimumAddedLightningDamage] = min,
+            [Stat.SpellMaximumAddedLightningDamage] = max,
+            [Stat.BaseChanceToShockPct] = shock,
+        };
+        int AuraRadius(uint stat) => ActorScale.Saturate((long)Get(stat) + source.Effects[stat]);
+        double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), AuraRadius, spell: false);
+        var centre = source.Walk.Position(AreaTime(player));
+        if (MonsterPresent(player, id, source))
+            SetMonsterTemporaryStats(player, id, source, "mercenary_smite_aura", auraStats,
+                visualBuffRow: SmiteBuffRow, buffDurationSeconds: seconds);
+        foreach (var (allyId, ally) in player.Area.Monsters.ToArray())
+        {
+            if (allyId == id || !MercenaryAllyInParty(source, id, ally, allyId)
+                || Dist(centre, ally.Walk.Position(AreaTime(player))) > radius) continue;
+            SetMonsterTemporaryStats(player, allyId, ally, "mercenary_smite_aura", auraStats,
+                visualBuffRow: SmiteBuffRow, buffDurationSeconds: seconds);
+        }
+    }
+
     internal static bool IsSmite(int effect) => Skills.EffectId(effect) is "Smite" or "SmiteAltX" or "VaalSmite";
 
     const string SmiteStrikeArt = "Metadata/Effects/Spells/smite/impact/impact.ao";
@@ -82,13 +192,14 @@ public static partial class Game
         }
         bool hit = false;
         var once = vaal ? null : new HashSet<uint>();
+        double areaMore = Math.Max(0, 1 + GolemStat(skill.Stats, Stat.ActiveSkillAreaDamagePlusPctFinal) / 100d);
         void Hit((int X, int Y) at, uint? single = null, (int X, int Y)? origin = null)
         {
             var task = AreaSkillHitForUse(ruthless, player, id, gem, origin ?? from, at,
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect)
                     : strikeReach + Math.Max(4, player.Area.Monsters.GetValueOrDefault(single.Value)?.StopRange ?? 0),
-                damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
+                damageMore: MeleeRepeatDamageMore(player, id, repeat) * (single is null ? areaMore : 1), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
                 allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse,
                 retainedAttack: proxy, hitAndAilmentMore: useDamageMore);
@@ -110,7 +221,7 @@ public static partial class Game
                 if (!centres.Contains(at)) centres.Add(at);
             }
         }
-        var beforeSpirits = !primaryHit && ancestralTargets > 0 ? once?.ToHashSet() : null;
+        var beforeSpirits = !primaryHit && spirits.Count > 0 ? once?.ToHashSet() : null;
         if (spirits.Count > 0)
         {
             foreach (uint extra in spirits)
@@ -121,7 +232,7 @@ public static partial class Game
                     if (!centres.Contains(at)) centres.Add(at);
                 }
         }
-        if (!primaryHit && ancestralTargets > 0 && once is not null)
+        if (!primaryHit && spirits.Count > 0 && once is not null)
             once.ExceptWith(spirits.Where(id => !beforeSpirits!.Contains(id)));
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         var (strike, spear) = SmiteArt(SkillArtVariation(player, gem.Gem));

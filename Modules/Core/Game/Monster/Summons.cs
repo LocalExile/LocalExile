@@ -70,27 +70,24 @@ public static partial class Game
         var wornMap = CharacterSaves.SkillCosmetics(string.IsNullOrEmpty(character) ? "Exile" : character);
         foreach (var (key, worn) in wornMap)
         {
-            if (CharacterSaves.SkillCosmeticGem(key) != gemHash || Mtx.Resolve(worn) is not { } record) continue;
+            if (CharacterSaves.SkillCosmeticGem(key) != gemHash || Mtx.Resolve(worn) is not { } record
+                || SavedSkillEffect(player, gemHash, key, record.MtxTypeHash) is not { } fx) continue;
             if (record.MtxTypeHash == AlternateRaiseSpectreMtxHash)
                 return (true, SpectreVisualRowById("spectre_alternate"));
-            if (MtxEffects.Of(record.MtxTypeHash) is { } fx)
+            int art = fx.Stats.LastOrDefault(s => s.Stat == Stat.SkillArtVariation).Value;
+            string? visualId = art switch
             {
-                int art = fx.Stats.FirstOrDefault(s => s.Stat == Stat.SkillArtVariation).Value;
-                string? visualId = art switch
-                {
-                    1 => "black_spectres",
-                    2 => "cultist_spectres",
-                    4 => "celestial_spectres",
-                    5 => "arcane_spectres",
-                    6 => "stygian_spectres",
-                    7 => "darkwood_spectres",
-                    8 => "oblivion_spectres",
-                    9 => "onyx_oblivion_spectres",
-                    _ => null,
-                };
-                return (true, visualId is null ? null : SpectreVisualRowById(visualId));
-            }
-            return (true, null);
+                1 => "black_spectres",
+                2 => "cultist_spectres",
+                4 => "celestial_spectres",
+                5 => "arcane_spectres",
+                6 => "stygian_spectres",
+                7 => "darkwood_spectres",
+                8 => "oblivion_spectres",
+                9 => "onyx_oblivion_spectres",
+                _ => null,
+            };
+            return (true, visualId is null ? null : SpectreVisualRowById(visualId));
         }
         return (false, null);
     }
@@ -178,12 +175,12 @@ public static partial class Game
             var artIdByGrantedEffect = new Dictionary<int, string>();
             foreach (var row in ClientTables.Table("SkillArtVariations"))
             {
-                if (row.Ints("MonsterVarieties") is not [int mvArtRow, ..]
+                if (SkillCatalog.ReadSkillArtLinks(row, "MonsterVarieties") is not [int mvArtRow, ..]
                     || !mvArtIdByRow.TryGetValue(mvArtRow, out string? artId))
                     continue;
-                foreach (int activeSkill in row.Ints("ActiveSkill"))
+                foreach (int activeSkill in SkillCatalog.ReadSkillArtLinks(row, "ActiveSkill"))
                     artIdByActiveSkill.TryAdd(activeSkill, artId);
-                foreach (int grantedEffect in row.Ints("GrantedEffect"))
+                foreach (int grantedEffect in SkillCatalog.ReadSkillArtLinks(row, "GrantedEffect"))
                     artIdByGrantedEffect.TryAdd(grantedEffect, artId);
             }
             var artIdByEffectId = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -594,6 +591,10 @@ public static partial class Game
             if (GolemStat(playerStats, Stat.NumberOfRagingSpiritsIsLimitedTo3) != 0) return 3;
             value = (long)Math.Clamp(value * (1 + GolemStat(playerStats, Stat.PctNumberOfRagingSpiritsAllowed) / 100d), 0, 200);
         }
+        // The Loyal Few (Destructive Aspiration keystone): "Maximum number of raised Spectres, Skeletons and Zombies is 1".
+        if (GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0
+            && definition.Family is "Spectre" or "Skeleton" or "VaalSkeleton" or "Zombie")
+            return 1;
         // Farrul's Bloodline sets the spectre cap outright ("Maximum number of Raised Spectres is 1"): no gem, item or
         // support adds to it.
         if (definition.Family == "Spectre" && GolemStat(playerStats, Stat.MaximumNumberOfRaisedSpectresIsX) is var fixedCap and > 0)
@@ -723,6 +724,7 @@ public static partial class Game
             if (living.Until <= now || living.Until >= expiry || living.Monster.Dead || living.Monster.Life == 0) return;
             player.Summons.Until[minion.Id] = expiry;
             living.Until = expiry;
+            SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
             break;
         }
     }
@@ -1034,6 +1036,10 @@ public static partial class Game
             || definition.Family == "Spectre" && IsItemisedCorpseBody(variety) || spectreChild is not null))
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
+        FarrulSpectreModState? farrulModState = null;
+        if (definition.Family == "Spectre" && spectreChild is null)
+            inheritedMods = ApplyFarrulBeastSpectreMods(player, variety, level, playerStats, inheritedMods,
+                reformingSpectre ?? replacingOld, out farrulModState);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
         bool newlySummoned = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival;
         int raisedAdrenaline = newlySummoned && reformingSpectre is null && spectreChild is null
@@ -1053,6 +1059,7 @@ public static partial class Game
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
+        if (farrulModState is not null) FarrulSpectreMods.AddOrUpdate(fighter, farrulModState);
         IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
         int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
         if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
@@ -1102,11 +1109,14 @@ public static partial class Game
         }
         var consumed = corpse;
         var limitPool = SummonLimitPool(definition);
-        bool SameLimit(GolemState.Golem g) => g.Definition.Kind == definition.Family
+        bool sharedSkeletonCap = GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0
+            && definition.Family is "Skeleton" or "VaalSkeleton";
+        bool SameLimit(GolemState.Golem g) => (sharedSkeletonCap
+                ? g.Definition.Kind is "Skeleton" or "VaalSkeleton"
+                : g.Definition.Kind == definition.Family && SummonLimitPool(player.Summons.Definitions[g.Id]) == limitPool)
             && SpiritGuardsAnimatedWeapon(g) == spiritGuards
             && (!g.Monster.Dead || double.IsFinite(g.ReviveAt))
-            && (spectreChild is null || g.Monster.SummonerId == spectreChild.Parent.Id)
-            && SummonLimitPool(player.Summons.Definitions[g.Id]) == limitPool;
+            && (spectreChild is null || g.Monster.SummonerId == spectreChild.Parent.Id);
         bool AdmitAnimatedSource()
         {
             if (spiritGuards)
@@ -1187,6 +1197,8 @@ public static partial class Game
                 var retainedAura = replacement is null ? null
                     : player.Minions.All.FirstOrDefault(minion => minion.Id == replacement.Old.Id)?.OwnerAura;
                 fighter.Id = id; fighter.Monster = monster;
+                if (definition.Family == "RagingSpirit")
+                    monster.Walk = NewOwnedMinionWalk(player, fighter, monster.Walk.Position(committed), monster.Walk.Speed);
                 monster.DamageImmune = damageImmune;
                 if (replacement is not null)
                     TransferIncomingReplacementStateLocked(player, replacement.Old, fighter, committed);
@@ -1234,6 +1246,7 @@ public static partial class Game
                 if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 player.Minions.StatRevision++;
+                SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
                 MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
@@ -1275,6 +1288,7 @@ public static partial class Game
     /// corpse anyone can use, and RemoveMinionBodiesLocked takes the body away later, once. Under the Monsters lock.</summary>
     static void SummonBodyDiesLocked(Player player, GolemState.Golem golem, bool shown, double now)
     {
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
         var m = golem.Monster;
         m.CorpseConsumed = true;
         SetStats(player, golem.Id, [(Stat.HideMiniLifeBar, 1)]);
@@ -1322,6 +1336,7 @@ public static partial class Game
         player.Summons.Definitions.Remove(fighter.Id); player.Summons.Weapons.Remove(fighter.Id);
         RemoveGolemBodyLocked(player, fighter, now, reconcileBlessing, diesHere);
         player.Minions.StatRevision++;
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);
     }
@@ -1410,9 +1425,14 @@ public static partial class Game
 
     static readonly ConcurrentDictionary<uint, TemporarySummonTransfer> CarriedTemporarySummons = new();
 
+    /// <summary>Delve_Main embeds the old Delve_Hub encampment as its Hub sub-area; the Delve module grants
+    /// ThisIsMyHideout only there, so temporary minions keep the old Hub exclusion without excluding the mine.</summary>
+    static bool InDelveEmbeddedHub(Player player) =>
+        player.Layout.Id == "Delve_Main" && GameEvents.HasAreaQuestFlag(player, Quests.ThisIsMyHideout);
+
     /// <summary>Whether an area is a combat zone that allows temporary following minions to carry across transitions
-    /// (excludes towns, hideouts, and non-combat hubs such as Kingsmarch, Menagerie, Delve Hub, Rogue Harbour, Sanctum
-    /// Foyer, Monastery of the Keepers, and Aspirants' Plaza).</summary>
+    /// (excludes towns, hideouts, and non-combat hubs such as Kingsmarch, Menagerie, Delve Hub / Delve_Main's embedded
+    /// Hub, Rogue Harbour, Sanctum Foyer, Monastery of the Keepers, and Aspirants' Plaza).</summary>
     public static bool IsCombatAreaForTemporaryMinions(ushort areaHash, string? areaId = null)
     {
         if (WaypointCatalog.Areas.IsTown(areaHash) || HideoutCatalog.ByArea(areaHash) is not null)
@@ -1442,7 +1462,7 @@ public static partial class Game
         if (player.Closed || player.PlayerLife == 0) return;
         foreach (var (old, entry) in CarriedTemporarySummons)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedTemporarySummons.TryRemove(old, out _);
-        if (InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+        if (InTown(player) || InDelveEmbeddedHub(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
             return;
         if (player.TransferredTo is (ushort destinationArea, _)
             && !IsCombatAreaForTemporaryMinions(destinationArea))
@@ -1503,7 +1523,7 @@ public static partial class Game
         if (!CarriedTemporarySummons.TryRemove(new KeyValuePair<uint, TemporarySummonTransfer>(player.Ticket, entry)))
             return;
         if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)
-            || InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+            || InTown(player) || InDelveEmbeddedHub(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
             return;
         foreach (var carried in entry.Minions)
         {
@@ -1626,7 +1646,7 @@ public static partial class Game
         }
         if (!state.Restored && player.PlayerLife > 0 && !await TryRestoreSummons(player, state)) return;
         await SyncAnimatedGuardianPanel(player);
-        if (state.Fighters.Count == 0 && state.HolyBuff == 0)
+        if (state.Fighters.Count == 0 && state.HolyRegenerations.Count == 0)
         {
             if (HasPendingCorpsePactAura(player))
                 using (ProjectileMutation(player))
@@ -1644,11 +1664,8 @@ public static partial class Game
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             CorpsePactAuraTickLocked(player, now);
-            if (state.HolyBuff != 0 && now >= state.HolyRegenerationUntil)
-            {
-                player.Area.Buffs.ClearRow(player.Id, 1181);
-                state.HolyBuff = 0; state.HolyRegenerationPerMinute = 0; player.Minions.StatRevision++;
-            }
+            if (state.VisibleHolyRegeneration is { } holy && now >= holy.Until)
+                UpdateHolyRegenerationLocked(player, now);
             var playerStats = player.PlayerLife > 0 && now >= state.RefreshAt && state.Fighters.Count > 0
                 ? CharacterPlayerStats(player) : null;
             if (playerStats is not null)
@@ -1675,6 +1692,8 @@ public static partial class Game
                 changed |= RefreshSpectreLimitLocked(player, playerStats, now);
                 changed |= RefreshSupportedSummonLimitsLocked(player, playerStats, now);
             }
+            bool trackLoyalFew = playerStats is not null && GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0;
+            (bool Zombie, bool Skeleton, bool Spectre)? loyalFew = null;
             foreach (var fighter in state.Fighters.Values.ToArray())
             {
                 if (!state.Until.TryGetValue(fighter.Id, out double until)) continue;
@@ -1684,6 +1703,7 @@ public static partial class Game
                         && double.IsPositiveInfinity(until))
                         state.LostPersistentOnDeath = true;
                     RemoveSummonLocked(player, fighter, now, dies: true);
+                    loyalFew = null;
                     changed = true;
                     continue;
                 }
@@ -1696,7 +1716,7 @@ public static partial class Game
                         else OwnedMinionDeathEffectsLocked(player, fighter, now);
                     }
                     // A Spectre child whose parent is gone dies where it stands too; only a Volatile Anomaly is removed at once.
-                    RemoveSummonLocked(player, fighter, now, dies: fighter.Definition.Kind != VolatileAnomalyFamily); changed = true; continue;
+                    RemoveSummonLocked(player, fighter, now, dies: fighter.Definition.Kind != VolatileAnomalyFamily); loyalFew = null; changed = true; continue;
                 }
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0)
                 {
@@ -1708,7 +1728,7 @@ public static partial class Game
                                 || SpectreRecoverySourceLocked(player, fighter) is { } pendingGem
                                     && SummonLimit(state.Definitions[fighter.Id], MergeSummonStats(pendingGem.Stats, fighter.RetainedSkillStats), playerStats) > 0)
                                 continue;
-                            RemoveSummonLocked(player, fighter, now, dies: false); changed = true; continue;
+                            RemoveSummonLocked(player, fighter, now, dies: false); loyalFew = null; changed = true; continue;
                         }
                         if (CanReformSpectreLocked(player, fighter, now))
                         {
@@ -1716,35 +1736,39 @@ public static partial class Game
                             continue;
                         }
                     }
-                    RemoveSummonLocked(player, fighter, now, dies: true); changed = true; continue;
+                    RemoveSummonLocked(player, fighter, now, dies: true); loyalFew = null; changed = true; continue;
                 }
                 if (playerStats is null) { GolemStepLocked(player, fighter, now); continue; }
                 if (state.Definitions[fighter.Id] is { Id: "SummonSkeletons", Persistent: true } definition
                     && !PermanentSkeletonWarriors(definition, playerStats))
-                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); loyalFew = null; changed = true; continue; }
                 var gem = SupportedSkill(player, fighter.Source);
                 if (fighter.Definition.Kind == "Phantasm") gem = PhantasmGem(player, gem);
                 if (fighter.Definition.Kind == LivingLightningFamily)
                 {
                     if (LivingLightningDefinition(player, gem) is null)
-                    { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
+                    { RetireSummonWithDeathEffectsLocked(player, fighter, now); loyalFew = null; changed = true; continue; }
                     gem = LivingLightningGem(player, gem);
                 }
                 if (fighter.Definition.Kind == "Phantasm" && GolemStat(gem.Stats, Stat.BaseNumberOfSupportGhostsAllowed) <= 0)
-                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); loyalFew = null; changed = true; continue; }
                 if (fighter.SourceIdentity is not null && (fighter.Definition.Kind == "Phantasm" || SentinelNativeType(fighter.Definition.Kind) != 0)
                     && (gem.SourceGem is null || !ReferenceEquals(fighter.SourceIdentity, PlayerInventories.GemIdentity(gem.SourceGem)))
                     || SkillsFor(player).EffectId(gem.Effect) != fighter.Definition.Id || !gem.RequirementsMet)
-                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); loyalFew = null; changed = true; continue; }
                 gem = gem with { Stats = MergeSummonStats(gem.Stats, fighter.RetainedSkillStats) };
                 bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);
                 var summon = state.Definitions[fighter.Id];
                 var limitPool = SummonLimitPool(summon);
                 int liveLimit = spiritGuards ? RangedAnimatedWeaponLimit(playerStats) : SummonLimit(player, summon, gem);
-                if (liveLimit <= 0 || state.Fighters.Values.Count(g => g.Definition.Kind == fighter.Definition.Kind && !g.Monster.Dead
+                bool sharedSkeletonCap = GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0
+                    && fighter.Definition.Kind is "Skeleton" or "VaalSkeleton";
+                if (liveLimit <= 0 || state.Fighters.Values.Count(g => !g.Monster.Dead
                     && SpiritGuardsAnimatedWeapon(g) == spiritGuards
-                    && SummonLimitPool(state.Definitions[g.Id]) == limitPool) > liveLimit)
-                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
+                    && (sharedSkeletonCap
+                        ? g.Definition.Kind is "Skeleton" or "VaalSkeleton"
+                        : g.Definition.Kind == fighter.Definition.Kind && SummonLimitPool(state.Definitions[g.Id]) == limitPool)) > liveLimit)
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); loyalFew = null; changed = true; continue; }
                 int actorLevel = GolemStat(gem.Stats, fighter.Definition.Kind == "Spectre" ? Stat.RaisedSpectreLevel : Stat.BaseDisplayMinionActorLevel);
                 if (actorLevel <= 0 && (fighter.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || fighter.Definition.Kind == "VaalDomination"))
                     actorLevel = SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level);
@@ -1758,7 +1782,10 @@ public static partial class Game
                 fighter.Own = SummonOwnStats(player, fighter.Definition.Kind, gem);
                 fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
                 ApplyMinionRadiantFaith(player, fighter, now);
-                RefreshGolemLocked(player, fighter, playerStats, now);
+                bool farrulModsChanged = ReconcileFarrulBeastSpectreModsLocked(player, fighter, playerStats);
+                if (trackLoyalFew) loyalFew ??= LoyalFewPresenceFor(player, now);
+                RefreshGolemLocked(player, fighter, playerStats, now, loyalFew);
+                if (farrulModsChanged) SyncFarrulSpectreOriginModsLocked(player, fighter);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
                 GolemStepLocked(player, fighter, now);
             }

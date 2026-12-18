@@ -84,15 +84,19 @@ public sealed class SkillCatalog
     // require resolution; explicit row-based calls retain their exact identity (including monster effects).
     private readonly Dictionary<int, int> _modeEffects;
 
+    static int? GemLink(ClientRow row, string column, int count) =>
+        row.Get(column) is long link and >= 0 && link < count ? (int)link : null;
+
     Dictionary<int, int> LoadModeEffects()
     {
         var result = new Dictionary<int, int>();
         if (!hardMode || !ClientTables.Has("GemEffects")) return result;
         var doc = ClientTables.Table("GemEffects");
+        int effectCount = ClientTables.TableOrNull("GrantedEffects")?.Count ?? 0;
         foreach (var r in doc)
             foreach (string name in new[] { "GrantedEffect", "GrantedEffect2" })
-                if (r.IntOrNull(name) is int regular && r.IntOrNull(name + "Hardmode") is int alternate
-                    && regular >= 0 && alternate >= 0)
+                if (GemLink(r, name, effectCount) is int regular
+                    && GemLink(r, name + "Hardmode", effectCount) is int alternate)
                     result.TryAdd(regular, alternate);
         return result;
     }
@@ -254,6 +258,16 @@ public sealed class SkillCatalog
         return [.. stats.Select(kv => (kv.Key, kv.Value))];
 
         void Put(uint name, int value) { if (name is var k) stats[k] = value; }
+    }
+
+    public int QualityStatValue(int effect, int quality, uint stat)
+    {
+        if (quality <= 0 || _tables is not { } tables || !tables.Quality.TryGetValue(effect, out var rows))
+            return 0;
+        int total = 0;
+        foreach (var (row, permille) in rows)
+            if ((uint)row + 1 == stat) total += permille * quality / 1000;
+        return total;
     }
 
     public double FractionalQualityStat(int effect, int quality, uint stat) =>
@@ -491,20 +505,20 @@ public sealed class SkillCatalog
     /// <summary>The effect's art (GrantedEffects <c>__col23</c>), the number the client takes as <c>skill_art_variation</c>:
     /// SkillArtVariations' Variants of its skill (Izaro's Leap Slam 5 LabyrinthBoss, his Upheaval 5 Ornaments). Sent only on
     /// the records that ask for it: without it the Upheaval drew Glacial Cascade's ice (live, Izaro).</summary>
-    public int ArtVariation(int effectRow) => _artVariations.GetValueOrDefault(effectRow);
+    public int ArtVariation(int effectRow) => AuthoredArtVariation(effectRow) ?? 0;
 
-    private readonly Dictionary<int, int> _artVariations;
+    internal int? AuthoredArtVariation(int effectRow) =>
+        (uint)effectRow < _artVariations.Length && _artVariations[effectRow] >= 0 ? _artVariations[effectRow] : null;
 
-    Dictionary<int, int> LoadArtVariations()
+    // Most rows explicitly select zero. Keep missing cells distinct without a dictionary entry per effect.
+    private readonly int[] _artVariations;
+
+    static int[] LoadArtVariations()
     {
-        var result = new Dictionary<int, int>();
-        if (!ClientTables.Has("GrantedEffects")) return result;
-        int row = 0;
-        foreach (var effect in ClientTables.Table("GrantedEffects"))
-        {
-            int index = row++;
-            if (effect.IntOrNull("__col23") is int value && value > 0) result[index] = value;
-        }
+        if (ClientTables.TableOrNull("GrantedEffects") is not { } effects) return [];
+        var result = new int[effects.Count];
+        foreach (var effect in effects)
+            result[effect.Index] = effect.LongOrNull("__col23") is long value and >= 0 and <= int.MaxValue ? (int)value : -1;
         return result;
     }
 
@@ -1076,79 +1090,198 @@ public sealed class SkillCatalog
         if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("MiscAnimatedArtVariations") || !ClientTables.Has("MiscAnimated"))
             return new(rows, artIds, defaultAo);
         int index = 0;
-        foreach (var r in ClientTables.Table("SkillArtVariations")) rows[index++] = [.. r.Ints("AnimatedArt")];
+        foreach (var r in ClientTables.Table("SkillArtVariations")) rows[index++] = ReadSkillArtLinks(r, "AnimatedArt");
         var aos = ClientTables.Table("MiscAnimated").Select(m => m.Text("AOFile") ?? "").ToList();
         index = 0;
         foreach (var r in ClientTables.Table("MiscAnimatedArtVariations"))
         {
-            string id = r.Text("Id") ?? "";
-            artIds[index++] = id;
-            if ((r.IntOrNull("Variant") ?? 0) == 0
-                && r.Ints("Animation").FirstOrDefault(a => a >= 0 && a < aos.Count && aos[a].Length > 0, -1) is >= 0 and var first)
+            int row = index++;
+            if (r.Text("Id") is not string id || string.IsNullOrWhiteSpace(id)
+                || r.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var variant))
+                continue;
+            artIds[row] = id;
+            if (variant == 0 && ReadSkillArtLinks(r, "Animation")
+                .FirstOrDefault(a => a < aos.Count && !string.IsNullOrWhiteSpace(aos[a]), -1) is >= 0 and var first)
                 defaultAo.TryAdd(id, aos[first]);
         }
         return new(rows, artIds, defaultAo);
     }
 
-    sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
-        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory)
+    /// <summary>Common range of the effect's named variants, including lite art (Firestorm: 41 rather than 42).
+    /// Rows driven by other stats or without variant names supply no bound.</summary>
+    public int? ArtVariantCount(int effectRow) => ArtVariantLimit(effectRow).Count;
+
+    // A damaged row blocks offsets but cannot erase a sibling's bound on the authored base.
+    internal (int? Count, bool Failed) ArtVariantLimit(int effectRow)
     {
-        /// <summary>Each SkillArtVariations row's Variants count, by row.</summary>
-        public List<int> VariantCounts { get; init; } = [];
+        int? count = null;
+        bool failed = false;
+        void Include(List<int> matches)
+        {
+            foreach (int row in matches)
+            {
+                if (_skillArt.VariantCounts[row] is not int length) continue;
+                if (length == 0) failed = true;
+                else if (count is null || length < count)
+                    count = length;
+            }
+        }
+        if (_skillArt.ByEffect.TryGetValue(effectRow, out var rows))
+            Include(rows);
+        if (_activeSkillOfEffect.TryGetValue(effectRow, out int active) && active >= 0
+            && _skillArt.ByActive.TryGetValue(active, out rows))
+            Include(rows);
+        return (count, failed);
     }
 
-    /// <summary>How many art variants (SkillArtVariations.Variants) the skill's art rows name: the largest among the rows
-    /// associated with the GrantedEffects row and with its ActiveSkills row. The client indexes them by
-    /// <c>skill_art_variation</c> and fails on one outside them ("GetArtVariationItemInternal failed"). Null without a row.</summary>
-    public int? ArtVariantCount(int effectRow)
-    {
-        var art = _skillArt;
-        int? most = null;
-        void Include(List<int>? rows)
-        {
-            if (rows is null) return;
-            foreach (int row in rows)
-                if ((uint)row < art.VariantCounts.Count && art.VariantCounts[row] > (most ?? 0))
-                    most = art.VariantCounts[row];
-        }
-        Include(art.ByEffect.GetValueOrDefault(effectRow));
-        if (_activeSkillOfEffect.TryGetValue(effectRow, out int active) && active >= 0)
-            Include(art.ByActive.GetValueOrDefault(active));
-        return most;
-    }
+    sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
+        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory,
+        List<int?> VariantCounts);
 
     private readonly SkillArt _skillArt;
+
+    /// <summary>Reads one optional list of art row links, ignoring malformed cells independently.</summary>
+    public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false) ?? [];
+
+    // An empty restriction allows any gem. A malformed restriction must disable the pick.
+    public static int[]? ReadSkillGemRestriction(ClientRow row) =>
+        row.Has("BaseItemTypes") ? ReadArtIntegers(row, "BaseItemTypes", signed: false) : null;
+
+    public static int[]? ReadCosmeticClasses(ClientRow row) => ReadArtIntegers(row, "ItemClasses", signed: false);
+
+    public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true) ?? [];
+
+    static int[]? ReadArtIntegers(ClientRow row, string field, bool signed)
+    {
+        try
+        {
+            var ids = row.Reals(field);
+            var links = new int[ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int link = checked((int)ids[i]);
+                if ((!signed && link < 0) || link != ids[i]) throw new InvalidCastException("Invalid art integer");
+                links[i] = link;
+            }
+            return links;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or JsonException or InvalidOperationException or OverflowException)
+        {
+            Console.WriteLine($"[gateway] {row.Table.Name} row {row.Index}, {field}: {ex.Message}; ignoring this field");
+            return null;
+        }
+    }
+
+    // Names omit some actual gem cosmetics, including signed aura art and Stygian Scourge Arrow.
+    // Share each base item's values across its effects instead of expanding every effect/value pair.
+    readonly Dictionary<int, HashSet<HashSet<int>>> _gemArt = LoadGemArt();
+
+    internal bool HasGemArt(int effect, int value)
+    {
+        if (_gemArt.TryGetValue(effect, out var bases))
+            foreach (var art in bases)
+                if (art.Contains(value)) return true;
+        return false;
+    }
+
+    static Dictionary<int, HashSet<HashSet<int>>> LoadGemArt()
+    {
+        Dictionary<int, HashSet<HashSet<int>>> result = [];
+        if (!ClientTables.Has("ItemisedVisualEffect") || !ClientTables.Has("SkillGems") || !ClientTables.Has("GemEffects"))
+            return result;
+        var byBase = new Dictionary<int, HashSet<int>>();
+        foreach (var row in ClientTables.Table("ItemisedVisualEffect"))
+        {
+            int at = Array.LastIndexOf(ReadSkillArtLinks(row, "Stats"), (int)Stat.SkillArtVariation - 1);
+            if (at < 0) continue;
+            var values = ReadCosmeticValues(row);
+            if (at >= values.Length) continue;
+            foreach (int item in ReadSkillArtLinks(row, "BaseItemTypes"))
+            {
+                if (!byBase.TryGetValue(item, out var art)) byBase[item] = art = [];
+                art.Add(values[at]);
+            }
+        }
+        var effects = ClientTables.Table("GemEffects");
+        int effectCount = ClientTables.TableOrNull("GrantedEffects")?.Count ?? 0;
+        int itemCount = ClientTables.TableOrNull("BaseItemTypes")?.Count ?? int.MaxValue;
+        string[] columns = ["GrantedEffect", "GrantedEffect2", "GrantedEffectHardmode", "GrantedEffect2Hardmode"];
+        foreach (var gem in ClientTables.Table("SkillGems"))
+        {
+            if (GemLink(gem, "BaseItemTypesKey", itemCount) is not int item || !byBase.TryGetValue(item, out var art)) continue;
+            foreach (int variant in ReadSkillArtLinks(gem, "GemVariants"))
+            {
+                if (variant >= effects.Count) continue;
+                foreach (string column in columns)
+                    if (GemLink(effects[variant], column, effectCount) is int effect)
+                    {
+                        if (!result.TryGetValue(effect, out var bases)) result[effect] = bases = [];
+                        bases.Add(art);
+                    }
+            }
+        }
+        return result;
+    }
+
+    static int? ReadVariantCount(ClientRow row, int? statCount)
+    {
+        try
+        {
+            if (row.Get("Stat") is { } value)
+            {
+                if (value is not long stat || stat is < 0 or > int.MaxValue || stat >= statCount) return 0;
+                if (stat != Stat.SkillArtVariation - 1L) return null;
+            }
+            return row.Texts("Variants").Length is > 0 and var length ? length : null;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or JsonException or InvalidOperationException or OverflowException)
+        {
+            Console.WriteLine($"[gateway] SkillArtVariations row {row.Index}, Stat/Variants: {ex.Message}; ignoring this field");
+            return 0;
+        }
+    }
 
     SkillArt LoadSkillArt()
     {
         Dictionary<int, List<int>> byEffect = [], byActive = [];
         List<IReadOnlyList<int>> projectileArt = [];
+        List<int?> variantCounts = [];
         Dictionary<int, string> artIds = [];
         Dictionary<(string, int), List<(string, int, int)>> directory = [];
-        List<int> variantCounts = [];
-        if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("ProjectilesArtVariations") || !ClientTables.Has("Projectiles"))
-            return new(byEffect, byActive, projectileArt, artIds, directory);
+        if (!ClientTables.Has("SkillArtVariations"))
+            return new(byEffect, byActive, projectileArt, artIds, directory, variantCounts);
+        int? statCount = ClientTables.TableOrNull("Stats")?.Count;
+        bool hasProjectiles = ClientTables.Has("ProjectilesArtVariations") && ClientTables.Has("Projectiles");
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations"))
         {
-            projectileArt.Add([.. r.Ints("ProjectileArt")]);
-            variantCounts.Add(r.Texts("Variants").Length);
-            foreach (int e in r.Ints("GrantedEffect")) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
-            foreach (int a in r.Ints("ActiveSkill")) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
+            int[] effects = ReadSkillArtLinks(r, "GrantedEffect");
+            int[] activeSkills = ReadSkillArtLinks(r, "ActiveSkill");
+            int[] slots = hasProjectiles ? ReadSkillArtLinks(r, "ProjectileArt") : [];
+            projectileArt.Add(slots);
+            variantCounts.Add(ReadVariantCount(r, statCount));
+            foreach (int e in effects.Distinct()) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
+            foreach (int a in activeSkills.Distinct()) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
             index++;
         }
+        if (!hasProjectiles)
+            return new(byEffect, byActive, projectileArt, artIds, directory, variantCounts);
         var projectiles = ClientTables.Table("Projectiles").Select(p => (p.Text("Id") ?? "", p.IntOrNull("ProjectileSpeed") ?? 0,
             p.IntOrNull("CollisionRadius") ?? 1)).ToList();
         index = 0;
         foreach (var r in ClientTables.Table("ProjectilesArtVariations"))
         {
-            string id = r.Text("Id") ?? "";
-            artIds[index++] = id;
-            // The directory's exact (Id, variant) key; on a duplicate the first row wins (0x14222a250).
-            directory.TryAdd((id, r.IntOrNull("Variant") ?? 0),
-                [.. r.Ints("Projectiles").Where(p => p >= 0 && p < projectiles.Count).Select(p => projectiles[p])]);
+            int row = index++;
+            string? id = r.Text("Id");
+            if (string.IsNullOrWhiteSpace(id) || r.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var variant))
+                continue;
+            artIds[row] = id;
+            // The directory is keyed by (Id, variant). Use the first row with a usable link in partial data.
+            var linked = ReadSkillArtLinks(r, "Projectiles")
+                .Where(p => p < projectiles.Count && !string.IsNullOrWhiteSpace(projectiles[p].Item1)).Select(p => projectiles[p]).ToList();
+            if (linked.Count > 0) directory.TryAdd((id, (int)variant), linked);
         }
-        return new(byEffect, byActive, projectileArt, artIds, directory) { VariantCounts = variantCounts };
+        return new(byEffect, byActive, projectileArt, artIds, directory, variantCounts);
     }
 
     private readonly Dictionary<int, int> _activeSkillOfEffect;
@@ -1811,6 +1944,7 @@ public sealed class SkillCatalog
         public bool DiesWhenParentDeleted { get; init; }
         public int ActorScalePct { get; init; }
         public bool FallsOnSpawn { get; init; }
+        public int DamageMorePct { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
         public bool KeepsAttack { get; init; }
     }
@@ -1861,6 +1995,10 @@ public sealed class SkillCatalog
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
+            // number_of_generic_limited_minions_allowed: the most the summoner keeps at once (SSMHarvestInsectSpawnerInsectling
+            // and SSMHarvestVultureParasite 20, SSMDelveSpidersOnDamageTaken 12); 0 leaves the server's default cap.
+            Limit = Math.Max(0, Get(Stat.NumberOfGenericLimitedMinionsAllowed)),
+            DamageMorePct = Get(Stat.ActiveSkillMinionDamagePlusPctFinal),
         };
     }
 

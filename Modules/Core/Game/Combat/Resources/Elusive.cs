@@ -183,7 +183,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (!charges.Converted(ChargeType.Power) && GameServer.Core.World.RandomRolls.Chance(
             input.LosePower, 100, rng)) charges.Spend(ChargeType.Power);
-        int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
+        int power = StandardChargeCount(player, ChargeType.Power);
         state.Started = now; state.CarriedAge = 0;
         state.NightbladeMultiplier = nightblade?.GetValueOrDefault(Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills);
         state.FromWitheringStep = false;
@@ -198,13 +198,49 @@ public static partial class Game
             state.Initial + state.Rate * state.RisingSeconds, rng);
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
         return state.Effect(now) > 0;
     }
 
-    static int NightbladeCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> skill) =>
-        skill.GetValueOrDefault(Stat.SupportedByNightblade) != 0 && Elusives.TryGetValue(player, out var state)
-            && state.NightbladeMultiplier is int modifier
-        ? (int)Math.Floor(modifier * ElusiveFactor(player) + 1e-9) : 0;
+    // The floored critical multiplier Nightblade grants at the current Elusive effect. Used as the dynamic snapshot
+    // value so the cached skill records change only when the whole-point result does, not continuously as Elusive decays.
+    internal static int NightbladeElusiveMultiplier(Player player)
+    {
+        if (!Elusives.TryGetValue(player, out var state) || state.NightbladeMultiplier is not int modifier) return 0;
+        return (int)Math.Floor(modifier * ElusiveFactor(player) + 1e-9);
+    }
+
+    static int NightbladeCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> skill)
+    {
+        if (skill.GetValueOrDefault(Stat.SupportedByNightblade) == 0) return 0;
+        int result = NightbladeElusiveMultiplier(player);
+        if (SkillDynamic.Tracker is not null) SkillDynamic.RecordInt(SkillDynamicKey.NightbladeElusive, result);
+        return result;
+    }
+
+    // The next time the Elusive effect changes a cached whole-number result or ends (for ActiveSkillSet validity).
+    internal static double? ElusiveNextChangeAt(Player player, double now)
+    {
+        if (!Elusives.TryGetValue(player, out var state)) return null;
+        double effect = state.Effect(now);
+        if (effect <= 0) return null;
+        double next = now + Math.Max(0, state.Remaining(now)) + 1e-6;
+        if (state.NightbladeMultiplier is int modifier and > 0)
+        {
+            double age = state.Age(now), rate = state.Rate;
+            bool rising = age < state.RisingSeconds;
+            if (rate > 0)
+            {
+                int current = (int)Math.Floor(modifier * effect / 100.0 + 1e-9);
+                int target = rising ? current + 1 : current;
+                double threshold = (target - 1e-9) * 100.0 / modifier;
+                double delta = (threshold - effect) / (rising ? rate : -rate);
+                if (delta > 0 && double.IsFinite(delta)) next = Math.Min(next, now + delta + 1e-6);
+            }
+            if (rising && state.RisingSeconds > age) next = Math.Min(next, now + state.RisingSeconds - age + 1e-6);
+        }
+        return double.IsFinite(next) ? next : null;
+    }
 
     static (int Movement, int Avoid) ElusivePanelState(Player player)
     {
@@ -257,7 +293,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (!charges.Converted(ChargeType.Power) && GameServer.Core.World.RandomRolls.Chance(losePower, 100, AreaRng(player)))
             charges.Spend(ChargeType.Power);
-        int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
+        int power = StandardChargeCount(player, ChargeType.Power);
         state.Started = now;
         state.CarriedAge = 0;
         state.NightbladeMultiplier = null;
@@ -270,6 +306,7 @@ public static partial class Game
             state.Initial + state.Rate * state.RisingSeconds, AreaRng(player));
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
         ElusivePresentation(player);
         return state.Effect(now) > 0;
     }
@@ -280,6 +317,7 @@ public static partial class Game
         if (Elusives.TryGetValue(player, out var state)) state.Clear();
         player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
 
     public static CarriedElusive? CaptureElusive(Player player, double at) =>
@@ -295,12 +333,14 @@ public static partial class Game
         state.FromWitheringStep = value.FromWitheringStep;
         state.FromVaalUse = value.FromVaalUse;
         state.Initial = value.Initial; state.Rate = value.Rate; state.Minimum = value.Minimum; state.RisingSeconds = value.RisingSeconds;
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
     public static void RetireElusive(Player player)
     {
         player.ElusiveUntil = 0;
         if (!Elusives.TryGetValue(player, out var state)) return;
         state.Clear(); foreach (ushort b in state.Retired) player.RetiredResourceBuffs.Add((player.Id, b)); state.Retired.Clear();
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
     public static Task SendElusive(Player player) =>
         SendWorldRecords(player, player.Id, () => ElusivePresentation(player));

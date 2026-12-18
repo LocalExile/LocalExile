@@ -11,6 +11,10 @@ public static class InstanceDelve
     public const ushort ChartRequestId = 0x023f, ChartId = 0x0240, DelveDataId = 0x228,
         AzuriteChangedId = 0x0227, ChartDeltaId = 0x022c, TripSulphiteCostId = 0x022d,
         EncounterCompleteId = 0x022e, EquipmentCountId = 0x022f, RouteConfirmedId = 0x0242;
+    /// <summary>S→C 0x022b: Voltaxic Generator purchase/upgrade result (<c>[0x02,0x2b, ok]</c>, read 0x1421b3f10).</summary>
+    public const ushort PurchaseResultId = 0x022b;
+
+    public static byte[] PurchaseResult(bool ok) => [0x02, 0x2b, (byte)(ok ? 1 : 0)];
     public const ushort MineArea = 64840;
     public const ushort UpgradesRequestId = 0x23e, UpgradeId = 0x229, PurchaseId = 0x22a;
     public const byte UpgradesUi = 0x1d;
@@ -102,6 +106,64 @@ public static class InstanceDelve
          0, 0, 0, 0, 0, 0, 0x21, 0, // block origin, zero auxiliary fields, width 1 / height 2, no extra stat groups
          1, 0x10, 0, 0, 0, // Mine Entrance, Mines biome, north connection
          7, 0x40, 0, 0, 0]; // first Azurite quest encounter, reciprocal south connection
+
+    public readonly record struct TerrainChartBlock(short BlockX, short BlockY, ulong Mask);
+
+    /// <summary>Builds the 0x30 extra terrain block: optional 0x10 chart preview (seed, size, completed block masks,
+    /// pending route bytes, packed bitfield) followed by the 0x20 mine window (origin, packed relative endpoints,
+    /// cells). <paramref name="routeFrom"/>/<paramref name="routeTo"/> are absolute chart cells when a route is pending.</summary>
+    public static byte[] DelveTerrainData(short minX, ushort minY, int width, int height, ReadOnlySpan<byte> cells,
+        uint chartSeed = 0, IReadOnlyList<TerrainChartBlock>? completedBlocks = null,
+        (int X, int Y)? routeFrom = null, (int X, int Y)? routeTo = null)
+    {
+        if (width is <= 0 or > 15 || height is <= 0 or > 15 || cells.Length != width * height * 5)
+            throw new ArgumentException("Invalid Delve terrain dimensions");
+        bool route = routeFrom is { } && routeTo is { };
+        byte size = (byte)((width & 0x0f) | ((height & 0x0f) << 4));
+        byte PackRel(int x, int y) => (byte)((((y - minY) & 0x0f) << 4) | ((x - minX) & 0x0f));
+        byte PackAbs(int x, int y) => (byte)(((y & 0x0f) << 4) | (x & 0x0f));
+        var blocks = completedBlocks ?? [];
+        int low = Math.Min(blocks.Count, 15);
+        var body = new List<byte> { 0x30, 0x00 };
+        // 0x10: chart preview and pending route.
+        body.AddRange(BitConverter.GetBytes(chartSeed));
+        body.Add((byte)(((minY & 0x0f) << 4) | (minX & 0x0f)));
+        body.Add(size);
+        body.Add(0x02);
+        body.Add(0x00);
+        body.Add((byte)(((route ? 2 : 0) << 4) | low));
+        for (int i = 0; i < low; i++)
+        {
+            var b = blocks[i];
+            body.AddRange(BitConverter.GetBytes(b.BlockX));
+            body.AddRange(BitConverter.GetBytes(b.BlockY));
+            body.Add(0x01);
+            body.AddRange(BitConverter.GetBytes(b.Mask));
+            body.AddRange([0, 0, 0]);
+            body.AddRange(BitConverter.GetBytes(chartSeed));
+        }
+        if (route)
+        {
+            body.Add(PackAbs(routeFrom!.Value.X, routeFrom.Value.Y));
+            body.Add(PackAbs(routeTo!.Value.X, routeTo.Value.Y));
+        }
+        int bitBytes = (((width & 0x0f) + (height & 0x0f)) * 2 + 7) / 8;
+        body.AddRange(new byte[bitBytes]);
+        // 0x20: mine window header and cells.
+        body.AddRange(BitConverter.GetBytes(minX));
+        body.AddRange(BitConverter.GetBytes(minY));
+        body.Add(route ? PackRel(routeFrom!.Value.X, routeFrom.Value.Y) : (byte)0xff);
+        body.Add(route ? PackRel(routeTo!.Value.X, routeTo.Value.Y) : (byte)0xff);
+        body.Add(size);
+        body.Add(0x00);
+        body.AddRange(cells.ToArray());
+        return [.. body];
+    }
+
+    /// <summary>Animated local light radius update for the DelveRobot's DelveLight component (index 7).</summary>
+    public static byte[] DelveRobotLightUpdate(uint entityId, float radius) =>
+        InstanceEntities.ComponentUpdate(entityId, 7,
+            new BlobWriter().F32(radius).U32(0).U8(1).U8(0).U32(0).ToArray());
 
     /// <summary>
     /// S→C 0x228 (class 0x1435e77c0, read 0x1421b3fe0; dispatcher case 0xa9 at 0x1421598e8): the player's Delve data:
@@ -246,8 +308,9 @@ public sealed record DelveCrawlerAttachmentObject(int GridX, int GridY, uint Par
 /// MinimapIcon, SectorEvents, StateMachine; Render and Wheels are client-only). DelveLight (0x1415dab80) reads f32 radius, u32 n,
 /// u8, u8, the Crawler's u32 variation, n × u32; SectorEvents reads nothing; StateMachine has the shared states sector and mtx_variation.
 /// </summary>
-public sealed record DelveRobotObject(int GridX, int GridY, float Rotation)
-{
+    public sealed record DelveRobotObject(int GridX, int GridY, float Rotation)
+    {
+    public float LightRadius { get; init; } = 60;
     public const string MetadataPath = "Metadata/Terrain/Leagues/Delve/Objects/DelveRobot";
     public const string Model = "Metadata/Terrain/Leagues/Delve/Objects/DelveRobot.ao";
 
@@ -264,7 +327,7 @@ public sealed record DelveRobotObject(int GridX, int GridY, float Rotation)
         // DelveLight (0x1415dab80): u32, u32 n, u8, u8; for a type with flag +0xa7 (the Crawler) a u32 variation, an index
         // into DelveRobotVariations.dat (0 Default, 1 DelveBear) read by 0x1415d9880; then n × u32. Without the variation
         // the client read the next bytes as it and crashed out of range (live 2026-10-29).
-        w.F32(60).U32(0).U8(1).U8(0).U32(0);
+        w.F32(LightRadius).U32(0).U8(1).U8(0).U32(0);
         w.U8(0);                                                                          // MinimapIcon
         w.U8(2).U8(0).CompactI(0).U8(0x02).CompactI(0).U8(0x02);                          // StateMachine: sector, mtx_variation
         w.U8(0);                                                                          // tasks
@@ -272,6 +335,47 @@ public sealed record DelveRobotObject(int GridX, int GridY, float Rotation)
     }
 
     static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
+}
+
+/// <summary>A DelveNode/DelveNodeNoEncounter (delvenodebase.ot): Positioned, BaseEvents, Animated, Transitionable,
+/// Stats, Buffs, Life, DelveLight, StateMachine (encounter_complete/encounter_active), InteractionAction, DelveNode,
+/// MinimapIcon. NoEncounter uses light radius 25; DelveNode uses 60.</summary>
+public sealed record DelveNodeObject(int GridX, int GridY, float Rotation, bool NoEncounter = false,
+    byte TransitionState = 1, byte EncounterComplete = 0, byte EncounterActive = 0)
+{
+    public const string NodePath = "Metadata/Terrain/Leagues/Delve/Objects/DelveNode";
+    public const string NoEncounterPath = "Metadata/Terrain/Leagues/Delve/Objects/DelveNodeNoEncounter";
+    public string TypePath => NoEncounter ? NoEncounterPath : NodePath;
+
+    public byte[] Blob()
+    {
+        var w = new BlobWriter().U8(0x02).U8(0);
+        w.Positioned(GridX, GridY, Rotation);
+        w.U8(0); // Animated: own DelveWaypointObject model.
+        w.U8((byte)Math.Max((byte)1, TransitionState));
+        w.Stats([]).U32(0).U32(0).U8(0);
+        w.U16(0);
+        Pool(w, 1); Pool(w, 0); Pool(w, 0); w.U8(0);
+        w.F32(NoEncounter ? 25 : 60).U32(0).U8(1).U8(0);
+        new StateMachineData([EncounterComplete, EncounterActive], 0, ["encounter_complete", "encounter_active"]).Write(w);
+        w.U8(1); // InteractionAction: clickable once Targetable enables it.
+        // ClientDelveNode (0x1415daf70, via 0x1415daf60): two 8-byte fields, three bytes, u32 (23 bytes).
+        w.U32(0).U32(0).U32(0).U32(0).U8(0).U8(0).U8(0).U32(0);
+        w.U8(0); // MinimapIcon: native DelveWaypoint icon.
+        w.U8(0);
+        return w.ToArray();
+    }
+
+    static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
+}
+
+/// <summary>DelveRobotTrigger: the native start circle (Positioned, BaseEvents, Animated, Transitionable).</summary>
+public sealed record DelveRobotTriggerObject(int GridX, int GridY)
+{
+    public const string MetadataPath = "Metadata/Terrain/Leagues/Delve/Objects/DelveRobotTrigger";
+    public static readonly string[] Components = ["Positioned", "BaseEvents", "Animated", "Transitionable"];
+
+    public byte[] Blob() => new QuestObject(GridX, GridY, Components, TransitionState: 1) { Awake = true }.Blob();
 }
 
 /// <summary>

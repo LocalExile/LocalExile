@@ -47,6 +47,7 @@ static class Act4Objects
     public const string RoomFolder = "Metadata/Terrain/Mountain/Belly/Rooms/Unique/";
     public const string DeshretSpirit = "Metadata/QuestObjects/Act4/DeshretSpirit", DeshretHand = "Metadata/QuestObjects/Act4/DeshretHand";
     public const string RaptureDevice = "Metadata/QuestObjects/Act4/RaptureDevice";
+    public const string CoreMouth = "Metadata/QuestObjects/Act4/CoreMouth";
     public const string BeastSkinDoor = "Metadata/Terrain/Mountain/Mines/Objects/BeastSkinDoor",
         BeastSkinDoorFX = "Metadata/Terrain/Mountain/Mines/Objects/BeastSkinDoorFX",
         BeastSkinDoorExplosion = "Metadata/Terrain/Mountain/Mines/Objects/BeastSkinDoorExplosion";
@@ -92,19 +93,20 @@ sealed class Act4 : Act
             new Quest("a4q1")
             {
                 On.Npc(Aqueduct, Act4Npcs.DiallaAqueduct, null),
-                On.Npc(Highgate, Act4Npcs.DiallaTown, "a4q1-RaptureActivated"),
-                On.Npc(Highgate, Act4Npcs.DiallaTownWithered, null, shownBy: "a4q1-RaptureActivated"),
+                On.Npc(Highgate, Act4Npcs.DiallaTown, null,
+                    goneWithAny: ["a4q1-GemQuestsReceived", "a4q1-RaptureActivated", "a4q1-QuestComplete"]),
+                On.Npc(Highgate, Act4Npcs.DiallaTownWithered, null,
+                    shownByAny: ["a4q1-RaptureActivated", "a4q1-QuestComplete"]),
                 On.Npc(CrystalVeins, Act4Npcs.DiallaRapture, null, transitionedBy: "a4q1-RaptureActivated"),
                 On.Near(CrystalVeins, Act4Npcs.DiallaRapture, "a4q1-SeenRaptureDialla"),
                 On.Object(CrystalVeins, Act4Objects.RaptureDevice, "a4q1-RaptureActivated"),
                 On.Object(CrystalVeins, Act4Objects.BeastSkinDoor, "a4q1-RaptureActivated"),
                 On.Object(CrystalVeins, Act4Objects.BeastSkinDoorFX, "a4q1-RaptureActivated"),
                 On.Object(CrystalVeins, Act4Objects.BeastSkinDoorExplosion, "a4q1-RaptureActivated"),
-                On.Exit(CrystalVeins, Belly1, "a4q1-DiallaOnTransformed"),
+                On.Exit(CrystalVeins, Belly1, "a4q1-RaptureActivated"),
                 On.Seen(Belly2, Act4Monsters.PietyBeast, "a4q1-SeenPiety"),
                 On.Killed(Belly2, Act4Monsters.PietyBeast, "a4q1-KilledPiety"),
                 On.Appears(Belly2, Act4Monsters.PietyBeast, Act4Npcs.PietyBelly, "a4q5-QuestReceived", replacesBody: true),
-                new EnteredRule(Harvest, ["a4q1-KillGuardians"]) { Until = "a4q1-QuestComplete" },
                 On.Killed(Harvest, Act4Monsters.Doedre, "a4q1-KilledDoedre"),
                 On.Killed(Harvest, Act4Monsters.Maligaro, "a4q1-KilledMaligaro"),
                 On.Killed(Harvest, Act4Monsters.Shavronne, "a4q1-KilledShavronne"),
@@ -114,8 +116,9 @@ sealed class Act4 : Act
                 On.Forms(Harvest, [Act4Monsters.Malachai], Act4Monsters.Malachai2, 92),
                 On.Killed(Harvest, Act4Monsters.Malachai2, "a4q1-QuestComplete"),
                 new PointPortalRule(Harvest, Highgate, "Metadata/QuestObjects/Act4/MalachaiDeathPortal"),
+                On.Object(Harvest, Act4Objects.CoreMouth, "a4q5-QuestComplete"),
                 On.Exit(Harvest, Highgate, "a4q1-QuestComplete"),
-                On.Exit(Highgate, Ascent, "DiallaOnMalachaiDead"),
+                On.Exit(Highgate, Ascent, "a4q1-QuestComplete"),
             },
             // a4q2 "Breaking the Seal": Voll stands at mapboss1 of The Dried Lake's boss room and drops Deshret's Banner (wiki:
             // "acquired after defeating Voll"; RedBanner.it: grant a4q2-HaveBanner, extra a4q2-QuestReceived, remove
@@ -162,7 +165,7 @@ sealed class Act4 : Act
                 new PlacedDoorRule(Belly1, Act4Objects.SideDoor),
                 new PlacedDoorRule(Belly2, Act4Objects.SideDoor),
                 new PlacedDoorRule(Harvest, Act4Objects.SideDoor),
-                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "boss_piety_1.arm", Act4Monsters.PietyBeast, Act4Objects.ArenaEntrance),
+                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "boss_piety_1.arm", null, Act4Objects.ArenaEntrance) { Flag = "a4q5-QuestReceived" },
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_1.arm", Act4Monsters.Doedre, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_2.arm", Act4Monsters.Maligaro, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_3.arm", Act4Monsters.Shavronne, Act4Objects.ArenaEntrance),
@@ -194,9 +197,10 @@ sealed class Act4 : Act
             new Quest("a5q1a")
             {
                 On.Near(Ascent, Act4Objects.ResonatorLever, "a5q1-SeenResonator"),
+                // Both are created as quest objects; pulling the lever is a 2.6 s spin-up handled by UseResonatorLever
+                // (immediate lever/device transitions, then a5q1-UsedResonator + PortalDeviceTransition 0x02bc updates).
                 On.Object(Ascent, Act4Objects.ResonatorLever, "a5q1-UsedResonator"),
                 On.Object(Ascent, Act4Objects.Resonator, "a5q1-UsedResonator"),
-                On.Used(Ascent, Act4Objects.ResonatorLever, "a5q1-UsedResonator"),
                 On.Exit(Ascent, SlavePens, "a5q1-UsedResonator"),
             },
         ];

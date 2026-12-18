@@ -145,13 +145,13 @@ public sealed partial class MercenaryModule : IModule
                         ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
                         ClearCompanionTauntsLocked(p, comp.EntityId);
                         ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
-                        bool hadFloorAura = p.Companion?.EntityId == comp.EntityId && p.Companion.ActionSpeedFloorAura;
+                        bool hadAllyAura = HasCompanionAllyAura(p.Companion, comp.EntityId, out bool hadKingmaker);
                         if (p.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
                         {
                             ClearCompanionBootEffectsLocked(activeComp);
                             p.Companion = null;
                         }
-                        if (hadFloorAura) NotifyActionSpeedFloorChanged(p);
+                        if (hadAllyAura) NotifyCompanionAllyAurasChanged(p, hadKingmaker);
                     }
                     RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
                 }
@@ -231,6 +231,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.Resurrected.Add(id, OnPlayerResurrected);
         GameEvents.Kill.Add(id, OnKill);
         GameEvents.Kill.Add(id, OnCompanionDominatedKill);
+        GameEvents.Kill.Add(id, OnCompanionGravebindKill);
         GameEvents.Kill.Add(id, WildKilled);
         GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);

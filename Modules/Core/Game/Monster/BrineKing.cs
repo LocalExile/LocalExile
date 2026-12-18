@@ -221,7 +221,8 @@ public static class BrineKing
         public readonly SemaphoreSlim Gate = new(1);
         uint id;
         SpawnedMonster boss;
-        readonly GameArea area;
+        GameArea area;
+        double graceAt;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> waveViews = [];
@@ -279,6 +280,7 @@ public static class BrineKing
             Console.WriteLine($"[gateway] Brine King controller: arena {center}, radius {radius:0.0}, {spawners.Count} minion markers, completed phases {Phases.Completed}");
         }
 
+
         public void DropViewer(Player player)
         {
             lock (bound)
@@ -305,6 +307,7 @@ public static class BrineKing
 
         public async Task Bind(Player player)
         {
+            if (!ReferenceEquals(area, player.Area)) area = player.Area;
             players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
             if (!players.Contains(player)) players.Add(player);
             // The client looks up ArenaMiddle during Upheaval even though its placement is server-only.
@@ -327,7 +330,8 @@ public static class BrineKing
             if (needSkillBind)
             {
                 CampaignBossHelpers.PublishBossBarProtection(area, id, boss, Phases.Active);
-                var skills = SkillsFor(player, boss.Variety!, boss.Level, boss.Attack!)!;
+                var skills = SkillsFor(player, boss.Variety!, boss.Level,
+                    boss.Attack ?? Attack(player, boss.Variety!, boss.Level, MeleeEffect))!;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                     player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = boss.States } };
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, skills, []),
@@ -376,31 +380,64 @@ public static class BrineKing
             var pos = boss.Walk.Position(now);
             // The runner owns the update loop, not the fight's target. A party can keep fighting while its
             // first entrant waits at the entrance or lies dead; only a client with the boss awake gets actions.
-            var player = players.Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent && p.PlayerLife > 0
+            var targetPlayer = players.Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent && p.PlayerLife > 0
                     && !p.Paused && !InGracePeriod(p) && Awake(p))
                 .MinBy(p => Distance(pos, p.Walk.Position(now)));
-            if (player is null) return;
-            boss.Target = player;
+            bool hasTarget = targetPlayer is not null;
+            var player = targetPlayer ?? runner;
+            if (hasTarget) boss.Target = player;
             await LandHits(player, now);
             var playerAt = player.Walk.Position(now);
-            if (!boss.Aggro)
-            {
-                if (Distance(pos, playerAt) > boss.AggroRange) return;
-                boss.Aggro = true;
-            }
+            if (!boss.Aggro && hasTarget) boss.Aggro = true;
             if (boss.EntranceGrace)
             {
+                bool introStarted = dialogueUntil > 0 || !double.IsNaN(emergeUntil);
+                if (introStarted)
+                {
+                    if (graceAt == 0) graceAt = now;
+                    if (now - graceAt > 60)
+                    {
+                        // Watchdog: a leaked intro/grace hold must still end with the boss targetable and in combat.
+                        if (hasTarget) await State(player, "rock_mode", 1);
+                        else boss.States = boss.States?.Set("rock_mode", 1);
+                        boss.EntranceGrace = false;
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
+                        CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                        nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
+                        graceAt = 0;
+                        if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
+                        {
+                            boss.BossBarShown = true;
+                            if (hasTarget)
+                            {
+                                BossBars(player).Add(id);
+                                await ShowBossLifeBar(id, boss, player);
+                            }
+                            SyncOriginStates(player);
+                        }
+                        Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
+                        return;
+                    }
+                }
+                else
+                {
+                    graceAt = 0;
+                }
+
                 // The mermaid is already attached to the disguised boss. Hold that pose for her line.
                 if (dialogueUntil == 0 && !runner.Instance.HasState(IntroKey))
                 {
-                    if (Distance(pos, playerAt) > 45) return;
+                    if (!hasTarget || Distance(pos, playerAt) > 45) return;
                     runner.Instance.SetState(IntroKey);
                     dialogueUntil = now + DialogueSeconds;
+                    graceAt = now;
                     await NessaIntro();
                 }
                 if (now < dialogueUntil) return;
                 if (double.IsNaN(emergeUntil))
                 {
+                    if (dialogueUntil == 0 && !hasTarget) return;
+                    if (graceAt == 0) graceAt = now;
                     // BrineKingBody/rig.amd: the native Emerge clip lasts 3333 ms.
                     emergeUntil = now + 3.333;
                     await Basic(player, "Emerge", now);
@@ -410,6 +447,7 @@ public static class BrineKing
                 if (now < emergeUntil) return;
                 await State(player, "rock_mode", 1);
                 boss.EntranceGrace = false;
+                graceAt = 0;
                 CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
                 // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
                 // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
@@ -531,6 +569,7 @@ public static class BrineKing
                     await HitArea(peer, pos, 24, pulse);
             }
             if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+            if (!hasTarget) return;
             if (rushUntil <= now && Phases.Completed < 3 && now >= nextRush)
             {
                 nextRush = now + 15; rushUntil = now + 5; Phases.DamageTakenPercent = 20;
@@ -633,25 +672,26 @@ public static class BrineKing
 
         async Task<int?> Cast(Player player, int effect, (int X, int Y) target, double now)
         {
-            var attack = Attack(player, boss.Variety!, boss.Level, effect);
+            var actor = CampaignBossHelpers.ActionActor(player);
+            var attack = Attack(actor, boss.Variety!, boss.Level, effect);
             // Reset any prior BrineKingCharge speed boost and stop any active walk so non-pathing skills do not slide.
             boss.Walk.SetSpeed(rushUntil > now ? speed * RushSpeed : speed, now);
             bool wasMoving = now < boss.Walk.ArrivesAt;
             boss.Walk.Cancel(now);
             int generation = ++boss.ActionGeneration;
-            boss.BusyUntil = now + attack.Seconds + 0.2 + player.LockstepActionTail;
+            boss.BusyUntil = now + attack.Seconds + 0.2 + actor.LockstepActionTail;
             // BrineKingCharge (4365, TargetTypes=[15]), Melee (406), and Cleaves (6759/6761) target the player entity.
             uint? targetObj = effect is 4365 or MeleeEffect or 6759 or 6761 ? player.Id : null;
-            bool sent = await SendMonsterAction(player, id, boss, generation, () =>
+            bool sent = await SendMonsterAction(actor, id, boss, generation, () =>
             {
-                var cur = boss.Walk.Position(AreaTime(player));
+                var cur = boss.Walk.Position(AreaTime(actor));
                 // Native Upheaval picks a separate path on the client. Play its surfsup clip
                 // and use the scheduled contact cells for both the warnings and the splashes.
                 if (effect == 6359)
                     return [.. InstanceProtocol.StopMovement(id), .. MonsterNativeCombatCues.StartRigClip(id, 20, 1, cur, target)];
-                ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
+                ushort seq = NextMonsterMoveSequence(actor, boss);
                 byte[] start = InstanceProtocol.ActionStarted(id, cur.X, cur.Y, target.X, target.Y,
-                    Skill(effect), seq, player.MonsterOrderFlags, targetObjectId: targetObj);
+                    Skill(effect), seq, actor.MonsterOrderFlags, targetObjectId: targetObj);
                 byte[] end = InstanceProtocol.ActionEnded(id);
                 return wasMoving
                     ? [.. InstanceProtocol.StopMovement(id), .. start, .. end]
@@ -662,14 +702,15 @@ public static class BrineKing
 
         async Task Move(Player player, (int X, int Y) target)
         {
+            var actor = CampaignBossHelpers.ActionActor(player);
             int generation = ++boss.ActionGeneration;
-            await SendMonsterAction(player, id, boss, generation, () =>
+            await SendMonsterAction(actor, id, boss, generation, () =>
             {
-                var here = boss.Walk.Position(AreaTime(player));
-                if (player.Connection.LockstepClient && !LockstepTakesMove(here, target)) return null;
-                boss.Walk.Order(target.X, target.Y, AreaTime(player));
-                ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
-                return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, player.MonsterOrderFlags);
+                var here = boss.Walk.Position(AreaTime(actor));
+                if (actor.Connection.LockstepClient && !LockstepTakesMove(here, target)) return null;
+                boss.Walk.Order(target.X, target.Y, AreaTime(actor));
+                ushort seq = NextMonsterMoveSequence(actor, boss);
+                return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, actor.MonsterOrderFlags);
             }, "[Brine King] move");
         }
 
@@ -698,8 +739,9 @@ public static class BrineKing
         async Task Basic(Player player, string action, double now, Player? viewer = null)
         {
             if (Game.SkillsFor(player).ActionSkillId(action) is not { } skill) return;
+            var actor = CampaignBossHelpers.ActionActor(player);
             var at = boss.Walk.Position(now);
-            var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, player.NextActionSequence(), 0x0800, id);
+            var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, actor.NextActionSequence(), 0x0800, id);
             if (viewer is null) await All(id, record, monster: true);
             else await Private(viewer, () => SendWorldRecord(viewer, id, record, "[Brine King] restore defensive stance"));
         }
@@ -905,7 +947,7 @@ public static class BrineKing
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)))
                         GolemTakeHitLocked(player, g, id, boss, minionAttack, now, area: true);
                 if (player.PlayerLife == 0 || !Inside(player.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), centerPos, false, player.NextActionSequence());
+                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), centerPos, false, player.NextActionSequence(), areaHit: attack.Effect != MeleeEffect);
                 return outcome?.HitPacket;
             });
             if (outcome is not null)
@@ -958,7 +1000,8 @@ public static class BrineKing
         async Task All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
         {
             if (stopped) return;
-            if (players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))) is { } player)
+            if ((players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)) && p.PlayerLife > 0 && !p.Paused)
+                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)))) is { } player)
             {
                 // Send encrypts in place: every recipient needs its own plaintext, including wave/effect broadcasts.
                 bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));

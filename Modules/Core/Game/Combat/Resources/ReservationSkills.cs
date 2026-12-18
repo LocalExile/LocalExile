@@ -23,8 +23,13 @@ public static partial class Game
             RemoveReservationFighterLocked(player, fighter, AreaTime(player));
     }
 
-    static AuraCatalog.Aura? ReservationAura(Player player, string effect) =>
-        player.PlayerLife > 0 && !InTown(player) ? player.Auras.Values.FirstOrDefault(a => a.EffectId == effect) : null;
+    static AuraCatalog.Aura? ReservationAura(Player player, string effect)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || player.Auras.Count == 0) return null;
+        foreach (var aura in player.Auras.Values)
+            if (aura.EffectId == effect) return aura;
+        return null;
+    }
 
     static int ReservationStat(Player player, AuraCatalog.Aura aura, uint name) => name is var key
         ? SkillsFor(player).EffectStats(aura.Effect, aura.Level, aura.Quality).FirstOrDefault(p => p.Item1 == key).Item2 : 0;
@@ -71,7 +76,7 @@ public static partial class Game
 
     static void ReservationHitLocked(Player player, SpawnedMonster target)
     {
-        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
         {
             var playerStats = CharacterPlayerStats(player);
             if (RandomRolls.Chance(GolemStat(playerStats, Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy), 100, AreaRng(player)))
@@ -108,7 +113,8 @@ public static partial class Game
                 ReservationStat(player, arctic, Stat.ArcticArmourChillWhenHitDuration) / 1000.0, now,
                 key => PanelStats.Of(key, Raw), n => monster.Mods.Effects[n], stated: 30));
         }
-        if (blocked && ReservationAura(player, "TempestShield") is { } tempest)
+        if (blocked && ReservationAura(player, "TempestShield") is { } tempest
+            && WeaponRestricted(player, tempest.Effect) is null)
             player.Reservations.Procs.Enqueue(new(tempest.SkillId, monster.Walk.Position(now), attacker));
     }
 
@@ -141,7 +147,8 @@ public static partial class Game
             .Select(s => (s.Key, s.Value)).ToArray();
         var types = Supports.Of(aura.Effect)?.Types.ToHashSet();
         int herald = aura.IsHerald ? Get(Stat.DamagePlusPctWithHeraldSkills) : 0;
-        bool loneMessenger = aura.IsHerald && Get(Stat.KeystoneHeraldOfDoom) != 0;
+        double loneHitMore = aura.IsHerald ? LoneMessengerHeraldHitMore(Get) : 1;
+        double loneDotMore = aura.IsHerald ? LoneMessengerHeraldDotMore(Get) : 1;
         double farewellMore = HeraldLifeReservationDamageMore(player, aura, stats);
         return (increased, webs, ignited, bleeding, lowLife, contact) =>
         {
@@ -161,8 +168,8 @@ public static partial class Game
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
             if (aura.EffectId == "HeraldOfThunder") ignite = VoraciousFlame(ignite, TargetStat);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
-            double hitMore = target.HitMore * (loneMessenger ? 2 : 1) * farewellMore;
-            double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1) * farewellMore;
+            double hitMore = target.HitMore * loneHitMore * farewellMore;
+            double ailmentMore = target.AilmentMore * loneDotMore * farewellMore;
             if (hitMore != 1) hit = hit.Scale(hitMore);
             return ailmentMore == 1 ? new(hit, ignite, MonsterIgnites.Settings.None, poison)
                 : new(hit, RepeatAilment(ignite, ailmentMore), MonsterIgnites.Settings.None,
@@ -191,7 +198,8 @@ public static partial class Game
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect
-            || SkillsFor(player).EffectId(skill.Effect) != aura.EffectId)
+            || SkillsFor(player).EffectId(skill.Effect) != aura.EffectId
+            || tempest && WeaponRestricted(player, aura.Effect) is not null)
         {
             if (thunder) player.Reservations.NextThunder = now + .25;
             return false;
@@ -386,8 +394,7 @@ public static partial class Game
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 rolled = GameEvents.WithOutgoingDamage(player, playerStats, m, rolled);
                 rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
-                bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
-                    Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+                bool invertElemental = hitRolls.InvertsResistance(AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration),
                     cannotPenetrateOrIgnore:
                         Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
@@ -525,7 +532,7 @@ public static partial class Game
             * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportBurningDamagePlusPctFinal) / 100.0)
             * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
-            * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1)
+            * LoneMessengerHeraldDotMore(Get)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
         double radius = ReservationRadius(player, aura, 10, skill, playerStats);
         double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000);

@@ -400,7 +400,7 @@ public sealed record NpcObject(int GridX, int GridY, IReadOnlyList<string> Compo
                 // must be alive (its +0x1a8 > 0) for the NPC to talk, 0xff = none.
                 case "NPC": w.U8(1).U8(0xff); break;
                 case "MinimapIcon": w.U8(0); break;
-                case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
+                case "Transitionable": w.U8(AreaTransitionObject.NormalizeTransitionState(TransitionState)); break;
                 case "StateMachine": StateMachine!.Write(w); break;
                 // As a monster's (ClientInternalStats 0x1421c98b0): compact count + pairs, u32, f32, u8. Empty: the
                 // type's own stats are the server's.

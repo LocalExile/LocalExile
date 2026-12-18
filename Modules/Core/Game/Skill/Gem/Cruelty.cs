@@ -50,7 +50,11 @@ public static partial class Game
         foreach (var (strength, ends) in state.CrueltyInstances.ToList())
             if (ends <= now || state.CrueltyInstances.Any(i => i.Key > strength && i.Value >= ends))
                 state.CrueltyInstances.Remove(strength);
-        if (state.CrueltyActiveAt(now).Pct != before) state.PendingStats = true;
+        if (state.CrueltyActiveAt(now).Pct != before)
+        {
+            state.PendingStats = true;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CrueltyPct);
+        }
         PresentStats(player);
     }
 
@@ -58,5 +62,13 @@ public static partial class Game
     /// them granted, as the one buff on the character shows it (BuffDefinitions 1815: "Skills supported by Cruelty
     /// Support deal more damage over time"); 0 when none is running. The caller checks the skill's own support.</summary>
     public static int CrueltyActivePct(Player player, ushort skillId) =>
-        player.SupportGems.CrueltyActiveAt(AreaTime(player)).Pct;
+        SkillDynamic.RecordInt(SkillDynamicKey.CrueltyPct, player.SupportGems.CrueltyActiveAt(AreaTime(player)).Pct);
+
+    internal static double? CrueltyNextChangeAt(Player player, double now)
+    {
+        double? next = null;
+        foreach (double until in player.SupportGems.CrueltyInstances.Values)
+            if (until > now && (next is null || until < next)) next = until;
+        return next;
+    }
 }

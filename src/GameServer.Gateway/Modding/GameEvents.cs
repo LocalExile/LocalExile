@@ -4,6 +4,15 @@ using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
+/// <summary>One monotonic stamp for every provider revision the player stat-source caches depend on. Providers bump it
+/// when they change; caches compare one volatile read instead of summing every provider's revision.</summary>
+public static class SourceRevisionClock
+{
+    static long _value;
+    public static long Value => Volatile.Read(ref _value);
+    public static void Bump() => Interlocked.Increment(ref _value);
+}
+
 /// <summary>A point where the framework hands over to the league's code, the modules and the mods, in the Gateway's own types: the one
 /// hook system. The owner is the subscriber's id. A league's code runs for its own league's connections, a module's for the connections
 /// whose league lists it, a mod's in every league, or only in the leagues that list it when its mod.json says so. They run in
@@ -48,10 +57,14 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             return s.Insert(at, subscriber);
         });
         Interlocked.Increment(ref _revision);
+        SourceRevisionClock.Bump();
         return new Subscription(() =>
         {
             if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Id == subscriber.Id)))
+            {
                 Interlocked.Increment(ref _revision);
+                SourceRevisionClock.Bump();
+            }
         });
     }
 
@@ -109,7 +122,10 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     void GameEventOwners.IOwned.Release(string owner, int rank)
     {
         if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Owner == owner && e.Rank == rank)))
+        {
             Interlocked.Increment(ref _revision);
+            SourceRevisionClock.Bump();
+        }
     }
 
     int GameEventOwners.IOwned.Count(string owner) => _subscribers.Count(e => e.Owner == owner);
@@ -641,6 +657,11 @@ public static class GameEvents
     /// <summary>The player right-clicked a removable buff icon to cancel it (C→S 0x004b, buff instance id).
     /// True: this subscriber owned and removed that buff.</summary>
     public static readonly GameEvent<Func<Player, ushort, Task<bool>>> BuffCancel = new();
+
+    /// <summary>A lockstep client pressed a built-in, non-gem skill (C→S 0x018e without the Move skill): its skill id
+    /// and the game cell it aimed at. Modules use this for the Delve Flare and Dynamite buttons, which the client sends
+    /// this way rather than through 0x0190.</summary>
+    public static readonly GameEvent<Func<Player, ushort, int, int, Task>> LockstepBuiltinSkill = new();
 
     /// <summary>Whether this subscriber fills the sub-area of an ExtraTerrainFeatures row (by its Id). A gate the layout links
     /// to such a sub-area (<see cref="AreaTransitionObject.Feature"/>) stands only where a subscriber answers true.</summary>
@@ -1469,6 +1490,8 @@ public static class GameEvents
     /// <summary>Whether an item is accepted by the Volatile Vaal Orb (the item crafter catalog's "volatile" flag): a
     /// module decides the rule; the first subscriber answers, and null means no subscriber has an answer.</summary>
     public static readonly GameEvent<Func<ItemCatalog, Item, bool>> ItemVolatileCorruptionAccepted = new();
+    /// <summary>The methods of a module that can enchant an item, for the item crafter's catalog; every subscriber's are listed.</summary>
+    public static readonly GameEvent<Func<ItemCatalog, Item, IEnumerable<ItemEnchanting>>> ItemEnchantingQuery = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -1611,6 +1634,36 @@ public static class GameEvents
             if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
+    public sealed class PlayerHitMonsterCache
+    {
+        internal GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static void RunPlayerHitMonsterCached(Player player, uint targetId, SpawnedMonster monster, double now,
+        ref PlayerHitMonsterCache? cache)
+    {
+        var snapshot = PlayerHitMonster.Snapshot;
+        if (snapshot.IsEmpty) return;
+        if (GameEventOwners.HasLeagueModOverrides)
+        {
+            RunPlayerHitMonster(player, targetId, monster, now);
+            return;
+        }
+        var league = Program.LeagueFor(player);
+        long revision = PlayerHitMonster.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber>(snapshot.Length);
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].AppliesTo(league, player)) list.Add(snapshot[i]);
+            cache = new PlayerHitMonsterCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) runs[i].Run(player, targetId, monster, now);
+    }
+
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
     {
         var snapshot = MonsterHitTaken.Snapshot;
@@ -1650,6 +1703,19 @@ public static class GameEvents
     {
         foreach (var run in NpcTalk.For(player)) if (await run(player, id, npc)) return true;
         return false;
+    }
+
+    public static async Task RunLockstepBuiltinSkill(Player player, ushort skill, int x, int y)
+    {
+        var snapshot = LockstepBuiltinSkill.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { await subscriber.Run(player, skill, x, y); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(LockstepBuiltinSkill), ex); }
+        }
     }
 
     public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)
@@ -1718,7 +1784,44 @@ public static class GameEvents
 
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (subscriber.AppliesTo(league, player))
+                rolled = subscriber.Run(player, playerStats, monster, rolled);
+        }
+        return rolled;
+    }
+
+    /// <summary>Applicable OutgoingDamage subscribers captured for a sweep snapshot. Rebuilt when the event's
+    /// subscriptions change; league-mod overrides that depend on player state fall back to the per-hit path.</summary>
+    public sealed class OutgoingDamageCache
+    {
+        internal GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static DamagePacket WithOutgoingDamageCached(ref OutgoingDamageCache? cache, Player player,
+        IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
+    {
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        if (GameEventOwners.HasLeagueModOverrides) return WithOutgoingDamage(player, playerStats, monster, rolled);
+        var league = Program.LeagueFor(player);
+        long revision = OutgoingDamage.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber>(subscribers.Length);
+            for (int i = 0; i < subscribers.Length; i++)
+                if (subscribers[i].AppliesTo(league, player)) list.Add(subscribers[i]);
+            cache = new OutgoingDamageCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) rolled = runs[i].Run(player, playerStats, monster, rolled);
         return rolled;
     }
 
@@ -2157,6 +2260,15 @@ public static class GameEvents
                 return accepted;
         }
         return null;
+    }
+
+    /// <summary>Every loaded module's methods that can enchant the item.</summary>
+    public static IReadOnlyList<ItemEnchanting> ResolveItemEnchantings(ItemCatalog catalog, Item item)
+    {
+        var found = new List<ItemEnchanting>();
+        foreach (var subscriber in ItemEnchantingQuery.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(ItemEnchantingQuery), () => found.AddRange(subscriber.Run(catalog, item).ToList()));
+        return found;
     }
 
     public static Task<bool> RunCurrencyUse(CurrencyUseContext context) =>

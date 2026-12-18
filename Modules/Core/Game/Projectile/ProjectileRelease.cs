@@ -434,6 +434,10 @@ public static partial class Game
         } : completed;
         if (attack)
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+        // Repeats and seals share the cast's art, even when release-time combat stats change.
+        int art = SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+            ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                SupportedStats(player, skillId).GetValueOrDefault(Stat.SkillArtVariation));
         for (int release = 0; release <= repeats + seals; release++)
         {
             bool firstRelease = release == 0;
@@ -458,7 +462,8 @@ public static partial class Game
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
                             hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true,
-                            additionalArrows: firstRelease ? TakeBowArrows(player, gem.Effect) : 0),
+                            additionalArrows: firstRelease ? TakeBowArrows(player, gem.Effect) : 0,
+                            capturedArtVariation: art),
                         sequence, (uint)left);
                     if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
                     return use;
@@ -591,7 +596,12 @@ public static partial class Game
     {
         double range = get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
             : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
-        profile = profile with { Range = range, ReturnOvershoot = range, ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id) };
+        profile = profile with
+        {
+            Range = range,
+            ReturnOvershoot = profile.Lobbed || profile.ReturnOvershoot == 0 ? 0 : range,
+            ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id)
+        };
         if (profile.ReturnChancePercent is > 0 and < 100)
             profile = profile with { ReturnRolls = ReturnRolls(sequence, profile.Count, player.Id, repeatsLeft) };
         // Keep a release recipe's explicit spiral angles after applying client range, contact and return rules.
@@ -654,7 +664,8 @@ public static partial class Game
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
         int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
-        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null, int additionalArrows = 0)
+        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null, int additionalArrows = 0,
+        int? capturedArtVariation = null)
     {
         // additionalArrows: those this release alone fires (TakeBowArrows).
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
@@ -720,8 +731,7 @@ public static partial class Game
         var definition = ResolveProjectileDefinition(gem.Effect)
             ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
-        string metadata = definition.Metadata;
-        int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
+        int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(definition.Metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
         int ProjectileSkillSpeed(uint key) => key == Stat.BaseProjectileSpeedPlusPct
@@ -797,8 +807,18 @@ public static partial class Game
         if (!spell) profile = NativeVolley(profile, Get, sequence, target - origin, totem?.Id ?? player.Id, repeatsLeft);
         else if ((extraBeidatProjectiles > 0 || disgorgeNova) && profile.NativeVolley?.Angles is null)
             profile = profile with { NativeVolley = new() { Nova = true } };
-        int variation = SkillArtVariation(player, gem.Gem);
-        profile = profile with { Id = Art.Projectile(profile.Id, variation) };
+        // the art the client draws for the cast (Ice Spear: own 3 + Void Emperor's 5 = 8 VoidEmperor, not 5)
+        int variation = capturedArtVariation
+            ?? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+            ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem), Get(Stat.SkillArtVariation));
+        // Bow Barrage and ordinary shots share DefaultArrow, but their cosmetic families differ.
+        if (variation != 0)
+        {
+            string artProjectile = IsBarrageGem(effect) && profile.Id == OrdinaryRangedAttack.Arrow
+                ? Art.BowBarrageProjectile(variation) ?? profile.Id
+                : Art.Projectile(profile.Id, variation);
+            profile = profile with { Id = artProjectile };
+        }
 
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
@@ -820,7 +840,8 @@ public static partial class Game
         string poisonHand = hitInputs?.Secondary == true ? "secondary" : hand;
         if (!spell) otherWarcryExertions += MeleeWarcryTriggersFor(criticalRoll)?.Count ?? 0;
         int totalExertWarcries = spell ? 0 : (cryExerted ? 1 : 0) + otherWarcryExertions + (rallyingDamage.HasValue ? 1 : 0);
-        long exertedIncreased = spell ? 0 : ExertedAttackIncreasedDamage(playerStats, own, totalExertWarcries, seismicExerted, ancestralExerted);
+        long exertedIncreased = spell ? 0 : ExertedAttackIncreasedDamage(playerStats, own,
+            criticalRoll.MirageWarcryExerted ? Math.Max(1, totalExertWarcries) : totalExertWarcries, seismicExerted, ancestralExerted);
         int exertedBaseCrit = spell ? 0 : ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, own)
             + criticalRoll.AmbushBaseCrit);
         long exertedAccuracyIncrease = spell ? 0 : ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, own);
@@ -893,8 +914,7 @@ public static partial class Game
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
             ProjectileAttack = projectileAttack,
-            SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats)
-                ? 100 : Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
+            SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats) ? 100 : 0,
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own, local),
             // Child stages and release specialization can introduce areas after this root is resolved.
@@ -907,7 +927,7 @@ public static partial class Game
             HitPacket = true, ActionSequence = sequence, PlayerAction = playerAction,
             VoidstormDriver = Own(VoidstormTrigger) > 0 && !spell && totem is null && from is null && !fromMirage
                 && sacrifice?.Triggered != true && !SkillsFor(player).HasType(gem.Effect, "InbuiltTrigger") ? admittedGem : null,
-            SkillStats = new Dictionary<uint, int>(own), FirstHit = new(),
+            SkillStats = new Dictionary<uint, int>(own), ArtVariation = variation, FirstHit = new(),
             FreezingPulseFalloff = SkillsFor(player).EffectId(gem.Effect) is
                 "FreezingPulse" or "FreezingPulseAltX" or "FreezingPulseAltY" or "FreezingPulseRoyale",
             RemainingChainDamagePercent = Own(Stat.CobraLashHitAndAilmentDamagePlusPctFinalForEachRemainingChain),
@@ -1065,7 +1085,8 @@ public static partial class Game
             shot = shot.ScaleDamage(reoccurrenceMore);
         if (totem is not null)
         {
-            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
             shot = shot with
             {
                 DotProfileMore = shot.DotProfileMore * totemDotMore,

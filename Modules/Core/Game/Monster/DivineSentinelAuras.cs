@@ -83,7 +83,8 @@ public static partial class Game
         var effective = new PlayerMinions.Aura[auras.Length];
         for (int i = 0; i < auras.Length; i++)
         {
-            int totalPct = auras[i].OwnAuraEffectPct + luminaryPct;
+            // Bestowed Knighthood ("Non-Curse Auras from your Permanent Mercenary's Skills") never scales item-granted display auras.
+            int totalPct = auras[i].IsItemAura ? 0 : auras[i].OwnAuraEffectPct + luminaryPct;
             var scaled = totalPct == 0 ? auras[i] : ScaleCompanionNonCurseAura(auras[i], totalPct);
             effective[i] = scaled with { SharesWithAllies = true, OwnAuraEffectPct = 0 };
         }
@@ -99,6 +100,7 @@ public static partial class Game
     {
         ClearSharedMinionAuras(owner, entityId);
         SyncCompanionResistanceAuras(owner, entityId, 0, 0);
+        ClearAllyEquipmentEnemyAuras(owner, entityId);
     }
 
     const string AllyNpcKind = "AllyNpc";
@@ -339,9 +341,16 @@ public static partial class Game
     {
         string family = AuraCatalog.Family(minion.EffectId);
         var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == family)
-            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0 && a.CommanderDamagePct == 0
+            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0
+                && a.CommanderDamagePct == 0 && a.AllyAuraAttackCastSpeedPct == 0
                 ? a
-                : a with { CommanderAttackCastSpeedPct = 0, CommanderElementalResistancePct = 0, CommanderDamagePct = 0 })
+                : a with
+                {
+                    CommanderAttackCastSpeedPct = 0,
+                    CommanderElementalResistancePct = 0,
+                    CommanderDamagePct = 0,
+                    AllyAuraAttackCastSpeedPct = 0,
+                })
             .ToArray();
         if (same.Length == 0) return false;
         var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();

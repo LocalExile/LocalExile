@@ -45,6 +45,17 @@ public static partial class Game
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
             }
         }
+        else if (hit.Life == 0 && monster.Hostile && source is { IsAlliedCompanion: true }
+            && ReferenceEquals(player.Companion?.Monster, source))
+        {
+            minionGearIir = Math.Max(0, source.Effects[Stat.BaseItemFoundRarityPlusPct]);
+            // The drop roll already includes the owner's rarity. Count a shared Kingmaker only once.
+            if (minionGearIir > 0 && SelfAllyFortificationBonusLocked(player, now).KingmakerIir is > 0 and var ownerIir)
+            {
+                int allyIir = MinionAllyFortificationLocked(player, null, source.Walk.Position(now), now, source.ObjectId).KingmakerIir;
+                minionGearIir = Math.Max(0, minionGearIir - Math.Min(ownerIir, allyIir));
+            }
+        }
         if (!damageOverTime && monster.Hostile && source is not null
             && (ReferenceEquals(source, fighter?.Monster) || player.Minions.Owns(source.ObjectId, source)))
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
@@ -64,8 +75,28 @@ public static partial class Game
                 ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, DamageType.Lightning, percent,
                     LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius, fighter);
             }
+            if (!damageOverTime && !monster.CorpseConsumed)
+            {
+                var own = skill ?? fighter.Own;
+                int annihilation = own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
+                var rng = AreaRng(player);
+                if (annihilation > 0 && RandomRolls.Chance(annihilation, 100, rng))
+                {
+                    var element = (DamageType)rng.Next((int)DamageType.Lightning, (int)DamageType.Fire + 1);
+                    string art = element switch
+                    {
+                        DamageType.Fire => HinekoraExplosionAo,
+                        DamageType.Cold => ColdExplosionAo,
+                        _ => LightningExplosionAo,
+                    };
+                    ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, element, 10,
+                        art, "minion Annihilation explosion", KillExplosionRadius, fighter);
+                }
+            }
         }
-        if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
+        if (hit.Life == 0 && source is not null)
+            ResolveCursedMinionKillLocked(player, id, monster, source, skill, now,
+                minion: fighter is not null || player.Minions.Owns(source.ObjectId, source));
         if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (fighter.Definition.Kind == "Spectre")
@@ -117,7 +148,11 @@ public static partial class Game
             ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
         if (fighter.Definition.Kind == "AnimatedGuardian")
+        {
             ApplyGuardianDeathsOathLocked(player, fighter, now);
+            int legacyChance = fighter.Monster.Effects[Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance];
+            if (legacyChance > 0) TryTriggerLegacyOfFuryBurnLocked(player, victim, legacyChance, now);
+        }
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
@@ -277,16 +312,17 @@ public static partial class Game
                 PlayerMinions.OutputKind.Flinch, monster.FlinchUntil, monster.ActionGeneration));
         state.OutputQueue.Add(new([], $"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {hit.Life}/{monster.MaxLife}{(hit.Life == 0 ? " (dies)" : "")}",
             id, monster, PlayerMinions.OutputKind.Life));
-        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId, destroyCorpse: destroyCorpse);
+        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId, destroyCorpse: destroyCorpse, skill: playerKill && !damageOverTime ? skill : null);
     }
 
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null) =>
         CommitAcceptedKillLocked(player, victimId, monster, now, playerKill, chargeBatch, killerId: 0);
 
-    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false)
+    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        monster.RecordRitualTributeAtDeath(player, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
         if (SpreadContagionLocked(player, victimId, monster, now) is { } contagion && player.Connection.PlayerSent)
@@ -367,7 +403,7 @@ public static partial class Game
             QueueEquipmentKillTriggersLocked(player, monster, at);
             var explosionEquipment = CaptureKillEquipment(player, monster, at, now);
             SporeguardOnKillLocked(player, at, now);
-            ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment));
+            ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment, skill));
         }
         else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
@@ -377,14 +413,18 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (var (id, transition) in player.Layout.AreaTransitions)
-            {
-                if (TransitionFlag(player, transition) is not { } flag || !quest.Effective.Contains(flag)) continue;
-                state.OutputQueue.Add(new([], "quest area transition (current eligibility)", TargetId: id,
-                    Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
-            }
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
+            if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
+            {
+                string[] effectiveFlags = [.. quest.Effective];
+                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
+                {
+                    if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                    await SyncCampaignTransitionsForFlags(player, effectiveFlags);
+                    await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effectiveFlags)}");
+                });
+            }
         }
         var kill = new KillContext(player, monster, variety.Id, at)
         {
@@ -435,11 +475,24 @@ public static partial class Game
                 KillGainIncrease = MarkedKillFlaskGain(player, monster),
             });
         var rng = AreaRng(player);
+        bool animate = AnimateMapWeaponDrops(player, monster);
         var stacked = RollKillLoot(player, monster, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, at, rng);
+            if (animate && drop.Type.Components.Contains("Weapon"))
+            {
+                var instance = player.Instance;
+                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
+                {
+                    if (await MapStrongboxes.SpawnAnimatedReward(instance, player, drop, (x, y), monster.Level)) return;
+                    var weapon = new WorldItemObject(x, y, drop.Item);
+                    uint weaponId = instance.Ground.Add(weapon, player);
+                    await SendGroundItem(player, weaponId, weapon, $"world item 0x{weaponId:x} {drop.Type.Name}", justDropped: true);
+                });
+                continue;
+            }
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             if (id != 0)

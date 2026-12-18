@@ -263,18 +263,20 @@ AtlasMorriganBeast rather than a similarly named ordinary bird. Herd, Duplicatin
 existing master encounter; they do not independently guarantee one. The base scarabs and legacy lures carry that stat.
 
 Two-Hearted Hunt gives a red beast an extra modifier from its family's spawn tag. The 100% roll grants
-a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value applies at successful Blood Altar settlement.
+a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value rolls at Blood Altar ritual start; if the ritual
+aborts during spawn, reloads mid-combat, or fails final commit, reserved beasts are refunded once.
 Tier odds are estimated. Natural Selection weights red kinds inversely by the number in their Bestiary group,
 an estimate because BestiaryEncounters supplies no rarity weights.
 
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
 keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
-from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with every recipe of the game mode
-unlocked (0x220); the Blood Altar
-(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
-then the lowest-level non-red fillers [ESTIMATE: filler order].
-Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
+from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with species-gated recipes unlocked
+via 0x220; the Blood Altar
+(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts selected by manual override or recipe-ingredient match scoring
+(named ingredients take the first matching beast, unnamed ingredients take the lowest-level match, and remaining
+filler slots score `listIndex + (sameGenusAsNamed ? 1000 : 0) + level * 5` while protecting red beasts).
+Itemising is the book's Ctrl + click (C→S 0x221) and is free; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
 party capture share chance are local approximations. The official
@@ -299,7 +301,10 @@ spawn BloodPools and credit the altar; clearing all tied monsters marks it ready
 the waves, activates circular arena containment (`RitualBlocker` ring radius 87), sets `is_in_ritual` (enabling life/ES recovery
 ceilings), spawns rune daemons/hazards, and grants Tribute (`S→C 0x167`).
 
-**Favour window (3.29.3c/d verified):** `S→C 0x0166` (`0x1421b5aa0` → `0x14250f110`) carries `u32 BE tribute`, `u8 rerollsUsed`,
+**Favour window (3.29.3c/d verified):** Each page rolls 18-24 base offers, scaled by `map_ritual_reward_count_+%`
+(100 per Ritual Scarab of Abundance, additive), sorts due deferred items first and all other offers by current Tribute
+cost descending, and first-fits them column-major into the 12×10 grid; offers past 120 cells are dropped from the
+lowest-cost tail. `S→C 0x0166` (`0x1421b5aa0` → `0x14250f110`) carries `u32 BE tribute`, `u8 rerollsUsed`,
 `u8 count`, `count × (u32 BE itemId, u16 BE buyCost, u16 BE originalCost, u8 flag)` sorted ascending by `itemId` (`0x140320c60`),
 `u8 totalAltars`, `u8 completedAltars` (`buyCost=0xffff` = hidden placeholder `HiddenItem*Ritual`, `originalCost=0xffff` = not
 deferrable; `flag` 0 normal / 1 deferred / 2 warning / 3 final warning). `S→C 0x007b` kind `0x38` opens `RitualRewardWindow`
@@ -760,6 +765,8 @@ which drops still need to appear. Play resumes there before Jun arrives, without
 The map owner still makes the board decision.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
+In 3.29.3d Hillock and Vagan's leaps carry `leap_slam_cannot_die_during_action` (stat 14437, set 2627/2626): the monster is held
+at 1 life and does not kneel while the leap runs, from the swing until `BusyUntil` (or until an interrupt ends the action).
 Tora's flip, snipe and butterfly animations carry 8, 1 and 33 contacts. Rin and Tora use
 their paired geometry spells on impact. Their slowing arrows still use straight flight.
 Janus releases 16 geysers with 666 ms to dodge each one. Following the target at each

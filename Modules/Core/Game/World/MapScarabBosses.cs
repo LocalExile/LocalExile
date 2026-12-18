@@ -9,11 +9,53 @@ public static class MapScarabBosses
     public static void LoadGameData()
     {
         Pool = LoadPool();
+        AwakeningGroups = [.. AwakeningVarietyRows
+            .Select(group => group.Select(row => Monsters.Find(row.ToString())).OfType<MonsterCatalog.Variety>().ToArray())
+            .Where((group, i) => group.Length == AwakeningVarietyRows[i].Length && group.All(v => v.Supported))];
     }
 
     public const string Terrors = "Shrines.Terrors", PackId = "Scarab/ShrineAtlasBoss";
     public const string AtlasPacks = "AtlasBossPacks", AtlasPackId = "Scarab/AtlasBossPack";
     static IReadOnlyList<MonsterCatalog.Variety> Pool = default!;
+    static MonsterCatalog.Variety[][] AwakeningGroups = [];
+
+    // MavenFights[0–5], using the 3.29.3c standalone encounters that can fight outside the Crucible.
+    static readonly int[][] AwakeningVarietyRows =
+    [
+        [5178, 5184, 5171, 5189],
+        [6377, 6373, 6367, 6370],
+        [7596, 7588, 7584, 7592],
+        [10410, 10392, 10381],
+        [7604, 8385, 10387, 5277, 6379],
+        [8235, 8261, 8287, 8317],
+    ];
+
+    public static void AddAwakeningGroup(List<AreaPopulation.Spawn> spawns, MapMods? mods, int tier,
+        uint seed, Func<int, int, int, bool> walkable, List<string> notes)
+    {
+        if (tier < 16 || mods?.Get(Stat.MapRandomMavenInvitationFromScarab) is not > 0
+            || AwakeningGroups.Length == 0 || spawns.Count == 0) return;
+
+        var random = new Random(unchecked((int)(seed ^ 0x4157414b)));
+        var group = AwakeningGroups[random.Next(AwakeningGroups.Length)];
+        (int, int)[] entries = [.. group.Select(boss => (boss.Row, 1))];
+        var pack = new PackCatalog.Pack(-1, "Scarab/Awakening", 0, 0, 0, 0, [], [], new Dictionary<int, int>())
+            { FixedEntries = entries };
+        int clearance = Math.Clamp(group.Max(boss => boss.ObjectSize) - 1, 0, 4);
+        int packId = spawns.Max(spawn => spawn.PackId) + 1;
+        var occupied = spawns.Select(spawn => (spawn.X, spawn.Y)).ToArray();
+        var anchors = spawns.OrderBy(spawn => spawn.Rarity == MonsterRarity.Unique).ThenBy(_ => random.Next()).ToArray();
+        foreach (var anchor in anchors)
+        {
+            var placed = AreaPopulation.AtPacks([(pack, anchor.X, anchor.Y, MonsterRarity.Unique)],
+                (x, y) => walkable(x, y, clearance), row => entries.Any(entry => entry.Item1 == row),
+                random.Next(), occupied: occupied);
+            if (placed.Count != group.Length) continue;
+            spawns.AddRange(placed.Select(spawn => spawn with { PackId = packId }));
+            notes.Add($"Awakening Scarab: {string.Join(", ", group.Select(boss => boss.Name))}");
+            return;
+        }
+    }
 
     static IReadOnlyList<MonsterCatalog.Variety> LoadPool()
     {

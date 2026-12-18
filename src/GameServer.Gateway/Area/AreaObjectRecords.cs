@@ -182,7 +182,10 @@ public sealed class AreaObjectRecords(GameArea area)
             if (!objects.TryGetValue(entity, out var records)) return;
             if (!RecordSnapshotLocked(entity, record, fromAreaDelta: false))
             {
-                int same = records.FindIndex(1, r => Kind(r) == Kind(record));
+                int same = -1;
+                var recordKind = Kind(record);
+                for (int i = 1; i < records.Count; i++)
+                    if (Kind(records[i]) == recordKind) { same = i; break; }
                 if (same >= 0) records[same] = record; else records.Add(record);
             }
             if (!directRecipients.TryGetValue(entity, out var set)) directRecipients[entity] = set = [];

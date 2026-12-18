@@ -56,8 +56,8 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         int PlayerStat(uint key) => GolemStat(playerStats, key);
         string cap = absolution ? "absolution_sentinels" : "dominated_monsters";
-        limit = ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
-            + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family);
+        limit = SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
+            + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family), gem.Stats);
         double now = AreaTime(player);
         var living = player.Summons.Fighters.Values.Where(g => LivingSummonAt(player, g, now));
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
@@ -76,8 +76,27 @@ public static partial class Game
         return (body, null, family, limit);
     }
 
-    static bool VaalMinionAvailable(Player player, ushort source) =>
-        VaalMinionTargetAvailable(player, source, 0);
+    internal static long VaalMinionRosterToken(Player player)
+    {
+        double now = AreaTime(player);
+        long token = TokenSeed;
+        int count = 0;
+        foreach (var minion in player.Summons.Fighters.Values)
+            if (LivingSummonAt(player, minion, now))
+            {
+                token = TokenMix(token, minion.Id);
+                token = TokenMix(token, (uint)StringComparer.Ordinal.GetHashCode(minion.Definition.Kind));
+                count++;
+            }
+        return TokenMix(token, count);
+    }
+
+    static bool VaalMinionAvailable(Player player, ushort source)
+    {
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(SkillDynamicKey.VaalMinionRoster, VaalMinionRosterToken(player));
+        return VaalMinionTargetAvailable(player, source, 0);
+    }
 
     static bool VaalMinionTargetAvailable(Player player, ushort source, uint target)
     {
@@ -114,14 +133,18 @@ public static partial class Game
         {
             var definition=SummonData.Find("VaalSummonSkeletons")!;
             duration = SummonDuration(player, definition, gem);
+            int limit = SummonLimit(player, definition, gem);
+            if (limit <= 0) return false;
+            int spawned = 0;
             foreach (var (stat,body,variants) in VaalSkeletonGroups)
-                for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,stat),0,200)&&Live();i++)
+                for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,stat),0,200)&&spawned<limit&&Live();i++)
                 {
                     int variant = AreaRng(player).Next(1, variants + 1);
                     string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
                         ?? VaalSkeletonVariety(body, variant);
                     if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
                         current:Live,remaining:duration,triggered:true)==0) return false;
+                    spawned++;
                 }
             return true;
         }
@@ -132,6 +155,7 @@ public static partial class Game
         {
             if (!Live() || !GolemCurrent(player, refreshed) || !LivingSummonAt(player, refreshed, now)) return false;
             player.Summons.Until[refreshed.Id]=now+duration;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.VaalMinionRoster);
             foreach(var m in player.Minions.All.Where(m=>m.Id==refreshed.Id)) m.Until=now+duration;
             return true;
         }

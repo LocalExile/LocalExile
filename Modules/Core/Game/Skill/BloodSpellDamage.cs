@@ -5,23 +5,29 @@ public static partial class Game
     const ushort ExsanguinateDamageRow = 1794;
     const ushort ReapDamageRow = 1823;
     internal const int MercenaryReapEffect = 11846;
+    const int MercenaryExsanguinateEffect = 11812;
 
-    static MonsterDebuffSpec? MercenaryReapDebuff(Player player, SpawnedMonster monster, int effect)
+    static MonsterDebuffSpec? MercenaryBloodSpellDebuff(Player player, SpawnedMonster monster, int effect)
     {
         var own = NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level);
         int Get(uint key) => NativeMonsterStat(own, key);
         var modifiers = monster.Effects;
+        bool tendrils = effect == MercenaryExsanguinateEffect;
         int increased = Get(Stat.SpellDamagePlusPct) + modifiers[Stat.SpellDamagePlusPct]
-            + Get(Stat.AreaDamagePlusPct) + modifiers[Stat.AreaDamagePlusPct]
-            + Get(Stat.DamageOverTimePlusPctWithSpells) + modifiers[Stat.DamageOverTimePlusPctWithSpells];
-        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => modifiers[key], Get,
+            + Get(Stat.DamageOverTimePlusPctWithSpells) + modifiers[Stat.DamageOverTimePlusPctWithSpells]
+            + (tendrils ? Get(Stat.ExsanguinateDamagePlusPct) + modifiers[Stat.ExsanguinateDamagePlusPct]
+                : Get(Stat.AreaDamagePlusPct) + modifiers[Stat.AreaDamagePlusPct]);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key =>
+            tendrils && key == Stat.SkillEffectDurationPlusPct
+                ? modifiers[key] + Get(Stat.ExsanguinateDurationPlusPct) + modifiers[Stat.ExsanguinateDurationPlusPct]
+                : modifiers[key], Get,
             effect == MercenaryVaalReapEffect ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
         double dotMultiplier = (double)Get(Stat.DotMultiplierPlus) + modifiers[Stat.DotMultiplierPlus]
             + Get(Stat.PhysicalDotMultiplierPlus) + modifiers[Stat.PhysicalDotMultiplierPlus]
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells) + modifiers[Stat.DamageOverTimeMultiplierPlusWithSpells];
         int damage = (int)Math.Clamp(modifiers.OverTime(Get(Stat.BasePhysicalDamageToDealPerMinute), DamageType.Physical, increased)
             * OverTimeDotCorrection(modifiers, DamageType.Physical, dotMultiplier), 0, int.MaxValue);
-        return damage > 0 && seconds > 0 ? new(ReapDamageRow,
+        return damage > 0 && seconds > 0 ? new(tendrils ? ExsanguinateDamageRow : ReapDamageRow,
             new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, seconds) : null;
     }
 

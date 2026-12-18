@@ -158,6 +158,7 @@ public sealed partial class MercenaryModule
                         {
                             if (body.Mods.Effects.Ids.Count > 0)
                                 body.SetKit(BossKits.ScaleOwnedKit(kit, body.Mods.Effects, area.Level));
+                            BindRallyingWeapon(player, body, kit, equipment, area.Level);
                             ClearMonsterKitState(body);
                         }
                         : null,
@@ -167,6 +168,7 @@ public sealed partial class MercenaryModule
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
             if (id == 0) continue;
+            if (player.Area.Monsters.TryGetValue(id, out var spawned)) BindArmamentWeapon(spawned, equipment);
             if (escort && player.Area.Monsters.TryGetValue(id, out var idle))
             {
                 if (States(variety, MercenaryWire.PartyIdleStates) is { } waiting) idle.States = waiting;
@@ -225,7 +227,9 @@ public sealed partial class MercenaryModule
         MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
     {
         equipment ??= [];
-        if (rolledSkills.Count == 0 || body.Variety is not { } variety) return;
+        if (body.Variety is not { } variety) return;
+        BindArmamentWeapon(body, equipment);
+        if (rolledSkills.Count == 0) return;
         var world = player.Instance.World;
         bool hasOrigin = world.MonsterOrigins.TryGetValue(id, out var origin);
         ushort expectedSeed = (ushort)(id & 0xffff);
@@ -234,11 +238,16 @@ public sealed partial class MercenaryModule
             && origin.Object.Skills is { Count: > 0 } existingSkills
             && existingSkills.Any(static s => s.Id >= MercenaryActorSkills.FirstRolledSkillId);
         bool kitRolled = body.Kit.Count == 0 || body.Kit.Any(static k => k.Attack.SkillId >= MercenaryActorSkills.FirstRolledSkillId);
-        if (originRolled && kitRolled) return;
+        if (originRolled && kitRolled)
+        {
+            BindRallyingWeapon(player, body, body.Kit, equipment, level);
+            return;
+        }
 
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         var kit = MercenaryActorSkills.RemapKit(
             KitOf(player, variety, build, level, seed, equipment, rolledSkills, mapStats, body.Mods.Effects) ?? [], rolledSkills, encounter: true);
+        BindRallyingWeapon(player, body, kit, equipment, level);
         var actorSkills = WithPortalOut(player, variety, level,
             MercenaryActorSkills.Build(player, variety, level, rolledSkills, encounter: true, kit, body.Mods.Effects)) ?? [];
         if (actorSkills.Count == 0) return;

@@ -8,6 +8,8 @@ public sealed record FortificationShare(int ChampionFortification, int ChampionR
     (int X, int Y)? AnimatedGuardianAt)
 {
     public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) GuardianKingmaker { get; init; }
+    public (int X, int Y)? CompanionAt { get; init; }
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) CompanionKingmaker { get; init; }
 }
 
 public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,
@@ -46,10 +48,28 @@ public sealed class InstancePresence
     /// <summary>Whether <paramref name="player"/> is currently active in game in this instance.</summary>
     public static bool IsInGame(Player player) => InGame(player);
     /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
-    public Player[] PlayersExcept(uint id) =>
-        _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
-            ? []
-            : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
+    public Player[] PlayersExcept(uint id)
+    {
+        // The common solo instance (or an empty one): read the maintained snapshot instead of ConcurrentDictionary.Count,
+        // which acquires every bucket lock and shows up on every on-hit allied-recipient check.
+        var snapshot = Volatile.Read(ref _playerSnapshot);
+        if (snapshot.Length == 0 || snapshot.Length == 1 && snapshot[0].Id == id) return [];
+        int count = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var p = snapshot[i];
+            if (p.Id != id && InGame(p)) count++;
+        }
+        if (count == 0) return [];
+        var players = new Player[count];
+        int at = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var p = snapshot[i];
+            if (p.Id != id && InGame(p)) players[at++] = p;
+        }
+        return players;
+    }
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
     /// <summary>Whether another player of this instance is in the middle of an area change: it is leaving, so the players
     /// in game do not list it, but the instance's shared clock must not be stopped under it (its transfer's timers and

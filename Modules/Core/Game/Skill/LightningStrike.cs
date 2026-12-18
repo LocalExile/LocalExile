@@ -6,6 +6,37 @@ using GameServer.Core.Protocol.Instance;
 
 static partial class Game
 {
+    internal const int MercenaryFireLightningStrike = 1511;
+
+    static void ReleaseMercenaryFireLightningStrike(Player player, uint id, SpawnedMonster source,
+        MonsterAttack attack, uint target, (int X, int Y) aim, double now, ushort sequence, bool meleeHit)
+    {
+        var catalog = SkillsFor(player);
+        if (!source.Hostile || !source.CanFight(player) || MonsterDamageSuppressed(source, now)
+            || BossKits.ArtShot(catalog, MercenaryFireLightningStrike, source.Level) is not { } projectile) return;
+        var stats = GolemData.Skill(catalog, MercenaryFireLightningStrike, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        var from = source.Walk.Position(now);
+        var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(from)).Unit;
+        if (direction.Length == 0) direction = new(0, -1);
+        projectile = projectile with { Count = Math.Max(1, projectile.Count + source.Mods.Effects.AdditionalProjectiles) };
+        var shot = attack with
+        {
+            Range = Math.Max(45, attack.Range),
+            Damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal))),
+            CannotBeEvaded = meleeHit,
+        };
+        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, player.Area) && source.CanFight(peer)).ToArray();
+        ReleaseMercenaryProjectiles(player, peers, id, source, shot, projectile, meleeHit ? target : null, from, direction, sequence,
+            use => use with
+            {
+                Profile = NativeVolley(use.Profile, Get) with
+                {
+                    SpeedVariationPercent = Math.Clamp(Get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99),
+                },
+            });
+    }
+
     internal static bool IsLightningStrike(int effect) => Skills.EffectId(effect) is "LightningStrike" or "LightningStrikeAltX";
 
     readonly record struct ExtraProjectileStrike(uint? Target, (int X, int Y) From, (int X, int Y) Aim);
@@ -256,7 +287,8 @@ static partial class Game
     static void CommitScheduledMeleeHit(ProjectileSession session, uint id, SpawnedMonster monster,
         MonsterHit hit, int damage, bool critical, StunHit stun, ushort sequence, string label, bool settleKill,
         byte hitCode, SpawnedMonster.NativeKnockback? knockback, bool actionHit,
-        (uint Id, (int X, int Y) At)? proxyActor, bool playerKill, bool meleeKill, IReadOnlyDictionary<uint, int>? skillStats)
+        (uint Id, (int X, int Y) At)? proxyActor, bool playerKill, bool meleeKill, IReadOnlyDictionary<uint, int>? skillStats,
+        byte actionByte = 0, byte skillIndex = 0)
     {
         var player = session.Player;
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -276,7 +308,8 @@ static partial class Game
             ApplyNativeKnockback(knockback ?? TakeNativeKnockbackLocked(monster), ref flags, ref kind, ref angle,
                 out ushort u3c, out ushort u3e);
             // World records, as a projectile's hit: the copy for a party member gets its key renamed only on a declared record.
-            session.World(actor.Id, InstanceProtocol.ActionHit(actor.Id, sequence, id, flags: flags,
+            session.World(actor.Id, InstanceProtocol.ActionHit(actor.Id, sequence, id,
+                actionByte: actionByte, skillIndex: skillIndex, flags: flags,
                 kind: kind, code: hitCode, angle: angle, u3c: u3c, u3e: u3e,
                 orderKey: order.Key, checkpoint: order.Hit));
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
