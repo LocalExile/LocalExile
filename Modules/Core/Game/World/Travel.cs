@@ -218,6 +218,26 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
+        // Revalidate after walking: a quest flag may have closed the exit, or the layout entry may have been replaced.
+        var currentTransition = player.Layout.AreaTransitions.FirstOrDefault(e => e.Id == transitionId);
+        if (currentTransition.Transition is null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} vanished while walking");
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, action));
+            return;
+        }
+        transition = KitavaActTen.PortalFor(player, currentTransition.Transition);
+        dest = transition.DestinationHash16;
+        if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || !CampaignTransitionUsable(player, transition)
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking");
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, action));
+            return;
+        }
         // An exit may stand where nobody walks: The Flooded Depths' boat floats 14 cells from the nearest floor, and
         // Craiceann's Cove's crab_entrance sits 20 cells into rock (reached from its nearest walkable cell, where its pair
         // also puts an arriving player).

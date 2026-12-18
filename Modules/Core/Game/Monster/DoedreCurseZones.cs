@@ -100,12 +100,12 @@ public static class DoedreCurseZones
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly HashSet<uint> Desecrates = [];
         public double NextSpawn;
-        public bool Initialized, Ended, ShavronneIntro;
+        public bool MaligaroIntro, ShavronneIntro, Engaged, Ended;
     }
     static readonly RuleTable<InstanceState, MaligaroState> MaligaroStates = new();
 
-    /// <summary>The campaign Maligaro (The Harvest 1_4_6_3): keeps MaligaroDesecrate monsters spawned around him and
-    /// retires them when he falls (3.6.4).</summary>
+    /// <summary>The campaign Harvest trio (1_4_6_3): Maligaro's intro and desecrates begin only when the player
+    /// engages him; Shavronne's intro is handled independently of Maligaro's life and proximity.</summary>
     static async Task TickMaligaro(Player player)
     {
         if (player.Instance is not { } instance) return;
@@ -113,6 +113,24 @@ public static class DoedreCurseZones
         await state.Gate.WaitAsync();
         try
         {
+            double now = AreaTime(player);
+            var players = ActivePlayers(player);
+
+            // Shavronne's own approach/aggro transition; independent of Maligaro being alive.
+            if (!state.ShavronneIntro)
+            {
+                var shav = player.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == "Metadata/Monsters/Shavronne/Shavronne" && Alive(p.Value));
+                if (shav.Value is { } shavBoss)
+                {
+                    var shavPos = shavBoss.Walk.Position(now);
+                    if (shavBoss.Aggro || players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), shavPos) <= 125))
+                    {
+                        state.ShavronneIntro = true;
+                        await SetMonsterTransition(player, shav.Key, shavBoss, 2, "[Shavronne] Transitionable → 2 (intro)");
+                    }
+                }
+            }
+
             var bossEntry = player.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == CampaignMaligaro && Alive(p.Value));
             if (bossEntry.Value is not { } boss)
             {
@@ -124,32 +142,26 @@ public static class DoedreCurseZones
                 }
                 return;
             }
-            double now = AreaTime(player);
-            if (!state.Initialized)
+            var pos = boss.Walk.Position(now);
+            bool nearMaligaro = boss.Aggro || players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), pos) <= 125);
+            if (!state.MaligaroIntro && nearMaligaro)
             {
-                state.Initialized = true;
+                state.MaligaroIntro = true;
+                state.Engaged = true;
                 state.NextSpawn = now + 2.5;
                 await SetMonsterTransition(player, bossEntry.Key, boss, 2, "[Maligaro] Transitionable → 2 (intro)");
             }
-            if (!state.ShavronneIntro)
-            {
-                var shav = player.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == "Metadata/Monsters/Shavronne/Shavronne" && Alive(p.Value));
-                if (shav.Value is not null)
-                {
-                    state.ShavronneIntro = true;
-                    await SetMonsterTransition(player, shav.Key, shav.Value, 2, "[Shavronne] Transitionable → 2 (intro)");
-                }
-            }
+            if (!state.MaligaroIntro || !state.Engaged) return;
             if (now < state.NextSpawn) return;
             state.NextSpawn = now + 6.0;
             int living = state.Desecrates.Count(id => player.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
             if (living >= 3) return;
             var rng = AreaRng(player);
-            var pos = boss.Walk.Position(now);
             var spot = RingSpot(player, pos, rng.NextDouble() * Math.Tau, 12 + rng.NextDouble() * 8);
             await SpawnAdd(player, MaligaroDesecrate, boss.Level, spot, bossEntry.Key, state.Desecrates,
                 rarity: MonsterRarity.Normal, ownedCurrent: () => !state.Ended && Alive(boss));
-            Console.WriteLine($"[gateway] MaligaroDesecrate spawned near Maligaro at ({spot.X}, {spot.Y})");
+            if (Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1")
+                Console.WriteLine($"[gateway] MaligaroDesecrate spawned near Maligaro at ({spot.X}, {spot.Y})");
         }
         finally { state.Gate.Release(); }
     }
@@ -202,6 +214,7 @@ public static class DoedreCurseZones
         readonly HashSet<Player> cursed = [];
         (int X, int Y)[]? centres;
         (int X, int Y) lastBossPos;
+        bool hasBossPos;
         Player? owner;
         InstanceState? stoppedInstance;
         double nextCheck;
@@ -222,6 +235,7 @@ public static class DoedreCurseZones
                 return;
             }
             lastBossPos = boss.Walk.Position(now);
+            hasBossPos = true;
 
             if (centres is null)
             {
@@ -275,15 +289,17 @@ public static class DoedreCurseZones
             foreach (var p in cursed.ToArray())
                 await Release(p);
             await ClearAllEffects(runner, rings);
-            if (runner.Layout.Id == HarvestArea)
+            if (runner.Layout.Id == HarvestArea && hasBossPos)
             {
-                // The campaign Doedre leaves her cane toad behind (CaneToadDoedre) where she fell.
+                // The campaign Doedre leaves her cane toad behind (CaneToadDoedre) where she fell. After a reload without
+                // a known position, do not invent (0, 0).
                 var at = lastBossPos;
                 uint id = runner.TakeObjectId();
                 var obj = new EffectObject(at.X, at.Y, "Metadata/Critters/CaneToad/CaneToadDoedre.ao");
                 await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()),
                     $"0x02bb CaneToadDoedre 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false);
-                Console.WriteLine($"[gateway] Doedre defeated: CaneToadDoedre spawned at ({at.X}, {at.Y})");
+                if (Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1")
+                    Console.WriteLine($"[gateway] Doedre defeated: CaneToadDoedre spawned at ({at.X}, {at.Y})");
             }
         }
 

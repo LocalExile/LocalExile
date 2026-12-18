@@ -141,43 +141,51 @@ public static partial class Game
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
         if (ChangesStaticRewards(change.Changed))
             await SendPassives(player);
-        await SyncCampaignTransitionsForFlags(player, change.Effective);
-        await UpdateShownTransitions(player, $"quest flags {string.Join(", ", change.Effective)}");
-        if (change.Effective.Any(Quests.IsInstanceFlag))
+        bool defer534World = PendingTalk534.TryGetValue(player, out var pending534);
+        if (defer534World)
         {
-            var instanceFlags = change.Effective.Where(Quests.IsInstanceFlag).ToArray();
-            foreach (var other in player.Instance.Presence.PlayersExcept(player.Id))
-                QueueDoorRefresh(other, instanceFlags);
+            foreach (string flag in change.Effective) pending534!.DeferredEffective.Add(flag);
         }
-        await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", change.Effective)}");
-        if (change.Effective.Contains(GlyphQuest.PlacedGlyphs))
-            await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
-        if (on && change.Changed.Contains("a6q4-AreaCleared")
-            && !player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked))
-            await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
-        // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
-        await UpdateQuestObjectStates(player, change.Effective);
-        foreach (uint id in change.Removed)
-            await Private(player, async () =>
+        else
+        {
+            await SyncCampaignTransitionsForFlags(player, change.Effective);
+            await UpdateShownTransitions(player, $"quest flags {string.Join(", ", change.Effective)}");
+            if (change.Effective.Any(Quests.IsInstanceFlag))
             {
-                string? objType = change.RemovedFlags?.TryGetValue(id, out var flag) == true
-                    ? QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) : null;
-                if (objType is not null && QuestObjectTypes.Find(objType) is { } info)
+                var instanceFlags = change.Effective.Where(Quests.IsInstanceFlag).ToArray();
+                foreach (var other in player.Instance.Presence.PlayersExcept(player.Id))
+                    QueueDoorRefresh(other, instanceFlags);
+            }
+            await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", change.Effective)}");
+            if (change.Effective.Contains(GlyphQuest.PlacedGlyphs))
+                await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
+            if (on && change.Changed.Contains("a6q4-AreaCleared")
+                && !player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked))
+                await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
+            // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
+            await UpdateQuestObjectStates(player, change.Effective);
+            foreach (uint id in change.Removed)
+                await Private(player, async () =>
                 {
-                    if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
-                    if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+                    string? objType = change.RemovedFlags?.TryGetValue(id, out var flag) == true
+                        ? QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) : null;
+                    if (objType is not null && QuestObjectTypes.Find(objType) is { } info)
                     {
-                        // The force walls dissolve on the client from Transitionable 2 (0x02bc comp 4); the server's
-                        // walk cells were already cleared in CommitQuestFlags. No 0x02bd removal is sent.
-                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
-                            $"0x02bc room object 0x{id:x} {(objType ?? "wall").Split('/')[^1]} Transitionable → 2 (quest flag set)");
-                        return;
+                        if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+                        if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+                        {
+                            // The force walls dissolve on the client from Transitionable 2 (0x02bc comp 4); the server's
+                            // walk cells were already cleared in CommitQuestFlags. No 0x02bd removal is sent.
+                            await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
+                                $"0x02bc room object 0x{id:x} {(objType ?? "wall").Split('/')[^1]} Transitionable → 2 (quest flag set)");
+                            return;
+                        }
                     }
-                }
-                await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
-                    player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id));
-            });
+                    await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
+                        player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id));
+                });
+        }
         if (on)
         {
             await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
@@ -492,6 +500,8 @@ public static partial class Game
     // they do not, so a league without them has the layout as generated.
     public static bool TransitionShown(Player player, uint id, AreaTransitionObject transition)
     {
+        if (player.Layout.Id == "1_5_1" && transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true
+            && !Game.SlavePensTowerExitReady(player)) return false;
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;
         // A Mirage copies its map's layout but holds no way into another area: no Labyrinth trial, Vaal side area or other
@@ -556,7 +566,7 @@ public static partial class Game
             // player's alone (Private): a shared record would be replayed to every later entrant as a second 0x02bb.
             if (shown)
                 await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)),
-                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
+                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: AreaTransitionCreateAwake(transition), awaitBirth: false));
             else
                 await Private(player, async () =>
                 {

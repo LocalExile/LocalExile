@@ -165,7 +165,7 @@ sealed class Act4 : Act
                 new PlacedDoorRule(Belly1, Act4Objects.SideDoor),
                 new PlacedDoorRule(Belly2, Act4Objects.SideDoor),
                 new PlacedDoorRule(Harvest, Act4Objects.SideDoor),
-                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor) { Flag = "a4q5-QuestReceived" },
+                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "boss_piety_1.arm", null, Act4Objects.ArenaEntrance) { Flag = "a4q5-QuestReceived" },
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_1.arm", Act4Monsters.Doedre, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_2.arm", Act4Monsters.Maligaro, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_3.arm", Act4Monsters.Shavronne, Act4Objects.ArenaEntrance),
@@ -199,8 +199,8 @@ sealed class Act4 : Act
                 On.Near(Ascent, Act4Objects.ResonatorLever, "a5q1-SeenResonator"),
                 // Both are created as quest objects; pulling the lever is a 2.6 s spin-up handled by UseResonatorLever
                 // (immediate lever/device transitions, then a5q1-UsedResonator + PortalDeviceTransition 0x02bc updates).
-                On.Object(Ascent, Act4Objects.ResonatorLever),
-                On.Object(Ascent, Act4Objects.Resonator),
+                On.Object(Ascent, Act4Objects.ResonatorLever, "a5q1-UsedResonator"),
+                On.Object(Ascent, Act4Objects.Resonator, "a5q1-UsedResonator"),
                 On.Exit(Ascent, SlavePens, "a5q1-UsedResonator"),
             },
         ];

@@ -224,11 +224,8 @@ public sealed class QuestObjectsModule : IModule
                         await UpdateShownTransitions(peer, "Innocence defeated");
                     });
             }
-            if (kill.Player.Layout.Id == "1_5_1" && variety.Id == Act5Monsters.Krow)
-            {
-                // Slave Pens spear ladder: the area tick observes a5q1-KilledBoss and sends comp 3 -> 2.
-            }
             bool defeatedBoss = variety.Id is Act1Monsters.Hillock
+                or "Metadata/Monsters/Viking/Viking"
                 or "Metadata/Monsters/Kaom/KaomBoss"
                 or "Metadata/Monsters/Doedre/Doedre"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"

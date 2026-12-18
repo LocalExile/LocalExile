@@ -3334,11 +3334,12 @@ public static partial class Game
         {
             lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
             messages.Add(($"0x02bb create area transition 0x{id:x} {transition}",
-                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition),
+                    awake: AreaTransitionCreateAwake(transition))));
         }
         foreach (var (id, effect) in layout.Effects)
             messages.Add(($"0x02bb create transition effect 0x{id:x} {effect}",
-                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(TransitionEffectInitialState(player, effect)), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(TransitionEffectInitialState(player, id, effect)), awake: true)));
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",

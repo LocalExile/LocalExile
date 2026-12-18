@@ -290,6 +290,12 @@ public static partial class Quests
             string? freedBy, string? atObject, byte? transitionedTo, int? goneWithLeagueFlag, int? shownByLeagueFlag) =>
             Npc(area, npcType, goneWith, transitionedBy, shownBy, freedBy, atObject, transitionedTo,
                 goneWithLeagueFlag, shownByLeagueFlag, stayInInstance: false);
+        // Binary-compatible overload for compiled mods built with stayInInstance (before the any-of flags).
+        public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy, string? shownBy,
+            string? freedBy, string? atObject, byte? transitionedTo,
+            int? goneWithLeagueFlag, int? shownByLeagueFlag, bool stayInInstance) =>
+            Npc(area, npcType, goneWith, transitionedBy, shownBy, freedBy, atObject, transitionedTo,
+                goneWithLeagueFlag, shownByLeagueFlag, stayInInstance, shownByAny: null, goneWithAny: null);
         public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy = null, string? shownBy = null,
             string? freedBy = null, string? atObject = null, byte? transitionedTo = null,
             int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null, bool stayInInstance = false,

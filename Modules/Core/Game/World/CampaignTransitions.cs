@@ -32,6 +32,10 @@ public static partial class Game
 
     internal static string CampaignTransitionType(AreaTransitionObject transition) => transition.SourceType ?? transition.Type;
 
+    /// <summary>Scripted closed gates keep their Wake=false create flag; ordinary exits stay awake as before.</summary>
+    public static bool AreaTransitionCreateAwake(AreaTransitionObject transition) =>
+        transition.Wake || !IsCampaignScriptedTransition(CampaignTransitionType(transition));
+
     /// <summary>Whether the exit is a scripted transition that exists from area entry in its closed/hidden state and is
     /// opened by a flag or a proximity script rather than appearing/disappearing with its gate flag.</summary>
     public static bool IsCampaignScriptedTransition(string? type) => type is
@@ -79,6 +83,7 @@ public static partial class Game
             "Metadata/QuestObjects/Act4/CoreTransition" => Has("a4q5-QuestComplete") ? (byte)2 : (byte)1,
             "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => Has("a5q1-UsedResonator") ? (byte)2 : (byte)1,
             "Metadata/QuestObjects/Act4/MalachaiDepthsReturn" => (byte)2,
+            "Metadata/QuestObjects/Act4/MalachaiDeathPortal" => (byte)1,
             "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" => player.Layout.Id switch
             {
                 "1_4_4_3" => Has("a4q3-KilledKaom") ? (byte)2 : (byte)1,
@@ -86,8 +91,8 @@ public static partial class Game
                 _ => (byte)2,
             },
             "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" => player.Layout.Id == "1_4_5_2"
-                && !(Has("a4q4-EnterArena") || Has("a4q4-FinishedArenas")) ? (byte)1 : (byte)2,
-            _ => (byte)1,
+                && !Has("a4q4-FinishedArenas") ? (byte)1 : (byte)2,
+            _ => (byte)2,
         };
     }
 
@@ -108,7 +113,8 @@ public static partial class Game
         var runtime = CampaignTransitionRuntimeOf(player);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
-            if (!AreaTransitionCatalog.HasTransitionable(transition.Type) && transition.Components?.Contains("Transitionable") != true)
+            if (!AreaTransitionCatalog.KeepsTransitionableType(CampaignTransitionType(transition))
+                && transition.Components?.Contains("Transitionable") != true)
                 continue;
             var withComponents = transition.Components is null && AreaTransitionCatalog.ComponentsOf(transition.Type) is { } components
                 ? transition with { Components = components } : transition;
@@ -151,14 +157,34 @@ public static partial class Game
     static int areaTransitionableIndex(AreaTransitionObject transition) =>
         AreaTransitionCatalog.ComponentIndex(transition.Type, "Transitionable");
 
-    public static int CampaignTransitionableIndex(AreaTransitionObject transition) => areaTransitionableIndex(transition);
-
     /// <summary>Whether the exit may be used now: scripted exits require their open state; normal exits are unchanged.
     /// The client also disables untransitioned scripted exits, so this guards the server's walk estimate and refusal.</summary>
+    static bool CampaignTransitionFlagOpen(Player player, AreaTransitionObject transition)
+    {
+        var type = CampaignTransitionType(transition);
+        bool Has(string flag) => ClientHasQuestFlag(player, flag);
+        return type switch
+        {
+            "Metadata/QuestObjects/SouthBeachTownEntrance" => Has("a1q1-KilledHillock"),
+            "Metadata/QuestObjects/Act4/AscentTransition" => Has("a4q1-QuestComplete"),
+            "Metadata/QuestObjects/Act4/MineEntranceTransition" => Has("a4q2-UsedBanner"),
+            "Metadata/QuestObjects/Act4/RaptureTransition" => Has("a4q1-RaptureActivated"),
+            "Metadata/QuestObjects/Act4/CoreTransition" => Has("a4q5-QuestComplete"),
+            "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => Has("a5q1-UsedResonator"),
+            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_4_3" => Has("a4q3-KilledKaom"),
+            "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2" => Has("a4q4-KilledDaresso"),
+            "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2" => Has("a4q4-FinishedArenas"),
+            _ => true,
+        };
+    }
+
     public static bool CampaignTransitionUsable(Player player, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
         if (!IsCampaignScriptedTransition(type)) return true;
+        // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
+        // even if no 0x02bc update reached the client yet.
+        if (!CampaignTransitionFlagOpen(player, transition)) return false;
         byte state = CampaignTransitionStateOf(player, TransitionIdOf(player, transition), transition);
         return type switch
         {
@@ -173,13 +199,35 @@ public static partial class Game
     }
 
 
-    /// <summary>Initial Transitionable state of an area transition effect (TransitionEffect): the Slave Pens crater's
-    /// GlowyFX/SlavePensIntroGround play 1 → 2 (+0.75 s) → 3 (+4.7 s) on the first arrival; later visits start at 3.</summary>
-    public static byte TransitionEffectInitialState(Player player, TransitionEffect effect)
+    /// <summary>The specifically placed Slave Pens crater effect instances (one GlowyFX + one SlavePensIntroGround
+    /// closest to each other). Other effects of those types in the area keep TransitionEffect.FinalState.</summary>
+    public static HashSet<uint> SlavePensCraterEffectIds(Player player)
+    {
+        var ids = new HashSet<uint>();
+        if (player.Layout.Id != "1_5_1") return ids;
+        var glows = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
+        var grounds = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
+        if (glows.Length == 0 || grounds.Length == 0) return ids;
+        (uint Id, int Dist) best = (0, int.MaxValue);
+        uint bestGround = 0;
+        foreach (var g in glows)
+            foreach (var gr in grounds)
+            {
+                long dx = g.Effect.X - gr.Effect.X, dy = g.Effect.Y - gr.Effect.Y;
+                int d = (int)Math.Min(int.MaxValue, dx * dx + dy * dy);
+                if (d < best.Dist) { best = (g.Id, d); bestGround = gr.Id; }
+            }
+        if (best.Id != 0) { ids.Add(best.Id); ids.Add(bestGround); }
+        return ids;
+    }
+
+    /// <summary>Initial Transitionable state of an area transition effect (TransitionEffect): only the Slave Pens
+    /// crater's specifically placed GlowyFX/SlavePensIntroGround play 1 → 2 (+0.75 s) → 3 (+4.7 s); other effects use
+    /// FinalState.</summary>
+    public static byte TransitionEffectInitialState(Player player, uint id, TransitionEffect effect)
     {
         if (player.Layout.Id != "1_5_1") return TransitionEffect.FinalState;
-        if (effect.Type is not ("Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX"
-            or "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround")) return TransitionEffect.FinalState;
+        if (!SlavePensCraterEffectIds(player).Contains(id)) return TransitionEffect.FinalState;
         if (player.Instance is { } instance && instance.ContentState.TryGetValue("slave_pens_intro_state", out var text)
             && byte.TryParse(text, out byte state)) return state;
         return 1;
@@ -202,24 +250,24 @@ public static partial class Game
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
             var type = CampaignTransitionType(transition);
-            byte? target = type switch
+            string? flag = type switch
             {
-                "Metadata/QuestObjects/SouthBeachTownEntrance" when effective.Contains("a1q1-KilledHillock") && Has("a1q1-KilledHillock") => 2,
-                "Metadata/QuestObjects/Act4/AscentTransition" when effective.Contains("a4q1-QuestComplete") && Has("a4q1-QuestComplete") => 2,
-                "Metadata/QuestObjects/Act4/MineEntranceTransition" when effective.Contains("a4q2-UsedBanner") && Has("a4q2-UsedBanner") => 2,
-                "Metadata/QuestObjects/Act4/RaptureTransition" when effective.Contains("a4q1-RaptureActivated") && Has("a4q1-RaptureActivated") => 2,
-                "Metadata/QuestObjects/Act4/CoreTransition" when effective.Contains("a4q5-QuestComplete") && Has("a4q5-QuestComplete") => 2,
-                "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" when effective.Contains("a5q1-UsedResonator") && Has("a5q1-UsedResonator") => 2,
-                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_4_3"
-                    && effective.Contains("a4q3-KilledKaom") && Has("a4q3-KilledKaom") => 2,
-                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2"
-                    && effective.Contains("a4q4-KilledDaresso") && Has("a4q4-KilledDaresso") => 2,
-                "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2"
-                    && effective.Contains("a4q4-EnterArena") && Has("a4q4-EnterArena") => 2,
+                "Metadata/QuestObjects/SouthBeachTownEntrance" => "a1q1-KilledHillock",
+                "Metadata/QuestObjects/Act4/AscentTransition" => "a4q1-QuestComplete",
+                "Metadata/QuestObjects/Act4/MineEntranceTransition" => "a4q2-UsedBanner",
+                "Metadata/QuestObjects/Act4/RaptureTransition" => "a4q1-RaptureActivated",
+                "Metadata/QuestObjects/Act4/CoreTransition" => "a4q5-QuestComplete",
+                "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition" => "a5q1-UsedResonator",
+                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_4_3" => "a4q3-KilledKaom",
+                "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR" when player.Layout.Id == "1_4_5_2" => "a4q4-KilledDaresso",
+                "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse" when player.Layout.Id == "1_4_5_2" => "a4q4-FinishedArenas",
                 _ => null,
             };
-            if (target is byte next)
-                await SetCampaignTransitionState(player, id, next, "quest flags " + string.Join(", ", effective));
+            if (flag is null || !effective.Contains(flag)) continue;
+            byte next = Has(flag)
+                ? (type == "Metadata/QuestObjects/SouthBeachTownEntrance" ? (byte)3 : (byte)2)
+                : (byte)1;
+            await SetCampaignTransitionState(player, id, next, "quest flags " + string.Join(", ", effective));
         }
     }
     /// <summary>The Ascent's Resonator lever (3.5): pulling it immediately transitions PortalDeviceLever (comp 3
@@ -229,6 +277,7 @@ public static partial class Game
     public static async Task UseResonatorLever(Player player, InstanceTransfer.UseSkillOnObject use,
         Quests.ObjectRule rule, GlyphQuest.Placement at, QuestObjectTypes.Info info, double requestedAt)
     {
+        var instance = player.Instance;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, info.Size, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         if (!use.Started)
@@ -236,7 +285,7 @@ public static partial class Game
                 $"0x01ab player uses the Resonator lever 0x{use.TargetId:x} from ({here.X}, {here.Y})",
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerActionCurrent(player, action) || !ReferenceEquals(player.Instance, instance)) return;
         try
         {
             if (!GameServer.Core.World.PlayerWalk.InReach(stop, (at.X, at.Y), info.Size, player.Layout.Walkable))
@@ -278,10 +327,15 @@ public static partial class Game
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} Resonator lever pulled: PortalDeviceLever/PortalDevice transitioned; 2.6 s spin-up");
             await AreaDelay(player, 2.6);
-            if (player.Closed || player.LeavingArea || player.Layout.Id != "1_4_7") return;
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
+                || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7") return;
             await SetQuestFlags(player, ["a5q1-UsedResonator"]);
         }
-        finally { await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null); }
+        finally
+        {
+            if (PlayerActionCurrent(player, action) && ReferenceEquals(player.Instance, instance))
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
+        }
     }
 
 }

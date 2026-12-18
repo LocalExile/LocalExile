@@ -152,12 +152,14 @@ public static class AreaTransitionCatalog
         {
             if (HashOf(rule.To) is not { } destination || Quests.Everything.SourceOf(rule) is not { } source
                 || QuestObjectTypes.Find(rule.Type)?.AnimatedModel is not { Length: > 0 } model) continue;
+            var portalType = Resolve(rule.Type, $"{rule.Type.Split('/')[^1]} at point", notes, out var portalSm);
             foreach (var exit in placed.Where(t => t.DestinationHash16 == destination && t.Model is null && t.TeleportTo is null
                          && t.SourceType is null && t.QuestSource is null).ToArray())
             {
                 int index = placed.IndexOf(exit);
                 placed[index] = exit with { QuestReplaced = true, QuestSource = source };
-                placed.Add(exit with { Model = model, SourceType = rule.Type, QuestSource = source });
+                placed.Add(exit with { Model = model, Type = portalType, Components = ComponentsOf(portalType),
+                    StateMachine = portalSm, SourceType = rule.Type, QuestSource = source });
             }
         }
         foreach (var portal in Quests.Portals(id))
@@ -625,6 +627,21 @@ public static class AreaTransitionCatalog
         return -1;
     }
 
+    /// <summary>Transition types that the campaign server scripts with an explicit Transitionable state. Every other
+    /// standard AreaTransition type stays a plain AreaTransition (its own Transitionable defaults to state 1, which
+    /// disables many exits in the client), preserving the pre-existing usable exit behavior.</summary>
+    public static bool KeepsTransitionableType(string? type) => type is
+        "Metadata/QuestObjects/SouthBeachTownEntrance"
+        or "Metadata/QuestObjects/Act4/AscentTransition"
+        or "Metadata/QuestObjects/Act4/MineEntranceTransition"
+        or "Metadata/QuestObjects/Act4/RaptureTransition"
+        or "Metadata/QuestObjects/Act4/CoreTransition"
+        or "Metadata/QuestObjects/Act4/MalachaiDepthsReturn"
+        or "Metadata/QuestObjects/Act4/MalachaiDeathPortal"
+        or "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition"
+        or "Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR"
+        or "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+
     /// <summary>Whether the type's wire read order carries a Transitionable component the client deserializes.</summary>
     public static bool HasTransitionable(string? type) =>
         type is not null && !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
@@ -647,7 +664,7 @@ public static class AreaTransitionCatalog
             return AreaTransitionObject.MetadataPath;
         }
         bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
-            && info.Components.Contains("Transitionable");
+            && KeepsTransitionableType(type) && info.Components.Contains("Transitionable");
         bool allowCustomOrder = allowTransitionable && type.Equals("Metadata/QuestObjects/Act4/MalachaiDeathPortal", StringComparison.OrdinalIgnoreCase);
         if (!AreaTransitionObject.CanSerialize(info.Components, allowTransitionable, allowCustomOrder))
         {
@@ -665,7 +682,8 @@ public static class AreaTransitionCatalog
     {
         var components = ComponentsOf(transition.Type);
         if (components is null) return transition;
-        byte? state = transition.TransitionState ?? (components.Contains("Transitionable") ? (byte)1 : null);
+        byte? state = transition.TransitionState ?? (components.Contains("Transitionable")
+            ? (byte)(KeepsTransitionableType(transition.Type) ? 1 : 2) : null);
         return transition with { Components = components, TransitionState = state };
     }
 
@@ -813,12 +831,15 @@ public sealed record TransitionEffect(string Type, string Model, int X, int Y, f
     /// <summary>The 0x2bb blob: Positioned (the record's height), Animated (the type's model), Transitionable (u8 state),
     /// tasks; BaseEvents writes nothing (as the a1q4 waterfall's). <paramref name="state"/> defaults to the end state;
     /// Act 5's Slave Pens starts the first arrival in state 1 (1 → 2 at +0.75 s, 2 → 3 at +4.7 s).</summary>
-    public byte[] Blob(byte state = FinalState)
+    public byte[] Blob() => Blob(FinalState);
+
+    public byte[] Blob(byte state)
+
     {
         var w = new BlobWriter().U8(0).U8(0);
         w.Positioned(X, Y, Rotation, fixedHeight: Z is float h ? BlobWriter.FixedHeight(h) : null);
         w.U8(1).WStr32(Model);
-        return w.U8((byte)Math.Max((byte)1, state)).U8(0).ToArray();
+        return w.U8(AreaTransitionObject.NormalizeTransitionState(state)).U8(0).ToArray();
     }
 
     public override string ToString() => $"{Type.Split('/')[^1]} at ({X}, {Y})";

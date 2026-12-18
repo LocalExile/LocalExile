@@ -464,7 +464,7 @@ public static class InstanceEntities
     /// <summary>S→C 0x2bc to an object's Transitionable (reader 0x1421c8c80): u8 target state; the client steps toward
     /// it one state at a time and runs each step's on_transition events (12-quests.md §6).</summary>
     public static byte[] TransitionableUpdate(uint entityId, byte componentIndex, byte state) =>
-        ComponentUpdate(entityId, componentIndex, [state]);
+        ComponentUpdate(entityId, componentIndex, [AreaTransitionObject.NormalizeTransitionState(state)]);
 
     /// <summary>S→C 0x2bc to a Shrine component (slot 20 reader <c>0x1415e49f0</c>): creation layout plus u32 LE taker
     /// object id. Claiming flips bit 7 (0 → 1) and plays Animated clip 0, ShrineSounds, and Shrines.Description.</summary>
@@ -1120,9 +1120,22 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// RaptureTransition, CoreTransition, PortalDeviceTransition, SouthBeachTownEntrance, …). <paramref name="allowCustomOrder"/>
     /// additionally accepts a known component set in the client's own order (MalachaiDeathPortal:
     /// Positioned, InteractionAction, Animated, AreaTransition, Transitionable, MinimapIcon).</summary>
+    static readonly string[] DeathPortalComponentOrder =
+        ["Positioned", "InteractionAction", "Animated", "AreaTransition", "Transitionable", "MinimapIcon"];
+
+    /// <summary>Transitionable states are one-based; the high bit is not a state (0x82 normalizes to 2, 0x80 to 1).</summary>
+    public static byte NormalizeTransitionState(byte? state)
+    {
+        byte s = (byte)((state ?? 1) & 0x7f);
+        return s == 0 ? (byte)1 : s;
+    }
+
+    public static bool CanSerialize(IEnumerable<string> components) => CanSerialize(components, false, false);
+
     public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable = false, bool allowCustomOrder = false)
     {
         var list = components.Where(c => c is not ("BaseEvents" or "ControlZone")).ToArray();
+        if (list.Length != list.Distinct(StringComparer.Ordinal).Count()) return false;
         if (list.SequenceEqual(ComponentOrder)) return true;
         if (list.Length == ComponentOrder.Length + 1
             && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
@@ -1130,10 +1143,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
         if (allowTransitionable && list.Length == ComponentOrder.Length + 1
             && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
             && list[^1] == "Transitionable") return true;
-        if (allowCustomOrder && list.Length > 0 && list[0] == "Positioned" && list.Contains("AreaTransition")
-            && list.All(c => c is "Positioned" or "Animated" or "AreaTransition" or "Stats" or "ObjectMagicProperties"
-                or "MinimapIcon" or "InteractionAction" or "Transitionable" or "StateMachine"))
-            return true;
+        if (allowCustomOrder && list.SequenceEqual(DeathPortalComponentOrder)) return true;
         return false;
     }
 
@@ -1146,6 +1156,8 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
         w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
         w.U8(0);            // base data entry count
         bool explicitComponents = Components is { Count: > 0 };
+        if (explicitComponents && !CanSerialize(Components!, allowTransitionable: true, allowCustomOrder: true))
+            throw new ArgumentException($"unsupported area transition components: {string.Join(", ", Components!)}");
         IReadOnlyList<string> order = explicitComponents ? Components! : ComponentOrder;
         bool wroteTransitionable = false;
         foreach (string c in order)
@@ -1185,14 +1197,14 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 case "InteractionAction": w.U8((byte)(InteractionState & ~0x04)); break;
                 case "StateMachine": StateMachine?.Write(w); break;
                 case "Transitionable":
-                    w.U8((byte)(Math.Max((byte)1, TransitionState ?? 1) & 0x7f));
+                    w.U8(NormalizeTransitionState(TransitionState));
                     wroteTransitionable = true;
                     break;
             }
         }
         // Legacy callers (and types resolved before the component list was attached) wrote Transitionable after the
         // standard order; keep that when the list did not already include it.
-        if (!wroteTransitionable && TransitionState is byte state) w.U8((byte)(Math.Max((byte)1, state) & 0x7f));
+        if (!wroteTransitionable && TransitionState is byte state) w.U8(NormalizeTransitionState(state));
         if (!explicitComponents || !order.Contains("StateMachine")) StateMachine?.Write(w);
         w.U8(0);            // tasks
         return w.ToArray();

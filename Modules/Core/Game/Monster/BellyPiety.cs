@@ -118,22 +118,29 @@ public static class BellyPiety
         {
             double now = AreaTime(player);
             var at = player.Walk.Position(now);
+            List<(uint Id, SpawnedMonster Monster)> candidates = [];
             foreach (var (id, m) in player.Area.Monsters)
             {
                 if (m.Variety?.Id != SubArea || !Alive(m) || state.Woken.Contains(id)) continue;
-                if (Distance(at, m.Walk.Position(now)) > 30) continue;
-                state.Woken.Add(id);
-                await SetMonsterTransition(player, id, m, 2, "[Belly1] BeastHeartSubArea wakes");
+                if (Distance(at, m.Walk.Position(now)) <= 30) candidates.Add((id, m));
+            }
+            foreach (var (id, m) in candidates)
+            {
                 if (state.TasterId == 0)
                 {
                     var spot = WalkableNear(player, m.Walk.Position(now));
-                    state.TasterId = await SpawnAdd(player, TasterHeart, m.Level, spot, id, null,
+                    uint tasterId = await SpawnAdd(player, TasterHeart, m.Level, spot, id, null,
                         rarity: MonsterRarity.Unique, ownedCurrent: () => !state.Done);
-                    Console.WriteLine($"[gateway] BeastHeartSubArea 0x{id:x} woke; TasterBeastHeart 0x{state.TasterId:x} spawned at ({spot.X}, {spot.Y})");
+                    if (tasterId == 0) break;
+                    state.TasterId = tasterId;
+                    if (Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1")
+                        Console.WriteLine($"[gateway] BeastHeartSubArea 0x{id:x} woke; TasterBeastHeart 0x{tasterId:x} spawned at ({spot.X}, {spot.Y})");
                 }
+                state.Woken.Add(id);
+                await SetMonsterTransition(player, id, m, 2, "[Belly1] BeastHeartSubArea wakes");
             }
             if (state.TasterId != 0 && !state.Done
-                && (!player.Area.Monsters.TryGetValue(state.TasterId, out var taster) || !Alive(taster)))
+                && player.Area.Monsters.TryGetValue(state.TasterId, out var taster) && !Alive(taster))
             {
                 state.Done = true;
                 if (!ClientHasQuestFlag(player, "BeastHeartSubAreaSlain"))
