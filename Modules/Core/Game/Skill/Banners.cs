@@ -13,6 +13,7 @@ public static partial class Game
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
         bool AffectsOwner, double ValourSpent, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
     {
+        public bool LinksOnly;
         public readonly HashSet<Player> Recipients = [];
         public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
         public Zone? EnemyZone;
@@ -78,10 +79,16 @@ public static partial class Game
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
         && Dist(recipient.Walk.Position(now), banner.At) <= banner.Radius;
 
-    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now) =>
-        BannerReaches(recipient, banner, now)
-        && (ReferenceEquals(banner.Owner, recipient) ? banner.AffectsOwner
-            : !banner.Owner.Pools.BuffAurasDoNotReachAllies && !recipient.Pools.ImmuneToAllyBuffAuras);
+    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now)
+    {
+        var owner = banner.Owner;
+        if (ReferenceEquals(recipient, owner)) return banner.AffectsOwner && BannerReaches(owner, banner, now);
+        if (owner.Pools.BuffAurasDoNotReachAllies || recipient.Pools.ImmuneToAllyBuffAuras) return false;
+        if (!banner.LinksOnly) return BannerReaches(recipient, banner, now);
+        return now < banner.Until && !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0
+            && recipient.Links.Incoming is { } incoming && ReferenceEquals(incoming.Source, owner)
+            && ActivePlayerLink(owner, recipient, incoming.Link, now);
+    }
 
     static void AddBannerAuraStats(Player player, Dictionary<uint, int> stats)
     {
@@ -140,6 +147,7 @@ public static partial class Game
 
     static void StepBannerAuraLocked(Player owner, PlacedBanner banner, double now)
     {
+        banner.LinksOnly = NonCurseAurasOnlyReachLinks(owner);
         bool selfOnly = SkillsFor(owner).IsAura(banner.Gem.Effect)
             && CharacterPlayerStats(owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0;
         bool Eligible(Player recipient) => (!selfOnly || ReferenceEquals(owner, recipient))
