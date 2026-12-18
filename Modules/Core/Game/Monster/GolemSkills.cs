@@ -1158,7 +1158,8 @@ public static partial class Game
             var types = new HashSet<int>();
             if (spell) types.Add(1);
             else { types.Add(0); if (melee) types.Add(19); }
-            if (Raw(Stat.IsAreaDamage) != 0) types.Add(7);
+            bool areaDamage = Raw(Stat.IsAreaDamage) != 0 || effect is 9927 or 9928;
+            if (areaDamage) types.Add(7);
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
@@ -1214,7 +1215,7 @@ public static partial class Game
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (secondary ? 0 : spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
-                        + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
+                        + (areaHit || areaDamage ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
                     increase += against.HitIncreased + contactMods.HitIncrease;
                     if ((path.History & DamageTypeHistory.Physical) != 0) increase += contactMods.Physical;
