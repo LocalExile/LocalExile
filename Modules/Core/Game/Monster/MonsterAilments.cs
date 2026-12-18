@@ -1235,7 +1235,7 @@ public static partial class Game
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
         bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
-        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
+        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null, uint? witherAttacker = null)
     {
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
@@ -1764,7 +1764,7 @@ public static partial class Game
         }
         if (needWither)
         {
-            uint? witherSource = owned ? player.Id : null;
+            uint? witherSource = witherAttacker ?? (owned ? player.Id : (uint?)null);
             if (chaosSkill && fullWitherSeconds > 0)
                 ApplyWitherStacksLocked(m, WitheredMaxStacks, WitherDurationSeconds(fullWitherSeconds, calc.WitherGet),
                     calc.WitherGet, now, witherSource, AreaRng(player), playerAilmentOwned, owned ? player : null);

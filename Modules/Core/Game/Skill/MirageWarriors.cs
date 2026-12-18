@@ -1443,7 +1443,8 @@ public static partial class Game
                         PenetrationAgainst(player, id, now, mainPen),
                         targetRoll.InvertsResistance(AreaRng(player),
                             skillStats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
-                    AreaRng(player), weaponResistance: weaponResistance);
+                    AreaRng(player), weaponResistance: weaponResistance,
+                        additionalElementalTakenPct: WitheredElementalHitTaken(m, w.Id, now, playerStats));
                     if (critical && !splitDualStrike) damage = DamageModel.CriticalDamage(damage, multiplier);
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
@@ -1503,7 +1504,7 @@ public static partial class Game
                                 || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                            decay: new(DecayActor.Player, More: factor));
+                            decay: new(DecayActor.Player, More: factor), witherAttacker: w.Id);
                     knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = splitDualStrike ? hitIgniteSettings
                             : ReferenceEquals(hitInputs, capturedInputs) && ReferenceEquals(offHitInputs, offInputs)
