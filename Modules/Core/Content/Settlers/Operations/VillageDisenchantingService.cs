@@ -109,21 +109,21 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
     }
 
     /// <summary>
-    /// The state's byte after the disenchant timer: the cell of the item being disenchanted, x in the low nibble and y in the
-    /// high one (KalguurDisenchanting is 12x10). The window's item timer (0x141769310 via the village's +0x29e) times the item
-    /// in that cell: left at 0 it timed whatever lay at the top left, and nothing once that item was done.
+    /// The state's two bytes after the disenchant timer: the cell of the item being disenchanted, x then y. The client
+    /// packs them into one byte (0x1424c8190: x &amp; 0xf | y &lt;&lt; 4, the village's +0x29e) and the window times the item in
+    /// that cell (0x141769310). Left at 0 it timed whatever lay at the top left, and nothing once that item was done.
     /// </summary>
-    public static byte CurrentItemCell(IReadOnlyList<VillageStore.DisenchantQueueRow> queue,
+    public static (byte X, byte Y) CurrentItemCell(IReadOnlyList<VillageStore.DisenchantQueueRow> queue,
         IEnumerable<VillageSharedInventories.SavedSharedItem> items)
     {
         foreach (var row in queue)
         {
             if (row.DurationSeconds > 0 && row.ElapsedSeconds >= row.DurationSeconds) continue;
             foreach (var item in items)
-                if (item.Id == row.ItemId) return (byte)((item.X & 0x0f) | (item.Y & 0x0f) << 4);
-            return 0;
+                if (item.Id == row.ItemId) return ((byte)(item.X & 0x0f), (byte)(item.Y & 0x0f));
+            return (0, 0);
         }
-        return 0;
+        return (0, 0);
     }
 
     /// <summary>An item's work in stored seconds (of one rank-5 disenchanter).</summary>
