@@ -41,18 +41,18 @@ public static partial class Game
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
         ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id));
+            host.Instance.World.MonsterOrigins.ContainsKey(id), ProjectileSession.CaptureColdSnapDeaths(host, at, now));
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
-        bool sharedWorldMonster)
+        bool sharedWorldMonster, ProjectileSession.ColdSnapCredit[] coldSnap)
     {
         var instance = host.Instance;
         // ShatterCorpseLocked removes the monster from MonsterOrigins before ShareKill runs; callers that may shatter
         // capture this first so a shattered kill still pays the party.
         if (!sharedWorldMonster) return; // a player's minion or ally
         using (ProjectileMutation(host, advance: false))
-            ProjectileSession.ColdSnapFrenzyOnGroundDeath(host.Area, at, now);
+            ProjectileSession.ColdSnapFrenzyOnGroundDeath(coldSnap);
         if (host.Summons.Fighters.Count != 0)
             using (ProjectileMutation(host, advance: false))
                 foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))

@@ -205,6 +205,7 @@ public static partial class Game
         ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
+        var coldSnap = ProjectileSession.CaptureColdSnapDeaths(player, position, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
@@ -280,7 +281,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster, coldSnap);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);

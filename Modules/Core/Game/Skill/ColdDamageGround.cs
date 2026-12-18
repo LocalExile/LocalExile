@@ -89,19 +89,29 @@ public static partial class Game
         bool LiveColdSnap(ColdSnapGround snap) => Active && damageGroundArea is { } area
             && DamageGroundsByArea.TryGetValue(area, out var state) && state.Grounds.Contains(snap.Ground);
 
-        internal static void ColdSnapFrenzyOnGroundDeath(GameArea area, (int X, int Y) at, double now)
+        internal readonly record struct ColdSnapCredit(Player Owner, GameArea Area, int Epoch, int Chance);
+
+        internal static ColdSnapCredit[] CaptureColdSnapDeaths(Player host, (int X, int Y) at, double now)
         {
-            if (!DamageGroundsByArea.TryGetValue(area, out var state)) return;
+            using var mutation = ProjectileMutation(host, advance: false);
+            var area = host.Area;
+            if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return [];
             var point = Vector(at);
             long when = ProjectileRuntime.Time(now);
-            foreach (var owner in state.Grounds.Where(ground => ground.ColdSnapKillChance > 0
+            return state.Grounds.Where(ground => ground.ColdSnapKillChance > 0
                 && ground.Start <= when && when < ground.End && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, when)))
-                .GroupBy(ground => ground.Source.Player))
+                .GroupBy(ground => ground.Source.Player)
+                .Select(group => new ColdSnapCredit(group.Key, area, group.Key.ProjectileEpoch,
+                    group.Max(ground => ground.ColdSnapKillChance))).ToArray();
+        }
+
+        internal static void ColdSnapFrenzyOnGroundDeath(ColdSnapCredit[] credits)
+        {
+            foreach (var (player, area, epoch, chance) in credits)
             {
-                var player = owner.Key;
-                if (player is not { Closed: false, LeavingArea: false, PlayerLife: > 0 } || !ReferenceEquals(player.Area, area)) continue;
-                int chance = owner.Max(ground => ground.ColdSnapKillChance);
+                if (player is not { Closed: false, LeavingArea: false, PlayerLife: > 0 }
+                    || player.ProjectileEpoch != epoch || !ReferenceEquals(player.Area, area)) continue;
                 var charge = PlayerStat(player, Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0
                     ? ChargeType.Power : ChargeType.Frenzy;
                 if (RandomRolls.Chance(chance, 100, AreaRng(player)))
