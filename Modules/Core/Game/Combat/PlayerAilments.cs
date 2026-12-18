@@ -282,6 +282,7 @@ public static partial class Game
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats, System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
+        if (player.PlayerLife > 0) ClearMercenaryPestilentMark(player, until);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
             DissolutionOfTheFlesh.Reset(player);

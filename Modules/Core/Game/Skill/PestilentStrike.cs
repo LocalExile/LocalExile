@@ -13,7 +13,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
 
     const int MercenaryPestilentStrike = 10845;
-    sealed record MercenaryPestilentMark(GameArea Area, uint Caster, SpawnedMonster Source, double Until,
+    sealed record MercenaryPestilentMark(GameArea Area, uint VictimId, uint Caster, SpawnedMonster Source, double Until,
         double Seconds, int Radius, int PoisonPercentPerMinute);
     static readonly RuleTable<SpawnedMonster, MonsterContagion> MinionPestilentDots = new();
     static readonly RuleTable<object, MercenaryPestilentMark> MercenaryPestilentMarks = new();
@@ -32,10 +32,18 @@ public static partial class Game
         if (percent <= 0 || markTime <= 0 || damageTime <= 0) return;
         int radius = (int)Math.Ceiling(SkillArea.Radius(PestilentStrikeRadius, Get, spell: false) * source.Effects.AreaScaleFactor);
         var area = player.Area;
-        if (MercenaryPestilentMarks.TryGetValue(victim, out var prior) && (prior.Caster != caster || prior.Area != area))
-            prior.Area.Buffs.Clear(victimId, PestilentStrikeMarkRow, prior.Caster);
-        MercenaryPestilentMarks.AddOrUpdate(victim, new(area, caster, source, now + markTime / expiryRate, damageTime, radius, percent));
+        if (MercenaryPestilentMarks.TryGetValue(victim, out var prior) && (prior.Caster != caster || prior.Area != area || prior.VictimId != victimId))
+            prior.Area.Buffs.Clear(prior.VictimId, PestilentStrikeMarkRow, prior.Caster);
+        MercenaryPestilentMarks.AddOrUpdate(victim, new(area, victimId, caster, source, now + markTime / expiryRate, damageTime, radius, percent));
         area.Buffs.Set(victimId, new(PestilentStrikeMarkRow, caster, U68: Buff.Seconds(markTime), F6c: (float)expiryRate));
+    }
+
+    internal static void ClearMercenaryPestilentMark(Player player, double? now = null)
+    {
+        if (MercenaryPestilentMarks.TryGetValue(player, out var mark)
+            && (now is null || now >= mark.Until || !ReferenceEquals(player.Area, mark.Area))
+            && MercenaryPestilentMarks.Remove(player))
+            mark.Area.Buffs.Clear(mark.VictimId, PestilentStrikeMarkRow, mark.Caster);
     }
 
     static void ResolveMercenaryPestilentPlayerDeath(Player player, double now)
@@ -58,7 +66,7 @@ public static partial class Game
         double now, double remaining)
     {
         if (!MercenaryPestilentMarks.TryGetValue(victim, out var mark) || !MercenaryPestilentMarks.Remove(victim)) return;
-        mark.Area.Buffs.Clear(victimId, PestilentStrikeMarkRow, mark.Caster);
+        mark.Area.Buffs.Clear(mark.VictimId, PestilentStrikeMarkRow, mark.Caster);
         if (!(remaining > 0) || now >= mark.Until || !ReferenceEquals(player.Area, mark.Area)) return;
         int perMinute = (int)Math.Clamp(Math.Round(remaining * mark.PoisonPercentPerMinute / 100), 0, int.MaxValue);
         if (perMinute <= 0) return;
