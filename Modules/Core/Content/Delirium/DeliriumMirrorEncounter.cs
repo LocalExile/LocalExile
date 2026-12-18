@@ -1282,7 +1282,7 @@ public sealed class DeliriumMirrorEncounter
     {
         var items = ItemsFor(player);
         return UniqueClusterJewels.GetValue(UniquesFor(player),
-            uniques => [.. uniques.All.Where(d => items.Find(d.BaseTypeId) is { Supported: true, Cluster: not null })]);
+            uniques => [.. uniques.All.Where(d => items.Find(d.BaseTypeId) is { Supported: true, Cluster: { Size: 0 } })]);
     }
 
     public void OnDrop(DropRoll drop) => OnDrop(drop, AreaRng(drop.Player));
