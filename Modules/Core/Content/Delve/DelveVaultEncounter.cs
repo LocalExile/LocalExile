@@ -179,14 +179,15 @@ public sealed partial class DelveModule
         for (int w = 0; w < DelveJourney.FinaleWaveCount; w++)
         {
             if (!valid() || player.PlayerLife == 0) return false;
+            int waveSpawned = 0;
             if (waves.Length > 0)
             {
                 foreach (var marker in waves[w])
-                    if (Monsters.Find(marker.Variety.ToString()) is { Supported: true } variety)
+                    if (marker.Variety.Supported)
                     {
-                        uint id = await SpawnWave(variety, marker.Boss ? MonsterRarity.Unique : MonsterRarity.Normal,
+                        uint id = await SpawnWave(marker.Variety, marker.Boss ? MonsterRarity.Unique : MonsterRarity.Normal,
                             marker.Site.X, marker.Site.Y, marker.Site.Rotation);
-                        if (id != 0) ids.Add(id);
+                        if (id != 0) { ids.Add(id); waveSpawned++; }
                     }
             }
             else
@@ -200,16 +201,25 @@ public sealed partial class DelveModule
                         if (Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety)
                         {
                             uint id = await SpawnWave(variety, MonsterRarity.Normal, at.X, at.Y, 0f);
-                            if (id != 0) ids.Add(id);
+                            if (id != 0) { ids.Add(id); waveSpawned++; }
                         }
                     }
             }
+            if (waveSpawned == 0 && (waves.Length == 0 || waves[w].Length > 0)) return false;
             if (w < DelveJourney.FinaleWaveCount - 1) await AreaDelay(player, 0.8);
         }
+        if (ids.Count == 0) return false;
         while (valid() && player.PlayerLife > 0
             && ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0))
             await AreaDelay(player, 0.2);
         if (!valid() || player.PlayerLife == 0) return false;
+        if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;
+        if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null))
+        {
+            state.Journey = null;
+            _attempts.TryRemove(attempt.Plan.Id, out _);
+            return false;
+        }
         state.AzuriteState = 4;
         await global::Game.SendWorldRecord(player, state.AzuriteController,
             InstanceEntities.TransitionableUpdate(state.AzuriteController, 5, 4),
@@ -231,7 +241,6 @@ public sealed partial class DelveModule
                     new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                 "0x02bc DelveNode encounter_complete=1");
         await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
-        DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null);
         WorldOf(modPlayer).CharacterData.Change(DepthKey,
             text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
         player.Instance.SetState(DestinationFlag(modPlayer));
@@ -255,9 +264,10 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         var rng = AreaRng(player);
+        int spawned = 0;
         for (int i = 0; i < count; i++)
         {
-            if (!valid()) return;
+            if (!valid()) break;
             double angle = i * 2.399963229728653 + rng.NextDouble() * 0.4;
             double radius = 8 + (i % 5) * 3.5;
             var spot = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
@@ -269,6 +279,10 @@ public sealed partial class DelveModule
                 new DelveAzuriteShardObject(spot.X, spot.Y, rot).Blob()),
                 $"0x02bb DelveAzuriteShard 0x{shardId:x} (+{value} azurite) at {spot}", valid);
             lock (state.AzuriteShards) state.AzuriteShards.Add((shardId, spot.X, spot.Y, value));
+            spawned++;
         }
+        uint remaining = (uint)(count - spawned) * value;
+        if (remaining > 0)
+            ChangeEquipment(WorldOf(modPlayer).AccountData, p => p with { Azurite = p.Azurite + remaining });
     }
 }

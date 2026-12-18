@@ -510,9 +510,6 @@ public sealed class NpcCatalog
         return snap.Talk.Values.Where(t => t.Npc == source).OrderBy(t => t.Index);
     }
 
-    // Delve intro rows whose only client condition is the hub area kind (__col29=37), which the server does not mirror.
-    static readonly HashSet<int> IntroAutoRows = [1747, 1752, 1754, 1755];
-
     /// <summary>
     /// The talk the client marks with "!" over the NPC, which a click plays at once (Continue the next one): the client's
     /// picker <c>0x141e7d430</c> as its marker caller <c>0x1415e0a17</c> runs it. Of the NPC's automatic rows (<c>__col33</c>)
@@ -524,12 +521,17 @@ public sealed class NpcCatalog
     /// the server does not mirror, and categories other than Gossip, Quests and QuestReward stay manual.
     /// </summary>
     public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited,
-        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries)
+        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries) =>
+        NextConversationOf(npc, flags, visited, leagueFlags, level, carries, allowClientOnlyRows: null);
+
+    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited,
+        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries, IReadOnlySet<int>? allowClientOnlyRows)
     {
         Talk? best = null;
         foreach (var t in TalksOf(npc))
         {
-            if (!t.Automatic || visited.Contains(t.Row) || (t.ClientOnlyConditions && !IntroAutoRows.Contains(t.Row)) || level < t.MinimumLevel
+            if (!t.Automatic || visited.Contains(t.Row)
+                || (t.ClientOnlyConditions && allowClientOnlyRows?.Contains(t.Row) != true) || level < t.MinimumLevel
                 || t.Category is not ("Gossip" or "Quests" or "QuestReward")
                 || leagueFlags is null && t.HasLeagueColumns
                 || t.RequiredItemRow is int item && carries?.Invoke(item) != true

@@ -12,7 +12,7 @@ INSERT INTO "object_types" (
     "client_transitionable_on_transition"
 )
 SELECT
-    COALESCE(MAX("_row"), -1) + 1,
+    (SELECT COALESCE(MAX("_row"), -1) + 1 FROM "object_types"),
     'Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate',
     '["Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate"]',
     '[]',
@@ -31,7 +31,6 @@ SELECT
     'PlayAnimationByIndex(0); PauseAnimation();',
     'PlayAnimationByIndex(0); GoToAnimationEnd();',
     'PlayAnimation( close );'
-FROM "object_types"
 WHERE NOT EXISTS (SELECT 1 FROM "object_types" WHERE "type" = 'Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate');
 
 -- Add Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate from arenaspawnergate.ot (extends "nothing"):
@@ -48,7 +47,7 @@ INSERT INTO "object_types" (
     "client_transitionable_on_transition"
 )
 SELECT
-    COALESCE(MAX("_row"), -1) + 1,
+    (SELECT COALESCE(MAX("_row"), -1) + 1 FROM "object_types"),
     'Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate',
     '["Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate"]',
     '[]',
@@ -67,5 +66,4 @@ SELECT
     'PlayAnimation( close ); GoToAnimationEnd();',
     'PlayAnimation( open ); GoToAnimationEnd();',
     'PlayAnimation( open );'
-FROM "object_types"
 WHERE NOT EXISTS (SELECT 1 FROM "object_types" WHERE "type" = 'Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate');

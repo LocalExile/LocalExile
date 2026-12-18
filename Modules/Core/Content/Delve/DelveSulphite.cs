@@ -398,9 +398,8 @@ public sealed partial class DelveModule
             || encounter.Deposits.FirstOrDefault(d => d.Id == objectId) is not { } deposit) return false;
         if (player.PlayerLife == 0 || player.LeavingArea || player.Closed || !module.Lifetime.IsActive) return true;
         var instance = player.Instance;
+        if (instance.HasState(MinedKey(deposit.Index))) return true;
         var world = WorldOf(PlayerOf(player));
-        if (Volatile.Read(ref encounter.NikoAt) != deposit.Index)
-            await MoveNiko(PlayerOf(player), encounter, deposit);
         if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt) || player.Instance != instance) return true;
         List<(Player Player, ushort Before, ushort After)> awards = [];
         List<Player> oreIntercepted = [];
@@ -410,6 +409,8 @@ public sealed partial class DelveModule
         {
             if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PlayerLife == 0
                 || player.Instance != instance || instance.HasState(MinedKey(deposit.Index))) return true;
+            if (Volatile.Read(ref encounter.NikoAt) != deposit.Index)
+                await MoveNiko(PlayerOf(player), encounter, deposit);
             var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
                 && LeagueFor(p).Modules.Contains(module.Manifest.Id) && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), (deposit.X, deposit.Y)) <= 150).ToList();
             if (!recipients.Contains(player)) recipients.Add(player);

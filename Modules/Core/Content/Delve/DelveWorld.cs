@@ -138,7 +138,7 @@ public sealed partial class DelveModule
             state.MinerHubNpc = await global::Game.SpawnNpc(player, niko, x, y, rot);
         }
         var stash = objects.FirstOrDefault(o => o.Type == "Metadata/MiscellaneousObjects/Stash");
-        if (stash is { } s && player.StashObject == 0)
+        if (stash is { } s && player.StashObject == 0 && Environment.GetEnvironmentVariable("Game_STASH") != "0")
             await global::Game.SpawnStash(player, s.X, s.Y, s.Rotation, guild: false, hideout: false);
         if (state.HubViewer == 0)
         {
@@ -204,14 +204,32 @@ public sealed partial class DelveModule
         state.MinerMineNpc = await global::Game.SpawnNpc(player, npc, cell.Item1, cell.Item2, at?.Rotation ?? 0f);
     }
 
+    static bool IsNodeCellCompleted(DelveMine mine, byte[]? terrain, int x, int y)
+    {
+        if (terrain is null) return false;
+        if (mine.Pending is { } pending
+            && DelveTerrain.CellOrigin(terrain, pending.To) is { } pendingOrigin
+            && DelveRailRoute.Distance((x, y), pendingOrigin) <= 250)
+            return false;
+        foreach (var opened in mine.Opened)
+        {
+            if (DelveTerrain.CellOrigin(terrain, opened) is { } origin
+                && DelveRailRoute.Distance((x, y), origin) <= 250)
+                return true;
+        }
+        return false;
+    }
+
     async Task SpawnMineNodes(IModuleContext module, Player player, State state)
     {
+        var mine = MineOf(PlayerOf(player));
+        var terrain = ServerLevels.DelveTerrain(player.Seed);
         var objects = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects ?? [];
         foreach (var o in objects.Where(o => o.Type is DelveNodeObject.NodePath or DelveNodeObject.NoEncounterPath))
         {
             if (state.MineNodes.Values.Any(n => Math.Abs(n.X - o.X) <= 12 && Math.Abs(n.Y - o.Y) <= 12)) continue;
             bool isNode = o.Type == DelveNodeObject.NodePath;
-            byte complete = isNode && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete) ? (byte)1 : (byte)0;
+            byte complete = isNode && IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
             uint id = player.TakeObjectId();
             var blob = new DelveNodeObject(o.X, o.Y, o.Rotation, NoEncounter: !isNode, EncounterComplete: complete).Blob();
             string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
@@ -222,22 +240,19 @@ public sealed partial class DelveModule
         }
         if (state.Rail is { Points.Count: >= 2 } rail)
         {
-            var terrain = ServerLevels.DelveTerrain(player.Seed);
             foreach (var (point, atStart) in new[] { (rail.Points[0], true), (rail.Points[^1], false) })
             {
                 if (state.MineNodes.Values.Any(n => Math.Abs(n.X - point.X) <= 80 && Math.Abs(n.Y - point.Y) <= 80)) continue;
                 byte feature = 0;
+                var target = mine.Pending?.To ?? mine.Current;
                 if (!atStart && terrain is not null)
-                {
-                    var mine = MineOf(PlayerOf(player));
-                    var target = mine.Pending?.To ?? mine.Current;
                     feature = DelveTerrain.FeatureAt(terrain, target);
-                }
                 bool isNode = !atStart && feature != 0 && feature != 1;
+                byte complete = isNode && mine.Pending is null && mine.Opened.Contains(target) ? (byte)1 : (byte)0;
                 uint id = player.TakeObjectId();
                 string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
                 var blob = new DelveNodeObject(point.X, point.Y, 0, NoEncounter: !isNode,
-                    EncounterComplete: isNode && player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete) ? (byte)1 : (byte)0).Blob();
+                    EncounterComplete: complete).Blob();
                 await global::Game.SendWorldCreate(player, id,
                     InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
                     $"0x02bb create {type.Split('/')[^1]} 0x{id:x} at rail endpoint ({point.X}, {point.Y})");

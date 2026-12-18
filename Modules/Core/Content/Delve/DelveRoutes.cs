@@ -56,6 +56,7 @@ public sealed partial class DelveModule
     {
         var mine = Mine(module, player);
         byte level = MineLevel(module, player);
+        var activePending = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan : null;
         if (ServerLevels.DelveTerrain(player.Seed) is null)
         {
             byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
@@ -64,7 +65,9 @@ public sealed partial class DelveModule
             if (ServerLevels.PrepareDelve(player.Seed, level, terrain) is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
-        return new(ServerLevels.DelveTerrain(player.Seed) ?? DelveTerrain.Data(player.Seed), [2]) { Level = level };
+        byte[] baseTerrain = ServerLevels.DelveTerrain(player.Seed) ?? DelveTerrain.Data(player.Seed);
+        byte[] perAccount = DelveTerrain.ForAccount(baseTerrain, mine, activePending);
+        return new(perAccount, [2]) { Level = level };
     }
 
     DelveMine Mine(IModuleContext module, IPlayer player)

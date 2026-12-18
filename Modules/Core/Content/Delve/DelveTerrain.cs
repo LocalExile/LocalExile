@@ -110,6 +110,21 @@ static class DelveTerrain
         return InstanceDelve.DelveTerrainData(0, 0, w, h, cells, mine.Seed, CompletedBlocks(mine));
     }
 
+    /// <summary>Rebuilds the 0x30 terrain header for <paramref name="mine"/> using the geometry cells from
+    /// <paramref name="terrain"/> so shared cached terrain never replays another account's completed blocks or
+    /// stale pending route endpoints.</summary>
+    public static byte[] ForAccount(byte[] terrain, DelveMine mine, DelveMine.Plan? activePending)
+    {
+        if (!DelveGeneration.TryParseHeader(terrain, out short minX, out ushort minY, out int w, out int h, out int cellsOffset))
+            return terrain;
+        int cellBytes = w * h * 5;
+        if (cellsOffset + cellBytes > terrain.Length) return terrain;
+        var cells = terrain.AsSpan(cellsOffset, cellBytes);
+        (int X, int Y)? routeFrom = activePending is { } p ? (p.From.X, p.From.Y) : null;
+        (int X, int Y)? routeTo = activePending is { } p2 ? (p2.To.X, p2.To.Y) : null;
+        return InstanceDelve.DelveTerrainData(minX, minY, w, h, cells, mine.Seed, CompletedBlocks(mine), routeFrom, routeTo);
+    }
+
     /// <summary>The client's Breach room feature (<c>DelveFeatures</c> row 8, "Whispering Gallery"): the Breach module places
     /// its Unstable Breach in the room it brings.</summary>
     const byte BreachFeature = 8;

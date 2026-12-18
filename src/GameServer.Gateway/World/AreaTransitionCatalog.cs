@@ -445,8 +445,12 @@ public static class AreaTransitionCatalog
         FromExits(areaId, areaHash, connections, exits, notes, entrances, openDisabled, seed: 0);
 
     public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
+        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed) =>
+        FromExits(areaId, areaHash, connections, exits, notes, entrances, openDisabled, seed, delveMineFallback: null);
+
+    public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
         IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed,
-        (int X, int Y)? delveMineFallback = null)
+        (int X, int Y)? delveMineFallback)
     {
         var placed = new List<AreaTransitionObject>();
         PlacedExit? delveHubGate = areaId == "Delve_Main"

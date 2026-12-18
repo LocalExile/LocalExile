@@ -263,7 +263,8 @@ AtlasMorriganBeast rather than a similarly named ordinary bird. Herd, Duplicatin
 existing master encounter; they do not independently guarantee one. The base scarabs and legacy lures carry that stat.
 
 Two-Hearted Hunt gives a red beast an extra modifier from its family's spawn tag. The 100% roll grants
-a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value applies at successful Blood Altar settlement.
+a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value rolls at Blood Altar ritual start; if the ritual
+aborts during spawn, reloads mid-combat, or fails final commit, reserved beasts are refunded once.
 Tier odds are estimated. Natural Selection weights red kinds inversely by the number in their Bestiary group,
 an estimate because BestiaryEncounters supplies no rarity weights.
 

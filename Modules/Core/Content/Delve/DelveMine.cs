@@ -80,9 +80,10 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static byte MonsterLevel(int depth) => Scaling(depth).Level;
     public static double PackMultiplier(int depth) => ComputeDelvePackMultiplier(depth);
 
-    internal bool CanExtendNikoTunnel => Pending is null && LastScene is null
-        && Current.X == 2 && Current.Depth == Math.Max(1, NikoDepth)
-        && Opened.Count == Current.Depth;
+    internal bool CanExtendNikoTunnel => Pending is null
+        && (LastScene is null || (LastScene.From == new Point(2, 0) && LastScene.To == new Point(2, 1)))
+        && Current.X == 2 && Current.Depth == Math.Max(LastScene is null ? 1 : 2, NikoDepth)
+        && Opened.Count == Current.Depth && Opened.All(p => p.X == 2);
 
     public DelveMine? ExtendNikoTunnel(int depth)
     {

@@ -14,6 +14,8 @@ namespace GameServer.Modules.Delve;
 /// upgrades, account checkpoints and route trips. Darkness and biome-specific encounter scripts remain partial.</summary>
 public sealed partial class DelveModule : IModule
 {
+    // Delve intro rows whose only client condition is the hub area kind (__col29=37), which the server does not mirror.
+    static readonly HashSet<int> DelveIntroAutoRows = [1747, 1752, 1754, 1755];
     const string NikoEnoughSulphiteFlag = "NikoHaveEnoughSulphite",
         EnteredDelveMineFlag = "EnteredDelveMine",
         DelveInProgressFlag = "DelveInProgress",
@@ -392,6 +394,22 @@ public sealed partial class DelveModule : IModule
         LoadData();
         DelveRailRoute.Warmup();
         module.Lifetime.Own(VendorStock.Provide(module.Manifest.Id, "Metadata/NPC/League/Delve/DelveMinerHub", OpenAzuriteShop));
+        GameEvents.NpcQuestConversation.Add(module.Manifest.Id, async (player, id, npc) =>
+        {
+            if (npc.Npc.Id is not ("Metadata/NPC/League/Delve/DelveMinerHub" or "Metadata/NPC/League/Delve/DelveMinerMine"))
+                return null;
+            var flags = Quests.Names(PlayerQuestFlags(player));
+            var leagueFlags = new HashSet<int>(player.Character.LeagueQuestFlags);
+            var next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, leagueFlags, player.Pools.Level,
+                item => ItemsFor(player).Row(item) is { } type
+                    && (ItemsOf(player).Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == type.Hash)
+                        || ItemsOf(player).Items(PlayerInventories.ExpandedInventory).Any(i => i.Item.TypeHash == type.Hash)),
+                DelveIntroAutoRows);
+            if (next is null) return false;
+            player.AutomaticNpcTalkRows.Add(next.Row);
+            await global::Game.ExecuteQuestConversation(player, id, npc, next, onClick: !player.InNpcTalk);
+            return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+        });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
         RegisterSulphite(module);
@@ -699,19 +717,6 @@ public sealed partial class DelveModule : IModule
             return true;
         });
         GameEvents.Command(module.Manifest.Id, "delve_crawler", "/delve_crawler [x y degrees] (dev: create the Delve Crawler in the Azurite Mine Encampment, or move and turn the one there; a click on it opens the Subterranean Chart)", (player, args) => CrawlerCommand(module, PlayerOf(player), args));
-        GameEvents.Command(module.Manifest.Id, "delve_teleport", "/delve_teleport <hub|mine|azurite> (dev: local Delve fade teleport)", async (player, args) =>
-        {
-            if (player.Layout.Hash != InstanceDelve.MineArea || args.Length != 1) return;
-            var target = args[0] switch
-            {
-                "hub" => DelveHubArrival(player),
-                "azurite" => stateTarget(),
-                _ => DelveMineEntrance(player),
-            };
-            await LocalDelveTeleport(player, target, "/delve_teleport");
-            (int X, int Y) stateTarget() => _states.TryGetValue(PlayerOf(player), out var s) && s.AzuriteController != 0
-                ? s.AzuriteControllerCell : DelveMineEntrance(player);
-        });
         GameEvents.Command(module.Manifest.Id, "sulphite", "/sulphite <amount 0-65535> (dev: the league account's Voltaxic Sulphite, sent as Delve data 0x228)", async (player, args) =>
         {
             if (args.Length != 1 || !ushort.TryParse(args[0], out ushort amount)) throw new ArgumentException("/sulphite <amount 0-65535>");
