@@ -580,8 +580,8 @@ public static partial class Game
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
     // True when the skill was a warcry.
     public static bool UseWarcryInstance(Player player,
-        ushort skillId, int effect)
-        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId);
+        ushort skillId, int effect, (int X, int Y)? aim = null)
+        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId, aim: aim);
 
     const int InfiniteWarcryPower = 999999;
 
@@ -597,7 +597,7 @@ public static partial class Game
     }
 
     public static bool UseWarcry(Player player, int effect,
-        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false)
+        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false, (int X, int Y)? aim = null)
     {
         if (!SkillsFor(player).IsWarcry(effect)) return false;
         string effectId = SkillsFor(player).EffectId(effect) ?? "";
@@ -683,7 +683,7 @@ public static partial class Game
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
-                ? GeneralsCryReleased(player, skillId, here, radius, epoch, mirageBlood)
+                ? GeneralsCryReleased(player, skillId, here, radius, epoch, mirageBlood, aim)
                 : Task.CompletedTask;
             await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });

@@ -49,6 +49,7 @@ public static partial class Game
         public bool Replaced;
         public MirageWarriorPhase Phase = MirageWarriorPhase.Seeking;
         public uint TargetId;
+        public (int X, int Y)? WarcryAim;
         public double MoveOrderAt = double.NegativeInfinity;
         public double ContactAt;
         public double FinishAt;
@@ -175,10 +176,10 @@ public static partial class Game
     /// selects up to the allowed number of nearby corpses, and spawns non-blocking Mirage Warriors.
     /// </summary>
     public static Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch) =>
-        GeneralsCryReleased(player, crySkillId, at, radius, epoch, mirageBlood: null);
+        GeneralsCryReleased(player, crySkillId, at, radius, epoch, mirageBlood: null, aim: null);
 
     static async Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch,
-        CorruptingCryBlood? mirageBlood)
+        CorruptingCryBlood? mirageBlood, (int X, int Y)? aim)
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0)
             return 0;
@@ -293,6 +294,7 @@ public static partial class Game
                         ActiveLimit = maxWarriors,
                         Cry = cry,
                         CorruptedBlood = mirageBlood,
+                        WarcryAim = aim,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
                         ExertingWarcries = exertingWarcries,
                     };
@@ -523,7 +525,18 @@ public static partial class Game
                     if (w.Phase == MirageWarriorPhase.Seeking)
                     {
                         var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now, MeleeAttack(player, w.LinkedEffect.Effect));
-                        if (target is not { } picked) continue;
+                        if (target is not { } picked)
+                        {
+                            if (w.WarcryAim is { } destination && here != destination && now - w.MoveOrderAt >= 0.25)
+                            {
+                                var goal = w.Monster.Walk.Order(destination.X, destination.Y, now);
+                                w.MoveOrderAt = now;
+                                if (goal != here)
+                                    actions.Add((w.Id, InstanceProtocol.ActionStarted(w.Id, here.X, here.Y,
+                                        goal.X, goal.Y, 0x2909, 0xffff, player.MonsterOrderFlags), null));
+                            }
+                            continue;
+                        }
                         w.TargetId = picked.Id;
                         if (!w.Repeating && w.ActivatedAt is null)
                         {
