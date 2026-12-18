@@ -1392,16 +1392,10 @@ public static partial class Game
                 if (m.Life > 0 && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
-                        out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
+                        out double igniteDps, out igniteLeech, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
                 {
                     (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));
-                    if (state.OwnerContact && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
-                        && UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad) == 0)
-                    {
-                        double expected = igniteDps * profile.Ignite.Seconds / m.Ignites.ExpiryRate;
-                        igniteLeech = new(m, expected, player.ProjectileEpoch);
-                    }
                     if (state.FlameSurgeNewIgnite > 0)
                         ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: true, at,
                             igniteDps * state.FlameSurgeNewIgnite / 100d, skillStats, playerStats);

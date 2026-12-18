@@ -404,8 +404,17 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null, bool ailmentOwned = true) =>
+        IgniteOnHitLocked(player, id, target, settings, critical, now, attackGains, out igniteDps, out _,
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned);
+
+    static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
+        MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
+        out double igniteDps, out FlaskIgniteLeech? activation, bool playerIgnite = true, bool ownIgnite = true,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
+        activation = null;
         igniteDps = 0;
         if (target.Invulnerable) return null;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
@@ -449,8 +458,11 @@ public static partial class Game
                 OnUniqueKeystoneIgniteLocked(player, ownStats, now);
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
+                double expected = igniteDps * settings.Seconds / target.Ignites.ExpiryRate;
                 if (leech > 0)
-                    LeechFromExpectedIgniteLocked(player, target, igniteDps * settings.Seconds / target.Ignites.ExpiryRate, leech, now);
+                    LeechFromExpectedIgniteLocked(player, target, expected, leech, now);
+                else if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+                    activation = new(target, expected, player.ProjectileEpoch);
             }
             if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
