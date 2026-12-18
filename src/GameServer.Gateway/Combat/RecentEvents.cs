@@ -160,13 +160,21 @@ public sealed class RecentEvents
             return reading = this;
         }
 
+        static bool SameKeys(HashSet<string> current, string[] previous)
+        {
+            if (current.Count != previous.Length) return false;
+            foreach (string key in previous)
+                if (!current.Contains(key)) return false;
+            return true;
+        }
+
         public Dependencies? IncludingSnapshot(IReadOnlySet<string>? snapshot)
         {
             if (snapshot is not EventSnapshot tracked || !ReferenceEquals(tracked.Owner, Owner)) return null;
             var membership = Volatile.Read(ref tracked.Reads);
             if (last is null || !ReferenceEquals(last.Membership, membership)
                 || last.ReadsHistory != History || last.ReadsSkillCrit != SkillCrit
-                || !Keys.SetEquals(last.Keys) || !AmountKeys.SetEquals(last.Amounts))
+                || !SameKeys(Keys, last.Keys) || !SameKeys(AmountKeys, last.Amounts))
                 last = new(this, membership);
             return last;
         }
