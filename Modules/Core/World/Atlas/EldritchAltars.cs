@@ -640,14 +640,17 @@ public static class EldritchAltars
         // (or periodic kill threshold if monster was not tracked by pack index).
         int kills = Interlocked.Increment(ref ctx.EldritchKills);
         bool rollAltar;
-        if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
+        lock (ctx.Gate)
         {
-            int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
-            rollAltar = left == 0;
+            if (monster.ObjectId != 0 && ctx.EldritchMonsters.TryRemove(monster.ObjectId, out int packIndex))
+            {
+                int left = ctx.PackRemaining.AddOrUpdate(packIndex, 0, (_, prev) => Math.Max(0, prev - 1));
+                rollAltar = left == 0;
+            }
+            else rollAltar = kills % 12 == 0;
         }
-        else rollAltar = kills % 12 == 0;
-        EldritchInfluence.Persist(ctx);
         if (!rollAltar) return;
+        EldritchInfluence.Persist(ctx);
 
         await TrySpawnAltarAt(player, ctx, (monster.X, monster.Y), peers);
     }

@@ -546,6 +546,11 @@ public static class EldritchInfluence
         }
     }
 
+    internal static void PersistAllActive()
+    {
+        foreach (var (_, ctx) in Instances) Persist(ctx);
+    }
+
     public static bool IsEldritchMonster(InstanceContext ctx, uint objectId, string varietyId) =>
         (objectId != 0 && ctx.EldritchMonsters.ContainsKey(objectId))
         || (_varietyIds.TryGetValue(ctx.Boss, out var set) && set.Contains(varietyId));
@@ -1036,15 +1041,18 @@ public static class EldritchInfluence
                     ? ReferenceEquals(CurrentParticipant(instance, world, chosen), chosen)
                     : CurrentPlayer();
                 await global::Game.SpawnInstancePackMember(chosen, variety, level, rarity, cell, bulk, CurrentMember, Admit);
-                Persist(ctx);
             }
         }
         finally
         {
-            lock (ctx.Gate) ctx.PendingPackAdmissions.Remove(packIndex);
-            int remaining = ctx.PackRemaining.AddOrUpdate(packIndex, 0, static (_, count) => count - 1);
-            if (spawned == 0) ctx.PackRemaining.TryRemove(packIndex, out _);
-            else if (remaining == 0)
+            int remaining;
+            lock (ctx.Gate)
+            {
+                ctx.PendingPackAdmissions.Remove(packIndex);
+                remaining = ctx.PackRemaining.AddOrUpdate(packIndex, 0, static (_, count) => count - 1);
+                if (spawned == 0) ctx.PackRemaining.TryRemove(packIndex, out _);
+            }
+            if (spawned > 0 && remaining == 0)
             {
                 var preferred = resolveParticipant is not null ? resolveParticipant() : player;
                 var owner = CurrentParticipant(instance, world, preferred);
@@ -1057,11 +1065,13 @@ public static class EldritchInfluence
         void Admit(uint id, SpawnedMonster monster)
         {
             spawned++;
-            ctx.PackRemaining.AddOrUpdate(packIndex, 1, static (_, count) => count + 1);
-            ctx.EldritchMonsters[id] = packIndex;
             lock (ctx.Gate)
+            {
+                ctx.PackRemaining.AddOrUpdate(packIndex, 1, static (_, count) => count + 1);
+                ctx.EldritchMonsters[id] = packIndex;
                 if (ctx.ActiveMinionCombatStats.Count > 0)
                     monster.SetTemporaryStats("eldritch.altar", new Dictionary<uint, int>(ctx.ActiveMinionCombatStats));
+            }
         }
     }
 
