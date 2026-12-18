@@ -78,21 +78,25 @@ public static partial class Game
     static void AddLifeRecoupLocked(Player player, Func<uint, int> get, double now, double amount, double mirrorAmount = -1)
     {
         if (amount <= 0) return;
-        double recoupFactor = RecoupRecoveryFactor(get);
+        bool reconstructed = get(Stat.KeystoneAbyssHypnotic) != 0;
+        double recoupFactor = reconstructed ? .5 : 1;
         bool shieldInstead = get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0;
+        double mirrored = mirrorAmount >= 0 ? mirrorAmount : amount;
         if (shieldInstead)
         {
             if (!ShieldRecoupBlocked(get))
                 ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true) * recoupFactor, LifeRecoupSeconds(get));
-            return;
         }
-        if (!LifeRecovery.NonLeechBlocked(get))
-            player.LifeRecoup.Add(now, amount * RecoupRate(get, shield: false) * recoupFactor, LifeRecoupSeconds(get));
-        double mirrored = mirrorAmount >= 0 ? mirrorAmount : amount;
-        if (get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
-            AddShieldRecoupLocked(player, get, now, mirrored);
-        // Reconstructed Essence: "Life Recoup also recovers Mana" (excluding triple-pool recoup already handled natively).
-        if (get(Stat.KeystoneAbyssHypnotic) != 0 && mirrored > 0 && get(Stat.NoManaRecovery) == 0 && !SiphonBlocksManaRecovery(player))
+        else
+        {
+            if (!LifeRecovery.NonLeechBlocked(get))
+                player.LifeRecoup.Add(now, amount * RecoupRate(get, shield: false) * recoupFactor, LifeRecoupSeconds(get));
+            if (get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
+                AddShieldRecoupLocked(player, get, now, mirrored);
+        }
+        // Reconstructed Essence: "Life Recoup also recovers Mana" (client 0x14253e270 reads life recoup regardless of ES redirect;
+        // excludes triple-pool recoup already handled natively).
+        if (reconstructed && mirrored > 0 && get(Stat.NoManaRecovery) == 0 && !NonStatManaRecoveryBlocked(player, now))
         {
             var resources = ResourceEffectsOf(player);
             if (ResourceEffectsCurrent(player, resources))

@@ -1706,9 +1706,10 @@ public static partial class Game
     {
         int pct = mergedStats.GetValueOrDefault(modifier);
         if (pct <= 0) return 0;
-        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true);
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true, quoteOnly: true);
         if (lifeCost <= 0) return 0;
-        uint maxUnreservedLife = LifeCap(player);
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
         // Paying a life cost cannot reduce life to 0, so the maximum payable life cost is maxUnreservedLife - 1.
         if ((uint)lifeCost >= maxUnreservedLife) return 0;
         int code = (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
@@ -1731,7 +1732,8 @@ public static partial class Game
         SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _,
             allowDead: true, quoteOnly: true);
         uint maxLife = player.PlayerMaxLife;
-        uint maxUnreservedLife = LifeCap(player);
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
         if (lifeCost <= 0 || maxLife == 0 || (uint)lifeCost >= maxUnreservedLife) return 1;
         return 1 + (50L * lifeCost / maxLife) / 100d;
     }

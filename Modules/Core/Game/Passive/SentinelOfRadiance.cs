@@ -201,6 +201,7 @@ public static partial class Game
             return;
         }
         var (radius, dps) = SentinelBurningAuraProfile(sentinel);
+        dps *= LoyalFewDamageDealt(player, sentinel.Player, now);
         if (dps <= 0 || radius <= 0)
         {
             ClearSentinelBurningAuraLocked(player);

@@ -32,12 +32,12 @@ public static class RageStats
 
     // Overwhelming Hate: "Increases and reductions to Maximum Life also apply to Maximum Rage at 20% Value".
     // Client 0x1428b39a0 truncates combined life +% / 5 to an integer percent before scaling base maximum Rage.
-    static int MaximumIncreasePercent(Func<uint, int> get)
+    static int MaximumIncreasePercent(Func<uint, int> get, int extraLifePct = 0)
     {
         if (get(Stat.KeystoneAbyssMurderous) == 0) return 0;
         int abyssalJewels = Math.Max(0, get(Stat.NumberOfAbyssJewels));
         long lifePct = (long)get(Stat.MaximumLifePlusPct) + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct)
-            + (long)get(Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou) * abyssalJewels;
+            + (long)get(Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou) * abyssalJewels + extraLifePct;
         return ActorScale.Saturate(lifePct / 5);
     }
 
@@ -45,6 +45,10 @@ public static class RageStats
     {
         Game.ConfigureWildSavagery(player, get);
         var inputs = Inputs(get);
+        if (get(Stat.KeystoneAbyssMurderous) != 0
+            && get(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0
+            && Game.EquipmentSlotHasNoGems(player, PlayerInventories.Gloves))
+            inputs = inputs with { MaximumIncreasePercent = MaximumIncreasePercent(get, glovesLife) };
         int swordBonus = get(Stat.MaximumRagePerEquippedOneHandedSword);
         if (swordBonus != 0 && WieldingSword(Game.ActiveMainHand(player)?.Type?.Class, Game.ActiveOffHand(player)?.Type?.Class))
             inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };

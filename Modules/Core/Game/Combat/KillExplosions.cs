@@ -927,11 +927,13 @@ public static partial class Game
     {
         if (!corpse.CursedAtDeath || !corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || HardcoreProgressBlocked(player)) return;
-        int chance = CharacterPlayerStats(player).GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct);
+        var ownerStats = CharacterPlayerStats(player);
+        int chance = ownerStats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct);
         var rng = AreaRng(player);
         if (!GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
 
-        double factor = MinionAreaDamageFactor(source, DamageType.Chaos, skill);
+        double loyalFewMore = LoyalFewDamageDealt(player, ownerStats, now);
+        double factor = MinionAreaDamageFactor(source, DamageType.Chaos, skill) * loyalFewMore;
         double radius = 22 * Math.Sqrt(Math.Max(0, 1 + source.Effects[Stat.BaseSkillAreaOfEffectPlusPct] / 100d));
         var pending = new Queue<(uint Id, SpawnedMonster Monster)>();
         pending.Enqueue((corpseId, corpse));
@@ -952,7 +954,7 @@ public static partial class Game
                 if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                     || Dist(target.Walk.Position(now), at) > radius) continue;
                 var added = PoachersAddedPhysical(target, now);
-                int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill)).Roll(rng);
+                int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill) * loyalFewMore).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (contact.IsZero) continue;
                 var resisted = MitigateMonsterHit(target, contact, now);
@@ -996,7 +998,7 @@ public static partial class Game
         if (player.Connection.Connected && TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, art, label);
         var playerStats = CharacterPlayerStats(player);
-        double factor = MinionAreaDamageFactor(source, type, fighter?.Own);
+        double factor = MinionAreaDamageFactor(source, type, fighter?.Own) * LoyalFewDamageDealt(player, playerStats, now);
         factor *= fighter is null ? MonsterFrenzyDamageFactor(source)
             : MinionNecromancerCorpseDamage(source.Effects) * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, source.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;

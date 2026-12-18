@@ -41,14 +41,12 @@ public static partial class Game
         Math.Max(0, 1 + GolemStat(stats, Stat.NecromancerMinionDamagePlusPctFinal) / 100.0);
 
     // The Loyal Few (Destructive Aspiration keystone): active Zombie/Skeleton/Spectre checks for minion defence/offence.
-    static (bool Zombie, bool Skeleton, bool Spectre) LoyalFewPresence(Player player, IReadOnlyDictionary<uint, int> ownerStats, double now)
+    static (bool Zombie, bool Skeleton, bool Spectre) LoyalFewPresenceFor(Player player, double now)
     {
-        if (GolemStat(ownerStats, Stat.KeystoneAbyssGhastly) == 0) return (false, false, false);
         bool zombie = false, skeleton = false, spectre = false;
         foreach (var fighter in player.Summons.Fighters.Values)
         {
-            if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0
-                || !LivingSummonAt(player, fighter, now)) continue;
+            if (!GolemCurrent(player, fighter) || !LivingSummonAt(player, fighter, now)) continue;
             switch (fighter.Definition.Kind)
             {
                 case "Zombie": zombie = true; break;
@@ -59,6 +57,9 @@ public static partial class Game
         }
         return (zombie, skeleton, spectre);
     }
+
+    static (bool Zombie, bool Skeleton, bool Spectre) LoyalFewPresence(Player player, IReadOnlyDictionary<uint, int> ownerStats, double now) =>
+        GolemStat(ownerStats, Stat.KeystoneAbyssGhastly) == 0 ? default : LoyalFewPresenceFor(player, now);
 
     static double LoyalFewDamageDealt(Player player, IReadOnlyDictionary<uint, int> ownerStats, double now) =>
         LoyalFewPresence(player, ownerStats, now).Skeleton ? 1.1 : 1;
@@ -1733,7 +1734,8 @@ public static partial class Game
         return ActorScale.Saturate((long)energyShield * percent / 100);
     }
 
-    static void RefreshGolemLocked(Player player, GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null)
+    static void RefreshGolemLocked(Player player, GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
+        (bool Zombie, bool Skeleton, bool Spectre)? loyalFew = null)
     {
         double now = at ?? AreaTime(player);
         if (golem.Definition.Kind is "AnimatedGuardian" or "Clone" && golem.Equipment.Count != 0)
@@ -1859,7 +1861,8 @@ public static partial class Game
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
         hash.Add(GolemStat(playerStats, Stat.ReclaimedMalevolenceNotableAbyssGhastly) != 0);
-        if (GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0) hash.Add(LoyalFewPresence(player, playerStats, now));
+        if (GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0)
+            hash.Add(loyalFew ?? LoyalFewPresenceFor(player, now));
         static bool NeedsEmptyShield(IReadOnlyDictionary<uint, int>? stats) =>
             stats is not null && (stats.GetValueOrDefault(Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0
                 || stats.GetValueOrDefault(Stat.DamagePlusPctWhenCurrentlyHasNoEnergyShield) != 0);

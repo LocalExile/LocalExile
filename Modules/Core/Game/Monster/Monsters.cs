@@ -6128,6 +6128,7 @@ public static partial class Game
         double beastFactor = fromBeast ? DamageFactor(beastFinal) : 1;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
+        double weightedExchangeFactor = StatOf(Stat.KeystoneAbyssSearching) != 0 ? (monsterCritical ? .7 : 1.15) : 1;
         int physReduction = reduction.Physical;
         if (StatOf(Stat.AdditionalPhysicalDamageReductionPctVsAbyssalMonsters) is int abyssalPdr and not 0 && IsAbyssalMonster(m))
             physReduction = ActorScale.Saturate((long)physReduction + abyssalPdr);
@@ -6158,7 +6159,7 @@ public static partial class Game
                     extraTakenPct + areaTaken + PlayerDamageTaken.IncreasedPct(type, melee: meleeHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
                 * spellTakenFinal * focalPointFactor * beastFactor * PlayerDamageTaken.TypedFinalFactor(type, StatOf) * areaFactor
-                * (StatOf(Stat.KeystoneAbyssSearching) != 0 ? (monsterCritical ? .7 : 1.15) : 1);
+                * weightedExchangeFactor;
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
