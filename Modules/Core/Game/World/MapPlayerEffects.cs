@@ -8,6 +8,22 @@ public static partial class Game
     /// movement speed, debuff expiry and character size. ("Players cannot gain Flask Charges" and "no Experience" are hard
     /// blocks where charges and experience are gained.) Outside a map, or with none of them, the sources come back
     /// untouched.</summary>
+    const int MapLethalityMaxStacks = 400;
+    const double MapLethalityStackSeconds = 2;
+    const ushort MapLethalityBuffRow = 2326;
+
+    static int MapLethalityStacks(double now) => Math.Clamp((int)(now / MapLethalityStackSeconds), 0, MapLethalityMaxStacks);
+
+    internal static Func<Player, double, Task>? MapLethalityTick(Player player) =>
+        MapModsOf(player)?.Get(Stat.MapSupporterDangerousArea) > 0 ? ShowMapLethality : null;
+
+    static Task ShowMapLethality(Player player, double _)
+    {
+        int stacks = MapLethalityStacks(AreaTime(player));
+        if (stacks > 0) player.Area.Buffs.Keep(player.Id, new(MapLethalityBuffRow, player.Id, Stacks: (ushort)stacks));
+        return Task.CompletedTask;
+    }
+
     public static Dictionary<uint, int> MapPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
         if (MapModsOf(player) is not { } map) return sources;
@@ -28,6 +44,13 @@ public static partial class Game
         if (map.Get(Stat.MapSupporterPlayersRandomMovementVelocityPlusPctFinalWhenHit) > 0 && player.Instance is { } instance)
             Add(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod, RolledMapMovement(instance, MapMovementKey(player)));
         Add(Stat.DebuffTimePassedPlusPct, map.Get(Stat.MapDebuffTimePassedPlusPct));
+        if (map.Get(Stat.MapSupporterDangerousArea) > 0)
+        {
+            int stacks = MapLethalityStacks(AreaTime(player));
+            Add(Stat.BaseDamageTakenPlusPct, stacks);
+            if (stacks < MapLethalityMaxStacks)
+                StatsChangeAt((stacks + 1) * MapLethalityStackSeconds, () => AreaTime(player));
+        }
         // Character size goes in through base_actor_scale_+%: the final actor_scale_+% is derived from it (ActorScale.Project).
         Add(Stat.BaseActorScalePlusPct, map.Get(Stat.MapActorScalePlusPct));
         ApplyMapChargeBlocks(map, Add);
