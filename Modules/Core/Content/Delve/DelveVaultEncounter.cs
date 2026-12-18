@@ -160,6 +160,22 @@ public sealed partial class DelveModule
         var waves = AzuriteWaves(scene, rail.DestinationRoom, trip.Depth);
         var ids = new List<uint>();
         var level = trip.Depth <= 0 ? (byte)1 : DelveMine.MonsterLevel(trip.Depth);
+        async Task<uint> SpawnWave(MonsterCatalog.Variety variety, MonsterRarity rarity, int x, int y, float rotation)
+        {
+            uint id = await global::Game.SpawnMonster(player, variety, level, rarity, x, y,
+                rotation: rotation, extraMods: null);
+            if (id == 0) return 0;
+            trip.EncounterMonsters.Add(id);
+            trip.DestinationMonsters.Add(id);
+            if (!valid())
+            {
+                if (player.Area.Monsters.Remove(id, out var retired)) { retired.Life = 0; retired.Dead = true; retired.ActionGeneration++; }
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                if (!player.Closed && !player.LeavingArea) await RemoveSceneObject(modPlayer, id);
+                return 0;
+            }
+            return id;
+        }
         for (int w = 0; w < DelveJourney.FinaleWaveCount; w++)
         {
             if (!valid() || player.PlayerLife == 0) return false;
@@ -168,10 +184,9 @@ public sealed partial class DelveModule
                 foreach (var marker in waves[w])
                     if (Monsters.Find(marker.Variety.ToString()) is { Supported: true } variety)
                     {
-                        uint id = await global::Game.SpawnMonster(player, variety, level,
-                            marker.Boss ? MonsterRarity.Unique : MonsterRarity.Normal, marker.Site.X, marker.Site.Y,
-                            rotation: marker.Site.Rotation, extraMods: null);
-                        if (id != 0) { ids.Add(id); trip.DestinationMonsters.Add(id); }
+                        uint id = await SpawnWave(variety, marker.Boss ? MonsterRarity.Unique : MonsterRarity.Normal,
+                            marker.Site.X, marker.Site.Y, marker.Site.Rotation);
+                        if (id != 0) ids.Add(id);
                     }
             }
             else
@@ -182,9 +197,11 @@ public sealed partial class DelveModule
                     {
                         var at = player.Layout.Near((state.AzuriteControllerCell.X + AreaRng(player).Next(-60, 61),
                             state.AzuriteControllerCell.Y + AreaRng(player).Next(-60, 61)));
-                        if (Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety
-                            && await global::Game.SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y) is uint id and not 0)
-                        { ids.Add(id); trip.DestinationMonsters.Add(id); }
+                        if (Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety)
+                        {
+                            uint id = await SpawnWave(variety, MonsterRarity.Normal, at.X, at.Y, 0f);
+                            if (id != 0) ids.Add(id);
+                        }
                     }
             }
             if (w < DelveJourney.FinaleWaveCount - 1) await AreaDelay(player, 0.8);

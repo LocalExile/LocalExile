@@ -599,7 +599,6 @@ public sealed partial class DelveModule
             await modPlayer.Send(InstanceDelve.AzuriteChanged(runningBalance),
                 $"0x0227 Delve azurite shard (+{value}) -> {runningBalance}");
         }
-        if (finalBalance >= AzuriteNiko.Value && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
-            await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
+        await SyncNikoAzuriteFlag(modPlayer);
     }
 }

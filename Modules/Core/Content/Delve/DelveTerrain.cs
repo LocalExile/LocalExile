@@ -83,12 +83,14 @@ static class DelveTerrain
         return plan with { SceneSeed = seed, Terrain = terrain, DestinationFeature = destination };
     }
 
-    /// <summary>Completed-block masks for the 0x10 chart preview, including the entrance cell (2,0).</summary>
+    /// <summary>Completed-block masks for the 0x10 chart preview. The entrance (2,0) is implicitly open, like in
+    /// <see cref="DelveMine.Chart"/>: marking it completed makes the native block disappear.</summary>
     static IReadOnlyList<InstanceDelve.TerrainChartBlock> CompletedBlocks(DelveMine mine)
     {
         var blocks = new Dictionary<(int X, int Y), ulong>();
         foreach (var p in mine.Opened)
         {
+            if (p == new DelveMine.Point(2, 0)) continue;
             var wire = p.Wire;
             var key = (wire.BlockX, wire.BlockY);
             blocks[key] = blocks.GetValueOrDefault(key) | (1UL << (wire.CellY * 8 + wire.CellX));

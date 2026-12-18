@@ -367,9 +367,23 @@ public sealed partial class DelveModule : IModule
         {
             PayResource = (player, id) => prices.TryGetValue(id, out uint cost) &&
                 ChangeEquipment(WorldOf(player).AccountData, p => p.Azurite >= cost ? p with { Azurite = p.Azurite - cost } : null),
-            RefreshBalance = async player => await PlayerOf(player).Send(
-                InstanceDelve.AzuriteChanged(Equipment(WorldOf(player).AccountData).Azurite), "Niko purchase"),
+            RefreshBalance = async player =>
+            {
+                var modPlayer = PlayerOf(player);
+                await modPlayer.Send(InstanceDelve.AzuriteChanged(Equipment(WorldOf(player).AccountData).Azurite), "Niko purchase");
+                await SyncNikoAzuriteFlag(modPlayer);
+            },
         };
+    }
+
+    static async Task SyncNikoAzuriteFlag(IPlayer modPlayer)
+    {
+        var player = PlayerOf(modPlayer);
+        bool enough = Equipment(WorldOf(modPlayer).AccountData).Azurite >= AzuriteNiko.Value;
+        if (enough && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
+            await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
+        else if (!enough && player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
+            await SetQuestFlags(player, ["NikoHaveEnoughAzurite"], on: false);
     }
 
     /// <inheritdoc/>
@@ -388,7 +402,13 @@ public sealed partial class DelveModule : IModule
         GameEvents.PortalBlocked.Add(module.Manifest.Id, player => player.Layout.Id is MineId or HubId);
         GameEvents.CheckpointResurrectBlocked.Add(module.Manifest.Id, player => player.Layout.Id == MineId);
         GameEvents.ResurrectDestination.Add(module.Manifest.Id, (player, _) =>
-            player.Layout.Id == MineId ? new PendingTransfer(Hub, 0, false, AtWaypoint: true) : null);
+            player.Layout.Id == MineId
+                ? new PendingTransfer(InstanceDelve.MineArea, player.InstanceNumber, false, ArriveAt: DelveHubArrival(player))
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }
+                : null);
+        GameEvents.AreaQuestFlags.Add(module.Manifest.Id, player =>
+            player.Layout.Id == HubId || (player.Layout.Id == MineId && InDelveHubSubArea(player))
+                ? ["ThisIsMyHideout"] : []);
         GameEvents.Packet(InstanceWaypoints.VisitDelveHubId).Add(module.Manifest.Id, async (player, _) =>
         {
             await VisitMineEncampment(player, "World panel Mine Encampment pin");
@@ -807,8 +827,7 @@ public sealed partial class DelveModule : IModule
                     await SetLeagueQuestFlags(p, crafted);
             }
             var p2 = PlayerOf(player);
-            if (equipment.Azurite < AzuriteNiko.Value && ClientHasQuestFlag(p2, "NikoHaveEnoughAzurite"))
-                await SetQuestFlags(p2, ["NikoHaveEnoughAzurite"], on: false);
+            await SyncNikoAzuriteFlag(player);
             await SyncExclamation(PlayerOf(p2), state);
         }
     }

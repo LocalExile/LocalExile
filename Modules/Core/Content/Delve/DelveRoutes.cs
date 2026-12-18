@@ -283,19 +283,18 @@ public sealed partial class DelveModule
         if (leftover.Length == 0 && inFlight.Length == 0) return;
         uint totalAdded = 0;
         foreach (var shard in leftover) totalAdded += shard.Value;
-        uint finalBalance = 0;
+        var player = PlayerOf(modPlayer);
+        uint finalBalance = Equipment(WorldOf(modPlayer).AccountData).Azurite;
         if (totalAdded > 0)
             ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
-        var player = PlayerOf(modPlayer);
-        if (notifyClient && !player.Closed && !player.LeavingArea)
+        if (!player.Closed)
         {
             foreach (uint id in inFlight) await RemoveSceneObject(modPlayer, id);
             foreach (var shard in leftover) await RemoveSceneObject(modPlayer, shard.Id);
-            if (totalAdded > 0)
-                await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
-                    $"0x0227 Delve auto-credited {leftover.Length} remaining azurite shard(s) (+{totalAdded}) -> {finalBalance}");
-            if (finalBalance >= AzuriteNiko.Value && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
-                await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
         }
+        if (notifyClient && !player.Closed && !player.LeavingArea && totalAdded > 0)
+            await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
+                $"0x0227 Delve auto-credited {leftover.Length} remaining azurite shard(s) (+{totalAdded}) -> {finalBalance}");
+        await SyncNikoAzuriteFlag(modPlayer);
     }
 }

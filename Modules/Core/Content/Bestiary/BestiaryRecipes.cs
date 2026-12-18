@@ -155,6 +155,7 @@ public static class BestiaryRecipes
         }
         var used = new HashSet<ulong>();
         var picked = new List<BestiaryCaptures.Beast>();
+        int? namedGenus = null;
         foreach (var c in recipe.Components.Where(c => c.Named))
         {
             var beast = preferred.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b))
@@ -162,6 +163,8 @@ public static class BestiaryRecipes
             if (beast is null) return null;
             used.Add(beast.Id);
             picked.Add(beast);
+            if (namedGenus is null && capturables.TryGetValue(beast.CapturableRow, out var namedCap))
+                namedGenus = namedCap.Genus;
         }
         var others = recipe.Components.Where(c => !c.Named).ToList();
         foreach (var c in others)
@@ -182,7 +185,7 @@ public static class BestiaryRecipes
             picked.Add(beast);
         }
         // 3.29 filler score (FUN_141f80be0.c:486,498): listIndex + (sameGenusAsNamed ? 1000 : 0) + level * 5.
-        int? namedGenus = picked.Count > 0 && capturables.TryGetValue(picked[0].CapturableRow, out var namedCap) ? namedCap.Genus : null;
+        // Only a Component.Named pick supplies the named genus; recipes without Named components get no bonus.
         foreach (var (beast, listIndex) in beasts.Select((b, i) => (b, i))
             .Where(p => !used.Contains(p.b.Id) && !IsRed(p.b.CapturableRow) && (int)p.b.Rarity >= fillerRarity)
             .OrderBy(p =>

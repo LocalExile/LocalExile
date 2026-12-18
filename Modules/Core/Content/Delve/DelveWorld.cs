@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
@@ -7,6 +8,55 @@ namespace GameServer.Modules.Delve;
 public sealed partial class DelveModule
 {
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    sealed record DelveHubRegion(int X0, int Y0, int X1, int Y1)
+    {
+        public bool Contains(int x, int y) => x >= X0 && x <= X1 && y >= Y0 && y <= Y1;
+    }
+
+    static readonly ConditionalWeakTable<AreaLayout, DelveHubRegion> DelveHubRegions = new();
+
+    static DelveHubRegion DelveHubRegionOf(AreaLayout layout)
+    {
+        if (layout.Waypoint is not { } wp)
+        {
+            foreach (var (_, transition) in layout.AreaTransitions)
+                if (transition.Model?.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase) == true)
+                    return new(transition.GridX - 700, transition.GridY - 700, transition.GridX + 700, transition.GridY + 700);
+            return new(0, 0, -1, -1);
+        }
+        return DelveHubRegions.GetValue(layout, _ => ComputeDelveHubRegion(layout, wp.GridX, wp.GridY));
+    }
+
+    static DelveHubRegion ComputeDelveHubRegion(AreaLayout layout, int waypointX, int waypointY)
+    {
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        if (layout.Level is { } level)
+            foreach (var room in level.Rooms)
+            {
+                var (w, h) = Orientation.Size(room.Code, room.Width, room.Height);
+                if (waypointX < room.X || waypointX >= room.X + w || waypointY < room.Y || waypointY >= room.Y + h) continue;
+                minX = Math.Min(minX, room.X); minY = Math.Min(minY, room.Y);
+                maxX = Math.Max(maxX, room.X + w); maxY = Math.Max(maxY, room.Y + h);
+            }
+        if (minX == int.MaxValue)
+        {
+            minX = waypointX - 700; minY = waypointY - 700;
+            maxX = waypointX + 700; maxY = waypointY + 700;
+        }
+        const int margin = 64;
+        return new(minX - margin, minY - margin, maxX + margin, maxY + margin);
+    }
+
+    /// <summary>Whether the player is in Delve_Main's embedded Hub sub-area rather than the mine proper.
+    /// The Hub room is the placed room around the attached waypoint; Delve_Hub remains handled as its own area.</summary>
+    static bool InDelveHubSubArea(Player player, (int X, int Y)? at = null)
+    {
+        if (player.Layout.Id == HubId) return true;
+        if (player.Layout.Id != MineId) return false;
+        var pos = at ?? player.Walk.Position(AreaTime(player));
+        return DelveHubRegionOf(player.Layout).Contains(pos.X, pos.Y);
+    }
 
     static void ResetSceneRefs(State state)
     {

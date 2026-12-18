@@ -350,8 +350,13 @@ public static class AreaTransitionCatalog
         var labyrinth = LabyrinthConnections(area.Id, seed, notes);
         // Izaro's arena's ways out (boss_portals.arm "entranceNdisabled", "teleportNdisabled") open when he falls: in a room
         // of today's Labyrinth they are created, marked LayoutDisabled, and shown by the fight (IzaroFights.Beaten).
+        (int X, int Y)? delveMineFallback = null;
+        if (area.Id == "Delve_Main"
+            && level.Exits.Any(e => e.Object.Model?.EndsWith("foothills_DelveEntrance01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true)
+            && !level.Exits.Any(e => e.Object.Model?.EndsWith("delvemine_areatransition_v01_01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true))
+            delveMineFallback = DelveMineStartFallback(level, seed);
         var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
-            openDisabled: labyrinth is not null, seed: seed);
+            openDisabled: labyrinth is not null, seed: seed, delveMineFallback: delveMineFallback);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
             .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
@@ -440,13 +445,16 @@ public static class AreaTransitionCatalog
         FromExits(areaId, areaHash, connections, exits, notes, entrances, openDisabled, seed: 0);
 
     public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
-        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed)
+        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed,
+        (int X, int Y)? delveMineFallback = null)
     {
         var placed = new List<AreaTransitionObject>();
         PlacedExit? delveHubGate = areaId == "Delve_Main"
             ? exits.FirstOrDefault(e => e.Object.Model?.EndsWith("foothills_DelveEntrance01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true) : null;
         PlacedExit? delveMineGate = areaId == "Delve_Main"
             ? exits.FirstOrDefault(e => e.Object.Model?.EndsWith("delvemine_areatransition_v01_01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true) : null;
+        // A route-generated Delve_Main window has no MineEntrance cell, so it has no mine-side gate. Keep the hub
+        // gate paired with the current start room instead of dropping both ends of the sub-area link.
         foreach (var e in exits)
         {
             var o = e.Object;
@@ -458,7 +466,9 @@ public static class AreaTransitionCatalog
             if (isHubGate || isMineGate)
             {
                 var counterpart = isHubGate ? delveMineGate : delveHubGate;
-                if (counterpart is null)
+                var pair = counterpart is not null ? (counterpart.Object.X, counterpart.Object.Y)
+                    : isHubGate && delveMineFallback is { } fallback ? fallback : ((int X, int Y)?)null;
+                if (pair is not { } target)
                 {
                     notes.Add($"{what}: paired Delve gate has no counterpart, not created");
                     continue;
@@ -467,10 +477,12 @@ public static class AreaTransitionCatalog
                 placed.Add(new AreaTransitionObject(o.X, o.Y, areaHash, o.Model, Rotation: o.Rotation, Height: height,
                     Type: pairType)
                 {
-                    TeleportTo = (counterpart.Object.X, counterpart.Object.Y), Kind = 1, SourceType = o.Type,
+                    TeleportTo = target, Kind = 1, SourceType = o.Type,
                     LayoutDisabled = !e.Enabled, StateMachine = pairSm,
                 });
-                notes.Add($"{what}: Delve local teleport to paired gate at ({counterpart.Object.X}, {counterpart.Object.Y})");
+                notes.Add(counterpart is null
+                    ? $"{what}: Delve local teleport to current mine start at ({target.X}, {target.Y})"
+                    : $"{what}: Delve local teleport to paired gate at ({target.X}, {target.Y})");
                 continue;
             }
             // Delve's mine entrance and exit lead to areas no graph node names (Delve_Hub's hub.arm names no exit).
@@ -548,6 +560,17 @@ public static class AreaTransitionCatalog
                     break;
             }
         }
+        if (areaId == "Delve_Main" && delveHubGate is not null && delveMineGate is null && delveMineFallback is { } mine
+            && placed.FirstOrDefault(t => t.Model?.EndsWith("foothills_DelveEntrance01_area_transition.ao", StringComparison.OrdinalIgnoreCase) == true) is { } hubGate)
+        {
+            const string mineModel = "Metadata/Terrain/Mountain/Mines/Features/Delve/delvemine_areatransition_v01_01_area_transition.ao";
+            placed.Add(new AreaTransitionObject(mine.X, mine.Y, areaHash, mineModel, Type: AreaTransitionObject.MetadataPath)
+            {
+                TeleportTo = (hubGate.GridX, hubGate.GridY), Kind = 1,
+                SourceType = AreaTransitionObject.MetadataPath,
+            });
+            notes.Add($"{mineModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({hubGate.GridX}, {hubGate.GridY})");
+        }
         foreach (var p in entrances ?? [])
         {
             if (!p.Enabled || connections.FirstOrDefault(c => c.Index == p.Number) is not { } to || IsDeadEnd(to.Hash16)) continue;
@@ -615,6 +638,51 @@ public static class AreaTransitionCatalog
             .FirstOrDefault();
     }
 
+    /// <summary>Route-generated Delve_Main windows have no feature-1 MineEntrance room, so their first cell has no
+    /// <c>delvemine_areatransition</c> object. Find the start room's DelveNode in the start terrain cell and return a
+    /// nearby floor cell for a synthetic mine-side gate paired with the hub's <c>foothills_DelveEntrance01</c>.</summary>
+    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed)
+    {
+        (int X, int Y)? node = null;
+        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveStartAnchor(terrain) is { } cell)
+            node = level.RoomObjects
+                .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
+                .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
+                .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        node ??= level.RoomObjects.Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
+            .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        if (node is not { } n) return null;
+        int preferredY = n.Y + 30;
+        if (WalkableCell(level, n.X, preferredY)) return (n.X, preferredY);
+        for (int r = 1; r <= 40; r++)
+            for (int dy = -r; dy <= r; dy++)
+                foreach (int dx in new[] { -r, r })
+                {
+                    if (WalkableCell(level, n.X + dx, preferredY + dy)) return (n.X + dx, preferredY + dy);
+                    if (WalkableCell(level, n.X + dy, preferredY + dx)) return (n.X + dy, preferredY + dx);
+                }
+        return (n.X, n.Y);
+    }
+
+    static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
+        x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 2;
+
+    static (int X, int Y)? DelveStartAnchor(byte[] terrain)
+    {
+        if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int at = cellsOffset + (y * w + x) * 5;
+                bool start = (terrain[at + 4] & 1) != 0 || terrain[at] == 1;
+                if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) == 1 && start)
+                    return ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
+            }
+        return null;
+    }
+
+    /// <summary>Legacy captured-layout mapping for Delve_Hub (and captured Delve_Main fallback). Generated Delve_Main
+    /// layouts pair both gates locally in <see cref="FromExits"/> before reaching this path.</summary>
     public static bool TryDelveEntrance(string area, string? model, out ushort destination)
     {
         destination = 0;
