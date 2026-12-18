@@ -68,10 +68,11 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (SkillCatalog.ActionTypeId(effect) == "SuicideExplosion") return true;
         if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
-        if (variety.Row == 9561 && effect == 2332) return false;
+        if (effect == 2332 && variety.Row is 9559 or 9561) return false;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
@@ -785,8 +786,9 @@ public static class MonsterKits
 
     // ---- CastsOnDeath resolution & execution -------------------------------------------------------------------------
 
-    static bool IsKamikazeSuicideEffect(string? id) =>
-        id is not null && id.Contains("SuicideExplosion", StringComparison.Ordinal)
+    static bool IsKamikazeSuicideEffect(int effect, string? id) =>
+        id is not null && (id.Contains("SuicideExplosion", StringComparison.Ordinal)
+            || SkillCatalog.ActionTypeId(effect) == "SuicideExplosion")
         && !id.Contains("SuicideExplosionSelf", StringComparison.Ordinal)
         && !id.Contains("Daemon", StringComparison.Ordinal)
         && !id.Contains("Support", StringComparison.Ordinal);
@@ -797,6 +799,8 @@ public static class MonsterKits
     static readonly Dictionary<string, string> DeathDaemons = new()
     {
         ["Metadata/Monsters/SkeletonSoldier/SkeletonSoldierSwordShieldBloodChampion"] = "Metadata/Monsters/Daemon/SkeletonSoldierBloodProjectileDaemon",
+        // Eater of Worlds Consuming Phantasm: the shock ground daemon (12191) stays where the phantasm bursts.
+        ["Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasm"] = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/ConsumePhantasmGroundDaemon",
     };
 
     static IReadOnlyList<DeathSkillSpec> BuildDeathSkills(Player player, SkillCatalog catalog, MonsterCatalog.Variety variety,
@@ -847,7 +851,7 @@ public static class MonsterKits
             bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
             bool hellionSpark = variety.Row == 8552 && effect == 955;
             bool castsOnDeath = hellionSpark || daemon || maliceDeath || catalog.CastsOnDeath(effect);
-            bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
+            bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(effect, id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
                 || id.Contains("Support", StringComparison.Ordinal))

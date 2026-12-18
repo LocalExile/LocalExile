@@ -59,7 +59,7 @@ public static class PlayerHitMitigation
         bool imbalancedGuard, int overwhelm)
     {
         int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
-        return AfterResistance(type, damage, Math.Max(0, physicalReduction), elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
+        return AfterResistance(type, damage, physicalReduction, elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
     }
 
     public static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
@@ -82,8 +82,16 @@ public static class PlayerHitMitigation
         int capped = (int)Math.Min(cap, (long)fromArmour + extra);
         if (Quantities.HasOverrides)
             capped = (int)Math.Clamp(Quantities.Of("player_hit_mitigation_capped_pct", capped, CappedPdrInputs, [cap, fromArmour, extra]), int.MinValue, cap);
-        // Overwhelm applies to the total reduction for this physical hit, including armour.
-        if (type == DamageType.Physical && overwhelm > 0) capped = (int)Math.Max(0L, (long)capped - overwhelm);
+        // Overwhelm applies to a positive total reduction for this physical hit, including armour; a negative
+        // additional physical damage reduction stays negative so it still increases the hit taken.
+        if (type == DamageType.Physical && overwhelm > 0 && capped > 0)
+            capped = (int)Math.Max(0L, (long)capped - overwhelm);
+        if (type == DamageType.Physical && capped < 0)
+        {
+            // Negative additional physical damage reduction increases the physical hit taken (no lower cap in the game).
+            long increased = Math.Max(0L, (long)damage * (100L - capped) / 100L);
+            return (int)Math.Min(int.MaxValue, increased);
+        }
         return DamageModel.Reduce(damage, capped);
     }
 }

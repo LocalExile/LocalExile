@@ -57,6 +57,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Eater pack/altar follow-ups:** Tentacle Mass/Livewire, Thrall and Arthropod combos, Regurgitated Relics,
+  general influenced item rolls, and live checks of pack counts, altar limits and HardMode pools.
 - Check shared Eater progress across invitation milestones with multiple eligible accounts.
 - **Atlas balance**. Compare pit odds, Natural Selection, guard sulphite, Doomed Spirits, Mortal fragments
   and improved Offering weights against recorded runs. Weapon and Hypnotic Eye Jewel troves belong to
