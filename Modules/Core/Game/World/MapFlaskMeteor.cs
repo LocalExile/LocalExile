@@ -20,13 +20,19 @@ public static partial class Game
         long chance = playerChance + (long)instance.AreaStats(() => AreaLeagueStats(player))
             .GetValueOrDefault(Stat.MapPlayerCreateEnemyMeteorDaemonOnFlaskUsePctChance);
         if (chance <= 0 || chance < 100 && AreaRng(player).Next(100) >= chance) return;
+        QueueMapMeteor(player, now, map.Area.Level, FlaskMeteorDaemon, FlaskMeteorSkill, "flask meteor");
+    }
+
+    static void QueueMapMeteor(Player player, double now, int mapLevel, string daemon, string skill, string label)
+    {
+        var instance = player.Instance;
         var area = player.Area;
         var frames = instance.World.Frames;
         var skills = SkillsFor(player);
-        int effect = skills.EffectRow(FlaskMeteorSkill);
-        if (effect < 0 || Monsters.Find(FlaskMeteorDaemon) is not { } variety || skills.ActionHash(effect) is not ushort action) return;
+        int effect = skills.EffectRow(skill);
+        if (effect < 0 || Monsters.Find(daemon) is not { } variety || skills.ActionHash(effect) is not ushort action) return;
 
-        byte level = (byte)Math.Clamp(map.Area.Level > 0 ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(mapLevel > 0 ? mapLevel : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         var native = BossKits.AttackFor(player, variety, level, effect, (ushort)(action & 0x3fff));
         var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
             ArenaHazards.Stat(player, effect, level, Stat.SkillPhysicalDamagePctToConvertToFire));
@@ -46,8 +52,8 @@ public static partial class Game
         bool Present(Player p) => p.Connection.PlayerSent && !p.Closed && !p.LeavingArea
             && !p.Connection.WorldOutput.Closed && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area);
         Player[] Viewers() => [.. (frames.Running ? frames.Players() : instance.PlayersExcept(player.Id).Append(player)).Where(Present)];
-        var warning = $"[map-content] flask meteor warning at ({spot.X}, {spot.Y})";
-        const string removal = "[map-content] flask meteor ends";
+        var warning = $"[map-content] {label} warning at ({spot.X}, {spot.Y})";
+        var removal = $"[map-content] {label} ends";
         uint visualType = InstanceEntities.ObjectTypeHash(EffectObject.TypePath);
         if (area.Owned || frames.Running) QueueOnAreaFrames();
         else _ = WarnAndStrikeUnframed();

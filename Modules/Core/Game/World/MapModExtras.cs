@@ -35,6 +35,7 @@ public static partial class Game
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool GroundsLaid;
         public double NextFlaskCharge = -1;
+        public double NextValdoMeteor = -1;
         public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> Rising = [];
         public readonly HashSet<uint> Risen = [];
 
@@ -101,6 +102,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<GameArea, MapExtrasState> MapExtras = new();
+    static readonly uint ValdoMeteorStat = Stat.Of("map_supporter_comet_spawn_daemon");
 
     /// <summary>Each area tick in a map: lays the ground patches once, keeps the flask charges coming, raises the dead.</summary>
     public static async Task MapModExtrasTick(Player player)
@@ -133,6 +135,7 @@ public static partial class Game
         try
         {
             BossIntroGrace(player, state, now);
+            if (mods.Get(ValdoMeteorStat) > 0) StepValdoMeteor(player, state, now);
             if (!state.GroundsLaid)
             {
                 state.GroundsLaid = true;
@@ -170,6 +173,21 @@ public static partial class Game
             }
         }
         finally { state.Gate.Release(); }
+    }
+
+    static void StepValdoMeteor(Player player, MapExtrasState state, double now)
+    {
+        // shortcut: the Valdo scheduler is not exported. Use FireMeteor's native 4 s interval.
+        const double interval = 4;
+        if (state.NextValdoMeteor < 0) state.NextValdoMeteor = now + interval;
+        if (now < state.NextValdoMeteor || MapRunOf(player) is not { } map) return;
+        var targets = CampaignBossHelpers.ActivePlayers(player).Where(p => ReferenceEquals(p.Area, player.Area)
+            && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        if (targets.Length == 0) return;
+        state.NextValdoMeteor = now + interval;
+        var target = targets[AreaRng(player).Next(targets.Length)];
+        QueueMapMeteor(target, now, map.Area.Level, "Metadata/Monsters/LeagueRitual/FireMeteorDaemon",
+            "GSRitualMeteorImpact", "Valdo meteor");
     }
 
     // The ground objects laid, kept on the instance (which outlives a module reload, unlike MapExtras and HostileGrounds).
