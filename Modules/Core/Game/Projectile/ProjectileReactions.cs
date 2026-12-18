@@ -205,6 +205,7 @@ public static partial class Game
         ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
+        monster.RecordRitualTributeAtDeath(player, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
@@ -374,23 +375,22 @@ public static partial class Game
         // Loot rolling is catalogue work (ItemDrops.Roll); doing it under the projectile runtime's Monsters lock held
         // that lock 100-200 ms on a pack kill, and the stat sends and input handlers wait for the same lock. The session's
         // output task runs after it, behind the hits queued with it (EnqueueLater).
-        session.EnqueueLater(() =>
-        {
-            CommitProjectileLoot(session, monster, position, firstBossKill);
-            return Task.CompletedTask;
-        });
+        session.EnqueueLater(() => CommitProjectileLoot(session, monster, position, firstBossKill));
     }
 
-    static void CommitProjectileLoot(ProjectileSession session, SpawnedMonster monster, (int X, int Y) position, bool firstBossKill = false)
+    static async Task CommitProjectileLoot(ProjectileSession session, SpawnedMonster monster, (int X, int Y) position, bool firstBossKill = false)
     {
         var player = session.Player;
         if (!session.Active) return;
         var random = AreaRng(player);
+        bool animate = AnimateMapWeaponDrops(player, monster);
         var stacked = RollKillLoot(player, monster, position, random, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, position, random);
+            if (animate && drop.Type.Components.Contains("Weapon")
+                && await MapStrongboxes.SpawnAnimatedReward(player.Instance, player, drop, (x, y), monster.Level)) continue;
             AddProjectileGroundItem(session, new(x, y, drop.Item));
         }
     }

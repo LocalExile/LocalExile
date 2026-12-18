@@ -53,7 +53,8 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) aim, uint targetId, double now, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
         SkillCriticalRoll? critical, ushort sequence, double radiusMore, double damageMore,
-        RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage)
+        RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage,
+        (uint Id, (int X, int Y) At)? mirage = null)
     {
         var stats = SkillAreaStats(player, source.Stats, gem.Effect);
         int StatValue(uint key) => stats.GetValueOrDefault(key);
@@ -63,13 +64,14 @@ public static partial class Game
         int range = Math.Min(length, ChainHookRange(StatValue(Stat.ChainHookRangePlusPct)));
         if (count <= 0 || range <= 0) return;
 
-        var targets = TrarthusTargets(player, player.Id, player.Walk.Position(now), aim, targetId, range, count, now);
+        var targets = TrarthusTargets(player, mirage?.Id ?? player.Id, mirage?.At ?? player.Walk.Position(now), aim, targetId, range, count, now);
         if (targets.Length == 0) return;
 
         var attack = CaptureAreaAttack(player, gem.Id, source, hand, weapon, offCritical, damageMore, damageMore, "chain snap");
         // ChainStrike variation 2 skips the forward sweep and uses only the scaled inner area at the anchor.
         int radius = (int)Math.Floor(SkillArea.Radius(TrarthusSnapBaseRadius,
             key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 : StatValue(key), spell: false) * radiusMore);
+        if (mirage is { } proxy) attack = attack with { ProxyActor = proxy, MirageProxy = true };
         var strike = new TrarthusStrike(gem, attack, critical, radius, length,
             StatValue(Stat.ChainHookAttachmentRageToGainPerHit), BuffRows.Find("chain_strike_attachment_buff"),
             sequence, ruthless, cryExerted, rallyingDamage);
@@ -117,7 +119,8 @@ public static partial class Game
         List<TrarthusLink>? trarthusLinks;
         GameArea? trarthusArea;
 
-        uint TrarthusSource(TrarthusLink link) => link.Companion?.Actor.ObjectId ?? Player.Id;
+        uint TrarthusSource(TrarthusLink link) => link.Strike?.Attack.ProxyActor?.Id ?? link.Companion?.Actor.ObjectId ?? Player.Id;
+        internal bool HasTrarthusLinks(uint owner) => trarthusLinks?.Any(link => TrarthusSource(link) == owner) == true;
 
         bool TrarthusCompanionCurrent(SpawnedMonster actor) => !actor.Dead && actor.Life > 0
             && Player.Companion?.EntityId == actor.ObjectId
@@ -156,11 +159,13 @@ public static partial class Game
                     BreakTrarthus(link, now, snap: false);
                     continue;
                 }
-                var owner = link.Companion?.Actor.Walk.Position(now) ?? Player.Walk.Position(now);
+                var owner = link.Strike?.Attack.ProxyActor is { } proxy
+                    ? trarthusArea!.Monsters.GetValueOrDefault(proxy.Id)?.Walk.Position(now)
+                    : link.Companion?.Actor.Walk.Position(now) ?? Player.Walk.Position(now);
                 int length = link.Strike?.Length ?? link.Companion!.Length;
                 bool present = ReferenceEquals(trarthusArea!.Monsters.GetValueOrDefault(link.TargetId), link.Target);
                 bool defeated = link.Target.Life == 0 || link.Target.Dead;
-                if (defeated || !present || Dist(owner, link.Target.Walk.Position(now)) > length
+                if (defeated || !present || owner is null || Dist(owner.Value, link.Target.Walk.Position(now)) > length
                     || !ChainHookTarget(link.Target))
                     BreakTrarthus(link, now, snap: defeated || present && ChainHookTarget(link.Target));
             }

@@ -30,10 +30,11 @@ public sealed class CosmeticsModule : IModule
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CosmeticCurrencyOrbs.Send);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
         {
-            // A transfer request can fail. Remove the old area's pets once the connection actually closes.
-            if (player.Closed) CosmeticsFeature.RemoveDepartedPets(player);
+            // An area change raises PlayerLeaving only once, before the old connection closes.
+            CosmeticsFeature.RemoveDepartedPets(player);
             return apparitions.Stop(player);
         });
+        GameEvents.TransferFailed.Add(module.Manifest.Id, CosmeticsFeature.SpawnPets);
         GameEvents.LocalGateUsed.Add(module.Manifest.Id, CosmeticsFeature.FollowThroughGate);
         // A worn finisher's art where the rare or unique monster died (CosmeticFinishers.cs).
         GameHooks.ActorKill.Add(module.Manifest.Id, kill => CosmeticFinishers.Killed(kill, module.Lifetime));

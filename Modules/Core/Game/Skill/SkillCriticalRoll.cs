@@ -16,6 +16,7 @@ public sealed class SkillCriticalRoll(int extraRolls, bool stable)
     internal int AmbushCritMultiplier { get; private set; }
     internal bool GrantedPowerChargeOnCritical { get; set; }
     internal List<Game.CorruptingCryBlood>? CorruptingCryExerts { get; set; }
+    internal bool MirageWarcryExerted { get; set; }
 
     internal void SetAmbush(int baseCrit, int multiplier)
     {

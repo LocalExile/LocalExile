@@ -28,19 +28,22 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int repeat, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, int radius,
-        double damageMore, RuthlessUse ruthless, bool exerted, double now, int? rallyingDamage, bool seismicExerted = false)
+        double damageMore, RuthlessUse ruthless, bool exerted, double now, int? rallyingDamage,
+        bool seismicExerted = false, uint? mirage = null)
     {
         var session = ProjectilesFor(player);
         int Get(uint key) => admitted.Stats.GetValueOrDefault(key);
         bool spirals = SkillsFor(player).BehaviourVariation(gem.Effect) == 1;
         var charges = ChargesOf(player);
-        int spent = !charges.Converted(ChargeType.Power) && now < charges.State.ExpiresAt(ChargeType.Power)
+        int spent = mirage is null && !charges.Converted(ChargeType.Power) && now < charges.State.ExpiresAt(ChargeType.Power)
             ? charges.Spend(ChargeType.Power, spirals ? int.MaxValue : 1, now) : 0;
         double chargeBonus = spirals ? Get(Stat.HolyHammersDamagePlusPctFinalPerPowerChargeConsumed) * (double)spent
             : spent > 0 ? Get(Stat.HolyHammersDamagePlusPctFinalIfConsumingPowerCharge) : 0;
         double more = damageMore * Math.Max(0, 1 + chargeBonus / 100);
         var source = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical, more, more, "hammer",
             exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+        if (mirage is uint actor)
+            source = source with { ProxyActor = (actor, from), MirageProxy = true };
         double firstFactor = spirals ? 1 : Math.Max(0, 1 + Get(Stat.HolyHammersDamagePlusPctFinalForInitialHammerInCascade) / 100d);
         var first = source with { HitMore = more * firstFactor, AilmentMore = more * firstFactor };
         int cascades = Math.Max(0, Get(Stat.HolyHammersMaximumNumberOfHammerslamCascades));

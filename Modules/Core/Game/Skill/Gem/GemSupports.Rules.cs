@@ -1107,7 +1107,7 @@ public static partial class Game
 
     const ushort HallowingFlameBuffRow = 2689;
     // CountsConsumption: the inflictor has Marshal of Divinity's per-consumed-flame stat when it inflicted the flame.
-    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool CountsConsumption);
+    sealed record HallowingFlameEntry(Player Inflictor, uint Actor, double Until, double Pct, bool CountsConsumption);
     static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
 
     static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
@@ -1155,7 +1155,11 @@ public static partial class Game
         HallowOnMeleeHit(player, m, skill, now, null);
 
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int>? playerStats)
+        IReadOnlyDictionary<uint, int>? playerStats) =>
+        HallowOnMeleeHit(player, m, skill, now, playerStats, actor: null);
+
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats, uint? actor)
     {
         playerStats ??= CharacterPlayerStats(player);
         bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
@@ -1166,7 +1170,7 @@ public static partial class Game
 
         int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
@@ -1183,10 +1187,10 @@ public static partial class Game
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
 
     internal static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
+        IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0, uint? actor = null)
     {
         long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
-        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
+        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats, actor ?? player.Id);
     }
 
     static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int>? stats)
@@ -1199,7 +1203,7 @@ public static partial class Game
     }
 
     static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint actorId)
     {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         if (Quantities.HasOverrides)
@@ -1212,11 +1216,11 @@ public static partial class Game
         int owned = 0, earliestIdx = -1;
         for (int i = 0; i < list.Count; i++)
         {
-            if (!ReferenceEquals(list[i].Inflictor, player)) continue;
+            if (!ReferenceEquals(list[i].Inflictor, player) || list[i].Actor != actorId) continue;
             owned++;
             if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
         }
-        var entry = new HallowingFlameEntry(player, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
+        var entry = new HallowingFlameEntry(player, actorId, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
             Stat.PhysicalDamagePctToAddAsLightningDamagePerHallowingFlameConsumedByAllyUpTo80Pct) > 0);
         if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
         else list.Add(entry);
@@ -1235,7 +1239,8 @@ public static partial class Game
         return chosen.Pct;
     }
 
-    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
+    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now,
+        uint? actor = null)
     {
         if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return null;
         list.RemoveAll(e => e.Until <= now);
@@ -1243,7 +1248,7 @@ public static partial class Game
         for (int i = 0; i < list.Count; i++)
         {
             var e = list[i];
-            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer)) continue;
+            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer) && e.Actor == (actor ?? attackingPlayer.Id)) continue;
             if (bestIdx < 0 || e.Pct > list[bestIdx].Pct || (e.Pct == list[bestIdx].Pct && e.Until < list[bestIdx].Until))
                 bestIdx = i;
         }
@@ -1280,11 +1285,11 @@ public static partial class Game
     }
 
     static HallowingFlameEntry? AddHallowingFlameDamageLocked(Player attacker, SpawnedMonster m,
-        ref DamagePacket rolled, double now, bool isMinion = false)
+        ref DamagePacket rolled, double now, bool isMinion = false, uint? actor = null)
     {
         if (m.HallowingFlameUntil <= now || rolled[DamageType.Physical].Min is not (> 0 and var flamePhys))
             return null;
-        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now);
+        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now, actor);
         if (chosen is null || chosen.Pct <= 0) return null;
         double flameFire = flamePhys * chosen.Pct / 100.0;
         rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
@@ -1788,6 +1793,10 @@ public static partial class Game
         var tracker = BuildScopeOf(player)?.CurrentTracker;
         var caster = FinalStatsCopyUntracked(player);
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Death triggers can release before the next player-stat frame. Read the actual life at damage capture.
+        bool dead = player.PlayerLife == 0;
+        if (dead && MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) is int whileDead and not 0)
+            caster[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, caster.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -2176,7 +2185,6 @@ public static partial class Game
         if (skills.IsVaal(gem.Effect) && Get(Stat.SoulRipperVaalSkillDamagePlusPctFinal) is int vaalMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + vaalMore / 100d));
         var modifiers = new List<(uint Id, int Value)>();
-        bool dead = player.PlayerLife == 0;
         foreach (var support in gem.Supports)
             foreach (var s in support.Stats)
                 if (dead || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)

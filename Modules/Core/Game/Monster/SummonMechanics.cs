@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -28,9 +29,13 @@ public static partial class Game
                 if (double.IsFinite(earliestExpiry)) StatsChangeAt(earliestExpiry, () => AreaTime(player));
             }
         }
-        foreach (double until in new[] { player.Summons.HolyRegenerationUntil, player.Summons.FeedingFrenzyUntil })
-            if (AreaTime(player) < until) StatsChangeAt(until, () => AreaTime(player));
-        if (AreaTime(player) < player.Summons.HolyRegenerationUntil) Add(Stat.BaseLifeRegenerationRatePerMinute, player.Summons.HolyRegenerationPerMinute);
+        if (AreaTime(player) < player.Summons.FeedingFrenzyUntil)
+            StatsChangeAt(player.Summons.FeedingFrenzyUntil, () => AreaTime(player));
+        if (StrongestHolyRegeneration(player.Summons, AreaTime(player)) is { } holy)
+        {
+            StatsChangeAt(holy.Until, () => AreaTime(player));
+            Add(Stat.BaseLifeRegenerationRatePerMinute, holy.RatePerMinute);
+        }
         if (player.PlayerLife > 0 && AfflictionRecovery.TryGetValue(player, out var affliction))
             Add(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate(affliction.PerMinute));
         if (AreaTime(player) < player.Summons.FeedingFrenzyUntil && player.PlayerLife > 0)
@@ -79,24 +84,44 @@ public static partial class Game
 
     static void HolyRelicsOnHitLocked(Player player, uint target, SpawnedMonster victim, double now)
     {
-        if (player.PlayerLife == 0 || InTown(player)) return;
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)) return;
+        var session = ProjectilesFor(player);
         foreach (var relic in player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "HolyRelic"
             && g.Pending is null && LivingSummonAt(player, g, now)))
             if (relic.Abilities.FirstOrDefault(a => a.Effect is 9927 or 9928) is { } nova && GolemReady(relic, nova, now))
             {
                 if (GolemStat(relic.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
                 {
-                    var at = relic.Monster.Walk.Position(now);
+                    var at = player.Walk.Position(now);
                     var nearest = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
                             && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key))
                         .Where(p => Dist(at, p.Value.Walk.Position(now)) <= nova.Attack.Range)
                         .MinBy(p => Dist(at, p.Value.Walk.Position(now)));
                     if (nearest.Value is not null)
-                        GolemReserveLocked(player, relic, nova, nearest.Key, nearest.Value, nearest.Value.Walk.Position(now), now);
+                        TriggerHolyRelicNovaLocked(player, session, relic, nova, nearest.Key, nearest.Value, now);
                     continue;
                 }
-                GolemReserveLocked(player, relic, nova, target, victim, victim.Walk.Position(now), now);
+                TriggerHolyRelicNovaLocked(player, session, relic, nova, target, victim, now);
             }
+    }
+
+    static void TriggerHolyRelicNovaLocked(Player player, ProjectileSession session, GolemState.Golem relic,
+        GolemState.Ability nova, uint target, SpawnedMonster victim, double now)
+    {
+        if (!GolemCurrent(player, relic) || relic.Monster.Life == 0 || MonsterActionFactor(relic.Monster, now) == 0) return;
+        GolemStartCooldown(relic, nova, now);
+        var aim = victim.Walk.Position(now);
+        var action = new GolemState.Action(nova, target, victim, aim, now, relic.Monster.ActionGeneration);
+        session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)),
+            () => GolemCurrent(player, relic) && !relic.Monster.Dead && relic.Monster.Life > 0 && player.PlayerLife > 0,
+            () =>
+            {
+                player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(relic.Id,
+                    GolemNativeSkills(player, relic.Monster.Level, [nova]), []), null, relic.Id, relic.Monster, WorldId: relic.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.InstantAction(relic.Id, nova.Skill, aim.X, aim.Y),
+                    null, relic.Id, relic.Monster, WorldId: relic.Id));
+                GolemAbilityContactLocked(player, relic, action, AreaTime(player));
+            });
     }
 
     public static void HolyRelicRegenerationLocked(Player player, GolemState.Golem relic, GolemState.Ability nova, double now)
@@ -122,17 +147,13 @@ public static partial class Game
             double until = at + duration;
             if (playerRate > 0 && ally.PlayerLife > 0 && Dist(centre, ally.Walk.Position(at)) <= radius)
             {
-                bool changed = state.HolyRegenerationPerMinute != playerRate || at >= state.HolyRegenerationUntil;
-                state.HolyRegenerationPerMinute = playerRate;
-                state.HolyRegenerationUntil = until;
-                ally.Area.Buffs.ClearRow(ally.Id, 1181);
-                state.HolyBuff = 1;
-                ally.Area.Buffs.Set(ally.Id, new(1181, source, U68: Buff.Seconds(duration)));
-                if (changed) ally.Minions.StatRevision++;
+                state.HolyRegenerations.RemoveAll(holy => holy.Source == source && holy.RatePerMinute <= playerRate);
+                state.HolyRegenerations.Add(new(source, playerRate, until));
+                UpdateHolyRegenerationLocked(ally, at);
             }
             if (minionRate <= 0) return;
             foreach (var minion in UtilityFighters(ally))
-                if (GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= radius)
+                if (minion.Id != source && GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= radius)
                 {
                     minion.Regeneration += HolyRelicRecoveryBetween(minion, minion.LastStep, at);
                     minion.HolyRegenerationSince = at;
@@ -144,6 +165,23 @@ public static partial class Game
         foreach (var ally in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!ally.Closed && !ally.LeavingArea && ReferenceEquals(player.Instance, ally.Instance))
                 Receive(ally, AreaTime(ally));
+    }
+
+    static SummonedMinions.HolyRegeneration? StrongestHolyRegeneration(SummonedMinions state, double now) =>
+        state.HolyRegenerations.Where(holy => now < holy.Until).MaxBy(holy => (holy.RatePerMinute, holy.Until));
+
+    static void UpdateHolyRegenerationLocked(Player player, double now)
+    {
+        var state = player.Summons;
+        state.HolyRegenerations.RemoveAll(holy => now >= holy.Until);
+        var strongest = StrongestHolyRegeneration(state, now);
+        var previous = state.VisibleHolyRegeneration;
+        if (strongest == previous) return;
+        state.VisibleHolyRegeneration = strongest;
+        player.Area.Buffs.ClearRow(player.Id, 1181);
+        if (strongest is not null)
+            player.Area.Buffs.Set(player.Id, new(1181, strongest.Source, U68: Buff.Seconds(strongest.Until - now)));
+        player.Minions.StatRevision++;
     }
 
     static double HolyRelicRecoveryBetween(GolemState.Golem minion, double from, double to) =>

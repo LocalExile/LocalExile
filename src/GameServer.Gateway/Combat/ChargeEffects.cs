@@ -611,11 +611,12 @@ public static class ChargeEffects
     public static (int Physical, int Elemental) Reduction(Func<uint, int> get)
     {
         int noPdr = get(Stat.NoPhysicalDamageReduction), flatPdr = get(PhysicalReduction), flatEle = get(AdditionalElementalReduction);
-        int phys = noPdr != 0 ? 0 : Math.Clamp(flatPdr, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
+        // Additional physical damage reduction may be negative (Eldritch Altar downside): negative PDR increases hit damage taken.
+        int phys = noPdr != 0 ? 0 : Math.Min(flatPdr, GameServer.Core.World.DamageModel.DamageReductionCap);
         int ele = Math.Clamp(flatEle, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
         if (Quantities.HasOverrides)
         {
-            phys = (int)Math.Clamp(Quantities.Of("charge_physical_reduction_capped", phys, PhysReductionInputs, [noPdr, flatPdr]), 0, 90);
+            phys = (int)Math.Clamp(Quantities.Of("charge_physical_reduction_capped", phys, PhysReductionInputs, [noPdr, flatPdr]), int.MinValue, GameServer.Core.World.DamageModel.DamageReductionCap);
             ele = (int)Math.Clamp(Quantities.Of("charge_elemental_reduction_capped", ele, EleReductionInputs, [flatEle]), 0, 90);
         }
         return (phys, ele);

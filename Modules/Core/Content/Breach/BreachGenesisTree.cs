@@ -67,6 +67,7 @@ public static partial class BreachGenesisTree
         "Eye of Chayula", "Presence of Chayula", "Severed in Sleep", "United in Dream", "Skin of the Loyal", "Skin of the Lords",
         "The Red Dream", "The Red Nightmare", "The Green Dream", "The Green Nightmare", "The Blue Dream", "The Blue Nightmare",
         "The Will of Xoph", "The Will of Tul", "The Will of Esh", "The Will of Uul-Netol",
+        "The Infinite Pursuit", "The Red Trail",
     ];
     static readonly string[] ShardCurrencyIds =
     [

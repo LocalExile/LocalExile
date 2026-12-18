@@ -146,18 +146,18 @@ public static partial class Game
         }
     }
 
-    static void ScheduleMirageIceCrash(Player player, MirageWarrior warrior, SupportedGem admitted,
+    static void ScheduleMirageIceCrash(Player player, uint actor,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, AttackHand hand, SupportedGem admitted,
         SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from, (int X, int Y) to, double now, double damageFactor)
     {
         var session = ProjectilesFor(player);
-        var gem = warrior.LinkedEffect;
         var centre = IceCrashUse.Impact(player, from, to, MeleeSkillReach(player, weapon, gem.Effect, admitted.Stats));
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect);
-        var rings = new IceCrashUse(player, centre, player.ProjectileEpoch, warrior.Hand,
+        var rings = new IceCrashUse(player, centre, player.ProjectileEpoch, hand,
             IceCrashUse.Cadence(SkillsFor(player).EffectId(gem.Effect)), area, admitted.Stats, 1,
             radiusOverride: null, excluded: 0, onlyTarget: null, once: null, filter: null);
-        var attack = CaptureAreaAttack(player, gem.Id, admitted, warrior.Hand, weapon, null,
-            damageFactor, damageFactor, "ring") with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        var attack = CaptureAreaAttack(player, gem.Id, admitted, hand, weapon, null,
+            damageFactor, damageFactor, "ring") with { ProxyActor = (actor, from), MirageProxy = true };
         bool Current() => session.Active && player.PlayerLife > 0;
         for (int i = 0; i < rings.StageCount; i++)
         {
@@ -173,7 +173,7 @@ public static partial class Game
                 var hit = AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, centre, centre, immediate: true, sequence: 0xffff,
                     criticalRoll: critical, radiusOverride: stage.Radius, triggeredCurrent: Current, scheduledSession: session,
                     retainedAttack: source, contactTargets: targets.Select(t => t.Id).ToArray(), allowMeleeSplash: false);
-                if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Mirage Warrior Ice Crash must not yield.");
+                if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled mirage Ice Crash must not yield.");
                 hit.GetAwaiter().GetResult();
             });
         }

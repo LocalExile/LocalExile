@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -52,7 +53,9 @@ public static class EldritchInfluence
         int? QuestItemRow,
         int? DefeatBossQuestFlagRow);
 
-    // Eldritch pack definition loaded from MonsterPacks + MonsterPackEntries.
+    // Eldritch pack definition loaded from MonsterPacks + MonsterPackEntries. The original seven positional
+    // members keep their constructor and Deconstruct signatures for compiled callers; the MonstersPackEntries split
+    // and pack-boss fields are init properties.
     public sealed record EldritchPack(
         int Row,
         string Id,
@@ -60,7 +63,13 @@ public static class EldritchInfluence
         int MinCount,
         int MaxCount,
         IReadOnlyList<(int VarietyRow, int Weight)> Entries,
-        IReadOnlyList<int> BossVarieties);
+        IReadOnlyList<int> BossVarieties)
+    {
+        public int BossChance { get; init; }
+        public int BossCount { get; init; }
+        public IReadOnlyList<(int VarietyRow, int Count)> FixedEntries { get; init; } = [];
+        public IReadOnlyList<(int VarietyRow, int Weight)> RandomEntries { get; init; } = Entries;
+    }
 
     // Per-instance live Eldritch state (shared across all players in the map instance).
     public sealed class InstanceContext
@@ -68,10 +77,12 @@ public static class EldritchInfluence
         public PrimordialBoss Boss { get; init; }
         public int MapTier { get; init; }
         public bool HardMode { get; init; }
+        public InstanceState? Instance { get; init; }
         public readonly object Gate = new();
         internal readonly SemaphoreSlim Delivery = new(1, 1);
         public readonly ConcurrentDictionary<uint, int> EldritchMonsters = new(); // monsterId -> packIndex
         public readonly ConcurrentDictionary<int, int> PackRemaining = new();     // packIndex -> remaining alive
+        internal readonly HashSet<int> PendingPackAdmissions = [];                  // pack indexes whose hold slot is open
         internal IReadOnlyList<EldritchPack> PackTypes = [];
         internal int LastPackIndex;
         internal byte MonsterLevel;
@@ -166,9 +177,24 @@ public static class EldritchInfluence
 
     static readonly ConditionalWeakTable<InstanceState, InstanceContext> Instances = new();
 
+    const int MaxPackCenters = 64;
+    const int MaxPackMembers = 64;
+    const string StateKey = "Atlas.EldritchInfluence";
+    static readonly JsonSerializerOptions StateJson = new() { IncludeFields = true };
+
+    sealed class PackCountKeyComparer : IEqualityComparer<(PrimordialBoss Boss, string SetId)>
+    {
+        public static readonly PackCountKeyComparer Instance = new();
+        public bool Equals((PrimordialBoss Boss, string SetId) x, (PrimordialBoss Boss, string SetId) y) =>
+            x.Boss == y.Boss && string.Equals(x.SetId, y.SetId, StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode((PrimordialBoss Boss, string SetId) key) =>
+            HashCode.Combine((int)key.Boss, StringComparer.OrdinalIgnoreCase.GetHashCode(key.SetId ?? ""));
+    }
+
     static Dictionary<PrimordialBoss, BossConfig> _bosses = [];
     static Dictionary<PrimordialBoss, IReadOnlyList<InfluenceStep>> _steps = [];
     static Dictionary<PrimordialBoss, IReadOnlyList<EldritchPack>> _packs = [];
+    static Dictionary<(PrimordialBoss Boss, string SetId), (int Min, int Max)> _packCountRanges = new(PackCountKeyComparer.Instance);
     static Dictionary<PrimordialBoss, HashSet<string>> _varietyIds = [];
     static Dictionary<int, string> _questFlagNames = [];
     static Dictionary<int, string> _baseItemIds = [];
@@ -191,16 +217,339 @@ public static class EldritchInfluence
         _ => PrimordialBoss.None,
     };
 
-    public static InstanceContext? ContextOf(Player player) =>
-        player.Instance is { } inst && Instances.TryGetValue(inst, out var ctx) ? ctx : null;
-
-    public static InstanceContext GetOrCreateContext(Player player, PrimordialBoss boss, int mapTier) =>
-        Instances.GetValue(player.Instance, _ => new InstanceContext
+    public static InstanceContext? ContextOf(Player player)
+    {
+        if (player.Instance is not { } inst) return null;
+        if (Instances.TryGetValue(inst, out var ctx)) return ctx;
+        lock (inst.ContentState)
         {
-            Boss = boss,
-            MapTier = mapTier,
-            HardMode = LeagueFor(player).HardMode,
-        });
+            if (Instances.TryGetValue(inst, out ctx)) return ctx;
+            if (LoadContext(inst) is not { } loaded) return null;
+            Instances.Add(inst, loaded);
+            return loaded;
+        }
+    }
+
+    public static InstanceContext GetOrCreateContext(Player player, PrimordialBoss boss, int mapTier)
+    {
+        var inst = player.Instance;
+        lock (inst.ContentState)
+        {
+            if (Instances.TryGetValue(inst, out var ctx)) return ctx;
+            if (LoadContext(inst) is { } loaded)
+            {
+                Instances.Add(inst, loaded);
+                return loaded;
+            }
+            var created = new InstanceContext
+            {
+                Boss = boss,
+                MapTier = mapTier,
+                HardMode = LeagueFor(player).HardMode,
+                Instance = inst,
+            };
+            Instances.Add(inst, created);
+            Persist(created);
+            return created;
+        }
+    }
+
+    sealed class SavedStat
+    {
+        public uint Id;
+        public int Value;
+    }
+
+    sealed class SavedRolledMod
+    {
+        public int ChoiceRow;
+        public int ModRow;
+        public int[] StatValues = [];
+    }
+
+    sealed class SavedOption
+    {
+        public int TargetType;
+        public List<SavedRolledMod> Downsides = [];
+        public List<SavedRolledMod> Upsides = [];
+    }
+
+    sealed class SavedAltar
+    {
+        public uint EntityId;
+        public PrimordialBoss Boss;
+        public string MetadataPath = "";
+        public int X, Y;
+        public bool Activated;
+        public SavedOption Choice1 = new();
+        public SavedOption Choice2 = new();
+    }
+
+    sealed class SavedPackMember
+    {
+        public uint Id;
+        public int PackIndex;
+    }
+
+    sealed class SavedPackRemaining
+    {
+        public int PackIndex;
+        public int Remaining;
+    }
+
+    sealed class EldritchStateDto
+    {
+        public PrimordialBoss Boss;
+        public int MapTier;
+        public bool HardMode;
+        public List<SavedAltar> Altars = [];
+        public List<SavedRolledMod> PlayerUpsides = [];
+        public List<SavedRolledMod> PlayerDownsides = [];
+        public List<SavedRolledMod> MinionUpsides = [];
+        public List<SavedRolledMod> MinionDownsides = [];
+        public List<SavedRolledMod> BossUpsides = [];
+        public List<SavedRolledMod> BossDownsides = [];
+        public List<SavedStat> ActivePlayerStats = [];
+        public List<SavedStat> ActivePlayerDropStats = [];
+        public List<SavedStat> ActiveMinionCombatStats = [];
+        public List<SavedStat> ActiveMinionDropStats = [];
+        public List<SavedStat> ActiveBossCombatStats = [];
+        public List<SavedStat> ActiveBossDropStats = [];
+        public List<SavedStat>? PlayerDropSnapshot;
+        public List<SavedStat>? MinionDropSnapshot;
+        public List<SavedStat>? BossDropSnapshot;
+        public int AltarsSpawned;
+        public int AltarsActivated;
+        public int EldritchKills;
+        public int LastPackIndex;
+        public byte MonsterLevel;
+        public List<int> PackTypeRows = [];
+        public List<int> PendingPackAdmissions = [];
+        public bool MapBossDead;
+        public bool StoryStepAdvanced;
+        public bool TrackerStepAdvanced;
+        public int TrackerDelta;
+        public bool QuestInvitationDropped;
+        public List<string> TrackerAdvancedPeers = [];
+        public List<string> DeferredMilestonePeers = [];
+        public List<SavedPackMember> EldritchMonsters = [];
+        public List<SavedPackRemaining> PackRemaining = [];
+        public bool HasCompletingBoss;
+        public uint CompletingBossId;
+        public int FirstInfluenceAltarRolled;
+    }
+
+    static List<SavedStat> SaveStats(IReadOnlyDictionary<uint, int> stats) =>
+        [.. stats.Select(kv => new SavedStat { Id = kv.Key, Value = kv.Value })];
+
+    static List<SavedStat>? SaveSnapshot(IReadOnlyDictionary<uint, int>? stats) =>
+        stats is null ? null : SaveStats(stats);
+
+    static List<SavedRolledMod> SaveMods(IReadOnlyList<EldritchAltars.RolledMod> mods) =>
+        [.. mods.Select(m => new SavedRolledMod
+        {
+            ChoiceRow = m.Def.ChoiceRow,
+            ModRow = m.Def.ModRow,
+            StatValues = [.. m.StatValues],
+        })];
+
+    static Dictionary<uint, int> RestoreStats(IReadOnlyList<SavedStat> stats)
+    {
+        var result = new Dictionary<uint, int>();
+        foreach (var stat in stats) result[stat.Id] = stat.Value;
+        return result;
+    }
+
+    static Dictionary<uint, int>? RestoreSnapshot(IReadOnlyList<SavedStat>? stats) =>
+        stats is null ? null : RestoreStats(stats);
+
+    static List<EldritchAltars.RolledMod> RestoreMods(IReadOnlyList<SavedRolledMod> mods)
+    {
+        var result = new List<EldritchAltars.RolledMod>(mods.Count);
+        foreach (var saved in mods)
+        {
+            if (EldritchAltars.FindChoice(saved.ChoiceRow, saved.ModRow) is not { } def) continue;
+            int[] values = saved.StatValues ?? [];
+            if (values.Length != def.Stats.Count) Array.Resize(ref values, def.Stats.Count);
+            result.Add(new(def, values));
+        }
+        return result;
+    }
+
+    static EldritchAltars.AltarOption RestoreOption(SavedOption saved) =>
+        new(saved.TargetType, RestoreMods(saved.Downsides), RestoreMods(saved.Upsides));
+
+    static EldritchStateDto Capture(InstanceContext ctx) => new()
+    {
+        Boss = ctx.Boss,
+        MapTier = ctx.MapTier,
+        HardMode = ctx.HardMode,
+        Altars = [.. ctx.Altars.Values.Select(a => new SavedAltar
+        {
+            EntityId = a.EntityId,
+            Boss = a.Boss,
+            MetadataPath = a.MetadataPath,
+            X = a.X,
+            Y = a.Y,
+            Activated = a.Activated,
+            Choice1 = new SavedOption
+            {
+                TargetType = a.Choice1.TargetType,
+                Downsides = SaveMods(a.Choice1.Downsides),
+                Upsides = SaveMods(a.Choice1.Upsides),
+            },
+            Choice2 = new SavedOption
+            {
+                TargetType = a.Choice2.TargetType,
+                Downsides = SaveMods(a.Choice2.Downsides),
+                Upsides = SaveMods(a.Choice2.Upsides),
+            },
+        })],
+        PlayerUpsides = SaveMods(ctx.PlayerUpsides),
+        PlayerDownsides = SaveMods(ctx.PlayerDownsides),
+        MinionUpsides = SaveMods(ctx.MinionUpsides),
+        MinionDownsides = SaveMods(ctx.MinionDownsides),
+        BossUpsides = SaveMods(ctx.BossUpsides),
+        BossDownsides = SaveMods(ctx.BossDownsides),
+        ActivePlayerStats = SaveStats(ctx.ActivePlayerStats),
+        ActivePlayerDropStats = SaveStats(ctx.ActivePlayerDropStats),
+        ActiveMinionCombatStats = SaveStats(ctx.ActiveMinionCombatStats),
+        ActiveMinionDropStats = SaveStats(ctx.ActiveMinionDropStats),
+        ActiveBossCombatStats = SaveStats(ctx.ActiveBossCombatStats),
+        ActiveBossDropStats = SaveStats(ctx.ActiveBossDropStats),
+        PlayerDropSnapshot = SaveSnapshot(ctx.PlayerDropSnapshot),
+        MinionDropSnapshot = SaveSnapshot(ctx.MinionDropSnapshot),
+        BossDropSnapshot = SaveSnapshot(ctx.BossDropSnapshot),
+        AltarsSpawned = ctx.AltarsSpawned,
+        AltarsActivated = ctx.AltarsActivated,
+        EldritchKills = ctx.EldritchKills,
+        LastPackIndex = ctx.LastPackIndex,
+        MonsterLevel = ctx.MonsterLevel,
+        PackTypeRows = [.. ctx.PackTypes.Select(p => p.Row)],
+        PendingPackAdmissions = [.. ctx.PendingPackAdmissions],
+        MapBossDead = ctx.MapBossDead,
+        StoryStepAdvanced = ctx.StoryStepAdvanced,
+        TrackerStepAdvanced = ctx.TrackerStepAdvanced,
+        TrackerDelta = ctx.TrackerDelta,
+        QuestInvitationDropped = ctx.QuestInvitationDropped,
+        TrackerAdvancedPeers = [.. ctx.TrackerAdvancedPeers],
+        DeferredMilestonePeers = [.. ctx.DeferredMilestonePeers],
+        EldritchMonsters = [.. ctx.EldritchMonsters.Select(kv => new SavedPackMember { Id = kv.Key, PackIndex = kv.Value })],
+        PackRemaining = [.. ctx.PackRemaining.Select(kv => new SavedPackRemaining { PackIndex = kv.Key, Remaining = kv.Value })],
+        HasCompletingBoss = ctx.CompletingBossId.HasValue,
+        CompletingBossId = ctx.CompletingBossId ?? 0,
+        FirstInfluenceAltarRolled = ctx.FirstInfluenceAltarRolled,
+    };
+
+    static InstanceContext? LoadContext(InstanceState instance)
+    {
+        if (!instance.ContentState.TryGetValue(StateKey, out string? json)) return null;
+        EldritchStateDto? saved;
+        try { saved = JsonSerializer.Deserialize<EldritchStateDto>(json, StateJson); }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            Console.WriteLine($"[atlas] Eldritch instance state could not be read: {ex.Message}");
+            return null;
+        }
+        if (saved is null) return null;
+        var ctx = new InstanceContext
+        {
+            Boss = saved.Boss,
+            MapTier = saved.MapTier,
+            HardMode = saved.HardMode,
+            Instance = instance,
+            AltarsSpawned = saved.AltarsSpawned,
+            AltarsActivated = saved.AltarsActivated,
+            EldritchKills = saved.EldritchKills,
+            LastPackIndex = saved.LastPackIndex,
+            MonsterLevel = saved.MonsterLevel,
+            MapBossDead = saved.MapBossDead,
+            StoryStepAdvanced = saved.StoryStepAdvanced,
+            TrackerStepAdvanced = saved.TrackerStepAdvanced,
+            TrackerDelta = saved.TrackerDelta,
+            QuestInvitationDropped = saved.QuestInvitationDropped,
+            CompletingBossId = saved.HasCompletingBoss ? saved.CompletingBossId : null,
+            FirstInfluenceAltarRolled = saved.FirstInfluenceAltarRolled,
+        };
+        foreach (var savedAltar in saved.Altars)
+            ctx.Altars[savedAltar.EntityId] = new EldritchAltars.SpawnedAltar
+            {
+                EntityId = savedAltar.EntityId,
+                Boss = savedAltar.Boss,
+                MetadataPath = savedAltar.MetadataPath,
+                X = savedAltar.X,
+                Y = savedAltar.Y,
+                Choice1 = RestoreOption(savedAltar.Choice1),
+                Choice2 = RestoreOption(savedAltar.Choice2),
+                Activated = savedAltar.Activated,
+            };
+        ctx.PlayerUpsides.AddRange(RestoreMods(saved.PlayerUpsides));
+        ctx.PlayerDownsides.AddRange(RestoreMods(saved.PlayerDownsides));
+        ctx.MinionUpsides.AddRange(RestoreMods(saved.MinionUpsides));
+        ctx.MinionDownsides.AddRange(RestoreMods(saved.MinionDownsides));
+        ctx.BossUpsides.AddRange(RestoreMods(saved.BossUpsides));
+        ctx.BossDownsides.AddRange(RestoreMods(saved.BossDownsides));
+        foreach (var (key, value) in RestoreStats(saved.ActivePlayerStats)) ctx.ActivePlayerStats[key] = value;
+        foreach (var (key, value) in RestoreStats(saved.ActivePlayerDropStats)) ctx.ActivePlayerDropStats[key] = value;
+        foreach (var (key, value) in RestoreStats(saved.ActiveMinionCombatStats)) ctx.ActiveMinionCombatStats[key] = value;
+        foreach (var (key, value) in RestoreStats(saved.ActiveMinionDropStats)) ctx.ActiveMinionDropStats[key] = value;
+        foreach (var (key, value) in RestoreStats(saved.ActiveBossCombatStats)) ctx.ActiveBossCombatStats[key] = value;
+        foreach (var (key, value) in RestoreStats(saved.ActiveBossDropStats)) ctx.ActiveBossDropStats[key] = value;
+        ctx.PlayerDropSnapshot = RestoreSnapshot(saved.PlayerDropSnapshot);
+        ctx.MinionDropSnapshot = RestoreSnapshot(saved.MinionDropSnapshot);
+        ctx.BossDropSnapshot = RestoreSnapshot(saved.BossDropSnapshot);
+        foreach (string peer in saved.TrackerAdvancedPeers) ctx.TrackerAdvancedPeers.Add(peer);
+        foreach (string peer in saved.DeferredMilestonePeers) ctx.DeferredMilestonePeers.Add(peer);
+        foreach (var member in saved.EldritchMonsters) ctx.EldritchMonsters[member.Id] = member.PackIndex;
+        foreach (var item in saved.PackRemaining) ctx.PackRemaining[item.PackIndex] = item.Remaining;
+        foreach (int packIndex in saved.PendingPackAdmissions)
+        {
+            int remaining = ctx.PackRemaining.TryGetValue(packIndex, out int count) ? count - 1 : 0;
+            if (remaining > 0) ctx.PackRemaining[packIndex] = remaining;
+            else ctx.PackRemaining.TryRemove(packIndex, out _);
+        }
+        if (_packs.TryGetValue(ctx.Boss, out var bossPacks))
+        {
+            var byRow = bossPacks.ToDictionary(p => p.Row);
+            var restored = new List<EldritchPack>();
+            foreach (int row in saved.PackTypeRows)
+                if (byRow.TryGetValue(row, out var pack)) restored.Add(pack);
+            ctx.PackTypes = restored;
+        }
+        int maxPackIndex = 0;
+        foreach (int packIndex in ctx.PackRemaining.Keys) if (packIndex > maxPackIndex) maxPackIndex = packIndex;
+        foreach (int packIndex in ctx.EldritchMonsters.Values) if (packIndex > maxPackIndex) maxPackIndex = packIndex;
+        if (ctx.LastPackIndex < maxPackIndex) ctx.LastPackIndex = maxPackIndex;
+        // The game module keeps the additive altar loot bucket; re-publish it if the Atlas module reloaded.
+        if (ctx.PlayerDropSnapshot is { } drops)
+        {
+            var loot = global::Game.LootStateOf(instance);
+            loot.AltarExperiencePct = drops.GetValueOrDefault(Stat.MapExperienceGainPlusPct);
+            loot.AltarIiqPct = drops.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
+            loot.AltarIirPct = drops.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
+        }
+        return ctx;
+    }
+
+    /// <summary>Persists the encounter snapshot on the instance so an Atlas module reload keeps altars, active
+    /// player stats, non-repeating downside exclusions and pack membership while a peer keeps the area alive.</summary>
+    internal static void Persist(InstanceContext ctx)
+    {
+        if (ctx.Instance is not { } instance) return;
+        lock (ctx.Gate)
+        {
+            try { instance.ContentState[StateKey] = JsonSerializer.Serialize(Capture(ctx), StateJson); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException)
+            {
+                Console.WriteLine($"[atlas] Eldritch instance state could not be saved: {ex.Message}");
+            }
+        }
+    }
+
+    internal static void PersistAllActive()
+    {
+        foreach (var (_, ctx) in Instances) Persist(ctx);
+    }
 
     public static bool IsEldritchMonster(InstanceContext ctx, uint objectId, string varietyId) =>
         (objectId != 0 && ctx.EldritchMonsters.ContainsKey(objectId))
@@ -332,15 +681,28 @@ public static class EldritchInfluence
         };
         if (ClientTables.Has("MonsterPacks") && ClientTables.Has("MonsterPackEntries"))
         {
-            var packEntries = new Dictionary<int, List<(int VarietyRow, int Weight)>>();
+            var packEntries = new Dictionary<int, List<(int VarietyRow, int Value, int Flag)>>();
             foreach (var e in ClientTables.Table("MonsterPackEntries"))
             {
                 if (e.IntOrNull("MonsterPacksKey") is not int packKey
                     || e.IntOrNull("MonsterVarietiesKey") is not int varKey) continue;
-                int weight = Math.Max(1, e.IntOrNull("Weight") ?? 100);
+                int flag = e.IntOrNull("Flag") ?? 1;
+                int value;
+                if (flag == 0)
+                {
+                    // Flag 0 is a fixed member count, not a weight: missing or non-positive counts spawn none.
+                    value = e.IntOrNull("Weight") ?? 0;
+                    if (value <= 0) continue;
+                    value = Math.Min(value, MaxPackMembers);
+                }
+                else
+                {
+                    value = e.IntOrNull("Weight") ?? 100;
+                    if (value <= 0) continue;
+                }
                 if (!packEntries.TryGetValue(packKey, out var list))
                     packEntries[packKey] = list = [];
-                list.Add((varKey, weight));
+                list.Add((varKey, value, flag));
             }
             var varietyTable = ClientTables.Has("MonsterVarieties") ? ClientTables.Table("MonsterVarieties") : null;
             int pIdx = 0;
@@ -357,12 +719,33 @@ public static class EldritchInfluence
                         ? PrimordialBoss.CleansingFire
                         : PrimordialBoss.None;
                 if (boss == PrimordialBoss.None) continue;
-                var entries = packEntries.GetValueOrDefault(row) ?? [];
-                if (entries.Count == 0) continue;
-                int minCount = Math.Max(1, p.IntOrNull("MinCount") ?? 3);
-                int maxCount = Math.Max(minCount, p.IntOrNull("MaxCount") ?? 6);
+                var rawEntries = packEntries.GetValueOrDefault(row) ?? [];
+                if (rawEntries.Count == 0) continue;
+                var entries = rawEntries.Select(e => (e.VarietyRow, e.Value)).ToArray();
+                var fixedList = new List<(int VarietyRow, int Count)>();
+                int fixedTotal = 0;
+                foreach (var e in rawEntries)
+                {
+                    if (e.Flag != 0 || fixedTotal >= MaxPackMembers) continue;
+                    int take = Math.Min(e.Value, MaxPackMembers - fixedTotal);
+                    if (take <= 0) continue;
+                    fixedList.Add((e.VarietyRow, take));
+                    fixedTotal += take;
+                }
+                var fixedEntries = fixedList.ToArray();
+                var randomEntries = rawEntries.Where(e => e.Flag != 0).Select(e => (e.VarietyRow, e.Value)).ToArray();
+                int minCount = Math.Clamp(p.IntOrNull("MinCount") ?? 3, 0, MaxPackMembers);
+                int maxCount = Math.Clamp(p.IntOrNull("MaxCount") ?? 6, minCount, MaxPackMembers);
+                int bossChance = Math.Clamp(p.IntOrNull("BossMonsterSpawnChance") ?? 0, 0, 100);
+                int bossCount = Math.Clamp(p.IntOrNull("BossMonsterCount") ?? 0, 0, MaxPackMembers);
                 int[] bossVars = [.. p.Ints("BossMonster_MonsterVarietiesKeys")];
-                packsByBoss[boss].Add(new EldritchPack(row, id, boss, minCount, maxCount, entries, bossVars));
+                packsByBoss[boss].Add(new EldritchPack(row, id, boss, minCount, maxCount, entries, bossVars)
+                {
+                    BossChance = bossChance,
+                    BossCount = bossCount,
+                    FixedEntries = fixedEntries,
+                    RandomEntries = randomEntries,
+                });
                 if (varietyTable is not null)
                 {
                     foreach (var (vRow, _) in entries)
@@ -376,6 +759,44 @@ public static class EldritchInfluence
         }
         _packs = packsByBoss.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<EldritchPack>)kv.Value);
         _varietyIds = varietyIdsByBoss;
+
+        // AtlasInfluenceSets -> InfluencePack -> AtlasInfluenceData count range (__col9..__col10).
+        var influenceSets = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (ClientTables.Has("AtlasInfluenceSets"))
+        {
+            foreach (var row in ClientTables.Table("AtlasInfluenceSets"))
+            {
+                string id = row.Text("Id") ?? "";
+                int[] packs = [.. row.Ints("InfluencePacks")];
+                if (id.Length > 0 && packs.Length > 0) influenceSets[id] = packs[0];
+            }
+        }
+        var influenceRanges = new Dictionary<int, (int Min, int Max)>();
+        if (ClientTables.Has("AtlasInfluenceData"))
+        {
+            foreach (var row in ClientTables.Table("AtlasInfluenceData"))
+            {
+                int pack = row.IntOrNull("InfluencePack") ?? -1;
+                int rawMin = row.IntOrNull("__col9") ?? 0;
+                int rawMax = row.IntOrNull("__col10") ?? 0;
+                if (pack < 0 || rawMin <= 0 || rawMax < rawMin) continue;
+                int min = Math.Min(rawMin, MaxPackCenters);
+                int max = Math.Min(rawMax, MaxPackCenters);
+                if (max >= min) influenceRanges[pack] = (min, max);
+            }
+        }
+        var packCountRanges = new Dictionary<(PrimordialBoss Boss, string SetId), (int Min, int Max)>(PackCountKeyComparer.Instance);
+        foreach (var (setId, setPack) in influenceSets)
+        {
+            PrimordialBoss setBoss = setId.StartsWith("Tangle", StringComparison.OrdinalIgnoreCase)
+                ? PrimordialBoss.Tangle
+                : setId.StartsWith("CleansingFire", StringComparison.OrdinalIgnoreCase)
+                    ? PrimordialBoss.CleansingFire
+                    : PrimordialBoss.None;
+            if (setBoss == PrimordialBoss.None || !influenceRanges.TryGetValue(setPack, out var range)) continue;
+            packCountRanges[(setBoss, setId)] = range;
+        }
+        _packCountRanges = packCountRanges;
     }
 
     // ---- Transient Area Quest Flags ----
@@ -400,7 +821,52 @@ public static class EldritchInfluence
 
     // ---- Eldritch Pack Spawning (AreaPopulated) ----
 
-    /// <summary>Spawns Eldritch-influenced monster packs into an eligible Tangle or Cleansing Fire Atlas map.</summary>
+    static double EldritchPackSizeFactor(PrimordialBoss boss, MapMods? mods)
+    {
+        long specific = mods?.Get(boss == PrimordialBoss.Tangle
+            ? Stat.MapTangleInfluencePackSizePlusPct
+            : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
+        long influencePackSizePct = specific + (specific == 0 ? mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0 : 0);
+        double mapPackSizeFactor = mods?.PackSizeFactor ?? 1.0;
+        if (!double.IsFinite(mapPackSizeFactor) || mapPackSizeFactor < 0) mapPackSizeFactor = 1.0;
+        return mapPackSizeFactor * Math.Max(0.25, 1.0 + influencePackSizePct / 100.0);
+    }
+
+    static int RollInclusive(int min, int max, Random rng, int cap)
+    {
+        min = Math.Clamp(min, 0, cap);
+        max = Math.Clamp(max, min, cap);
+        return min == max ? min : rng.Next(min, max + 1);
+    }
+
+    static (int Min, int Max) PackCountRange(PrimordialBoss boss, Player player)
+    {
+        string prefix = boss == PrimordialBoss.Tangle ? "Tangle" : "CleansingFire";
+        int progress = CurrentStoryStep(player, boss)?.Progress ?? 0;
+        string setId = progress <= 0 ? prefix + "InitialPacks"
+            : progress == 1 ? prefix + "InitialPacks2"
+            : prefix + Math.Clamp(progress - 1, 1, 8);
+        if (!_packCountRanges.TryGetValue((boss, setId), out var range)) range = (12, 12);
+        int min = Math.Clamp(range.Min, 0, MaxPackCenters);
+        return (min, Math.Clamp(range.Max, min, MaxPackCenters));
+    }
+
+    internal static Player? CurrentParticipant(InstanceState? instance, GameArea? area, Player? preferred = null)
+    {
+        if (instance is null || area is null) return null;
+        if (preferred is { Closed: false, LeavingArea: false, Connection.PlayerSent: true } p
+            && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area))
+            return p;
+        foreach (var peer in instance.InGamePlayers())
+            if (ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area))
+                return peer;
+        return null;
+    }
+
+    /// <summary>Spawns Eldritch-influenced monster packs into an eligible Tangle or Cleansing Fire Atlas map.
+    /// The three pack types are sampled uniformly from the boss's rows; only random members use pack entry weights,
+    /// fixed entries use their count, and pack-boss chance comes from <c>BossMonsterSpawnChance</c> (the old
+    /// Tentacle Mass / Flame Wraith chance modifiers no longer affect champions).</summary>
     public static async Task OnAreaPopulated(AreaPopulated area)
     {
         var player = area.Player;
@@ -420,25 +886,37 @@ public static class EldritchInfluence
         if (layout.Walkable is not { } walkable) return;
 
         var mods = global::Game.MapModsOf(player);
-        double mapPackSizeFactor = mods?.PackSizeFactor ?? 1.0;
-        const int basePackCount = 12;
-        int packCount = Math.Clamp((int)Math.Round(basePackCount * Math.Min(2.0, Math.Max(0.75, mapPackSizeFactor))), 6, 20);
-        var rng = new Random(HashCode.Combine(area.Seed, (int)boss, 0x454C4452));
+        double packSizeFactor = EldritchPackSizeFactor(boss, mods);
+        var (minPackCount, maxPackCount) = PackCountRange(boss, player);
+        var rng = new Random(unchecked((int)area.Seed ^ ((int)boss * 0x454C4452) ^ 0x1F123BB5));
+        int packCount = RollInclusive(minPackCount, maxPackCount, rng, MaxPackCenters);
+
+        // The client's influenced area draws three pack types from the eight rows of its boss; the types are
+        // sampled uniformly, while random members inside a pack use their MonsterPackEntries weights.
+        var selectedPacks = new List<EldritchPack>(Math.Min(3, packPool.Count));
+        var candidates = Enumerable.Range(0, packPool.Count).ToList();
+        for (int i = 0; i < 3 && candidates.Count > 0; i++)
+        {
+            int pick = rng.Next(candidates.Count);
+            selectedPacks.Add(packPool[candidates[pick]]);
+            candidates.RemoveAt(pick);
+        }
         var centers = PickPackCenters(layout, walkable, area.Taken, packCount, rng);
-        var shuffled = packPool.ToArray();
-        rng.Shuffle(shuffled);
-        var packTypes = shuffled.Take(3).ToArray();
         byte monsterLevel = (byte)Math.Clamp(area.Level > 0 ? area.Level : (run.Area.Level > 0 ? run.Area.Level : 68), 1, 100);
-        ctx.MonsterLevel = monsterLevel;
-        ctx.PackTypes = packTypes;
+        lock (ctx.Gate)
+        {
+            ctx.MonsterLevel = monsterLevel;
+            ctx.PackTypes = selectedPacks;
+            Persist(ctx);
+        }
 
         int totalSpawned = 0;
         (int X, int Y)? firstSpawned = null;
         foreach (var center in centers)
         {
             if (!Current()) return;
-            int spawned = await SpawnInfluencePack(player, instance, world, ctx, packTypes[rng.Next(packTypes.Length)],
-                monsterLevel, center, rng, bulk: true);
+            int spawned = await SpawnInfluencePack(player, instance, world, layout, ctx,
+                selectedPacks[rng.Next(selectedPacks.Count)], monsterLevel, center, rng, packSizeFactor, bulk: true);
             if (!Current()) return;
             if (spawned > 0 && firstSpawned is null)
             {
@@ -448,7 +926,10 @@ public static class EldritchInfluence
                 {
                     int delta = rng.Next(100) < chance ? 2 : 1;
                     lock (ctx.Gate)
+                    {
                         if (ctx.TrackerDelta == 0) ctx.TrackerDelta = delta;
+                        Persist(ctx);
+                    }
                     if (ctx.TrackerDelta == 2 && !MirageAfterMapBoss(player, run))
                         await TryAdvanceRepeatableTrack(player, ctx, boss, run.Area.Tier,
                             new MonsterInfo("", "Etched by Acid", monsterLevel, MonsterRarity.Normal, center.X, center.Y),
@@ -465,82 +946,139 @@ public static class EldritchInfluence
             Console.WriteLine($"[atlas] {layout.Id}: spawned {totalSpawned} {boss} Eldritch monster(s) across {ctx.PackRemaining.Count} pack(s)");
     }
 
-    internal static async Task SpawnAltarPack(Player player, InstanceContext ctx, (int X, int Y) at)
+    internal static Task SpawnAltarPack(Player player, InstanceContext ctx, (int X, int Y) at) =>
+        SpawnAltarPack(player, ctx, at, player.Instance, player.Area, player.Layout);
+
+    internal static async Task SpawnAltarPack(Player player, InstanceContext ctx, (int X, int Y) at,
+        InstanceState? instance, GameArea? area, AreaLayout? layout)
     {
         var types = ctx.PackTypes;
-        if (types.Count == 0) return;
-        var rng = global::Game.AreaRng(player);
-        await SpawnInfluencePack(player, player.Instance, player.Area, ctx, types[rng.Next(types.Count)], ctx.MonsterLevel, at, rng, bulk: false);
+        if (types.Count == 0 || instance is null || area is null) return;
+        var participant = CurrentParticipant(instance, area, player);
+        if (participant is null) return;
+        layout ??= participant.Layout;
+        var rng = global::Game.AreaRng(participant);
+        byte level = ctx.MonsterLevel != 0
+            ? ctx.MonsterLevel
+            : (byte)Math.Clamp(global::Game.MapRunOf(participant)?.Area.Level is > 0 and var mapLevel ? mapLevel : 68, 1, 100);
+        var mods = global::Game.MapModsOf(participant);
+        await SpawnInfluencePack(participant, instance, area, layout, ctx, types[rng.Next(types.Count)], level, at, rng,
+            EldritchPackSizeFactor(ctx.Boss, mods), bulk: false, pinnedLayout: true,
+            resolveParticipant: () => CurrentParticipant(instance, area, player));
     }
 
-    static async Task<int> SpawnInfluencePack(Player player, InstanceState instance, GameArea world,
-        InstanceContext ctx, EldritchPack pack, byte level, (int X, int Y) centre, Random rng, bool bulk)
+    static List<(int VarietyRow, MonsterRarity Rarity)> BuildPackMembers(EldritchPack pack, double sizeFactor, Random rng)
     {
-        if (!Current() || !ReferenceEquals(ContextOf(player), ctx)) return 0;
-        var layout = player.Layout;
-        var mods = global::Game.MapModsOf(player);
-        int influencePackSizePct = mods?.Get(ctx.Boss == PrimordialBoss.Tangle
-            ? Stat.MapTangleInfluencePackSizePlusPct : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
-        influencePackSizePct += mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0;
-        double sizeFactor = (mods?.PackSizeFactor ?? 1) * Math.Max(0.25, 1 + influencePackSizePct / 100d);
-        int memberCount = Math.Clamp((int)Math.Round(rng.Next(pack.MinCount, pack.MaxCount + 1) * sizeFactor), 2, 16);
-        var rarity = rng.Next(100) < 25 ? MonsterRarity.Magic : MonsterRarity.Normal;
-        int extraBossChancePct = mods?.Get(ctx.Boss == PrimordialBoss.Tangle
-            ? Stat.MapTangleInfluencedPacksAdditionalTentacleMassChancePct
-            : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
+        var members = new List<(int VarietyRow, MonsterRarity Rarity)>();
+        int remaining = MaxPackMembers;
+        var packRarity = rng.Next(100) < 25 ? MonsterRarity.Magic : MonsterRarity.Normal;
+        foreach (var (varietyRow, rawCount) in pack.FixedEntries)
+        {
+            if (remaining <= 0) break;
+            int count = Math.Clamp(rawCount, 0, remaining);
+            for (int i = 0; i < count; i++) members.Add((varietyRow, packRarity));
+            remaining -= count;
+        }
+        int rolled = RollInclusive(pack.MinCount, pack.MaxCount, rng, MaxPackMembers);
+        double factor = double.IsFinite(sizeFactor) ? Math.Max(0.25, sizeFactor) : 1.0;
+        double scaled = rolled * factor;
+        int variable = scaled >= MaxPackMembers ? MaxPackMembers : (int)Math.Round(scaled);
+        if (pack.FixedEntries.Count == 0 && variable == 0 && pack.MaxCount > 0 && pack.RandomEntries.Count > 0)
+            variable = 1;
+        variable = Math.Min(variable, remaining);
+        var randomPool = pack.RandomEntries.Count > 0 ? pack.RandomEntries
+            : pack.FixedEntries.Count == 0 ? pack.Entries : [];
+        if (variable > 0 && randomPool.Count > 0)
+        {
+            int added = 0;
+            for (int i = 0; i < variable; i++)
+            {
+                int row = PickWeightedVariety(randomPool, rng);
+                if (row < 0) continue;
+                members.Add((row, packRarity));
+                added++;
+            }
+            remaining -= added;
+        }
+        if (remaining > 0 && pack.BossVarieties.Count > 0 && pack.BossCount > 0
+            && rng.Next(100) < Math.Clamp(pack.BossChance, 0, 100))
+        {
+            int bossCount = Math.Clamp(pack.BossCount, 0, remaining);
+            for (int i = 0; i < bossCount; i++)
+                members.Add((pack.BossVarieties[rng.Next(pack.BossVarieties.Count)], MonsterRarity.Rare));
+        }
+        return members;
+    }
 
-        int packIndex = Interlocked.Increment(ref ctx.LastPackIndex);
-        bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, world)
+    static async Task<int> SpawnInfluencePack(Player player, InstanceState instance, GameArea world, AreaLayout layout,
+        InstanceContext ctx, EldritchPack pack, byte level, (int X, int Y) centre, Random rng, double sizeFactor,
+        bool bulk, bool pinnedLayout = false, Func<Player?>? resolveParticipant = null)
+    {
+        bool CurrentPlayer() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, world)
             && ReferenceEquals(player.Instance, instance);
+        var initial = resolveParticipant is not null ? resolveParticipant() : (CurrentPlayer() ? player : null);
+        if (initial is null || !ReferenceEquals(ContextOf(initial), ctx)) return 0;
+        if (!pinnedLayout) layout = initial.Layout;
+        var members = BuildPackMembers(pack, sizeFactor, rng);
+        int packIndex = Interlocked.Increment(ref ctx.LastPackIndex);
         int spawned = 0;
         // Hold one slot while admissions are open. Only the final decrement can complete the pack.
+        lock (ctx.Gate) ctx.PendingPackAdmissions.Add(packIndex);
         ctx.PackRemaining[packIndex] = 1;
+        Persist(ctx);
         try
         {
-            for (int i = 0; i < memberCount && Current(); i++)
+            foreach (var (varietyRow, rarity) in members)
             {
-                int row = PickWeightedVariety(pack.Entries, rng);
-                await Spawn(row, rarity, (centre.X + rng.Next(-4, 5), centre.Y + rng.Next(-4, 5)));
+                var participant = resolveParticipant is not null ? resolveParticipant() : (CurrentPlayer() ? player : null);
+                if (participant is null) break;
+                var variety = global::Game.Monsters.Find(varietyRow.ToString());
+                if (variety is not { Supported: true }) continue;
+                var cell = layout.Near((centre.X + rng.Next(-4, 5), centre.Y + rng.Next(-4, 5)));
+                if (layout.Walkable?.Invoke(cell.X, cell.Y) != true || layout.InFeatureArea(cell.X, cell.Y)) continue;
+                var chosen = participant;
+                bool CurrentMember() => resolveParticipant is not null
+                    ? ReferenceEquals(CurrentParticipant(instance, world, chosen), chosen)
+                    : CurrentPlayer();
+                await global::Game.SpawnInstancePackMember(chosen, variety, level, rarity, cell, bulk, CurrentMember, Admit);
             }
-            if (Current() && pack.BossVarieties.Count > 0 && rng.Next(100) < (15 + extraBossChancePct))
-                await Spawn(pack.BossVarieties[rng.Next(pack.BossVarieties.Count)], MonsterRarity.Rare, centre);
         }
         finally
         {
-            int remaining = ctx.PackRemaining.AddOrUpdate(packIndex, 0, static (_, count) => count - 1);
-            if (spawned == 0) ctx.PackRemaining.TryRemove(packIndex, out _);
-            else if (remaining == 0)
+            int remaining;
+            lock (ctx.Gate)
             {
-                var owner = Current() ? player : InGame.Keys.FirstOrDefault(p => !p.Closed && !p.LeavingArea
-                    && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, world));
+                ctx.PendingPackAdmissions.Remove(packIndex);
+                remaining = ctx.PackRemaining.AddOrUpdate(packIndex, 0, static (_, count) => count - 1);
+                if (spawned == 0) ctx.PackRemaining.TryRemove(packIndex, out _);
+            }
+            if (spawned > 0 && remaining == 0)
+            {
+                var preferred = resolveParticipant is not null ? resolveParticipant() : player;
+                var owner = CurrentParticipant(instance, world, preferred);
                 if (owner is not null) await EldritchAltars.TrySpawnAltarAt(owner, ctx, centre);
             }
+            Persist(ctx);
         }
         return spawned;
 
         void Admit(uint id, SpawnedMonster monster)
         {
             spawned++;
-            ctx.PackRemaining.AddOrUpdate(packIndex, 1, static (_, count) => count + 1);
-            ctx.EldritchMonsters[id] = packIndex;
             lock (ctx.Gate)
+            {
+                ctx.PackRemaining.AddOrUpdate(packIndex, 1, static (_, count) => count + 1);
+                ctx.EldritchMonsters[id] = packIndex;
                 if (ctx.ActiveMinionCombatStats.Count > 0)
                     monster.SetTemporaryStats("eldritch.altar", new Dictionary<uint, int>(ctx.ActiveMinionCombatStats));
-        }
-
-        async Task Spawn(int row, MonsterRarity memberRarity, (int X, int Y) desired)
-        {
-            var variety = global::Game.Monsters.Find(row.ToString());
-            if (variety is not { Supported: true }) return;
-            var cell = layout.Near(desired);
-            if (layout.Walkable?.Invoke(cell.X, cell.Y) != true || layout.InFeatureArea(cell.X, cell.Y)) return;
-            await global::Game.SpawnInstancePackMember(player, variety, level, memberRarity, cell, bulk, Current, Admit);
+            }
         }
     }
 
     static List<(int X, int Y)> PickPackCenters(AreaLayout layout, Func<int, int, bool> walkable,
         IReadOnlyList<(int X, int Y)> taken, int count, Random rng)
     {
+        count = Math.Clamp(count, 0, MaxPackCenters);
         var centers = new List<(int X, int Y)>(count);
         int w = layout.GridW, h = layout.GridH;
         if (w <= 0 || h <= 0) return centers;
@@ -575,13 +1113,21 @@ public static class EldritchInfluence
 
     static int PickWeightedVariety(IReadOnlyList<(int VarietyRow, int Weight)> entries, Random rng)
     {
-        if (entries.Count == 1) return entries[0].VarietyRow;
-        int total = 0;
-        for (int i = 0; i < entries.Count; i++) total += entries[i].Weight;
-        int roll = rng.Next(Math.Max(1, total));
+        if (entries.Count == 0) return -1;
+        long total = 0;
         for (int i = 0; i < entries.Count; i++)
         {
-            roll -= entries[i].Weight;
+            int weight = entries[i].Weight;
+            if (weight <= 0) continue;
+            total = total > long.MaxValue - weight ? long.MaxValue : total + weight;
+        }
+        if (total <= 0) return entries[0].VarietyRow;
+        long roll = rng.NextInt64(total);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            int weight = entries[i].Weight;
+            if (weight <= 0) continue;
+            roll -= weight;
             if (roll < 0) return entries[i].VarietyRow;
         }
         return entries[^1].VarietyRow;
@@ -699,7 +1245,11 @@ public static class EldritchInfluence
         if (!global::Game.IsRecreatedArea(player)) MapBossesDead.AddOrUpdate(run, run);
 
         var ctx = GetOrCreateContext(player, boss, run.Area.Tier);
-        lock (ctx.Gate) ctx.MapBossDead = true;
+        lock (ctx.Gate)
+        {
+            ctx.MapBossDead = true;
+            Persist(ctx);
+        }
         int tier = run.Area.Tier;
         var at = (monster.X, monster.Y);
 
@@ -714,7 +1264,11 @@ public static class EldritchInfluence
             if (step is { QuestItemRow: int questItemRow } && tier >= step.MinMapTier
                 && _baseItemIds.TryGetValue(questItemRow, out string? itemId) && itemId.Length > 0)
             {
-                ctx.QuestInvitationDropped = true;
+                lock (ctx.Gate)
+                {
+                    ctx.QuestInvitationDropped = true;
+                    Persist(ctx);
+                }
                 string pickUpFlag = boss == PrimordialBoss.Tangle ? QfPickUpTangleKey : QfPickUpCleansingKey;
                 string defeatFlag = boss == PrimordialBoss.Tangle ? QfTangleDefeatMapBoss : QfCleansingDefeatMapBoss;
                 string haveFlag = (boss, step.Progress) switch
@@ -750,14 +1304,12 @@ public static class EldritchInfluence
             || step.NextLeagueFlag == UnusedLeagueFlagSentinel || tier < step.MinMapTier)
             return;
 
-        bool claimed;
         lock (ctx.Gate)
         {
             if (ctx.StoryStepAdvanced) return;
             ctx.StoryStepAdvanced = true;
-            claimed = true;
+            Persist(ctx);
         }
-        if (!claimed) return;
 
         foreach (var peer in peers ?? [player])
         {
@@ -802,7 +1354,11 @@ public static class EldritchInfluence
             }
             if (pending.Count == 0)
             {
-                if (!deferInvitationToBoss) ctx.TrackerStepAdvanced = true;
+                if (!deferInvitationToBoss)
+                {
+                    ctx.TrackerStepAdvanced = true;
+                    Persist(ctx);
+                }
                 return;
             }
             if (ctx.TrackerDelta == 0)
@@ -815,6 +1371,7 @@ public static class EldritchInfluence
             }
             delta = ctx.TrackerDelta;
             if (!deferInvitationToBoss) ctx.TrackerStepAdvanced = true;
+            Persist(ctx);
         }
 
         string trackerKey = boss == PrimordialBoss.Tangle ? TangleTrackerKey : CleansingTrackerKey;
@@ -844,7 +1401,11 @@ public static class EldritchInfluence
                 bool hitsBoss = !hitsMini && next >= maxSteps;
                 if (deferInvitationToBoss && (hitsMini || hitsBoss))
                 {
-                    lock (ctx.Gate) ctx.DeferredMilestonePeers.Add(key);
+                    lock (ctx.Gate)
+                    {
+                        ctx.DeferredMilestonePeers.Add(key);
+                        Persist(ctx);
+                    }
                     deferred = true;
                     return;
                 }
@@ -863,6 +1424,7 @@ public static class EldritchInfluence
                 {
                     ctx.TrackerAdvancedPeers.Add(key);
                     ctx.DeferredMilestonePeers.Remove(key);
+                    Persist(ctx);
                 }
                 advanced = true;
             });

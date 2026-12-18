@@ -591,8 +591,12 @@ public static partial class Game
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
     // True when the skill was a warcry.
     public static bool UseWarcryInstance(Player player,
-        ushort skillId, int effect)
-        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId);
+        ushort skillId, int effect) =>
+        UseWarcryInstance(player, skillId, effect, aim: null);
+
+    public static bool UseWarcryInstance(Player player,
+        ushort skillId, int effect, (int X, int Y)? aim)
+        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId, triggered: false, aim: aim);
 
     const int InfiniteWarcryPower = 999999;
 
@@ -608,7 +612,11 @@ public static partial class Game
     }
 
     public static bool UseWarcry(Player player, int effect,
-        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false)
+        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false) =>
+        UseWarcry(player, effect, own, skillId, triggered, aim: null);
+
+    public static bool UseWarcry(Player player, int effect,
+        IReadOnlyDictionary<uint, int> own, ushort skillId, bool triggered, (int X, int Y)? aim)
     {
         if (!SkillsFor(player).IsWarcry(effect)) return false;
         string effectId = SkillsFor(player).EffectId(effect) ?? "";
@@ -676,7 +684,7 @@ public static partial class Game
             }
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
-            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            var mirageBlood = ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
             {
                 double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect))
@@ -694,7 +702,7 @@ public static partial class Game
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
-                ? GeneralsCryReleased(player, skillId, here, radius, epoch)
+                ? GeneralsCryReleased(player, skillId, here, radius, epoch, mirageBlood, aim)
                 : Task.CompletedTask;
             await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });

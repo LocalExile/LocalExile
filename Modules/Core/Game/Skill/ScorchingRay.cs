@@ -10,19 +10,31 @@ public static partial class Game
 
     sealed class ScorchingRayArea
     {
-        public readonly Dictionary<Player, RayBeam> Beams = [];
+        public readonly Dictionary<Player, PlayerRayBeam> Beams = [];
+        public readonly Dictionary<TotemState.Totem, TotemRayBeam> TotemBeams = [];
         public readonly Dictionary<uint, SpawnedMonster> Targets = [];
         public readonly List<KeyValuePair<uint, SpawnedMonster>> Pending = [];
     }
 
-    sealed class RayBeam(Player caster, AimedPulseChannel channel, int action, double angle, double now)
+    class RayBeam(double angle)
+    {
+        public double Angle = angle;
+        public double Length, Dps, Duration, ExtraStage;
+        public int Pulse, Maximum, Exposure;
+    }
+
+    sealed class PlayerRayBeam(Player caster, AimedPulseChannel channel, int action, double angle, double now) : RayBeam(angle)
     {
         public readonly Player Caster = caster;
         public readonly AimedPulseChannel Channel = channel;
         public readonly int Action = action, Interruption = caster.ActionInterruptionGeneration;
-        public double Angle = angle, UpdatedAt = now;
-        public double Length, TurnSpeed, Dps, Duration, ExtraStage;
-        public int Pulse, Maximum, Exposure;
+        public double UpdatedAt = now, TurnSpeed;
+    }
+
+    sealed class TotemRayBeam(Player caster, double angle) : RayBeam(angle)
+    {
+        public int CastInterruption;
+        public readonly Player Caster = caster;
     }
 
     readonly record struct RaySource(Player Caster, uint TotemId = 0);
@@ -104,7 +116,8 @@ public static partial class Game
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
-        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
+        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration),
+            channellingSpellModifiers: Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0).DamagePerSecond;
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;
 
@@ -140,7 +153,7 @@ public static partial class Game
 
     internal static void AdvanceScorchingRays(GameArea area)
     {
-        if (!ScorchingRayAreas.TryGetValue(area, out var rays) || rays.Beams.Count == 0) return;
+        if (!ScorchingRayAreas.TryGetValue(area, out var rays)) return;
         foreach (var (player, beam) in rays.Beams)
         {
             if (!ReferenceEquals(player.Area, area) || beam.Interruption != player.ActionInterruptionGeneration
@@ -152,9 +165,21 @@ public static partial class Game
             if (player.Paused || PlayerActionBlocked(player, area.Time, area.Time)) continue;
             AdvanceRayBeam(rays, beam, area.Time);
         }
+        foreach (var (totem, beam) in rays.TotemBeams)
+        {
+            var player = beam.Caster;
+            if (!ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !totem.Alive(area.Time) || beam.CastInterruption != totem.CastInterruption)
+            {
+                rays.TotemBeams.Remove(totem);
+                continue;
+            }
+            if (!player.Paused)
+                AdvanceRayContacts(rays, beam, new(player, totem.Id), totem.At, area.Time);
+        }
     }
 
-    static void AdvanceRayBeam(ScorchingRayArea area, RayBeam beam, double now, bool paidPulse = false)
+    static void AdvanceRayBeam(ScorchingRayArea area, PlayerRayBeam beam, double now, bool paidPulse = false)
     {
         // Reaching the maximum stage can inflict Exposure even if the ray cannot deal fire damage.
         if (beam.Length <= 0 || beam.Duration <= 0 || (beam.Dps <= 0 && beam.Exposure >= 0)) return;
@@ -166,6 +191,13 @@ public static partial class Game
         double limit = beam.TurnSpeed * Math.Max(0, now - beam.UpdatedAt);
         beam.Angle += Math.Clamp(turn, -limit, limit);
         beam.UpdatedAt = Math.Max(beam.UpdatedAt, now);
+        AdvanceRayContacts(area, beam, new(player), origin, now, paidPulse);
+    }
+
+    static void AdvanceRayContacts(ScorchingRayArea area, RayBeam beam, RaySource source,
+        (int X, int Y) origin, double now, bool paidPulse = false)
+    {
+        var player = source.Caster;
         var (sin, cos) = Math.SinCos(beam.Angle);
         var middle = (origin.X + cos * beam.Length / 2, origin.Y + sin * beam.Length / 2);
         foreach (var (id, target) in player.Area.MonstersNear(middle, beam.Length / 2 + RayHalfWidth))
@@ -182,7 +214,6 @@ public static partial class Game
             area.Targets[id] = target;
             var burn = ScorchingRayBurns.GetValue(target, _ => new(now));
             burn.Accrue(target, now);
-            var source = new RaySource(player);
             if (!burn.Marks.TryGetValue(source, out var mark))
                 burn.Marks[source] = mark = new();
             if (mark.Until <= now) mark.Stages = 0;

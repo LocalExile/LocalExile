@@ -1271,6 +1271,15 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public Player? Target;
     /// <summary>The player whose hit landed on it last: an ignite, bleed or poison that kills it is theirs (SharedKills.cs).</summary>
     public Player? LastHitBy;
+    public Func<Player, double, int>? CaptureRitualTribute;
+    public int RitualTributeAtDeath { get; private set; }
+
+    public void RecordRitualTributeAtDeath(Player player, double now)
+    {
+        if (CaptureRitualTribute is not { } capture) return;
+        RitualTributeAtDeath = capture(LastHitBy ?? player, now);
+        CaptureRitualTribute = null;
+    }
     // Its corpse was consumed (a kill explosion, the Kitava tattoo, a Devour-supported killing blow) and its object
     // removed. Owned by the area's frame.
     public bool CorpseConsumed;

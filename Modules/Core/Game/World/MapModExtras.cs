@@ -30,12 +30,17 @@ using GameServer.Core.World;
 /// </summary>
 public static partial class Game
 {
+    sealed record PendingRevival(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
+        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse);
+
     sealed class MapExtrasState
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool GroundsLaid;
         public double NextFlaskCharge = -1;
-        public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> Rising = [];
+        public double NextValdoMeteor = -1;
+        public MaddeningTentacles? Tentacles;
+        public readonly List<PendingRevival> Rising = [];
         public readonly HashSet<uint> Risen = [];
 
         public void MarkRisen(uint id, SpawnedMonster monster)
@@ -133,6 +138,9 @@ public static partial class Game
         try
         {
             BossIntroGrace(player, state, now);
+            if (mods.Get(Stat.MapSupporterCometSpawnDaemon) > 0) StepValdoMeteor(player, state, now);
+            if (mods.Get(Stat.MapSupporterMaddeningTentacleDaemonSpawn) > 0)
+                await (state.Tentacles ??= new()).Step(player, now);
             if (!state.GroundsLaid)
             {
                 state.GroundsLaid = true;
@@ -141,7 +149,7 @@ public static partial class Game
             // Kills add to these lists outside the gate (MapRestlessDead, MapSynthesisKill): take the due ones under their lock.
             if (state.Rising.Count > 0)
             {
-                List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> due;
+                List<PendingRevival> due;
                 lock (state.Rising)
                 {
                     due = [.. state.Rising.Where(r => now >= r.At)];
@@ -149,8 +157,10 @@ public static partial class Game
                 }
                 foreach (var r in due)
                 {
-                    await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead);
+                    uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
+                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead, r.Corpse);
+                    if (revived != 0 && r.Corpse is { } corpse)
+                        await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
                 }
             }
             if (state.Allies.Count > 0)
@@ -170,6 +180,21 @@ public static partial class Game
             }
         }
         finally { state.Gate.Release(); }
+    }
+
+    static void StepValdoMeteor(Player player, MapExtrasState state, double now)
+    {
+        // shortcut: the Valdo scheduler is not exported. Use FireMeteor's native 4 s interval.
+        const double interval = 4;
+        if (state.NextValdoMeteor < 0) state.NextValdoMeteor = now + interval;
+        if (now < state.NextValdoMeteor || MapRunOf(player) is not { } map) return;
+        var targets = CampaignBossHelpers.ActivePlayers(player).Where(p => ReferenceEquals(p.Area, player.Area)
+            && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        if (targets.Length == 0) return;
+        state.NextValdoMeteor = now + interval;
+        var target = targets[AreaRng(player).Next(targets.Length)];
+        QueueMapMeteor(target, now, map.Area.Level, "Metadata/Monsters/LeagueRitual/FireMeteorDaemon",
+            "GSRitualMeteorImpact", "Valdo meteor");
     }
 
     // The ground objects laid, kept on the instance (which outlives a module reload, unlike MapExtras and HostileGrounds).
@@ -248,13 +273,16 @@ public static partial class Game
     {
         var player = kill.Player;
         var m = kill.Monster;
-        if (MapModsOf(player) is not { } mods
-            || mods.Get(Stat.MapUndeadMonstersGetUpAfterXSeconds) is not (> 0 and var seconds)
-            || m.Variety is not { } variety || m.TemporarilyAllied
-            || !MonsterModRolls.HasVarietyTag(variety.Row, "undead") || m.Rarity == MonsterRarity.Unique) return;
+        if (kill.CreditedByGravebind || MapModsOf(player) is not { } mods || m.Variety is not { } variety
+            || m.TemporarilyAllied || m.Rarity == MonsterRarity.Unique) return;
+        bool valdo = mods.Get(Stat.MapContainsAdditionalRevivingPacks) > 0 && MapStatMonsters.IsRevivingPackVariety(variety.Row)
+            && m.Rarity is MonsterRarity.Normal or MonsterRarity.Magic;
+        if (valdo && (m.NoRewards || m.CreatedAsCorpse || m.CorpseConsumed || m.Ailments.Shattered)) return;
+        int seconds = valdo ? 10 : mods.Get(Stat.MapUndeadMonstersGetUpAfterXSeconds);
+        if (seconds <= 0 || !valdo && !MonsterModRolls.HasVarietyTag(variety.Row, "undead")) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
         lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
-        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false));
+        lock (state.Rising) state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false, valdo ? m : null));
     }
 
     /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
@@ -270,7 +298,7 @@ public static partial class Game
         lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
         if (!pays()) return;
         lock (state.Rising)
-            state.Rising.Add((AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true));
+            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true, null));
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,

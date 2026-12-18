@@ -16,7 +16,7 @@ public static partial class Game
         const int GalvanicBaseRadius = 37;
 
         sealed record GalvanicCharge(SupportedGem Source, int ShockChance, int ShockDuration, Func<bool> Current,
-            Action<(int X, int Y), int, uint, double> Hit);
+            Action<(int X, int Y), int, uint, double> Hit, Func<uint, double, bool> HitHydrosphere);
 
         sealed class GalvanicSphere(GalvanicCharge charge, SpawnedMonster anchor, (int X, int Y) at,
             long until, long interval, long retarget, int radius, int chains, int chainRadius, double damage)
@@ -41,11 +41,11 @@ public static partial class Game
         readonly HashSet<uint> galvanicObjects = [];
 
         internal void ArmGalvanicField(ushort skillId, SupportedGem source, Func<bool> current,
-            Action<(int X, int Y), int, uint, double> hit)
+            Action<(int X, int Y), int, uint, double> hit, Func<uint, double, bool> hitHydrosphere)
         {
             int chance = source.Stats.GetValueOrDefault(Stat.BaseChanceToShockPctFromSkill);
             int duration = source.Stats.GetValueOrDefault(Stat.SkillBuffGrantsShockDurationPlusPct);
-            var charge = new GalvanicCharge(source, chance, duration, current, hit);
+            var charge = new GalvanicCharge(source, chance, duration, current, hit, hitHydrosphere);
             galvanicCharge = charge;
             Player.Area.Buffs.Set(Player.Id, new(GalvanicBuffRow, Player.Id, SourceSkill: skillId));
             if (ServerTrace.Projectiles)
@@ -133,16 +133,18 @@ public static partial class Game
 
             var origin = field.At;
             uint from = field.Visual;
+            var visited = new HashSet<uint>();
             for (int remaining = field.Chains; remaining >= 0; remaining--)
             {
-                int reach = remaining == field.Chains ? field.Radius : field.ChainRadius;
+                bool first = remaining == field.Chains;
+                int reach = first ? field.Radius : field.ChainRadius;
                 if (reach <= 0) break;
                 uint target = 0;
                 (int X, int Y) position = default;
                 double best = double.PositiveInfinity;
                 foreach (var (id, monster) in Player.Area.MonstersNear(origin, reach))
                 {
-                    if (at < field.TargetReady.GetValueOrDefault(id)
+                    if (visited.Contains(id) || first && at < field.TargetReady.GetValueOrDefault(id)
                         || monster is not { Hostile: true, Life: > 0, Dead: false, WorldHidden: false, Invulnerable: false }
                         || ArenaHazards.Untargetable(Player, monster)) continue;
                     var cell = monster.Walk.Position(now);
@@ -152,8 +154,20 @@ public static partial class Game
                     position = cell;
                     best = distance;
                 }
+                if (first && ReadyHydrosphere() is { } sphere)
+                {
+                    double distance = Dist(origin, sphere.At);
+                    if (distance <= reach && distance < best && field.Charge.HitHydrosphere(sphere.Id, field.Damage))
+                    {
+                        GalvanicBeam(origin, from, sphere.At, sphere.Id);
+                        origin = sphere.At;
+                        from = sphere.Id;
+                        continue;
+                    }
+                }
                 if (target == 0) break;
-                field.TargetReady[target] = at + Math.Max(1, field.Retarget);
+                visited.Add(target);
+                if (first) field.TargetReady[target] = at + Math.Max(1, field.Retarget);
                 GalvanicBeam(origin, from, position, target);
                 if (ServerTrace.Projectiles)
                     Console.WriteLine($"[galvanic-beam] target={target:x} at={now:F3} centre={field.At.X},{field.At.Y}");
