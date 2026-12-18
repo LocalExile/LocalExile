@@ -33,7 +33,7 @@ public static partial class Game
         : mods.AttackSeconds(swing, NativeMonsterStat(stats, Stat.AttackSpeedPlusPct),
             NativeMonsterStat(stats, Stat.ActiveSkillAttackSpeedPlusPctFinal));
 
-    static int NativeMonsterStat(IReadOnlyDictionary<uint, int>? stats, uint key) =>
+    public static int NativeMonsterStat(IReadOnlyDictionary<uint, int>? stats, uint key) =>
         stats is not null ? stats.GetValueOrDefault(key) : 0;
 
     static Func<uint, int> NativeMonsterStatReader(IReadOnlyDictionary<uint, int> stats) =>
@@ -1127,6 +1127,7 @@ public static partial class Game
             AlwaysStuns = NativeMonsterStat(nativeStats, Stat.AlwaysStun) != 0,
             CannotBeStunnedDuringAction = NativeMonsterStat(nativeStats, Stat.SkillCannotBeStunned) != 0
                 || NativeMonsterStat(nativeStats, Stat.BaseCannotBeStunned) != 0,
+            CannotDieDuringAction = NativeMonsterStat(nativeStats, Stat.LeapSlamCannotDieDuringAction) != 0,
             CannotBeBlockedDodgedOrSuppressed = NativeMonsterStat(nativeStats, Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             Ailments = nativeStats is null ? default : IncomingAilmentSettings(NativeMonsterStatReader(nativeStats)),
             Debuffs = nativeStats is not null
@@ -2990,6 +2991,7 @@ public static partial class Game
         m.SwingOrderedAt = startedAt;
         m.StunImmuneSwing = a.CannotBeStunnedDuringAction ? action : null;
         m.KnockbackImmuneSwing = a.CannotBeKnockedBackDuringAction ? action : null;
+        m.UndyingSwing = a.CannotDieDuringAction ? action : null;
         // An in-place action does not touch a lockstep client's walker: a walk under way goes on under it. The Actor
         // stops that walk when it ends the action, with the stop that waits for the tick, so the walk ends with the
         // next frame's steps. The action's own frame counts toward its time here (unlike a hit's recovery): a 0.99 s

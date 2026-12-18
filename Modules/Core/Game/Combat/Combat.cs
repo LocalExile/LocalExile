@@ -5461,6 +5461,11 @@ public static partial class Game
             && player.ActionCount == action && player.ElementalAilments.ActionFactor(AreaTime(player)) > 0 && !player.HitRecovery.Active(AreaTime(player));
     }
 
+    // leap_slam_cannot_die_during_action (Hillock's and Vagan's leaps): while that action runs, the monster stays at 1 life.
+    static bool UndyingDuringActionLocked(SpawnedMonster m, double now)
+        => m.UndyingSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
+            && now >= m.SwingOrderedAt && now < m.BusyUntil;
+
     // A hit's damage off a monster's life (in the area's frame): the new life, and whether the hit starts its boss stage
     // (BossFights; the stage is then taken, so it runs once).
     public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, GameArea? area = null)
@@ -5477,6 +5482,9 @@ public static partial class Game
         }
         // An earlier aura tick cannot keep an ally alive after the totem dies or the ally leaves its range.
         if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
+            damage = (int)(m.Life - 1);
+        // leap_slam_cannot_die_during_action (Hillock's and Vagan's leaps): held at 1 life while that action runs.
+        if (m.Life > 0 && damage >= m.Life && area is not null && UndyingDuringActionLocked(m, area.Time))
             damage = (int)(m.Life - 1);
         if (m.LifePhases is { } phases) return (phases.Damage(m.Life, m.MaxLife, damage), false);
         if (m.StageRunning || m.KingPhaseLocked)

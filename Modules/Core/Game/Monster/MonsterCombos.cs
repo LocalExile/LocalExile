@@ -806,6 +806,7 @@ public static class MonsterCombos
             ComboControls = parent.Controls,
             CannotBeStunnedDuringAction = VaganCleave.IsParent(variety.Row, parentEffect)
                 || KorellFireWalls.IsParent(variety.Row, parentEffect),
+            CannotDieDuringAction = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level), Stat.LeapSlamCannotDieDuringAction) != 0,
         };
     }
 

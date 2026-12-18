@@ -2345,6 +2345,7 @@ public static class BossKits
                 Range = 55, AreaRadius = 55, Spell = true, Ranged = true, StationaryAttack = true, Projectile = null,
                 CannotBeStunnedDuringAction = Get(Stat.SkillCannotBeStunned) != 0,
                 CannotBeKnockedBackDuringAction = Get(Stat.SkillCannotBeKnockedBack) != 0,
+                CannotDieDuringAction = Get(Stat.LeapSlamCannotDieDuringAction) != 0,
             };
         }
         if (effect == MonsterDirectedAttacks.ArchitectSawblades)
@@ -3005,6 +3006,7 @@ public static class BossKits
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
             CannotStun = Raw(Stat.CannotStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
+            CannotDieDuringAction = Raw(Stat.LeapSlamCannotDieDuringAction) != 0,
             GuaranteedAccuracy = Raw(Stat.GlobalAlwaysHit) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             StationaryAttack = stationarySummon,

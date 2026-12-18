@@ -299,6 +299,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeKnockedBackDuringAction { get; init; }
+    public bool CannotDieDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     public bool CannotBeEvaded { get; init; }
@@ -1003,6 +1004,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
     public int? KnockbackImmuneSwing;
+    public int? UndyingSwing;
     public DamageType? LastWildStrikeElement;
     public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
