@@ -272,6 +272,9 @@ public static partial class Game
                 ? new Penetration.PerType(basePenetration.Fire + cursedPen, basePenetration.Cold + cursedPen,
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
                 : basePenetration;
+            if (IsPrey(player, minion.Own, id, target, now))
+                contact = contact.Scale(Math.Max(0, 1 + GolemStat(minion.Own,
+                    Stat.SupportMinionFocusFireDamagePlusPctFinalVsFocussedTarget) / 100d));
             bool critical = monster.Effects[Stat.AlwaysCrit] != 0 && monster.Effects[Stat.Of("cannot_crit")] == 0
                 && !target.Effects.CannotBeCrit;
             if (critical && !target.Effects.NoExtraCriticalDamage)
