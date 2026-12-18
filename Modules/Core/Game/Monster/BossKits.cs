@@ -333,7 +333,11 @@ public static class BossKits
     /// its barrage, teleport and damage-taken trigger marks, and only the ones that do something. The variety's own default
     /// attack is not put in front: for a mercenary variety that attack is the effect it leaves by.</summary>
     public static IReadOnlyList<MonsterKitSkill> KitFromEffects(Player conn, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<int> effects, MonsterModEffects? modifiers = null, bool keepUnshaped = false, AttackWeapon? weapon = null)
+        IReadOnlyList<int> effects, MonsterModEffects? modifiers = null, bool keepUnshaped = false) =>
+        KitFromEffects(conn, variety, level, effects, modifiers, keepUnshaped, null);
+
+    public static IReadOnlyList<MonsterKitSkill> KitFromEffects(Player conn, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<int> effects, MonsterModEffects? modifiers, bool keepUnshaped, AttackWeapon? weapon)
     {
         var kit = BuildKit(conn, variety, level, UniqueOrder(SkillsFor(conn), variety, effects, keepUnshaped), null,
             unique: true, keepFirst: false, modifiers: modifiers, keepUnshaped: keepUnshaped, weapon: weapon);

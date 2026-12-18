@@ -923,10 +923,10 @@ public sealed partial class MercenaryModule
         var actionEffects = effects.Where(effect => effect != MonsterSkills.MercenaryFireSlam).ToArray();
         var weapon = MercenaryEquipment.DuelWeapon(SkillsFor(player), equipment) is { } hand
             ? new BossKits.AttackWeapon(hand.LocalDamage, hand.AttackMs, hand.BaseCritPermyriad, hand.Range, hand.IsMelee) : null;
-        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers, weapon: weapon);
+        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers, keepUnshaped: false, weapon: weapon);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers, weapon: weapon);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers, keepUnshaped: false, weapon: weapon);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
