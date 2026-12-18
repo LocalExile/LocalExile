@@ -165,7 +165,7 @@ sealed class Act4 : Act
                 new PlacedDoorRule(Belly1, Act4Objects.SideDoor),
                 new PlacedDoorRule(Belly2, Act4Objects.SideDoor),
                 new PlacedDoorRule(Harvest, Act4Objects.SideDoor),
-                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "boss_piety_1.arm", Act4Monsters.PietyBeast, Act4Objects.ArenaEntrance),
+                new PlacedDoorRule(Belly2, Act4Objects.ArenaDoor) { Flag = "a4q5-QuestReceived" },
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_1.arm", Act4Monsters.Doedre, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_2.arm", Act4Monsters.Maligaro, Act4Objects.ArenaEntrance),
                 new PlacedDoorRule(Harvest, Act4Objects.ArenaDoor, Act4Objects.RoomFolder + "organ_3.arm", Act4Monsters.Shavronne, Act4Objects.ArenaEntrance),

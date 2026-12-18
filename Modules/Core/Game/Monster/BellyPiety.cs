@@ -12,7 +12,7 @@ public static class BellyPiety
 {
     public const string Area = "1_4_6_2";
     public const string Belly1 = "1_4_6_1";
-    const string PietyBeast = "Metadata/Monsters/Axis/Piety/PietyBeastBoss";
+    const string PietyBeast = "Metadata/Monsters/Axis/PietyBeastBoss";
     const string EyeSpawner = "Metadata/Monsters/EyeSpawner/EyeSpawnerEmergePiety";
     const string SubArea = "Metadata/Monsters/Malachai/BeastHeartSubArea";
     const string TasterHeart = "Metadata/Monsters/Taster/TasterBeastHeart";
