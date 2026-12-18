@@ -90,7 +90,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     }
 
     public void Configure(double now, LeechLimits.Snapshot value, Func<uint, int> get,
-        Func<uint, int?>? replacements = null, int equippedClaws = 0, double? lifeMaximumPerSecondOverride = null)
+        Func<uint, int?>? replacements = null, int equippedClaws = 0) =>
+        Configure(now, value, get, replacements, equippedClaws, null);
+
+    internal void Configure(double now, LeechLimits.Snapshot value, Func<uint, int> get,
+        Func<uint, int?>? replacements, int equippedClaws, double? lifeMaximumPerSecondOverride)
     {
         var before = Active(now);
         int count = Count;

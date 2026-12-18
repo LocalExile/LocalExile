@@ -116,8 +116,22 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1,
-        bool overrideBaseCritAsFinal = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, false, out hitCode, out blocked, hitEffects, onNewChill, onCriticalHit, onDamage,
+            cannotCrit, ignoreEvasion, ignorePhysicalReduction, cannotInflictAilments,
+            ignite, weaponLocal, bleed, poison, onAttackHit, onKill, powerChargeOnRareHit, skillStats, offHand, ailmentScale);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, bool overrideBaseCritAsFinal, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
+        Action? onNewChill, Action? onCriticalHit, Action<DamagePacket, int, bool>? onDamage,
+        bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1)
     {
         hitCode = 0;
         blocked = false;

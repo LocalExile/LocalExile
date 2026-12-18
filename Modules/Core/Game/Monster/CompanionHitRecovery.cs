@@ -146,7 +146,7 @@ public static partial class Game
                 or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap
                 or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
             var limits = LeechLimits.Resolve(Get, maxLife, 0, maxShield, onLowLife: low);
-            leech.Configure(now, limits, Get, equippedClaws: claws,
+            leech.Configure(now, limits, Get, replacements: null, equippedClaws: claws,
                 lifeMaximumPerSecondOverride: vampiricLifeMaxPerSecond);
         }
 
