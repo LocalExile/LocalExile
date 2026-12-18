@@ -649,9 +649,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   hostile, giving no experience or items when the skill says so, and not kept in the instance; the summoner plays its
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
-  A summoned minion whose skill carries `remove_parent_life_on_death_permyriad` takes that share of its parent's maximum life (at
-  least 1, ceil) on death; the parent dies and the kill follows the normal monster-kill route.
-  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/MonsterSummons.cs` (`KillsParentLifeLoss`), Gateway.
+  When a summoned minion whose skill carries `remove_parent_life_on_death_permyriad` dies, its parent loses that
+  share of its maximum life (rounded up, at least 1), and the players who see the parent get its new life.
+  A parent brought to 0 this way dies by the normal monster-kill route.
+  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/MonsterSummons.cs` (`ApplyParentLifeLoss`, called
+  from `MonsterKilled` in `Combat.cs`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").
 - Monster flee: a player hit with a chance to cause monsters to flee (Surfcaster's small nodes, Chance to Flee Support)
   makes a living monster walk to a floor cell 5 m away from the player and not attack until that walk ends.
