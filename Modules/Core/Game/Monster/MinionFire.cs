@@ -105,7 +105,7 @@ public static partial class Game
                 double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
                     * MinionTacticsBaseDamage(owner, minion, now, minion.Player)
                     * LoyalFewDamageDealt(owner, minion.Player, now)
-                    * DoedreSewers.MinionDamageFactor(player);
+                    * DoedreSewers.MinionDamageFactor(owner);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
                 double radius = MinionFireRadius(minion, 15 + GolemStat(minion.Own, Stat.InfernalLegionMinionsHaveBurningEffectRadiusPlus));
