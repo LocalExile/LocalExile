@@ -322,6 +322,7 @@ public static partial class Game
     {
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        monster.RecordRitualTributeAtDeath(player, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
         if (SpreadContagionLocked(player, victimId, monster, now) is { } contagion && player.Connection.PlayerSent)
@@ -470,11 +471,24 @@ public static partial class Game
                 KillGainIncrease = MarkedKillFlaskGain(player, monster),
             });
         var rng = AreaRng(player);
+        bool animate = AnimateMapWeaponDrops(player, monster);
         var stacked = RollKillLoot(player, monster, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, at, rng);
+            if (animate && drop.Type.Components.Contains("Weapon"))
+            {
+                var instance = player.Instance;
+                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
+                {
+                    if (await MapStrongboxes.SpawnAnimatedReward(instance, player, drop, (x, y), monster.Level)) return;
+                    var weapon = new WorldItemObject(x, y, drop.Item);
+                    uint weaponId = instance.Ground.Add(weapon, player);
+                    await SendGroundItem(player, weaponId, weapon, $"world item 0x{weaponId:x} {drop.Type.Name}", justDropped: true);
+                });
+                continue;
+            }
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             if (id != 0)

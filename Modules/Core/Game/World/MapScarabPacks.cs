@@ -13,6 +13,14 @@ public static class MapScarabPacks
         CloisterPacks = LoadPacks(CountStat);
         IncursionPacks = LoadPacks(IncursionCountStat);
         AtlasPacks = LoadPacks(Stat.MapContainsXAdditionalAtlasPacks);
+        var row = ClientTables.TableOrEmpty("AdditionalMonsterPacksFromStats")
+            .FirstOrDefault(r => r.IntOrNull("StatsKey") == Stat.MapContainsXAdditionalAtlasPacks - 1
+                && r.IntOrNull("__col1") == 2 && r.IntOrNull("AdditionalMonsterPacksStatMode") == 0);
+        AtlasPackMods = row.Table is null ? null : MonsterModSet.None with
+        {
+            Effects = new MonsterModEffects(row.Ints("StatsKeys").Zip(row.Ints("StatsValues"))
+                .ToDictionary(pair => (uint)(pair.First + 1), pair => pair.Second)),
+        };
     }
 
     public const string Cloister = "CloisterPacks", Incursion = "Incursion.Invasion", Adversaries = "Adversaries";
@@ -29,6 +37,11 @@ public static class MapScarabPacks
         variety?.Id.StartsWith("Metadata/Monsters/Undying/SextantCityStalker", StringComparison.Ordinal) == true;
 
     static IReadOnlyList<PackCatalog.Pack> CloisterPacks = default!, IncursionPacks = default!, AtlasPacks = default!;
+
+    static MonsterModSet? AtlasPackMods;
+
+    public static MonsterModSet? ExtraPackMods(AreaPopulation.Spawn spawn) =>
+        spawn.AdditionalSource == Program.Stats.Name(Stat.MapContainsXAdditionalAtlasPacks) ? AtlasPackMods : null;
 
     public static IReadOnlyList<PackCatalog.Pack> LoadPacks(uint countStat)
     {

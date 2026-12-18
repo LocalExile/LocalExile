@@ -176,10 +176,10 @@ public static class RitualFavours
         int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, clampMin, clampMax);
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
-        if ((theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
+        if (!state.OpenedWithBloodVessel && (theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
             && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
         {
-            int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26) + state.VesselCount * (int)K("splinter_stack_per_vessel", 5));
+            int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26));
             stack = Math.Clamp(stack * Math.Max(100, 100 + state.SplinterStackPct) / 100, 1, Math.Max(1, (int)splinterType.MaxStack));
             var splinter = ItemCatalog.Create(splinterType) with { StackSize = (ushort)stack };
             int price = PriceWithModifiers(stack * Band(rng, "splinter_unit_price", 45, 75), state, isReroll, rng);
@@ -218,7 +218,8 @@ public static class RitualFavours
 
         int level = Math.Clamp(state.Level, 1, 100);
         var equipBases = theme == RewardTheme.Mixed
-            ? catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
+            ? catalog.All.Where(b => ItemDrops.Droppable(b) && RitualCrownAllowed(b.Id, level)
+                && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
                 && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
                     || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList()
             : [];
@@ -258,21 +259,16 @@ public static class RitualFavours
 
         // Assign strictly ascending ItemIds (1..N) and smooth retail reveal thresholds across completed altars:
         // tier-1 (~40%) is revealed at 0/N, remaining offers split evenly across altars 1..(N-1) (100% at 3/4 for 4 altars).
-        // Reveal order is shuffled so item size never biases which items start revealed vs hidden.
+        // Rank by original cost independently of the grid packing order.
         int totalAltars = Math.Max(1, state.Altars.Count);
         double revealFrac = Math.Clamp(K("revealed_after_first_altar_fraction", 0.40), 0.15, 0.70);
         int finalRevealAltar = Math.Max(1, totalAltars - 1);
         var offers = new List<Offer>(placed.Count);
         uint nextId = 1;
-        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item));
-        int[] revealRanks = new int[nonDeferredTotal];
-        for (int i = 0; i < nonDeferredTotal; i++) revealRanks[i] = i;
-        for (int i = nonDeferredTotal - 1; i > 0; i--)
-        {
-            int swap = rng.Next(i + 1);
-            (revealRanks[i], revealRanks[swap]) = (revealRanks[swap], revealRanks[i]);
-        }
-        int nonDeferredIndex = 0;
+        var revealRank = new Dictionary<Item, int>(ReferenceEqualityComparer.Instance);
+        foreach (var reward in placed.Where(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item))
+                     .OrderBy(p => p.OrigCost))
+            revealRank.TryAdd(reward.Item, revealRank.Count);
 
         foreach (var p in placed)
         {
@@ -286,7 +282,7 @@ public static class RitualFavours
                 revealAt = 0;
             else
             {
-                double frac = (double)revealRanks[nonDeferredIndex++] / Math.Max(1, nonDeferredTotal);
+                double frac = (double)revealRank[p.Item] / revealRank.Count;
                 revealAt = frac < revealFrac
                     ? 0
                     : Math.Clamp(1 + (int)((frac - revealFrac) / (1.0 - revealFrac) * finalRevealAltar), 1, finalRevealAltar);
@@ -407,7 +403,7 @@ public static class RitualFavours
         {
             var item = RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
             if (item is not null)
-                return (item.Value.Item with { Corrupted = true }, (int)(item.Value.BasePrice * K("vaal_price_multiplier", 1.15)));
+                return (item.Value.Item with { Corrupted = true }, item.Value.BasePrice);
         }
 
         // Standard + themed distribution:
@@ -416,10 +412,11 @@ public static class RitualFavours
         {
             if (RollOmen(drops, catalog, level, rng) is { } omen) return (omen, Band(rng, "omen_price", 1400, 4600));
         }
-        if (roll < (int)K("roll_armour_pct", 60) && level >= 68 && RitualTables.RitualArmours.Count > 0)
+        if (roll < (int)K("roll_armour_pct", 60) && level >= 68)
         {
-            string id = RitualTables.RitualArmours[rng.Next(RitualTables.RitualArmours.Count)];
-            if (catalog.Find(id) is { Supported: true } rt)
+            var eligibleArmours = RitualTables.RitualArmours.Where(id => RitualCrownAllowed(id, level))
+                .Select(catalog.Find).Where(baseType => baseType is { Supported: true }).ToArray();
+            if (eligibleArmours.Length > 0 && eligibleArmours[rng.Next(eligibleArmours.Length)] is { } rt)
             {
                 var rare = rolls.Alchemy(ItemCatalog.Create(rt) with { ItemLevel = (byte)level }, rng) ?? ItemCatalog.Create(rt);
                 return (rare, Band(rng, "armour_price", 1600, 4200));
@@ -475,10 +472,18 @@ public static class RitualFavours
         return pick is null ? null : ItemCatalog.Create(pick) with { ItemLevel = (byte)level };
     }
 
+    static bool RitualCrownAllowed(string id, int level) => id switch
+    {
+        "Metadata/Items/Armours/Helmets/HelmetDexIntRitual1" => level < 68,
+        "Metadata/Items/Armours/Helmets/HelmetDexIntRitual3" => level >= 83,
+        _ => true,
+    };
+
     static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng,
         bool bonusStack, bool currencyOnly = false)
     {
         var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level
+            && (!state.OpenedWithBloodVessel || c.Id != RitualTables.RitualSplinterId)
             && (!currencyOnly || catalog.Find(c.Id) is { Supported: true, Class: "StackableCurrency" })).ToList();
         int total = eligible.Sum(c => c.Weight);
         if (total <= 0) return null;
@@ -983,7 +988,12 @@ public static class RitualFavours
 
             int discount = RitualTables.DeferDiscount(offer.OriginalCost);
             int committedNextBuy = Math.Max(1, offer.BuyCost - discount);
-            int baseCooldown = offer.OriginalCost >= 5000 ? 3 : offer.OriginalCost >= 2000 ? 2 : 1;
+            int baseCooldown = offer.OriginalCost switch
+            {
+                >= 5000 => Random.Shared.Next(3, 13),
+                >= 2000 => Random.Shared.Next(2, 7),
+                _ => Random.Shared.Next(1, 4),
+            };
             int cooldown = Math.Max(1, (int)Math.Round(baseCooldown * 100.0 / Math.Max(100, 100 + state.DeferSoonerPct)));
 
             Guid key = offer.DeferredKey ?? Guid.NewGuid();

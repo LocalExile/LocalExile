@@ -314,7 +314,8 @@ public static partial class RitualTables
         var set = mods.Count == 0 ? MonsterModSet.None : MonsterModRolls.Create([.. mods], [], MonsterRarity.Normal, level);
         var effects = set.Effects;
         foreach (var (stat, value) in rune.BuffStats)
-            if (stat is Stat.CurseEffectOnSelfPlusPct or Stat.RandomCurseOnHitPctAgainstUncursedEnemies)
+            if (stat is Stat.CurseEffectOnSelfPlusPct or Stat.RandomCurseOnHitPctAgainstUncursedEnemies
+                or Stat.MaximumLifePctToAddAsMaximumEnergyShield or Stat.LifeRegenerationRatePerMinutePct)
                 effects = effects.Plus(stat, value);
         return set == MonsterModSet.None && effects == set.Effects ? null : set with { Effects = effects };
     }

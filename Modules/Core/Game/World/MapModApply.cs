@@ -68,7 +68,7 @@ public static partial class Game
         Add(Stat.MapMinionMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
     }
 
-    static double MapMinionDamageFactor(Player player)
+    public static double MapMinionDamageFactor(Player player)
     {
         if (MapModsOf(player)?.Get(Stat.MapPlayersMinionDamagePlusPctFinalPerEquippedItem) is not int perItem || perItem == 0) return 1;
         return Math.Max(0, 1 + (double)perItem * ItemsOf(player).EquipmentSnapshot().Count / 100);

@@ -687,6 +687,58 @@ public static partial class Game
         return false;
     }
 
+    const ushort TricksterModHash = 14869; // Mods[33232]: MonsterModFleeing
+    const int TricksterFrostWall = 1029;
+    static readonly Store<SpawnedMonster, TricksterCycle> TricksterCycles = new();
+    static readonly IReadOnlyDictionary<uint, int> TricksterFleeStats = new Dictionary<uint, int>
+    {
+        [Stat.BaseMovementVelocityPlusPct] = 200,
+        [Stat.EvasionRatingPlusPct] = 1000,
+        [Stat.AvoidDamagePct] = 75,
+    };
+    sealed class TricksterCycle { public double NextFlee, FleeUntil, NextWall; }
+
+    static void PlanTricksterFlee(in MonsterPlanStep step)
+    {
+        var (player, id, m, plan, cadence, now, at, target) = step;
+        if (!m.Hostile || !m.Aggro) return;
+        var mods = m.Mods.Mods;
+        int index = 0;
+        while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
+        if (index == mods.Count) return;
+        var cycle = TricksterCycles.GetValue(m, _ => new());
+        bool FleeFromPlayer()
+        {
+            int size = Math.Max(0, LivingCollision.Size(m));
+            m.FleeTo = MonsterFlee.Point(at, target,
+                (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)), AreaRng(player));
+            return m.Fleeing = m.FleeTo is not null;
+        }
+        if (now >= cycle.NextFlee && now >= m.BusyUntil && !cadence.SwingPending(m)
+            && !MonsterImmobile(m) && !m.Walk.MovementBlocked(now) && FleeFromPlayer())
+        {
+            cycle.NextFlee = now + 8;
+            cycle.FleeUntil = now + 4;
+            cycle.NextWall = now;
+            m.SetTemporaryStats(MapStatMonsters.TricksterSource, TricksterFleeStats);
+        }
+        if (cycle.FleeUntil <= 0) return;
+        if (now >= cycle.FleeUntil)
+        {
+            cycle.FleeUntil = 0;
+            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
+            m.FleeTo = null;
+            MonsterBrains.SetFleeing(m, false, now);
+            return;
+        }
+        if (now >= cycle.NextWall)
+        {
+            cycle.NextWall = now + 1.5;
+            (plan.TricksterWalls ??= []).Add((id, m, at, target));
+        }
+        if (m.FleeTo is null && now >= m.Walk.ArrivesAt) FleeFromPlayer();
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
@@ -744,6 +796,7 @@ public static partial class Game
             m.LastTarget = null;
             return true;
         }
+        PlanTricksterFlee(step);
         // Fleeing (MonsterFlee): once a started swing ends, it walks to its flee point and does nothing else until that
         // walk ends, there or short of it; then it chases again.
         if (m.Fleeing)

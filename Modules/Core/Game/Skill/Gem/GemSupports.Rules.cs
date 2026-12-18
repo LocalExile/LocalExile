@@ -1793,6 +1793,10 @@ public static partial class Game
         var tracker = BuildScopeOf(player)?.CurrentTracker;
         var caster = FinalStatsCopyUntracked(player);
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Death triggers can release before the next player-stat frame. Read the actual life at damage capture.
+        bool dead = player.PlayerLife == 0;
+        if (dead && MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) is int whileDead and not 0)
+            caster[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, caster.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -2181,7 +2185,6 @@ public static partial class Game
         if (skills.IsVaal(gem.Effect) && Get(Stat.SoulRipperVaalSkillDamagePlusPctFinal) is int vaalMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + vaalMore / 100d));
         var modifiers = new List<(uint Id, int Value)>();
-        bool dead = player.PlayerLife == 0;
         foreach (var support in gem.Supports)
             foreach (var s in support.Stats)
                 if (dead || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
