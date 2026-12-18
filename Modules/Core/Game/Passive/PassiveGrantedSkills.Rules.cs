@@ -174,6 +174,122 @@ public static partial class Game
     public static IReadOnlyList<PassiveGrantedSkills.Grant> PassiveSkillGrants(Player player, IEnumerable<ushort> nodes) =>
         (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes);
 
+    sealed class TimelessReplacedMemo
+    {
+        public long Mutations = -1;
+        public ModCatalog? Mods;
+        public List<(int Slot, TimelessSpec Spec)>? Timeless;
+        public PassiveTree? Tree;
+        public AscendancyIdentity? Selection;
+        public int PassivesCount = -1, AscendancyCount = -1, NodesHash;
+        public HashSet<ushort> Replaced = [];
+        public int ReplacedHash;
+    }
+
+    static readonly RuleTable<PlayerInventories, TimelessReplacedMemo> TimelessReplacedByInventory = new();
+    static readonly HashSet<ushort> EmptyReplacedNodes = [];
+
+    static (HashSet<ushort> Replaced, int Hash) TimelessReplacedState(Player player)
+    {
+        var items = ItemsOf(player);
+        var mods = ItemsFor(player).Mods;
+        var memo = TimelessReplacedByInventory.GetOrCreateValue(items);
+        long mutations = items.Mutations;
+        List<(int Slot, TimelessSpec Spec)>? timeless;
+        lock (memo)
+        {
+            if (memo.Mutations == mutations && memo.Mods == mods)
+                timeless = memo.Timeless;
+            else
+            {
+                timeless = null;
+                foreach (var jewel in items.Items(PlayerInventories.PassiveJewels).OrderBy(i => i.X))
+                    if (jewel.Item.Identified && TimelessJewelCatalog.Read(jewel.Item, mods) is { } spec)
+                        (timeless ??= []).Add((jewel.X, spec));
+                memo.Timeless = timeless;
+                memo.Mutations = mutations;
+                memo.Mods = mods;
+                memo.PassivesCount = -1;
+            }
+        }
+        if (timeless is null) return (EmptyReplacedNodes, 0);
+
+        var tree = PassivesFor(player);
+        var c = player.Character;
+        var passives = c.Passives;
+        var ascendancy = c.MainAscendancy.Allocated;
+        var selection = c.MainAscendancy.Selection;
+        int nodesHash = PassiveNodesHash(passives, ascendancy);
+        lock (memo)
+        {
+            if (memo.Tree == tree && memo.Selection == selection && memo.PassivesCount == passives.Count
+                && memo.AscendancyCount == ascendancy.Count && memo.NodesHash == nodesHash)
+                return (memo.Replaced, memo.ReplacedHash);
+        }
+
+        HashSet<ushort> replaced = EmptyReplacedNodes;
+        int replacedHash = 0;
+        if (!SuppressOrdinaryJewels(player, tree, selection))
+        {
+            foreach (var (slot, spec) in timeless)
+            {
+                if (tree.JewelNodeForSlot(slot) is not { } socket || !passives.Contains(socket)) continue;
+                HashSet<ushort> allocated = [.. passives, .. ascendancy];
+                var selectedDef = selection is { } choice ? Ascendancies.Find(choice) : null;
+                int baseClass = SkillsFor(player).ClassFor(c.ClassRow).IntegerId;
+                var affected = TimelessJewels.Affected(tree, socket, spec, allocated, baseClass, selectedDef);
+                HashSet<ushort>? foundReplaced = null;
+                foreach (ushort node in allocated)
+                    if (affected.Contains(node) && tree.Find(node) is { } passive
+                        && TimelessJewels.Alternate(passive, spec, node) is { Replaces: true })
+                    {
+                        (foundReplaced ??= []).Add(node);
+                        replacedHash = unchecked(replacedHash * 31 + node);
+                    }
+                if (foundReplaced is not null) replaced = foundReplaced;
+                break;
+            }
+        }
+        lock (memo)
+        {
+            if (memo.Mutations == mutations && memo.Mods == mods)
+            {
+                memo.Tree = tree;
+                memo.Selection = selection;
+                memo.PassivesCount = passives.Count;
+                memo.AscendancyCount = ascendancy.Count;
+                memo.NodesHash = nodesHash;
+                memo.Replaced = replaced;
+                memo.ReplacedHash = replacedHash;
+            }
+        }
+        return (replaced, replacedHash);
+    }
+
+    static HashSet<ushort> TimelessReplacedNodes(Player player) => TimelessReplacedState(player).Replaced;
+
+    static int TimelessReplacedHash(Player player) => TimelessReplacedState(player).Hash;
+
+    static ushort[] EffectivePassiveGrantNodes(Player player, bool includeJewelNodes = false, bool includeAnoints = false)
+    {
+        var c = player.Character;
+        var replaced = TimelessReplacedNodes(player);
+        var list = new List<ushort>(c.Passives.Count + c.MainAscendancy.Allocated.Count + 4);
+        for (int i = 0; i < c.Passives.Count; i++)
+            if (!replaced.Contains(c.Passives[i])) list.Add(c.Passives[i]);
+        for (int i = 0; i < c.MainAscendancy.Allocated.Count; i++)
+            if (!replaced.Contains(c.MainAscendancy.Allocated[i])) list.Add(c.MainAscendancy.Allocated[i]);
+        if (includeJewelNodes)
+            foreach (ushort n in JewelAllocatedNodes(player))
+                if (!replaced.Contains(n)) list.Add(n);
+        if (includeAnoints)
+            foreach (ushort n in AnointPassives.GrantedFor(player))
+                if (!replaced.Contains(n)) list.Add(n);
+        foreach (ushort n in ForbiddenPassives.GrantedArrayFor(player))
+            if (!replaced.Contains(n)) list.Add(n);
+        return [.. list];
+    }
+
     /// <summary>The skills the player's allocated passives grant whose node carries this trigger stat
     /// (<c>has_trigger_on_crit_by_unique_enemy</c> and the like; the level row's AdditionalFlags name the same trigger).
     /// A tattoo that replaces such a node (the Loyalty summons) is a grant of its own: its
@@ -182,7 +298,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
+            .For(EffectivePassiveGrantNodes(player, includeJewelNodes: true, includeAnoints: true))
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -192,30 +308,10 @@ public static partial class Game
     internal static IEnumerable<PassiveGrantedSkills.Grant> TattooTriggeredGrantsLocked(Player player, uint triggerKey)
     {
         var skills = SkillsFor(player);
-        var tree = PassivesFor(player);
-        Dictionary<ushort, string> tattoos;
-        ushort[] allocated;
-        tattoos = new(player.Character.Tattoos);
-        allocated = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
-        // Tattoos are saved apart from allocation, so refunding the node must remove its trigger: only allocated nodes
-        // count. A timeless jewel that replaces an allocated node disables its tattoo in the stat pass; its trigger
-        // stops with it, while an augmenting or unaffected node in the radius keeps its tattoo and trigger.
-        var allocatedNodes = allocated.ToHashSet();
-        var ascendancy = player.Character.MainAscendancy.Selection is { } choice ? Ascendancies.Find(choice) : null;
-        int baseClass = skills.ClassFor(player.Character.ClassRow).IntegerId;
-        var replaced = new HashSet<ushort>();
-        var catalog = ItemsFor(player);
-        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels).OrderBy(i => i.X))
-        {
-            if (tree.JewelNodeForSlot(jewel.X) is not { } socket || !allocatedNodes.Contains(socket)) continue;
-            if (TimelessJewelCatalog.Read(jewel.Item, catalog.Mods) is not { } spec) continue;
-            var affected = TimelessJewels.Affected(tree, socket, spec, allocatedNodes, baseClass, ascendancy);
-            foreach (ushort node in allocatedNodes)
-                if (affected.Contains(node) && tree.Find(node) is { } passive
-                    && TimelessJewels.Alternate(passive, spec, node) is { Replaces: true })
-                    replaced.Add(node);
-            break;
-        }
+        Dictionary<ushort, string> tattoos = new(player.Character.Tattoos);
+        if (tattoos.Count == 0) yield break;
+        HashSet<ushort> allocatedNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        var replaced = TimelessReplacedNodes(player);
         foreach (var (node, name) in tattoos)
         {
             if (!allocatedNodes.Contains(node) || replaced.Contains(node)) continue;
@@ -231,7 +327,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        ushort[] nodes = EffectivePassiveGrantNodes(player, includeJewelNodes: true, includeAnoints: true);
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
@@ -357,13 +453,12 @@ public static partial class Game
         foreach (ushort n in ascendancy) hash = unchecked(hash * 31 + n);
         foreach (ushort n in jewelNodes) hash = unchecked(hash * 31 + n);
         hash = unchecked(hash * 31 + forbidden);
+        hash = unchecked(hash * 31 + TimelessReplacedHash(player));
         var cache = RelicTriggerCaches.GetOrCreateValue(player);
         if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
             && cache.NodeHash == hash && cache.HardMode == hardMode)
             return cache.Result;
-        ushort[] nodes = forbidden == 0
-            ? [.. passives, .. ascendancy, .. jewelNodes]
-            : [.. passives, .. ascendancy, .. jewelNodes, forbidden];
+        ushort[] nodes = EffectivePassiveGrantNodes(player, includeJewelNodes: true);
         uint? enables = Stat.CanTriggerSummonElementalRelicOnNearbyAllyKillOrOnHitRareOrUnique;
         (PassiveGrantedSkills.Grant Grant, int AllyRadius)? result = null;
         if (PassiveBuffAuras.AllyAurasFor(nodes, hardMode).FirstOrDefault(a => a.Stats.Any(s => s.Key == enables && s.Value != 0))
@@ -450,7 +545,7 @@ public static partial class Game
 
     static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
     {
-        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        ushort[] nodes = EffectivePassiveGrantNodes(player, includeJewelNodes: true);
         foreach (var g in (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes))
             if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId)) yield return g;
         var seenItemEffects = new HashSet<(int Effect, int Level)>();

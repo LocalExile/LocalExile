@@ -239,5 +239,9 @@ public sealed record TimelessSpec(string Name, int TreeVersion, string Faction, 
     public int AbyssSize { get; init; }
     public bool AbyssToCharacterStart { get; init; }
     public int AbyssAscendancyCount { get; init; }
-    public bool AbyssAscendancyNotable => AbyssAscendancyCount > 0;
+    public bool AbyssAscendancyNotable
+    {
+        get => AbyssAscendancyCount > 0;
+        init => AbyssAscendancyCount = value ? Math.Max(1, AbyssAscendancyCount) : 0;
+    }
 }
