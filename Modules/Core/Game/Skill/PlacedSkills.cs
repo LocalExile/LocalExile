@@ -58,7 +58,7 @@ public static partial class Game
 
     const string PlainMine = "Metadata/MiscellaneousObjects/RemoteMine";
 
-    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation → MiscObjects) and each skill effect's
+    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation â†’ MiscObjects) and each skill effect's
     /// kind of mine: its ActiveSkills SkillMine (5 cold, 6 fire, 7 lightning for the mine skills), and for a skill made a
     /// mine (8) the one of its gem's attribute (GrantedEffects Attribute 1/2/3: RemoteMineStr/Dex/Int, which add the
     /// coloured gem, Gem_STR/DEX/INT.epk), else the plain RemoteMine (1). Live 3.30: Fireball as a mine shows the blue gem.</summary>
@@ -1030,13 +1030,8 @@ public static partial class Game
     static bool EarlierMine(PlacedSkills.Placed candidate, PlacedSkills.Placed current) =>
         candidate.Armed < current.Armed || (candidate.Armed == current.Armed && candidate.Id < current.Id);
 
-    sealed class DetonateMinesBonus { public int SpeedPct, RadiusPct; }
-    static readonly RuleTable<Player, DetonateMinesBonus> DetonateMinesBonuses = new();
-
     static (int SpeedPct, int RadiusPct) DetonateMinesStats(Player player, ushort skillId)
     {
-        if (skillId == 0)
-            skillId = GemSkillEffects(player).FirstOrDefault(g => IsMineDetonation(SkillsFor(player).EffectId(g.Effect))).Id;
         if (skillId == 0) return (0, 0);
         var gem = SupportedSkill(player, skillId);
         if (!gem.RequirementsMet) return (0, 0);
@@ -1046,10 +1041,6 @@ public static partial class Game
 
     static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim, ushort skillId = 0)
     {
-        var (speedPct, radiusPct) = DetonateMinesStats(player, skillId);
-        var bonus = DetonateMinesBonuses.GetOrCreateValue(player);
-        bonus.SpeedPct = speedPct;
-        bonus.RadiusPct = radiusPct;
         var playerAt = player.Walk.Position(now);
         PlacedSkills.Placed? first = null;
         long nearest = long.MaxValue;
@@ -1080,6 +1071,7 @@ public static partial class Game
         first.DetonateAt = now;
         first.Chain = 0;
         first.Sequence = ++player.Placed.Sequences;
+        first.DetonationBonus = DetonateMinesStats(player, skillId);
         player.Placed.Chain = 1;
         player.Placed.TriggeredInChain = 0;
         player.Placed.NextChain = now;
@@ -1090,10 +1082,9 @@ public static partial class Game
     {
         if (player.Placed.All.Count <= 1) return null;
         var stats = CharacterPlayerStats(player);
-        var bonus = DetonateMinesBonuses.TryGetValue(player, out var detonateBonus) ? detonateBonus : null;
         long radiusPct = (long)stats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
             + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct)
-            + (bonus?.RadiusPct ?? 0);
+            + source.DetonationBonus.RadiusPct;
         double radius = BaseMineDetonationChainRadius * Math.Max(.1, 1 + radiusPct / 100d);
         double radiusSquared = radius * radius;
         var sourceAt = PlacedPosition(source, now);
@@ -1115,6 +1106,7 @@ public static partial class Game
         if (next is null) return null;
         next.Chain = source.Chain + 1;
         next.Sequence = source.Sequence;
+        next.DetonationBonus = source.DetonationBonus;
         double delay = 0;
         if (GolemStat(next.Own, Stat.MineDetonatesInstantly) == 0)
         {
@@ -1122,7 +1114,7 @@ public static partial class Game
             if (time <= 0) time = GolemStat(next.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
                 + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct)
-                + (bonus?.SpeedPct ?? 0);
+                + source.DetonationBonus.SpeedPct;
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
             if (Quantities.HasOverrides)
                 delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
