@@ -427,6 +427,20 @@ public static partial class Game
                     cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
                 return;
             }
+            if (IsBoneshatter(gem.Effect))
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null, factor, factor, "strike")
+                    with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+                session.Runtime.Schedule(due, () =>
+                {
+                    if (session.Active && player.PlayerLife > 0)
+                        ReleaseBoneshatter(player, session, skillId, gem, origin, aim, chieftain.TargetId, criticalRoll,
+                            0xffff, repeat: 0, cryExerted: false, ruthless: RuthlessUse.None, traumaUse: null,
+                            ancestralTargets: 0, rallyingDamage: null, mirage: attack);
+                });
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
