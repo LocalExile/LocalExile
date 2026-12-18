@@ -81,6 +81,15 @@ public static partial class Game
             var damage = fuse.Damage;
             double more = shot.AilmentProfileMore;
             var stats = shot.ActualCaster ?? CharacterPlayerStats(owner);
+            if (shot.CriticalRoll is null)
+                shot = shot with { CriticalRoll = new SkillCriticalRoll(CriticalExtraRollsFor(owner, stats, shot.SkillStats),
+                    CriticalStrikePolicy.IsUnexciting(stats, shot.SkillStats)) };
+            if (stats.GetValueOrDefault(Stat.AlwaysCritWhileHoldingFishingRod) != 0)
+                stats = new Dictionary<uint, int>(stats)
+                {
+                    [Stat.AlwaysCritWhileHoldingFishingRod] = 0,
+                    [Stat.AlwaysCrit] = HoldingFishingRod(owner) ? 1 : stats.GetValueOrDefault(Stat.AlwaysCrit),
+                };
             hitSources.Add((owner.Id, stats, shot, fuse));
             BleedMin += damage.Bleed.Min * more;
             BleedMax += damage.Bleed.Max * more;
