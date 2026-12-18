@@ -19,7 +19,7 @@ public static partial class Game
         int interval = get(Stat.LightningTowerTrapBaseIntervalDurationMs);
         if (interval <= 0 || get(Stat.ModifiersToTrapThrowSpeedApplyToLightningSpireTrapFrequency) == 0)
             return interval;
-        int increase = PlacedThrowIncrease(get, false, EffectiveChargeCount(player, ChargeType.Frenzy),
+        int increase = PlacedThrowIncrease(get, false, StandardChargeCount(player, ChargeType.Frenzy),
             PlacedWeaponThrowSpeed(player, get, false) + get(Stat.LightningTowerTrapThrowingSpeedPlusPct));
         // Only increases and reductions to throwing speed apply, without action speed or more throwing-speed multipliers.
         return (int)Math.Clamp(interval / Math.Max(.01, 1 + increase / 100d), 1, int.MaxValue);

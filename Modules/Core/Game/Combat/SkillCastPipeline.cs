@@ -490,10 +490,26 @@ public static partial class Game
             }
             else
             {
+                if (effectId == "TemporalRift")
+                {
+                    state.RecordSpellWindup();
+                    if (state.Context.TriggeredCurrent is null && !state.Context.LocationInstant
+                        && state.SpellCastMs is int castMs and > 0)
+                    {
+                        await AreaDelay(player, castMs / 1000d);
+                        await WhilePaused(player);
+                        if (!state.Current()) return false;
+                    }
+                }
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
-                if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+                if (accepted)
+                {
+                    if (effectId == "TemporalRift" && state.CooldownUse?.Instant != true)
+                        RecordNonInstantSpellUseLocked(player, gem.Effect, AreaTime(player));
+                    RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+                }
                 return accepted;
             }
             if (accepted)
