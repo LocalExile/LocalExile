@@ -591,8 +591,12 @@ public static partial class Game
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
     // True when the skill was a warcry.
     public static bool UseWarcryInstance(Player player,
-        ushort skillId, int effect, (int X, int Y)? aim = null)
-        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId, aim: aim);
+        ushort skillId, int effect) =>
+        UseWarcryInstance(player, skillId, effect, aim: null);
+
+    public static bool UseWarcryInstance(Player player,
+        ushort skillId, int effect, (int X, int Y)? aim)
+        => SkillsFor(player).IsWarcry(effect) && UseWarcry(player, effect, SupportedSkill(player, skillId).Stats, skillId, triggered: false, aim: aim);
 
     const int InfiniteWarcryPower = 999999;
 
@@ -608,7 +612,11 @@ public static partial class Game
     }
 
     public static bool UseWarcry(Player player, int effect,
-        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false, (int X, int Y)? aim = null)
+        IReadOnlyDictionary<uint, int> own, ushort skillId = 0, bool triggered = false) =>
+        UseWarcry(player, effect, own, skillId, triggered, aim: null);
+
+    public static bool UseWarcry(Player player, int effect,
+        IReadOnlyDictionary<uint, int> own, ushort skillId, bool triggered, (int X, int Y)? aim)
     {
         if (!SkillsFor(player).IsWarcry(effect)) return false;
         string effectId = SkillsFor(player).EffectId(effect) ?? "";

@@ -272,7 +272,12 @@ public static partial class Game
     // then number_of_chains jumps, each to the nearest skeleton not yet used within the chain radius. Empty: none in reach.
     public static List<((int X, int Y) At, int Sacrificed, uint Skeleton)> DarkBargainChain(
         IReadOnlyList<(uint Id, (int X, int Y) At, uint Life, uint MaxLife)> skeletons, (int X, int Y) aim,
-        (int X, int Y) player, int percent, int chains, int chainRange = DarkBargainChainRadius)
+        (int X, int Y) player, int percent, int chains) =>
+        DarkBargainChain(skeletons, aim, player, percent, chains, DarkBargainChainRadius);
+
+    public static List<((int X, int Y) At, int Sacrificed, uint Skeleton)> DarkBargainChain(
+        IReadOnlyList<(uint Id, (int X, int Y) At, uint Life, uint MaxLife)> skeletons, (int X, int Y) aim,
+        (int X, int Y) player, int percent, int chains, int chainRange)
     {
         var used = new HashSet<uint>();
         (uint Id, (int X, int Y) At, uint Life, uint MaxLife)? Nearest((int X, int Y) point, int reach) =>

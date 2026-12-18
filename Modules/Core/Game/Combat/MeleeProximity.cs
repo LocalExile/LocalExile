@@ -36,7 +36,11 @@ public static partial class Game
 
     // One melee hit on this target, with the player's and the skill's proximity stats. Call in the area's frame.
     public static DamagePacket WithMeleeProximityLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skill, SpawnedMonster target, DamagePacket hit, double at, (int X, int Y)? origin = null)
+        IReadOnlyDictionary<uint, int>? skill, SpawnedMonster target, DamagePacket hit, double at) =>
+        WithMeleeProximityLocked(player, playerStats, skill, target, hit, at, origin: null);
+
+    public static DamagePacket WithMeleeProximityLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, SpawnedMonster target, DamagePacket hit, double at, (int X, int Y)? origin)
     {
         double more = MeleeProximityMore(playerStats, skill, Dist(origin ?? player.Walk.Position(at), target.Walk.Position(at)));
         return more == 1 ? hit : hit.Scale(more);

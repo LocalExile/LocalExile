@@ -61,7 +61,7 @@ public static partial class Game
         }
         if (IsScorchingRay(effectId))
         {
-            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now, totem: totem);
+            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now, sourceDamageMore: 1, totem: totem);
             return;
         }
         if (IsStormBurst(effectId))
@@ -141,7 +141,12 @@ public static partial class Game
 
     public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
-        double sourceDamageMore = 1, TotemState.Totem? totem = null)
+        double sourceDamageMore = 1) =>
+        PulseTotemScorchingRayLocked(player, sourceId, origin, own, caster, aim, now, sourceDamageMore, totem: null);
+
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
+        double sourceDamageMore, TotemState.Totem? totem)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
