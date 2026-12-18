@@ -605,8 +605,9 @@ public static partial class Game
                                     int travel = ActorScale.Saturate((long)skill.Stats.GetValueOrDefault(Stat.SkillTravelDistancePlusPct)
                                         + PlayerStat(player, Stat.SkillTravelDistancePlusPct));
                                     w.Dash = new(skill, w.LinkedSkillId, 0xffff, 0, 0, player.ProjectileEpoch, 0, now, here, picked.At, travel, w.AttackCritical);
+                                    toStrike.Add((w, false)); // Opening wave, before the first paid interval.
                                 }
-                                w.ContactAt = w.Dash is null ? now + Math.Min(0.1, interval * 0.5) : now;
+                                w.ContactAt = w.Dash is null ? now + Math.Min(0.1, interval * 0.5) : now + interval;
                                 w.FinishAt = Math.Min(w.ExpiresAt, now + MirageWarriorChannelLimit);
                             }
                             else
@@ -779,12 +780,14 @@ public static partial class Game
         (int X, int Y) origin, double now, double factor, bool release)
     {
         var path = dash.Path;
+        bool opening = !release && !warrior.ContactStarted;
+        if (opening) warrior.ContactStarted = true;
         double previous = path.Distance;
         double advance = Math.Max(0, now - dash.At) * warrior.Monster.Walk.Speed * ChargedDashMovement(gem.Stats);
         path.Advance(dash.Aim, advance, player.Layout, player.Barrier);
         dash.At = now;
-        if (!release && path.Distance > previous) dash.Stages++;
-        if (!release && (dash.PaidSteps++ & 1) != 0) return;
+        if (!release && !opening && path.Distance > previous) dash.Stages++;
+        if (!release && !opening && (++dash.PaidSteps & 1) != 0) return;
 
         if (release)
         {
