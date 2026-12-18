@@ -2175,9 +2175,28 @@ public static partial class Game
         CastGemSkillWithAdmission(player, null, skillId, from, to, targetId, sequence, actionToken, cooldownUse,
             locationInstant, dashReceipt, swingAt, leap, guardStart, movedByCast);
 
-    // The damage source of a player's skill use: the skill's catalog name, for the DPS breakdown.
+    // The damage source of a player's skill use, for the DPS breakdown: a base action's name (the default attack), else
+    // the name of the gem (or transfigured gem) whose effect the skill plays, else its id.
     static DamageSource SkillDamageSource(Player player, ushort skillId, string kind = "hit") =>
-        new(kind, SkillsFor(player).ActionName(skillId) ?? skillId.ToString("x4"));
+        new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player, skillId) ?? skillId.ToString("x4"));
+
+    static Dictionary<int, string>? gemNamesByEffect;
+
+    static string? GemSkillName(Player player, ushort skillId)
+    {
+        if (Program.Items is not { } items) return null;
+        var names = gemNamesByEffect;
+        if (names is null)
+        {
+            names = [];
+            foreach (var type in items.All)
+                if (items.Gem(type) is { } gem)
+                    foreach (var variant in gem.Variants)
+                        if (variant.Effect >= 0) names.TryAdd(variant.Effect, variant.Name);
+            gemNamesByEffect = names;
+        }
+        return names.TryGetValue(SupportedSkill(player, skillId).Effect, out var name) ? name : null;
+    }
 
     // Each player's most recent skill use: the damage source of hits no scope covers (deferred from the cast's flow).
     static readonly RuleTable<Player, string> LastSkillName = new();
