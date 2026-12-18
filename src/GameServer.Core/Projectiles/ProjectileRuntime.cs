@@ -68,9 +68,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (use.Profile.NativeVolley is { InitialContactTargets: { } contacts } native)
         {
-            var snapshot = contacts.ToArray();
-            if (snapshot.Length != use.Profile.Count)
+            if (contacts.Count != use.Profile.Count)
                 throw new ArgumentException("Initial contact target count must match initial projectile count.", nameof(use));
+            var snapshot = new ProjectileActorKey[use.Profile.Count];
+            for (int i = 0; i < snapshot.Length; i++) snapshot[i] = contacts[i];
             use = use with { Profile = use.Profile with { NativeVolley = native with { InitialContactTargets = snapshot } } };
         }
         long useId = ++sequence, emission = ++sequence;
