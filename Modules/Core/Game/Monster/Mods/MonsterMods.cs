@@ -24,7 +24,7 @@ public static partial class Game
     {
         MonsterModRolls = new MonsterModCatalog(Items.Mods)
         {
-            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit" },
+            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp" },
         };
         LoadMonsterChargesData();
         LoadMonsterAurasData();

@@ -1473,7 +1473,7 @@ public static partial class Game
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
-            if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            if (owned is null && (MapFinalGasp.Applies(player, rarity, friendly, scripted) || MapFinalGasp.Carries(mods, friendly))) MapFinalGasp.Arm(player, id, made);
             if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
             onRevived?.Invoke(id, made);
