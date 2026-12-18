@@ -57,7 +57,8 @@ the common fixed 150-cell overshoot. Only `returning_projectiles_always_pierce` 
 still active on return, and ordinary return does not receive a support-only damage penalty.
 
 Named cannot-return inventory: Spark/AltX/AltY, RainOfArrows, BlastRain, SplittingSteel, WinterOrb,
-ForbiddenRite, Cremation, RollingMagma, ToxicRain and PoisonousConcoction. FreezingPulse returns only from collision.
+ForbiddenRite, Cremation, ToxicRain and PoisonousConcoction. FreezingPulse returns only from collision.
+Rolling Magma can return after the last ground bounce if the projectile still has time left.
 These policies do not claim complete behavior for each catalog skill.
 
 Venom Gyre ends its return at the return anchor. Each arriving player shot stores its attack snapshot with its
