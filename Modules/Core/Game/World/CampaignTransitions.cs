@@ -408,14 +408,21 @@ public static partial class Game
     }
 
 
+    static readonly RuleTable<(uint Id, TransitionEffect Effect)[], HashSet<uint>> CraterEffects = new();
+
     /// <summary>The specifically placed Slave Pens crater effect instances (one GlowyFX + one SlavePensIntroGround
     /// closest to each other). Other effects of those types in the area keep TransitionEffect.FinalState.</summary>
-    public static HashSet<uint> SlavePensCraterEffectIds(Player player)
+    static HashSet<uint> SlavePensCraterEffectIds(Player player)
+    {
+        if (player.Layout.Id != SlavePens) return [];
+        return CraterEffects.GetValue(player.Layout.Effects, FindCraterEffects);
+    }
+
+    static HashSet<uint> FindCraterEffects((uint Id, TransitionEffect Effect)[] effects)
     {
         var ids = new HashSet<uint>();
-        if (player.Layout.Id != "1_5_1") return ids;
-        var glows = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
-        var grounds = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
+        var glows = effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
+        var grounds = effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
         if (glows.Length == 0 || grounds.Length == 0) return ids;
         (uint Id, int Dist) best = (0, int.MaxValue);
         uint bestGround = 0;
