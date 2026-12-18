@@ -14,7 +14,10 @@ A rare item can be **Miraged**. A Miraged item:
   plus a LECE extension);
 - has its own foil gradient and the hologram shader on its art.
 
-Players get it from rare drops in "Mirage of ..." areas and from a new currency, the Mirror of Mirage.
+Players get it from rare drops in Mirages and from a new currency, the Mirror of Mirage.
+
+It is an add-on to the `mirage` mod (LocalExile-Mods `mods/mirage`: Faridun's captive djinn, the Wishes and the Mirage
+of the map), as its own mod `mirage-items` that depends on it.
 
 ## Decisions
 
@@ -24,8 +27,8 @@ Players get it from rare drops in "Mirage of ..." areas and from a new currency,
 | 2 | Other modifiers | Any other modifier ends the Mirage and restores the item as it was |
 | 3 | Shimmer | Animated, on the label and on the numbers |
 | 4 | LECE | Extended where the stock SDK cannot do it |
-| D1 | Sources | Rares dropped in recreated "Mirage of ..." areas are Miraged at 10%; the Mirror of Mirage currency (below) |
-| D2 | Name | "Miraged" on the item; ContentData key `LxMirage`, so nothing is confused with the Faridun league's Mirage content |
+| D1 | Sources | Rares dropped in a Mirage (the `mirage` mod's Mirage of the map) are Miraged at 10%; the Mirror of Mirage currency (below) |
+| D2 | Name | "Miraged" on the item; ContentData key `LxMirage` (the `mirage` mod's instance keys are `mirage.*`) |
 | D3 | Classes | Weapons; body armour, helmets, gloves, boots; shields and quivers; rings, amulets, belts; jewels and abyss jewels. Not cluster jewels, flasks, tinctures, maps, gems, currency |
 | D4 | Miraged again | The Mirror of Mirage rerolls the percentage from the original values |
 | D5 | Quality, sockets, links, colours | Keep the Mirage: only mod changes end it |
@@ -35,7 +38,8 @@ Players get it from rare drops in "Mirage of ..." areas and from a new currency,
 | D9 | Look | A new `RelicItemEffectVariations` row "Mirage" with its own gradient (LECE extension X5), and the stock Hologram shader on the art (L6). No own shader, worn or ground effects |
 | D10 | Font | Own font: Uncial Antiqua (SIL OFL), for the label and the shimmering numbers (X4) |
 | D11 | Percentage | Shown only while the advanced-tooltip key (Alt) is held: "Miraged", with Alt "Miraged (+12.5%)" |
-| D12 | Currency | Name "Mirror of Mirage"; drops often in "Mirage of ..." areas and rarely everywhere else |
+| D12 | Currency | Name "Mirror of Mirage". Outside a Mirage it drops a hair more often than the Mirror of Kalandra (its weight x 1.1); in a Mirage 10 times that |
+| D13 | Add-on | A separate mod `mirage-items` with `"depends": ["Game", "mirage"]`, so `mirage` itself keeps working without LECE |
 
 ## Constraints
 
@@ -44,9 +48,10 @@ Players get it from rare drops in "Mirage of ..." areas and from a new currency,
 - **Every player needs LECE and the mod's client half.** The currency (`BaseItemTypes`, `CurrencyItems`) and the relic
   row are gameplay rows, so `LeceHandshake.ContentRefusal` (`src/GameServer.Gateway/Modding/LeceHandshake.cs:38-49`)
   refuses clients whose gameplay digest does not match within 15 s (`Agents/docs/dev/modding.md:356-361`).
-- Layer: Mirage is custom content, so it is a **mod** (LocalExile-Mods, `Mods/`), dual: server half plus LECE client
-  half. The framework only gets general hooks that name no mod. A replicated league never lists the mod. Dev commands
-  go in the gm-commands mod.
+- Layer: Mirage is custom content, so it is a **mod** (LocalExile-Mods `mods/mirage-items`), dual: server half plus
+  LECE client half, loaded after `mirage` and reloaded with it (`depends`, `Agents/docs/dev/modding.md:29`). `mirage`
+  needs no client mod (its README) and stays so: only servers that add `mirage-items` need LECE. The framework only
+  gets general hooks that name no mod. A replicated league never lists the mod. Dev commands go in the gm-commands mod.
 - Hot path: stat building and item-stat lookup (`Agents/docs/dev/performance.md#hot-paths`). The framework hook below
   needs before/after `stat-builds` CPU measurements in its PR.
 - No copyrighted assets in git: the font is OFL, the gradient and the currency art are generated or drawn for the mod.
@@ -92,18 +97,28 @@ Players get it from rare drops in "Mirage of ..." areas and from a new currency,
 
 ## Design: sources (server half)
 
-- **Mirage areas**: a rare of a D3 class generated in an area with `map_is_djinn_recreated_area` (the recreated
-  "Mirage of ..." areas, `Agents/status/hideouts-and-maps.md:195-208`) is Miraged at 10% when it is created
-  (`GameEvents.Drops` or `GroundItemPreparing`; P13 picks the one that sees every rare, chests and strongboxes included).
+- **Mirage**: the `mirage` mod's own test, `MirageSource.IsMirage(player)` (`mods/mirage/Server/MirageSource.cs:112`:
+  the instance's kept area stat 22366 `map_is_djinn_recreated_area`), referenced through `depends`. A rare of a D3
+  class generated there is Miraged at 10% when it is created, through `GameEvents.GroundItemPreparing` (kills and
+  containers alike; `mirage` already uses it for `MirageMaps.Prepare`). P13 confirms it also sees Djinn's Caches
+  (`GameEvents.RunChestDrops(player, "mirage", ...)`, `MirageCaches.cs:56`), wish caches and strongboxes, and that
+  Reflecting Mist pairs (`MirageReflection`) are left alone.
 - **Mirror of Mirage**: a new stackable currency. Right-click, then left-click a rare: Mirages it, or rerolls the
   percentage of a Miraged one. Refused, with the stock refusal message, on anything outside "Who".
   - Client rows in the client half's `.datpatch.json`, as LECE's `examples/DualMod.SiphonOrb`: an `ItemVisualIdentity`
     row with the generated art, a `BaseItemTypes` row cloned from a stock orb (class `StackableCurrency`), a
     `CurrencyItems` row (stack size, directions, description).
   - Server: `ItemCatalog.RegisterOverlay` (`src/GameServer.Gateway/Item/ItemCatalog.cs:85`) with the row from
-    `ContentRowMap.Find`, use through `GameEvents.CurrencyUse`, drops through `DropDataProvider.RegisterOverlay`
-    (`src/GameServer.Gateway/Data/GameDataDrops.cs:170`): a high weight in Mirage areas, a low one elsewhere, both in
-    the mod's settings and tuned against stock orbs (P13).
+    `ContentRowMap.Find`, use through `GameEvents.CurrencyUse`.
+  - Drops (D12): a currency pool entry (`DropPoolOverlays.Register`, `src/GameServer.Gateway/Data/DropPoolOverlays.cs`)
+    with the Mirror of Kalandra's live weight x 1.1, read from the loaded currency table at mod load (today 0.001 at
+    drop level 35, `sql/updates/world/2026_12_06_013941_complete_329_parity_and_future_pools.sql:44`), same drop level.
+    A pool entry cannot see a Mirage (`DropContext` has no area stats; a Mirage has its map's area id), so in a Mirage
+    a `GameEvents.Drops` subscriber sets the factor `roll.Weights.Items[<id>] = 10` (`DropWeights.cs:19-22`); P13
+    checks the factor reaches overlay entries and chest drops. Both numbers are mod settings.
+  - Rarity note: at 0.001 of a ~4,162 currency table total (`ItemDrops.cs:186` fallback) the Mirror of Kalandra is
+    about 1 in 4 million currency drops; the Mirror of Mirage is then about 1 in 3.8 million outside a Mirage and 1 in
+    380,000 inside, so Miraged rares from Mirages (10%) stay the main source.
   - Art: an icon drawn or generated for the mod (inventory and stack sizes), source PNG in the mod, DDS generated
     locally.
 
@@ -178,8 +193,9 @@ Server half:
   keep the Mirage.
 - **P5 Exclusion list**: generate it from client.db (stats of rare-rollable mods: patterns above, values over 3) for
   the user to review.
-- **P13 Sources**: where every rare of a recreated area is created (monsters, chests, strongboxes, Breaches), and
-  stock currency drop weights to set the Mirror of Mirage's.
+- **P13 Sources**: with `mirage` loaded, confirm `GroundItemPreparing` sees every rare of a Mirage (monsters, Djinn's
+  Caches, wish caches, strongboxes, Breaches) and runs after `MirageMaps.Prepare`; confirm the `DropWeights.Items`
+  factor applies to the Mirror of Mirage's overlay entry in kills and chests (a dev setting with a huge weight).
 
 LECE:
 
@@ -213,11 +229,10 @@ Optional: **P10** unknown Mods flag bits through `ItemModsWire`.
 
 - The exclusion list (P5 output, reviewed by the user).
 - Exact palette and gradient colours, and the currency icon (shown to the user before Phase 1 step 4).
-- The Mirror of Mirage's drop weights (from P13).
 
 ## Phase 3: PRs (at most 3 open)
 
 - LocalExile: the `ItemView` hook, `modding.md` entry, CPU numbers, one status line; this plan file removed.
 - LocalExile-ClientExtender: X1-X5 with docs, an example and an SDK version bump.
-- LocalExile-Mods: `mirage-items` (server and LECE client halves) and the gm-commands dev state.
+- LocalExile-Mods: `mirage-items` (server and LECE client halves, `depends` on `mirage`) and the gm-commands dev state.
 - Follow `Agents/docs/dev/review-checklist.md` and `pr-checks.md`.
