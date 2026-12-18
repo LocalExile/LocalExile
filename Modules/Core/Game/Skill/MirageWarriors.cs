@@ -64,6 +64,7 @@ public static partial class Game
         public double ChannelInterval;
         public BladeFlurryChannel? Flurry;
         public ChargedDashChannel? Dash;
+        public LacerateUse? Lacerate;
         public bool Repeating;
         public object? Cry;
         public bool VaalDouble;
@@ -601,11 +602,25 @@ public static partial class Game
                             }
                             else
                             {
-                                w.ContactsRemaining = SkillMultiStrike.StrikeCount(SkillsFor(player).EffectId(w.LinkedGem.Effect),
-                                    skill.Stats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits),
-                                    immediate: false, channelled: false, spell: false, wave: false);
-                                if (w.ContactsRemaining > 1)
-                                    w.ContactGap = GemAttackStrikeGap(player, contactClip).Gap * attackSeconds;
+                                var effect = SkillsFor(player).EffectId(w.LinkedGem.Effect);
+                                w.Lacerate = LacerateEffect(effect)
+                                    ? StartLacerate(player, skill, w.LinkedSkillId, here, picked.At,
+                                        SelectAttackHand(player, w.LinkedSkillId, 0), now, radiusMore: 1)
+                                    : null;
+                                if (w.Lacerate is { } slash)
+                                {
+                                    w.ContactsRemaining = 2;
+                                    contact = slash.DueAt - now;
+                                    w.ContactGap = slash.LastContactAt - slash.DueAt;
+                                }
+                                else
+                                {
+                                    w.ContactsRemaining = SkillMultiStrike.StrikeCount(effect,
+                                        skill.Stats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits),
+                                        immediate: false, channelled: false, spell: false, wave: false);
+                                    if (w.ContactsRemaining > 1)
+                                        w.ContactGap = GemAttackStrikeGap(player, contactClip).Gap * attackSeconds;
+                                }
                                 w.AttackCritical = CaptureSkillCriticalRoll(player, w.LinkedSkillId);
                                 w.ContactAt = now + contact;
                                 double lastContact = contact + (w.ContactsRemaining - 1) * w.ContactGap;
@@ -902,7 +917,9 @@ public static partial class Game
                 }
                 CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
             }
-            var weapon = HandWeapon(player, w.Hand);
+            var slash = w.Lacerate;
+            if (followUp) slash?.TryAdvance();
+            var weapon = slash is not null ? HandWeapon(player, slash.Hand) : HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
                 ? HandWeaponCritical(player, AttackHand.Off) : null;
@@ -1100,7 +1117,7 @@ public static partial class Game
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(weapon.Range + 2, 8);
-                var centre = holyPath?.Impact ?? (isArea
+                var centre = slash?.Waves.Origin ?? holyPath?.Impact ?? (isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), warriorPos, aim, radius + weapon.Range)
                     : aim);
                 if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
@@ -1116,7 +1133,15 @@ public static partial class Game
                     : null;
 
                 List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> victims;
-                if (isArea)
+                if (slash is not null)
+                {
+                    victims = [.. player.Area.MonstersNear(centre, slash.Waves.Radius)
+                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                        .Where(e => slash.Waves.Covers(slash.Phase, e.At, LivingCollision.Size(e.Value))
+                            && MeleeArcSight(player, warriorPos, e.At))];
+                }
+                else if (isArea)
                 {
                     victims = [.. player.Area.Monsters
                         .Where(e => MirageMeleeVictim(e.Value))
