@@ -1272,7 +1272,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void RecordRitualTributeAtDeath(Player player, double now)
     {
         if (CaptureRitualTribute is not { } capture) return;
-        RitualTributeAtDeath = capture(player, now);
+        RitualTributeAtDeath = capture(LastHitBy ?? player, now);
         CaptureRitualTribute = null;
     }
     // Its corpse was consumed (a kill explosion, the Kitava tattoo, a Devour-supported killing blow) and its object
