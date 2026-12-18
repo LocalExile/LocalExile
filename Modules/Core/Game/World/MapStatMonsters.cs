@@ -141,28 +141,39 @@ public static class MapStatMonsters
         "Metadata/Monsters/Totems/TotemMonsterDamage", "Metadata/Monsters/Totems/TotemMonsterSpeed",
     ];
 
-    /// <summary>One or two totems with each of the area's ordinary packs, at its rarity and in its pack.</summary>
+    /// <summary>One or two totems in each of the area's ordinary packs.</summary>
     public static void AddTotems(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed, Func<int, int, bool> walkable)
     {
         bool mechanical = mods?.Get(Stat.MapPacksAreMechanicalTotems) > 0;
-        if (!mechanical && mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
+        bool support = mechanical || mods?.Get(Stat.MapPacksAreTotems) > 0;
+        bool detonate = mods?.Get(Stat.MapPacksHaveDetonateDeadTotems) > 0;
+        if (!support && !detonate) return;
         // Workshop tiers I–III name the Incursion mechanical family. No count accompanies
         // the flag, so use the same one or two attendants per pack as the general totem mod.
         var totems = mechanical
             ? Monsters.All.Where(v => v.Supported && v.Id.StartsWith("Metadata/Monsters/Totems/IncursionMechanicalTotem", StringComparison.Ordinal)).ToArray()
             : MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
-        if (totems.Length == 0) return;
 
-        var rng = new Random(unchecked((int)(seed ^ 0x544f544d)));
         var groups = spawns.Where(s => s.PackId > 0).GroupBy(s => s.PackId)
             .Where(g => g.All(s => s.Rarity != MonsterRarity.Unique
                 && (!s.Pack.Contains('/') || s.Pack.StartsWith(InhabitantLabel, StringComparison.Ordinal))))
             .Select(g => g.First()).ToArray();
+        if (support)
+            PlaceTotems(spawns, groups, totems, "MapStatMonster/Totems", seed ^ 0x544f544d, walkable);
+        if (detonate && Monsters.Find("Metadata/Monsters/Totems/MapAffixTotemMonsterDetonateDead") is { Supported: true } totem)
+            PlaceTotems(spawns, groups, [totem], "MapStatMonster/DetonationTotems", seed ^ 0x4445544f, walkable);
+    }
+
+    static void PlaceTotems(List<AreaPopulation.Spawn> spawns, AreaPopulation.Spawn[] groups,
+        MonsterCatalog.Variety[] totems, string packId, uint seed, Func<int, int, bool> walkable)
+    {
+        if (totems.Length == 0) return;
+        var rng = new Random(unchecked((int)seed));
         var rows = totems.Select(t => t.Row).ToHashSet();
         var requests = groups.Select(s =>
         {
             var picks = Enumerable.Range(0, 1 + rng.Next(2)).Select(_ => (totems[rng.Next(totems.Length)].Row, 1)).ToArray();
-            var pack = new PackCatalog.Pack(-1, "MapStatMonster/Totems", picks.Length, picks.Length, 0, 0,
+            var pack = new PackCatalog.Pack(-1, packId, picks.Length, picks.Length, 0, 0,
                 [], picks, new Dictionary<int, int>()) { FixedEntries = picks };
             return (pack, s.X, s.Y, MonsterRarity.Normal);
         }).ToArray();
