@@ -299,7 +299,10 @@ spawn BloodPools and credit the altar; clearing all tied monsters marks it ready
 the waves, activates circular arena containment (`RitualBlocker` ring radius 87), sets `is_in_ritual` (enabling life/ES recovery
 ceilings), spawns rune daemons/hazards, and grants Tribute (`S→C 0x167`).
 
-**Favour window (3.29.3c/d verified):** `S→C 0x0166` (`0x1421b5aa0` → `0x14250f110`) carries `u32 BE tribute`, `u8 rerollsUsed`,
+**Favour window (3.29.3c/d verified):** Each page rolls 18-24 base offers, scaled by `map_ritual_reward_count_+%`
+(100 per Ritual Scarab of Abundance, additive), sorts due deferred items first and all other offers by current Tribute
+cost descending, and first-fits them column-major into the 12×10 grid; offers past 120 cells are dropped from the
+lowest-cost tail. `S→C 0x0166` (`0x1421b5aa0` → `0x14250f110`) carries `u32 BE tribute`, `u8 rerollsUsed`,
 `u8 count`, `count × (u32 BE itemId, u16 BE buyCost, u16 BE originalCost, u8 flag)` sorted ascending by `itemId` (`0x140320c60`),
 `u8 totalAltars`, `u8 completedAltars` (`buyCost=0xffff` = hidden placeholder `HiddenItem*Ritual`, `originalCost=0xffff` = not
 deferrable; `flag` 0 normal / 1 deferred / 2 warning / 3 final warning). `S→C 0x007b` kind `0x38` opens `RitualRewardWindow`
