@@ -110,9 +110,13 @@ public static class BestiaryAltar
     const ushort BloodAltarNpcRow = 176;
     const ushort AltarVoiceStart1 = 1967, AltarVoiceStart2 = 1968, AltarVoiceSuccess1 = 1969, AltarVoiceSuccess2 = 1970;
     static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
-    static readonly ConditionalWeakTable<Player, ushort[]> ManualBeasts = new();
+    sealed class Selection(ushort[] wireIds)
+    {
+        public readonly ushort[] WireIds = wireIds;
+        public readonly List<uint> Actors = [];
+    }
     static readonly object PreviewsLock = new();
-    static ConditionalWeakTable<Player, List<uint>> Previews = new();
+    static ConditionalWeakTable<Player, Selection> Previews = new();
 
     public static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
 
@@ -148,6 +152,11 @@ public static class BestiaryAltar
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 
+    static void ClearBlockers(IReadOnlyList<Player> clients, uint id)
+    {
+        foreach (var client in clients) client.RemoveBlocker(id);
+    }
+
     static async Task MigrateLegacyAltar(Player player, Altar altar)
     {
         if (altar.LegacyRetireIds.Count > 0)
@@ -155,8 +164,7 @@ public static class BestiaryAltar
             var clients = Clients(player);
             foreach (uint legacyId in altar.LegacyRetireIds)
             {
-                foreach (var c in clients) c.RemoveBlocker(legacyId);
-                player.RemoveBlocker(legacyId);
+                ClearBlockers(clients, legacyId);
                 await TryWorldRemoval(player, legacyId, $"[bestiary] retire legacy Blood Altar/gate object 0x{legacyId:x}");
             }
             altar.LegacyRetireIds.Clear();
@@ -200,8 +208,8 @@ public static class BestiaryAltar
         List<(Player Player, uint[] Ids)> snapshot = [];
         lock (PreviewsLock)
         {
-            foreach (var (player, ids) in Previews)
-                snapshot.Add((player, [.. ids]));
+            foreach (var (player, selection) in Previews)
+                snapshot.Add((player, [.. selection.Actors]));
             Previews = new();
         }
         foreach (var (player, ids) in snapshot)
@@ -217,7 +225,6 @@ public static class BestiaryAltar
             }
         }
         Altars.Clear();
-        ManualBeasts.Clear();
     }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
@@ -401,8 +408,11 @@ public static class BestiaryAltar
         await RecoverIdleAltar(player, altar);
         var world = WorldOf(PlayerOf(player));
         if (!await world.WalkUpTo(altar.X, altar.Y, player.StationaryInteractionSize(altar.Id), at)) return true;
-        if (!Current(player) || player.PlayerLife == 0) return true;
+        // The walk can finish after another player sealed the altar or closed everyone's windows.
+        if (player.ModuleWindow != Window) await ClearPreviews(player);
+        if (!Current(player) || player.PlayerLife == 0 || altar.Active is not null) return true;
         await Sync(player);
+        if (!Current(player) || player.PlayerLife == 0 || altar.Active is not null) return true;
         await world.OpenWindow(Window, InstanceBestiary.AltarUi, "0x007b open the Blood Altar");
         return true;
     }
@@ -483,40 +493,39 @@ public static class BestiaryAltar
     }
 
     /// <summary>Clears any Blood Altar preview monsters for <paramref name="player"/> when their altar window is no longer open.</summary>
-    public static Task CleanupClosedWindowPreviews(Player player)
-    {
-        if (!InMenagerie(player) || player.ModuleWindow == Window) return Task.CompletedTask;
-        bool hasPreviews;
-        lock (PreviewsLock) hasPreviews = Previews.TryGetValue(player, out _);
-        return hasPreviews ? ClearPreviews(player) : Task.CompletedTask;
-    }
+    public static Task CleanupClosedWindowPreviews(Player player) =>
+        InMenagerie(player) && player.ModuleWindow != Window && Previews.TryGetValue(player, out var selection)
+            ? ClearPreviews(player, selection) : Task.CompletedTask;
 
-    static async Task ClearPreviews(Player player)
+    // The selected wire IDs and their actors have the same lifetime. Replace both before awaiting
+    // any removal, so an older request cannot overwrite a newer selection or a window close.
+    static Task ClearPreviews(Player player, Selection? expected = null) => ReplaceSelection(player, null, expected);
+
+    static async Task ReplaceSelection(Player player, Selection? next, Selection? expected = null)
     {
         uint[] snapshot;
         lock (PreviewsLock)
         {
-            if (!Previews.TryGetValue(player, out var ids)) return;
-            Previews.Remove(player);
-            snapshot = [.. ids];
+            Previews.TryGetValue(player, out var old);
+            if (expected is not null && !ReferenceEquals(old, expected)) return;
+            snapshot = old is null ? [] : [.. old.Actors];
+            if (next is null) Previews.Remove(player);
+            else Previews.AddOrUpdate(player, next);
         }
         foreach (uint id in snapshot)
             await RemoveMonster(player, id, "Blood Altar preview cleared");
     }
 
-    static async Task ShowPreviews(Player player, Altar altar, IReadOnlyList<BestiaryCaptures.Beast> preview)
+    static async Task ShowPreviews(Player player, Altar altar, Selection selection, IReadOnlyList<BestiaryCaptures.Beast> preview)
     {
-        var ids = new List<uint>();
-        lock (PreviewsLock) Previews.AddOrUpdate(player, ids);
+        bool Owned() => Previews.TryGetValue(player, out var current) && ReferenceEquals(current, selection);
         var world = WorldOf(PlayerOf(player));
         for (int i = 0; i < preview.Count; i++)
         {
-            bool stillOwned;
-            lock (PreviewsLock) stillOwned = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
-            if (!stillOwned) return;
-            if (!Current(player) || SlotClosed(player) is not null)
+            if (!Owned()) return;
+            if (SlotClosed(player) is not null)
             {
-                await ClearPreviews(player);
+                await ClearPreviews(player, selection);
                 return;
             }
             var beast = preview[i];
@@ -530,30 +539,19 @@ public static class BestiaryAltar
                 bool tracked;
                 lock (PreviewsLock)
                 {
-                    tracked = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
-                    if (tracked) ids.Add(id);
+                    tracked = Owned();
+                    if (tracked) selection.Actors.Add(id);
                 }
                 if (!tracked)
                 {
                     await RemoveMonster(player, id, "Blood Altar preview superseded during spawn");
                     return;
                 }
-                if (!Current(player) || SlotClosed(player) is not null)
-                {
-                    await ClearPreviews(player);
-                    return;
-                }
             }
-            else
+            if (SlotClosed(player) is not null)
             {
-                bool stillOwnedAfterSpawn;
-                lock (PreviewsLock) stillOwnedAfterSpawn = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
-                if (!stillOwnedAfterSpawn) return;
-                if (!Current(player) || SlotClosed(player) is not null)
-                {
-                    await ClearPreviews(player);
-                    return;
-                }
+                await ClearPreviews(player, selection);
+                return;
             }
         }
     }
@@ -569,21 +567,22 @@ public static class BestiaryAltar
         if (!InMenagerie(player) || SlotClosed(player) is not null || bytes.Length < 3) return;
         int count = bytes[2];
         if (count > BestiaryRecipes.BeastsPerRecipe || bytes.Length < 3 + count * 2) return;
-        await ClearPreviews(player);
-        if (count == 0)
-        {
-            ManualBeasts.Remove(player);
-            return;
-        }
         var selected = new ushort[count];
         for (int i = 0; i < count; i++)
             selected[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(3 + i * 2, 2));
-        ManualBeasts.AddOrUpdate(player, selected);
+        var selection = count == 0 ? null : new Selection(selected);
+        await ReplaceSelection(player, selection);
+        if (selection is null || !Previews.TryGetValue(player, out var current) || current != selection) return;
+        if (SlotClosed(player) is not null)
+        {
+            await ClearPreviews(player, selection);
+            return;
+        }
         module.Log($"{PlayerOf(player).Character} <= 0x021f Blood Altar manual beasts: [{string.Join(", ", selected)}]");
         var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
         var chosen = selected.Select(id => stored.FirstOrDefault(b => BestiaryCaptures.WireId(b.Id) == id))
             .OfType<BestiaryCaptures.Beast>().ToList();
-        if (chosen.Count > 0 && AltarFor(player) is { } altar) await ShowPreviews(player, altar, chosen);
+        if (chosen.Count > 0 && AltarFor(player) is { } altar) await ShowPreviews(player, altar, selection, chosen);
     }
 
     /// <summary>C→S 0x00ef: Ctrl+click quick-move out of (intoAltar=0) or into (intoAltar=1) <c>BestiaryCrafting</c> row 31.</summary>
@@ -702,6 +701,7 @@ public static class BestiaryAltar
         }
         if (altar.Active is not null) altar.Active = null;
         await RecoverIdleAltar(player, altar);
+        if (player.PlayerLife == 0 || SlotClosed(player) is not null) return;
         bool hard = LeagueFor(player).HardMode;
         if (BestiaryRecipes.Row(row) is not { } recipe || !Offered(player, recipe))
         {
@@ -710,7 +710,7 @@ public static class BestiaryAltar
         }
         var account = world.AccountData;
         var beasts = BestiaryCaptures.Load(account);
-        ushort[]? preferred = ManualBeasts.TryGetValue(player, out var manual) ? manual : null;
+        ushort[]? preferred = Previews.TryGetValue(player, out var selection) ? selection.WireIds : null;
         if (BestiaryRecipes.Pick(recipe, beasts, preferred) is not { } picked)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: beasts missing");
@@ -733,7 +733,6 @@ public static class BestiaryAltar
                 await modPlayer.Tell(why);
             return;
         }
-        ManualBeasts.Remove(player);
         await StartRitual(module, player, altar, recipe, picked);
     }
 
@@ -926,6 +925,7 @@ public static class BestiaryAltar
         bool framed = false;
         foreach (var c in clients)
         {
+            if (!Current(c) || !ReferenceEquals(c.Instance, player.Instance)) continue;
             if (c.Area.Owned && c.Connection.WorldOutput.Started)
             {
                 if (!framed)
@@ -939,7 +939,7 @@ public static class BestiaryAltar
                 await TrySend(c, (byte[])bytes.Clone(), log);
             }
         }
-        if (!framed && clients.Count == 0 && !player.Closed && player.Connection.WorldOutput.Started)
+        if (!framed && clients.Count == 0 && Current(player) && player.Connection.WorldOutput.Started)
             await TrySend(player, bytes, log);
     }
 
@@ -1053,6 +1053,12 @@ public static class BestiaryAltar
         try
         {
             await ClearPreviews(player);
+            if (!ReferenceEquals(altar.Active, ritual) || !Current(player) || player.PlayerLife == 0
+                || player.ModuleWindow != Window)
+            {
+                if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+                return;
+            }
             if (!BestiaryCaptures.ReserveConsume(account, ritual.Id, ids, spared))
             {
                 ritual.Spawning = false;
@@ -1293,7 +1299,6 @@ public static class BestiaryAltar
     /// with nobody left, the next player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
-        ManualBeasts.Remove(player);
         await ClearPreviews(player);
         player.Instance?.ContentState.TryRemove(SyncKey(player), out _);
         if (AltarFor(player) is not { Active: { } ritual } altar) return;
@@ -1441,6 +1446,8 @@ public static class BestiaryAltar
         altar.Sealed = sealedNow;
         Keep(player, altar);
         var clients = Clients(player);
+        // Clear collision before yielding, while the snapshot still belongs to this instance.
+        if (!sealedNow && altar.Id != 0) ClearBlockers(clients, altar.Id);
         await SendShared(player, clients, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex,
                 new[] { (byte)(sealedNow ? 0 : 1) }),
             $"0x02bc Blood Altar 0x{altar.Id:x} InteractionAction={(sealedNow ? 0 : 1)}");
@@ -1448,8 +1455,6 @@ public static class BestiaryAltar
             $"0x02bc Blood Altar 0x{altar.Id:x} Transitionable={(sealedNow ? 2 : 1)}");
         if (!sealedNow && altar.Id != 0)
         {
-            foreach (var c in clients) c.RemoveBlocker(altar.Id);
-            player.RemoveBlocker(altar.Id);
             // Reassert clickability if the Transitionable untransition did not restore it.
             await SendShared(player, clients, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex, new byte[] { 1 }),
                 $"0x02bc Blood Altar 0x{altar.Id:x} targetable again");

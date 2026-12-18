@@ -60,6 +60,19 @@ public static class BestiaryCaptures
     /// <summary>The beast's id in the client's list (u16, 0xffff meaning none there): stable for as long as the beast is kept.</summary>
     public static ushort WireId(ulong id) => (ushort)(1 + (id - 1) % 0xfffe);
 
+    // A long-kept beast can still own a wire ID when the counter wraps. Selection, release
+    // and removal packets contain only that ID, so two visible beasts must never share one.
+    static ulong TakeId(Store store, ref ulong next)
+    {
+        if (next == 0) next = 1;
+        if (next > 0xfffe)
+        {
+            var occupied = store.Beasts.Select(b => WireId(b.Id)).ToHashSet();
+            while (occupied.Contains(WireId(next))) next = checked(next + 1);
+        }
+        return next++;
+    }
+
     /// <summary>Puts a beast back (from an Imprinted Bestiary Orb) under a new id; the oldest goes when the store is full.</summary>
     public static IReadOnlyList<Beast> Restore(ISavedData account, Beast beast) => Restore(account, beast, out _);
 
@@ -72,7 +85,7 @@ public static class BestiaryCaptures
         {
             var store = Read(text);
             ulong next = store.NextId;
-            added = beast with { Id = next++, Capture = $"{beast.Capture}/restored/{next}" };
+            added = beast with { Id = TakeId(store, ref next), Capture = $"{beast.Capture}/restored/{next}" };
             store.Beasts.Add(added);
             TrimToCapacity(store, removed);
             return JsonSerializer.Serialize(store with { NextId = next });
@@ -98,7 +111,9 @@ public static class BestiaryCaptures
         IReadOnlySet<ulong>? spared = null) => account.Change(StorageKey, text =>
     {
         var store = Read(text);
-        if (!ids.All(id => store.Beasts.Any(b => b.Id == id))) return null;
+        if (ids.Count == 0 || ids.Distinct().Count() != ids.Count
+            || store.Reservations?.Any(r => r.RitualId == ritualId) == true
+            || !ids.All(id => store.Beasts.Any(b => b.Id == id))) return null;
         var spent = store.Beasts.Where(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true).ToList();
         store.Beasts.RemoveAll(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true);
         var reservations = store.Reservations is { Count: > 0 } existing ? new List<Reservation>(existing) : [];
@@ -134,7 +149,7 @@ public static class BestiaryCaptures
             ulong next = store.NextId;
             foreach (var beast in existing[idx].Beasts)
             {
-                var copy = beast with { Id = next++, Capture = $"{beast.Capture}/refund/{next}" };
+                var copy = beast with { Id = TakeId(store, ref next), Capture = $"{beast.Capture}/refund/{next}" };
                 restored.Add(copy);
                 store.Beasts.Add(copy);
             }
@@ -159,7 +174,7 @@ public static class BestiaryCaptures
             {
                 foreach (var beast in reservation.Beasts)
                 {
-                    var copy = beast with { Id = next++, Capture = $"{beast.Capture}/refund/{next}" };
+                    var copy = beast with { Id = TakeId(store, ref next), Capture = $"{beast.Capture}/refund/{next}" };
                     restored.Add(copy);
                     store.Beasts.Add(copy);
                 }
@@ -185,7 +200,7 @@ public static class BestiaryCaptures
             ulong next = store.NextId;
             for (int i = 0; i < Math.Clamp(copies, 1, 2); i++)
             {
-                var beast = new Beast(next++, capture, definition.Row, definition.Variety, monster.Level, red,
+                var beast = new Beast(TakeId(store, ref next), capture, definition.Row, definition.Variety, monster.Level, red,
                     monster.Rarity, [.. monster.Mods.Mods], [.. monster.Mods.NameWords]);
                 added.Add(beast);
                 store.Beasts.Add(beast);
