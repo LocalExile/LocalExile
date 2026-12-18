@@ -944,6 +944,14 @@ public static partial class Game
                 return;
             }
             var action = SkillsFor(player).ActionHash(gem.Effect);
+            if (SkillsFor(player).EffectId(gem.Effect) == "Earthshatter")
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, warriorPos, aim, 0xffff, repeats: 0, w.Hand,
+                    weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor, RuthlessUse.None,
+                    exerted: false, seismicExerted: false, rallyingDamage: null, contactAt: now, mirage: w.Id);
+                return;
+            }
             if (SkillsFor(player).EffectId(gem.Effect) == "VolcanicFissureAltX" && action is ushort fissureAction)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
