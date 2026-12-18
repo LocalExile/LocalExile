@@ -58,8 +58,9 @@ public static partial class Game
             || GemSupportDamage.Prohibited(type, support)) return 0;
         if (!damageOverTime && DamageStats.HitProhibited(type, Get, spell: false, secondary: true)) return 0;
         // Infernal Legion burns without a hit. Keep the hit penalty on Minion Instability only.
-        var applicable = damageOverTime && Own(Stat.SupportBetterAilmentsHitDamagePlusPctFinal) != 0
-            ? support.Where(pair => pair.Key != Stat.SupportBetterAilmentsHitDamagePlusPctFinal) : support;
+        var applicable = damageOverTime
+            ? support.Where(pair => pair.Key != Stat.SupportBetterAilmentsHitDamagePlusPctFinal
+                && pair.Key != Stat.SupportCrueltyHitDamagePlusPctFinal) : support;
         var (general, typed) = GemSupportDamage.Multipliers(history, applicable, MinionAreaDamageTags);
         double factor = Math.Max(0, 1 + increased / 100d) * general * typed
             * Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
