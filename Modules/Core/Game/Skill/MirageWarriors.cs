@@ -546,7 +546,9 @@ public static partial class Game
 
                         double reach = MirageWarriorReach(player, w, weapon, picked.Monster);
                         double dist = Dist(here, picked.At);
-                        if (dist <= reach)
+                        bool canWarp = dist > reach && w.LinkedEffect.Name == "ConsecratedPath"
+                            && MirageConsecratedPath(player, w, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
+                        if (dist <= reach || canWarp)
                         {
                             w.Phase = MirageWarriorPhase.Attacking;
                             w.Monster.Walk.Cancel(now);
@@ -644,6 +646,15 @@ public static partial class Game
             await SendWorldRemoval(player, id, $"0x02bd mirage warrior 0x{id:x} vanishes");
     }
 
+    static ConsecratedPathUse MirageConsecratedPath(Player player, MirageWarrior warrior, SupportedGem gem,
+        (int X, int Y) from, (int X, int Y) aim, uint targetId, double now)
+    {
+        int radius = SkillRadius(player, gem.Stats, spell: false, gem.Effect);
+        const uint range = Stat.HolyPathTeleportRangePlusPct;
+        int increased = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(range) + PlayerStat(player, range));
+        return PlanConsecratedPath(player, from, aim, targetId, radius, increased, now);
+    }
+
     static double MirageWarriorReach(Player player, MirageWarrior w, SkillCatalog.Unarmed weapon, SpawnedMonster target)
     {
         double body = Math.Max(0, LivingCollision.Size(target));
@@ -703,6 +714,7 @@ public static partial class Game
             (int X, int Y) TargetAt, bool Critical, StunHit Stun, SpawnedMonster.NativeKnockback? Knockback)>();
         var dotPackets = new List<byte[]>();
         (int X, int Y) warriorPos = default;
+        (int X, int Y)? landing = null;
 
         var session = ProjectilesFor(player);
         {
@@ -741,6 +753,18 @@ public static partial class Game
                 admittedGem = selected;
             }
             var skillStats = admittedGem.Stats;
+            ConsecratedPathUse? holyPath = null;
+            if (SkillsFor(player).EffectId(gem.Effect) == "ConsecratedPath")
+            {
+                holyPath = MirageConsecratedPath(player, w, admittedGem, warriorPos, aim, targetId, now);
+                if (holyPath.Value.Landing != warriorPos)
+                {
+                    warriorPos = holyPath.Value.Landing;
+                    w.Monster.Walk.Teleport(warriorPos.X, warriorPos.Y, now);
+                    landing = warriorPos;
+                }
+                CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
+            }
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
@@ -870,9 +894,9 @@ public static partial class Game
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(weapon.Range + 2, 8);
-                var centre = isArea
+                var centre = holyPath?.Impact ?? (isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), warriorPos, aim, radius + weapon.Range)
-                    : aim;
+                    : aim);
                 if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
                 {
                     using var mutation = ProjectileMutation(player, advance: false);
@@ -957,6 +981,9 @@ public static partial class Game
                         && ReferenceEquals(offHitInputs, offInputs)
                         ? hitPacket : WeaponHit(hitInputs, offHitInputs, addedPhysical);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
+                    if (holyPath is not null)
+                        contactHit = contactHit.Scale(GroundSlamWave.CloseHitMultiplier(Dist(warriorPos, targetAt), radius,
+                            SkillStat(Stat.GroundslamDamageToCloseTargetsPlusPctFinal)));
                     var targetRoll = damageRoll.Against(m, now);
                     bool critical;
                     bool mainCritical = false, offHandCritical = false;
@@ -1219,6 +1246,8 @@ public static partial class Game
             }
         }
 
+        if (landing is { } destination)
+            await SendWorldRecord(player, w.Id, InstanceProtocol.Teleport(w.Id, destination.X, destination.Y), null);
         foreach (var pkt in dotPackets)
             await Send(player, pkt, null);
 
