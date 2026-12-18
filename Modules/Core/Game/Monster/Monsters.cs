@@ -810,7 +810,7 @@ public static partial class Game
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original, onRevived: onRevived);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original, onAdmission: onRevived);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -877,6 +877,11 @@ public static partial class Game
             extraMods: rewards, extraStats: icon is int row ? [(Stat.MonsterMinimapIcon, row)] : null,
             spawnAffixes: grip, owned: (id, monster) => MapTorment.RegisterSpawnedPossession(player, id, monster));
 
+    public static Task<uint> SpawnInstancePackMember(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity, (int X, int Y) cell, bool bulk, Func<bool> current, Action<uint, SpawnedMonster> admitted) =>
+        SpawnPackMonster(0, player, variety, level, rarity, cell.X, cell.Y, alone: false, instanceOwned: true,
+            bulk: bulk, log: false, ownedAdmission: current, onAdmission: admitted);
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -903,7 +908,7 @@ public static partial class Game
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
-        Action<uint, SpawnedMonster>? onRevived = null)
+        Action<uint, SpawnedMonster>? onAdmission = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1438,7 +1443,7 @@ public static partial class Game
         if (!admitAtCreate)
             using (ProjectileMutation(player))
             {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea) return 0;
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedAdmission is not null && !ownedAdmission()) return 0;
                 AddMonsterLocked();
             }
         if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
@@ -1490,7 +1495,7 @@ public static partial class Game
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
             if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
-            onRevived?.Invoke(id, made);
+            onAdmission?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);

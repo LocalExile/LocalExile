@@ -479,31 +479,44 @@ public static class EldritchInfluence
             : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
 
         int packIndex = Interlocked.Increment(ref ctx.LastPackIndex);
-        List<uint> spawned = [];
-        bool Current() => !player.Closed && (bulk || !player.LeavingArea) && ReferenceEquals(player.Area, world);
-        for (int i = 0; i < memberCount && Current(); i++)
+        var instance = player.Instance;
+        bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, world)
+            && ReferenceEquals(player.Instance, instance);
+        int spawned = 0;
+        // Hold one slot while admissions are open. Only the final decrement can complete the pack.
+        ctx.PackRemaining[packIndex] = 1;
+        try
         {
-            int row = PickWeightedVariety(pack.Entries, rng);
-            await Spawn(row, rarity, (centre.X + rng.Next(-4, 5), centre.Y + rng.Next(-4, 5)));
-        }
-        if (Current() && pack.BossVarieties.Count > 0 && rng.Next(100) < (15 + extraBossChancePct))
-            await Spawn(pack.BossVarieties[rng.Next(pack.BossVarieties.Count)], MonsterRarity.Rare, centre);
-        if (spawned.Count == 0) return 0;
-
-        using (global::Game.ProjectileMutation(player, advance: false))
-        {
-            ctx.PackRemaining[packIndex] = spawned.Count;
-            IReadOnlyDictionary<uint, int>? combat = null;
-            lock (ctx.Gate)
-                if (ctx.ActiveMinionCombatStats.Count > 0) combat = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
-            foreach (uint id in spawned)
+            for (int i = 0; i < memberCount && Current(); i++)
             {
-                ctx.EldritchMonsters[id] = packIndex;
-                if (combat is not null && (world.Monsters.GetValueOrDefault(id) ?? world.DormantMonsters.GetValueOrDefault(id)) is { } monster)
-                    monster.SetTemporaryStats("eldritch.altar", combat);
+                int row = PickWeightedVariety(pack.Entries, rng);
+                await Spawn(row, rarity, (centre.X + rng.Next(-4, 5), centre.Y + rng.Next(-4, 5)));
+            }
+            if (Current() && pack.BossVarieties.Count > 0 && rng.Next(100) < (15 + extraBossChancePct))
+                await Spawn(pack.BossVarieties[rng.Next(pack.BossVarieties.Count)], MonsterRarity.Rare, centre);
+        }
+        finally
+        {
+            int remaining = ctx.PackRemaining.AddOrUpdate(packIndex, 0, static (_, count) => count - 1);
+            if (spawned == 0) ctx.PackRemaining.TryRemove(packIndex, out _);
+            else if (remaining == 0)
+            {
+                var owner = Current() ? player : InGame.Keys.FirstOrDefault(p => !p.Closed && !p.LeavingArea
+                    && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, world));
+                if (owner is not null) await EldritchAltars.TrySpawnAltarAt(owner, ctx, centre);
             }
         }
-        return spawned.Count;
+        return spawned;
+
+        void Admit(uint id, SpawnedMonster monster)
+        {
+            spawned++;
+            ctx.PackRemaining.AddOrUpdate(packIndex, 1, static (_, count) => count + 1);
+            ctx.EldritchMonsters[id] = packIndex;
+            lock (ctx.Gate)
+                if (ctx.ActiveMinionCombatStats.Count > 0)
+                    monster.SetTemporaryStats("eldritch.altar", new Dictionary<uint, int>(ctx.ActiveMinionCombatStats));
+        }
 
         async Task Spawn(int row, MonsterRarity memberRarity, (int X, int Y) desired)
         {
@@ -511,9 +524,7 @@ public static class EldritchInfluence
             if (variety is not { Supported: true }) return;
             var cell = layout.Near(desired);
             if (layout.Walkable?.Invoke(cell.X, cell.Y) != true || layout.InFeatureArea(cell.X, cell.Y)) return;
-            uint id = await global::Game.SpawnMonster(player, variety, level, memberRarity, cell.X, cell.Y,
-                alone: false, instanceOwned: true, bulk: bulk, log: false, ownedAdmission: Current);
-            if (id != 0) spawned.Add(id);
+            await global::Game.SpawnInstancePackMember(player, variety, level, memberRarity, cell, bulk, Current, Admit);
         }
     }
 
