@@ -819,15 +819,20 @@ public static class EldritchAltars
         if (bossCombatChanged)
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
+        var sourceInstance = player.Instance;
+        var sourceArea = player.Area;
+        bool Current(Player peer) => peer.HasClient && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
+            && ReferenceEquals(peer.Instance, sourceInstance) && ReferenceEquals(peer.Area, sourceArea);
+        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
         await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
 
         byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
-        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
-        var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();
+        var livePeers = InGame.Keys.Where(Current).ToList();
         await global::Game.SendToAreaMembers(livePeers, async peer =>
         {
             try
             {
+                if (!Current(peer)) return;
                 await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
                     $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})");
             }
@@ -835,15 +840,16 @@ public static class EldritchAltars
         });
         foreach (var peer in livePeers)
         {
-            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            if (!Current(peer)) continue;
             try
             {
                 if (areaStatsPacket is not null)
                     await Send(peer, areaStatsPacket.ToArray(),
                         $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
+                if (!Current(peer)) continue;
                 await Send(peer, hudPacket.ToArray(),
                     $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
-                if (playerStatsChanged)
+                if (playerStatsChanged && Current(peer))
                 {
                     global::Game.RecomputePoolsAndSpeed(peer);
                     await global::Game.SendCharacterStats(peer, PlayerStatChange.Build);
