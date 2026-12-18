@@ -79,7 +79,8 @@ public static partial class Game
         var ability = action.Ability;
         if (action.Victim is not { Hostile: true, Dead: false } current
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(action.Target), current)) return;
-        int chains = GolemStat(minion.Own, Stat.NumberOfChains);
+        int chains = FinalChainCount(GolemStat(minion.Own, Stat.NumberOfChains),
+            GolemStat(minion.Own, Stat.SupportChainCountPlusPctFinal));
         uint id = action.Target;
         var visited = new HashSet<uint>();
         for (int jump = 0; jump <= chains; jump++)
