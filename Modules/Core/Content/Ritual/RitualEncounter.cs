@@ -1661,7 +1661,8 @@ public sealed class RitualEncounter
         }
         if (!InMap(player.Layout, cell)) return 0;
         uint id = await SpawnMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100), rarity, cell.X, cell.Y, log: false,
-            extraStats: rune.BuffStats is { Count: > 0 } stats ? stats : null, extraMods: state.ModSet);
+            extraStats: rune.BuffStats.Where(stat => stat.Stat != Stat.LifeRegenerationRatePerMinutePct).ToArray(),
+            extraMods: state.ModSet);
         if (id != 0 && mine)
         {
             state.Mine.Add(id);
