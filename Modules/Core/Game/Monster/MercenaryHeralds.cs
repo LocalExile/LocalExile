@@ -9,7 +9,12 @@ public static partial class Game
 
     sealed record MercenaryHeraldKill(Player Player, uint Target, (int X, int Y) At,
         long Overkill, bool Shattered, bool Purity);
-    static readonly RuleTable<SpawnedMonster, Queue<MercenaryHeraldKill>> MercenaryHeraldKills = new();
+    sealed class MercenaryHeraldQueue
+    {
+        public readonly Queue<MercenaryHeraldKill> Items = new();
+        public bool Running;
+    }
+    static readonly RuleTable<SpawnedMonster, MercenaryHeraldQueue> MercenaryHeraldKills = new();
 
     internal static ushort MercenaryHeraldRow(int effect) => effect switch
     {
@@ -27,19 +32,33 @@ public static partial class Game
         bool ice = frozen && MonsterSkills.ActiveSkillBuff(source, MercenaryHeraldOfIce, now) is not null;
         bool purity = MonsterSkills.ActiveSkillBuff(source, MercenaryHeraldOfPurity, now) is not null;
         if (ash <= 0 && !ice && !purity) return;
-        bool running = MercenaryHeraldKills.TryGetValue(source, out var kills);
-        kills ??= MercenaryHeraldKills.GetValue(source, _ => new());
-        kills.Enqueue(new(player, target, at, ash, ice, purity));
+        var kills = MercenaryHeraldKills.GetValue(source, _ => new());
+        bool start;
+        lock (kills)
+        {
+            kills.Items.Enqueue(new(player, target, at, ash, ice, purity));
+            start = !kills.Running;
+            if (start) kills.Running = true;
+        }
         var area = player.Area;
-        if (!running) SendAfter(player, 0, () => RunMercenaryHeraldKills(area, id, source, kills));
+        if (start) SendAfter(player, 0, () => RunMercenaryHeraldKills(area, id, source, kills));
     }
 
-    static async Task RunMercenaryHeraldKills(GameArea area, uint id, SpawnedMonster source, Queue<MercenaryHeraldKill> kills)
+    static async Task RunMercenaryHeraldKills(GameArea area, uint id, SpawnedMonster source, MercenaryHeraldQueue kills)
     {
         try
         {
-            while (kills.TryDequeue(out var kill))
+            while (true)
             {
+                MercenaryHeraldKill kill;
+                lock (kills)
+                {
+                    if (!kills.Items.TryDequeue(out kill!))
+                    {
+                        kills.Running = false;
+                        return;
+                    }
+                }
                 if (kill.Overkill > 0) await RunEffect(MercenaryHeraldAsh);
                 if (kill.Shattered) await RunEffect(MercenaryHeraldIce);
                 if (kill.Purity) await RunEffect(MercenaryHeraldPurity);
@@ -58,7 +77,22 @@ public static partial class Game
                 }
             }
         }
-        finally { MercenaryHeraldKills.Remove(source); }
+        finally
+        {
+            bool restart = false;
+            Player? restartViewer = null;
+            lock (kills)
+            {
+                if (kills.Items.Count == 0) kills.Running = false;
+                else
+                {
+                    restart = true;
+                    restartViewer = kills.Items.Peek().Player;
+                }
+            }
+            if (restart && restartViewer is not null)
+                SendAfter(restartViewer, 0, () => RunMercenaryHeraldKills(area, id, source, kills));
+        }
     }
 
     static Player? HeraldViewer(Player player, GameArea area, uint id, SpawnedMonster source)

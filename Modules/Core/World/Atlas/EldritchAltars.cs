@@ -454,14 +454,6 @@ public static class EldritchAltars
         PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats,
         Random rng, HashSet<int> offeredDownsides)
     {
-        int[] targetCandidates = allowBossTarget
-            ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
-            : [TargetPlayer, TargetInfluencedMonsters];
-        var availableTargets = targetCandidates.Where(target =>
-            GetPool(boss, target, isUpside: false, hardMode).Any(mod => !offeredDownsides.Contains(mod.ModRow))
-            && GetPool(boss, target, isUpside: true, hardMode).Any(mod => mod.Weight > 0)).ToArray();
-        if (availableTargets.Length < 2) return null;
-
         bool hasEldritchGaze = (areaStats?.GetValueOrDefault(Stat.AtlasKeystoneEldritchGaze) ?? 0) > 0;
         bool applyTangleAltarScaling = boss == PrimordialBoss.Tangle || !hasEldritchGaze;
         int upsideEffectPct = applyTangleAltarScaling
@@ -470,6 +462,15 @@ public static class EldritchAltars
         int extraDownsides = applyTangleAltarScaling
             ? Math.Max(0, areaStats?.GetValueOrDefault(Stat.MapPrimordialAltarExtraDownside) ?? 0)
             : 0;
+        int requiredDownsides = 1 + Math.Min(extraDownsides, 2);
+
+        int[] targetCandidates = allowBossTarget
+            ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
+            : [TargetPlayer, TargetInfluencedMonsters];
+        var availableTargets = targetCandidates.Where(target =>
+            GetPool(boss, target, isUpside: false, hardMode).Count(mod => mod.Weight > 0 && !offeredDownsides.Contains(mod.ModRow)) >= requiredDownsides
+            && GetPool(boss, target, isUpside: true, hardMode).Any(mod => mod.Weight > 0)).ToArray();
+        if (availableTargets.Length < 2) return null;
         int exarchDownsideEffectPct = boss == PrimordialBoss.CleansingFire
             ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAltarDownsideEffectPlusPct) ?? 0
             : 0;
@@ -511,11 +512,9 @@ public static class EldritchAltars
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
             for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
             {
-                if (PickChoice(downsidePool, offeredDownsides, rng) is { } extraDown)
-                {
-                    offeredDownsides.Add(extraDown.ModRow);
-                    downsides.Add(RollValues(extraDown, rng));
-                }
+                if (PickChoice(downsidePool, offeredDownsides, rng) is not { } extraDown) return null;
+                offeredDownsides.Add(extraDown.ModRow);
+                downsides.Add(RollValues(extraDown, rng));
             }
 
             if (extraInfluencePair && downsides.Count < 3 && upsides.Count < 3
@@ -923,16 +922,22 @@ public static class EldritchAltars
                 ? (m.Rarity == MonsterRarity.Unique && (node is null || node.Bosses.Contains(m.Variety?.Id ?? "")))
                 : EldritchInfluence.IsEldritchMonster(ctx, id, m.Variety?.Id ?? "");
             if (!match) continue;
-            m.SetTemporaryStats("eldritch.altar", stats);
-            if (!addsEnergyShield) continue;
-            m.AfterStatsRebuild((_, effects) =>
-            {
-                if (m.Dead || m.Life == 0) return;
-                long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
-                uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
-                global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
-            });
+            ApplyAltarCombatStats(area, id, m, stats, addsEnergyShield);
         }
+    }
+
+    static void ApplyAltarCombatStats(GameArea area, uint id, SpawnedMonster m,
+        IReadOnlyDictionary<uint, int> stats, bool addsEnergyShield)
+    {
+        m.SetTemporaryStats("eldritch.altar", stats);
+        if (!addsEnergyShield) return;
+        m.AfterStatsRebuild((_, effects) =>
+        {
+            if (m.Dead || m.Life == 0) return;
+            long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
+            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
+            global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
+        });
     }
 
     /// <summary>Applies the current altar combat downsides to a monster the moment it is created or activated, so
@@ -955,7 +960,9 @@ public static class EldritchAltars
             else if (isMinion && ctx.ActiveMinionCombatStats.Count > 0)
                 stats = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
         }
-        if (stats is not null) monster.SetTemporaryStats("eldritch.altar", stats);
+        if (stats is null) return;
+        bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
+        ApplyAltarCombatStats(player.Area, monsterId, monster, stats, addsEnergyShield);
     }
 
     // ---- S→C 0x02c9 Ruleset 99 HUD Helper ----
