@@ -174,10 +174,10 @@ public static class RitualFavours
         int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), Math.Max(64, (int)K("reward_count_clamp_max", 64)));
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
-        if ((theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
+        if (!state.OpenedWithBloodVessel && (theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
             && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
         {
-            int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26) + state.VesselCount * (int)K("splinter_stack_per_vessel", 5));
+            int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26));
             stack = Math.Clamp(stack * Math.Max(100, 100 + state.SplinterStackPct) / 100, 1, Math.Max(1, (int)splinterType.MaxStack));
             var splinter = ItemCatalog.Create(splinterType) with { StackSize = (ushort)stack };
             int price = PriceWithModifiers(stack * Band(rng, "splinter_unit_price", 45, 75), state, isReroll, rng);
@@ -509,6 +509,7 @@ public static class RitualFavours
         bool bonusStack, bool currencyOnly = false)
     {
         var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level
+            && (!state.OpenedWithBloodVessel || c.Id != RitualTables.RitualSplinterId)
             && (!currencyOnly || catalog.Find(c.Id) is { Supported: true, Class: "StackableCurrency" })).ToList();
         int total = eligible.Sum(c => c.Weight);
         if (total <= 0) return null;
