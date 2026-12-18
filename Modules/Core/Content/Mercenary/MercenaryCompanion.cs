@@ -1321,6 +1321,24 @@ public sealed partial class MercenaryModule
             || get(Stat.DisableAttackRepeats) != 0 || get(Stat.DisableSkillRepeats) != 0
             ? 0 : Math.Clamp(get(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
+    static int CompanionContactRepeats(Player player, CompanionRuntime comp, int effect, MonsterAttack attack)
+    {
+        var body = comp.Monster;
+        if (attack.Spell || attack.Secondary || attack.Trap is not null || body.Effects[Stat.AttacksYouUseYourselfRepeatCount] <= 0)
+            return 0;
+        return ReadRepeats(SkillsFor(player), comp, effect);
+
+        static int ReadRepeats(SkillCatalog skills, CompanionRuntime comp, int effect)
+        {
+            var body = comp.Monster;
+            var own = NativeMonsterSkillStats(skills, effect, body.Level) is { } native
+                ? CompanionSkillStats(comp, effect, native) : null;
+            int Get(uint key) => body.Effects[key] + (own?.GetValueOrDefault(key) ?? 0);
+            return CompanionSelfAttackRepeats(skills, effect, true,
+                skills.HasType(effect, "RemoteMined") || Get(Stat.IsRemoteMine) != 0, Get);
+        }
+    }
+
     static CompanionOffence EvaluateCompanionOffence(
         Player player, MonsterCatalog.Variety variety, HiredMercenary merc, byte skillLevel,
         MercenaryEquipment.ComputedStats computed, MonsterKitSkill entry,
@@ -4587,11 +4605,7 @@ public sealed partial class MercenaryModule
                 ? pending.Target.Walk.Position(now) : pending.Aim;
             bool launched = LaunchCompanionProjectileLocked(player, comp, effect, attack, projectile, from, aim, now, pending.UseOffHand,
                 sequence: pending.Sequence);
-            var skills = SkillsFor(player);
-            var projOwn = NativeMonsterSkillStats(skills, effect, m.Level) is { } projNative
-                ? CompanionSkillStats(comp, effect, projNative) : null;
-            int selfRepeats = CompanionSelfAttackRepeats(skills, effect, !attack.Spell && !attack.Secondary, attack.Trap is not null,
-                key => m.Effects[key] + (projOwn?.GetValueOrDefault(key) ?? 0));
+            int selfRepeats = CompanionContactRepeats(player, comp, effect, attack);
             if (selfRepeats > 0 && CompanionProjectileSessionLocked(player, now) is { } repeatSession)
             {
                 double step = Math.Max(0.05, attack.Seconds);
@@ -4622,11 +4636,7 @@ public sealed partial class MercenaryModule
                 center = pending.Target.Walk.Position(now);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
-            var areaSkills = SkillsFor(player);
-            var areaOwn = NativeMonsterSkillStats(areaSkills, effect, m.Level) is { } areaNative
-                ? CompanionSkillStats(comp, effect, areaNative) : null;
-            int areaRepeats = CompanionSelfAttackRepeats(areaSkills, effect, !attack.Spell && !attack.Secondary, attack.Trap is not null,
-                key => m.Effects[key] + (areaOwn?.GetValueOrDefault(key) ?? 0));
+            int areaRepeats = CompanionContactRepeats(player, comp, effect, attack);
             if (areaRepeats > 0 && CompanionProjectileSessionLocked(player, now) is { } repeatSession)
             {
                 double step = Math.Max(0.05, attack.Seconds);

@@ -384,7 +384,9 @@ public static partial class Game
         var effects = m.Effects;
         bool ignoresDots = InGracePeriod(player) || m.Invulnerable || effects[Stat.BaseCannotBeDamaged] != 0
             || BastionProtectionStat(player.Area, m, BastionInvulnerabilityBuffRow, to) != 0;
-        double linkDamageTaken = CompanionLinkDefenceAt(player, companion, CharacterPlayerStats(player), Math.BitDecrement(to)).DamageTakenFactor;
+        double atLink = Math.BitDecrement(to);
+        double linkDamageTaken = ActiveCompanionLink(player, companion.EntityId, atLink) is { EffectId: "SoulLink" }
+            ? CompanionLinkDefenceAt(player, companion, CharacterPlayerStats(player), atLink).DamageTakenFactor : 1;
         bool unaffected = effects[Stat.UnaffectedByDamagingAilments] != 0;
         bool noIgnite = unaffected || effects[Stat.UnaffectedByIgnite] != 0 || effects[Stat.VirtualUnaffectedByIgnite] != 0;
         bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
@@ -458,7 +460,7 @@ public static partial class Game
         int poison, shiftedPoison = 0;
         double? poisonAt;
         if (!noPoison && !ignoresDots && !m.Poisons.Idle
-            && HasOverTimeShift(DamageType.Chaos, key => effects[key], out var poisonTypes))
+            && HasOverTimeShift(DamageType.Chaos, effects.Get, out var poisonTypes))
         {
             double raw = m.Poisons.AdvanceUnrounded(to, out poisonAt);
             double chaos = raw * poisonTypes[DamageType.Chaos].Min * chaosFactor;
@@ -495,10 +497,9 @@ public static partial class Game
             if (igniteChaos == 0) fireAt = null;
         }
 
-        double? lastDamageAt = cbDamage > 0 ? to : null;
-        foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
-            if (at is double value && (lastDamageAt is not double last || value > last))
-                lastDamageAt = value;
+        double? lastDamageAt = cbDamage > 0 ? to : fireAt;
+        if (bleedAt.HasValue && (!lastDamageAt.HasValue || bleedAt > lastDamageAt)) lastDamageAt = bleedAt;
+        if (poisonAt.HasValue && (!lastDamageAt.HasValue || poisonAt > lastDamageAt)) lastDamageAt = poisonAt;
 
         bool chaosBypassesEs = effects[Stat.KeystoneChaosInoculation] == 0
             && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
