@@ -244,7 +244,6 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         var session = LeechOf(player);
-        var stats = StatSourceValues(player);
         double now = ProjectileWorldTime(player);
         double Amount(uint maximum) => Math.Max(0, Math.Floor(flat + maximum * percent / 100));
         switch (pool)
@@ -266,7 +265,7 @@ public static partial class Game
                         player.Frames.Area?.Life.Resend(player);
                     }
                 }
-                else if (!LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
+                else if (!LifeRecovery.NonLeechBlocked(RawStatSourceValues(player).GetValueOrDefault))
                     player.PlayerLife = PetrifiedBlood.RecoverLife(player, life, Amount(player.PlayerMaxLife), ref session.LifeInstantCarry, minimum: 1);
                 TrimLeechLocked(player);
                 session.InstantLifeChanged |= life != player.PlayerLife;
@@ -293,9 +292,13 @@ public static partial class Game
             case "energy_shield":
                 double carry = 0;
                 if (lose) player.EnergyShield.Lose(Amount(player.EnergyShield.Maximum), ref carry);
-                else if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
-                    && stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
-                    player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum), EnergyShieldGainCeiling(player));
+                else
+                {
+                    var stats = RawStatSourceValues(player);
+                    if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
+                        && stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
+                        player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum), EnergyShieldGainCeiling(player));
+                }
                 break;
         }
     }

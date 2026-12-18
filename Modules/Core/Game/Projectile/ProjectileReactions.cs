@@ -200,6 +200,7 @@ public static partial class Game
         bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill, uint killerId)
     {
         var player = session.Player;
+        using var statScope = new PlayerStatScope(player);
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         ClearCorpseRarityLook(player, id, monster);
@@ -211,7 +212,8 @@ public static partial class Game
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
-        var gravebindRecipient = GravebindPartyRecipient(player, id, position, now);
+        var gravebindRecipient = sharedWorldMonster && !creditedByGravebind
+            ? GravebindPartyRecipient(player, id, position, now) : null;
         bool personalKill = playerKill && gravebindRecipient is null;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;

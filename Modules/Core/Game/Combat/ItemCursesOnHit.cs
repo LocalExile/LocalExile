@@ -111,14 +111,23 @@ public static partial class Game
         return hexes?.ToArray() ?? [];
     }
 
+    static readonly RuleTable<SkillBuildScope, SocketedHitHex[]> ScopedHitHexes = new();
+
+    static SocketedHitHex[] SocketedHitHexes(Player player)
+    {
+        if (CurrentActiveSkills(player) is { } active)
+            return active.HitHexes ??= CaptureSocketedHitHexes(player, active);
+        return BuildScopeOf(player) is { Building: false } scope
+            ? ScopedHitHexes.GetValue(scope, static s => CaptureSocketedHitHexes(s.Player, null))
+            : CaptureSocketedHitHexes(player, null);
+    }
+
     static void ApplySocketedHitHexesLocked(Player player, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> hitStats, Random random, SocketedHitHex[]? capturedHitHexes = null)
     {
         // Mark of Submission's own support carries the Hex's chance. Cache the compatible sockets, including
         // the empty result, for the lifetime of the current active skills.
-        var active = capturedHitHexes is null ? CurrentActiveSkills(player) : null;
-        var hexes = capturedHitHexes ?? (active is null ? CaptureSocketedHitHexes(player, null)
-            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active)));
+        var hexes = capturedHitHexes ?? SocketedHitHexes(player);
         foreach (var hex in hexes)
             if (RandomRolls.Chance(hex.Chance, 100, random))
                 ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);

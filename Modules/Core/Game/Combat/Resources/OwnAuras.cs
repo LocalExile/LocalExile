@@ -41,9 +41,7 @@ public static partial class Game
             && ManaReserved == b.ManaReserved && LifeReserved == b.LifeReserved
             && SameInOrder(Sources, b.Sources)
             && Remembered.AsSpan().SequenceEqual(b.Remembered) && Auras.AsSpan().SequenceEqual(b.Auras)
-            && Equipment.Length == b.Equipment.Length && Equipment.Zip(b.Equipment).All(p =>
-                p.First.Row == p.Second.Row && p.First.Item.Id == p.Second.Item.Id
-                && SameSkillItem(p.First.Item.Item, p.Second.Item.Item, Items));
+            && SameReservationEquipment(Equipment, b.Equipment, Items);
     }
     sealed class AuraReconcileCache { public AuraReconcileInputs? Inputs; }
     static readonly Store<Player, AuraReconcileCache> AuraReconcileCaches = new();
@@ -204,8 +202,24 @@ public static partial class Game
         return true;
     }
 
+    // EquipmentSnapshot is immutable, but even a gain of gem XP replaces the host. A level change
+    // can arrive the same way, without a save, so compare levels and all other fields on replacement.
+    static bool SameReservationEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> before,
+        IReadOnlyList<(byte Row, InventoryItem Item)> after, ItemCatalog catalog)
+    {
+        if (ReferenceEquals(before, after)) return true;
+        if (before.Count != after.Count) return false;
+        for (int i = 0; i < before.Count; i++)
+        {
+            var (row, item) = before[i];
+            var (nextRow, next) = after[i];
+            if (row != nextRow || item.Id != next.Id || !SameSkillItem(item.Item, next.Item, catalog)) return false;
+        }
+        return true;
+    }
+
     sealed record ReservationInputs(StatSourcesResult? Sources, CharacterStats.Pools Pools,
-        (byte Row, InventoryItem Item)[] Equipment, AuraCatalog.Aura[] Auras);
+        IReadOnlyList<(byte Row, InventoryItem Item)> Equipment, AuraCatalog.Aura[] Auras);
     sealed class ReservationInputCache
     {
         public bool Building;
@@ -215,7 +229,7 @@ public static partial class Game
     }
     static readonly Store<Player, ReservationInputCache> ReservationInputCaches = new();
     static ReservationInputs CaptureReservationInputs(Player player) => new(player.StatSourcesCache, player.Pools,
-        [.. ItemsOf(player).EquipmentSnapshot()], [.. player.Auras.Values]);
+        ItemsOf(player).EquipmentSnapshot(), [.. player.Auras.Values]);
 
     // Pool readers only check immutable inputs. Skill pricing, source qualification and persistence run on change,
     // while the normal player tick reconciles deadlines. This also handles an equipment edit before publication.
@@ -224,12 +238,17 @@ public static partial class Game
         if (player.Auras.Count == 0 && !HasCraftedAspectReservations(player)) return;
         var cache = ReservationInputCaches.GetOrCreateValue(player);
         if (cache.Building) return;
-        var current = CaptureReservationInputs(player);
-        if (cache.Inputs is { } old && ReferenceEquals(old.Sources, current.Sources) && old.Pools == current.Pools
-            && old.Auras.AsSpan().SequenceEqual(current.Auras)
-            && old.Equipment.Length == current.Equipment.Length && old.Equipment.Zip(current.Equipment).All(p =>
-                p.First.Row == p.Second.Row && p.First.Item.Id == p.Second.Item.Id
-                && ReferenceEquals(p.First.Item.Item, p.Second.Item.Item))) return;
+        if (cache.Inputs is { } old && ReferenceEquals(old.Sources, player.StatSourcesCache) && old.Pools == player.Pools
+            && old.Auras.SequenceEqual(player.Auras.Values))
+        {
+            var equipment = ItemsOf(player).EquipmentSnapshot();
+            if (ReferenceEquals(old.Equipment, equipment)) return;
+            if (SameReservationEquipment(old.Equipment, equipment, ItemsFor(player)))
+            {
+                cache.Inputs = old with { Equipment = equipment };
+                return;
+            }
+        }
         EnsureOwnAuraPools(player);
     }
 
@@ -303,7 +322,7 @@ public static partial class Game
     // Reservation exemptions and support cost multipliers can change while an aura stays on, including before any
     // equipment/stat notification. Reprice the active owner from current sources here; unchanged auras are left alone.
     sealed record AuraPriceInputs(StatSourcesResult? Qualified, CharacterStats.Pools Pools,
-        string Stance, AuraCatalog.Aura[] Auras, Dictionary<uint, int> Raw);
+        string Stance, AuraCatalog.Aura[] Auras, Dictionary<uint, int> Raw, IReadOnlyList<(byte Row, InventoryItem Item)> Equipment);
     sealed class AuraPriceCache { public AuraPriceInputs? Last; }
     static readonly Store<Player, AuraPriceCache> AuraPrices = new();
 
@@ -312,12 +331,13 @@ public static partial class Game
         poolsRebuilt = false;
         if (player.Auras.Count == 0) return false;
         var input = new AuraPriceInputs(player.StatSourcesCache, player.Pools, player.Stance,
-            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)));
+            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)), ItemsOf(player).EquipmentSnapshot());
         var cache = AuraPrices.GetOrCreateValue(player);
         if (cache.Last is { } old && ReferenceEquals(old.Qualified, input.Qualified)
             && old.Pools == input.Pools && old.Stance == input.Stance
             && old.Auras.AsSpan().SequenceEqual(input.Auras)
-            && SameInOrder(old.Raw, input.Raw)) return false;
+            && SameInOrder(old.Raw, input.Raw)
+            && SameReservationEquipment(old.Equipment, input.Equipment, ItemsFor(player))) return false;
         cache.Last = input;
         bool changed = false;
         bool stanceTouched = false;

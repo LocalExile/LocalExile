@@ -8,6 +8,11 @@ public static partial class Game
 
     sealed record CooldownTrigger(ushort Row, int Effect, GemSourceLifetimes.SourceLifetime Source);
     readonly record struct TriggerReservation(int Mana, int Life, long ManaBp, long LifeBp);
+    readonly record struct CooldownChild(ushort Controller, CooldownTrigger Trigger, ushort Skill,
+        SupportedGem Gem, GemSupports.Applied Support);
+    sealed record CooldownTriggerPlan(ActiveSkillSet Skills, CharacterStats.Pools Pools,
+        IReadOnlyDictionary<uint, int>? ReservationSources, List<CooldownChild> Children, TriggerReservation Reservation);
+
     sealed class CooldownTriggerState
     {
         public readonly Dictionary<ushort, CooldownTrigger> Active = [];
@@ -16,6 +21,7 @@ public static partial class Game
         // way the auras keep theirs (CharacterSaves.ActiveAuras). A trigger the player turned off is not remembered.
         public readonly List<CarriedCooldownTrigger> Remembered = [];
         public TriggerReservation Reservation;
+        public CooldownTriggerPlan? Plan;
     }
     sealed record CarriedCooldownTrigger(GemSkillIds.Gem Source, int Effect);
     sealed record CooldownTriggerTransfer(string Character, DateTime At, CarriedCooldownTrigger[] Active);
@@ -91,6 +97,7 @@ public static partial class Game
 
     static void EndCooldownTrigger(Player player, CooldownTriggerState state, ushort id, bool forgetSaved = false)
     {
+        state.Plan = null;
         state.NextTriggerAt.Remove(id);
         if (state.Active.Remove(id, out var held))
         {
@@ -160,10 +167,10 @@ public static partial class Game
         return true;
     }
 
-    static (List<(ushort Controller, CooldownTrigger Trigger, ushort Skill, SupportedGem Gem, GemSupports.Applied Support)> Children, TriggerReservation Reservation)
+    static (List<CooldownChild> Children, TriggerReservation Reservation)
         ReadCooldownTriggers(Player player, CooldownTriggerState state)
     {
-        var children = new List<(ushort, CooldownTrigger, ushort, SupportedGem, GemSupports.Applied)>();
+        var children = new List<CooldownChild>();
         if (state.Active.Count == 0) return (children, default);
         long mana = 0, life = 0, manaBp = 0, lifeBp = 0;
         var sources = PlayerSkillSourcesLocked(player);
@@ -177,7 +184,7 @@ public static partial class Game
                 if (CooldownTriggerSupport(gem) is not { } support || support.Effect.Id != supportId
                     || support.Gem.Socket != trigger.Source.Key.Socket || !gem.RequirementsMet
                     || !CooldownTriggerExecutable(player, source.Id, gem)) continue;
-                children.Add((id, trigger, source.Id, gem, support));
+                children.Add(new(id, trigger, source.Id, gem, support));
                 if (SkillsFor(player).Reservation(support.Gem.Effect, support.Gem.Level) is not { } raw
                     || GolemStat(gem.Stats, Stat.BaseSkillNoReservation) != 0) continue;
                 var context = ReservationContext(player, source.Id);
@@ -250,6 +257,7 @@ public static partial class Game
             foreach (var entry in toRestore) RememberCooldownTrigger(state, entry);
             return;
         }
+        state.Plan = null;
         var sources = PlayerSkillSourcesLocked(player);
         foreach (var saved in toRestore)
         {
@@ -296,6 +304,7 @@ public static partial class Game
             {
                 var trigger = new CooldownTrigger(row, source.Effect, CaptureGemSourceLifetimeLocked(player, source));
                 if (!CooldownTriggerCurrent(player, id, trigger)) return default;
+                state.Plan = null;
                 state.Active.Add(id, trigger);
                 var (children, reservation) = ReadCooldownTriggers(player, state);
                 if (!children.Any(c => c.Controller == id) || !FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
@@ -325,6 +334,7 @@ public static partial class Game
             PruneUnequippedRememberedLocked(player, state);
             return false;
         }
+        state.Plan = null;
         var remembered = state.Remembered.ToArray();
         state.Remembered.Clear();
         var sources = PlayerSkillSourcesLocked(player);
@@ -356,6 +366,18 @@ public static partial class Game
         return true;
     }
 
+    // ActiveSkillSet already guards inventory identity and Changes, stat values, hooks and timed skill inputs.
+    // Only Autoexertion also prices a reservation from raw sources. Never reuse a price across a pending change.
+    static bool CurrentCooldownPlan(Player player, CooldownTriggerState state, CooldownTriggerPlan plan, ActiveSkillSet? skills)
+    {
+        if (!ReferenceEquals(plan.Skills, skills) || player.PlayerLife == 0
+            || plan.Pools != player.Pools || (plan.ReservationSources is not null
+                && !ReferenceEquals(plan.ReservationSources, CurrentFrameStatSources(player)))) return false;
+        foreach (var trigger in state.Active.Values)
+            if (!player.GemSourceLifetimes.IsCurrent(trigger.Source)) return false;
+        return true;
+    }
+
     internal static async Task TickCooldownTriggers(Player player, double now)
     {
         if (!CooldownTriggers.TryGetValue(player, out var state)
@@ -364,32 +386,52 @@ public static partial class Game
         using (ProjectileMutation(player, advance: false))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.Paused) return;
+            using var statScope = new PlayerStatScope(player);
             if (RestoreRememberedCooldownTriggersLocked(player, state)) changed = true;
-            foreach (var (id, trigger) in state.Active.ToArray())
-                if (!CooldownTriggerCurrent(player, id, trigger))
-                {
-                    changed = true;
-                    EndCooldownTrigger(player, state, id, forgetSaved: true);
-                }
-                else if (player.PlayerLife == 0)
-                {
-                    // Death ends the running instance; the intent stays, the way the auras' does.
-                    changed = true;
-                    RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
-                    EndCooldownTrigger(player, state, id);
-                }
-            var (children, reservation) = ReadCooldownTriggers(player, state);
-            bool droppedEmpty = false;
-            foreach (var id in state.Active.Keys.ToArray())
-                if (!children.Any(c => c.Controller == id))
-                {
-                    EndCooldownTrigger(player, state, id);
-                    droppedEmpty = true;
-                }
-            if (droppedEmpty)
+            var skills = CurrentActiveSkills(player);
+            List<CooldownChild> children;
+            TriggerReservation reservation;
+            if (state.Plan is { } plan && CurrentCooldownPlan(player, state, plan, skills))
             {
+                children = plan.Children;
+                reservation = plan.Reservation;
+            }
+            else
+            {
+                state.Plan = null;
+                foreach (var (id, trigger) in state.Active.ToArray())
+                    if (!CooldownTriggerCurrent(player, id, trigger))
+                    {
+                        changed = true;
+                        EndCooldownTrigger(player, state, id, forgetSaved: true);
+                    }
+                    else if (player.PlayerLife == 0)
+                    {
+                        // Death ends the running instance; the intent stays, the way the auras' does.
+                        changed = true;
+                        RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
+                        EndCooldownTrigger(player, state, id);
+                    }
                 (children, reservation) = ReadCooldownTriggers(player, state);
-                changed = true;
+                bool droppedEmpty = false;
+                foreach (var id in state.Active.Keys.ToArray())
+                    if (!children.Any(c => c.Controller == id))
+                    {
+                        EndCooldownTrigger(player, state, id);
+                        droppedEmpty = true;
+                    }
+                if (droppedEmpty)
+                {
+                    (children, reservation) = ReadCooldownTriggers(player, state);
+                    changed = true;
+                }
+                if (skills is not null && children.Count != 0 && ReferenceEquals(skills, CurrentActiveSkills(player)))
+                {
+                    bool prices = children.Any(c => c.Trigger.Row == AutoexertionBuffRow);
+                    var sources = prices ? CurrentFrameStatSources(player) : null;
+                    if (!prices || sources is not null)
+                        state.Plan = new(skills, player.Pools, sources, children, reservation);
+                }
             }
             if (!FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
             {
@@ -429,10 +471,10 @@ public static partial class Game
         ushort skillId, SupportedGem gem, GemSupports.Applied support, double now)
     {
         if (now < state.NextTriggerAt.GetValueOrDefault(id)
-            || CooldownForSkill(player, skillId) is not { } cooldown
             || (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, now))
-            || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null
-            || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return;
+            || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)
+            || CooldownForSkill(player, skillId) is not { } cooldown
+            || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null) return;
         int epoch = player.ProjectileEpoch;
         var rules = CombatLifetime;
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && player.ProjectileActive(epoch)
@@ -506,10 +548,14 @@ public static partial class Game
                 + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
-        ticket.CommitNativeUse(player, skillId);
+        // The trigger-only self-buff is published with skill_disabled_by_stat (Skills.cs).
+        // The client's triggered factory rejects it before consuming the action sequence. The
+        // server already publishes the buff, so send cooldown progress instead of a Lockstep 0x1ce.
+        bool serverBuff = player.Connection.LockstepClient && resolution.Kind == TriggerPayloadKind.SelfBuff;
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: serverBuff);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release?.Invoke();
-        if (!guard)
+        if (!guard && !serverBuff)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,

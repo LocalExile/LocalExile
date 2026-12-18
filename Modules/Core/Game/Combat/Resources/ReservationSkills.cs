@@ -65,9 +65,9 @@ public static partial class Game
         state.ThunderUntil = now + ReservationDuration(player, thunder, Stat.BaseSkillEffectDuration, 6000);
     }
 
-    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback)
+    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback, SupportedGem? captured = null)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int ms = ReservationStat(player, aura, name);
         return SkillDurationModifiers.Seconds(ms > 0 ? ms : fallback, n => GolemStat(playerStats, n), n => GolemStat(skill.Stats, n),
@@ -191,10 +191,10 @@ public static partial class Game
 
     // Returns whether the contact also struck the owner, for the outer tick's resource and death publication.
     internal static bool ReservationDamageLocked(Player player,
-        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0)
+        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0, SupportedGem? captured = null)
     {
-        using var statScope = new PlayerStatScope(player, fresh: true);
-        var skill = SupportedSkill(player, aura.SkillId);
+        using var statScope = new PlayerStatScope(player);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect
@@ -517,9 +517,11 @@ public static partial class Game
         return selfHit;
     }
 
-    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now)
+    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now) =>
+        ReservationAshLocked(player, aura, at, overkill, now, SupportedSkill(player, aura.SkillId));
+
+    static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now, SupportedGem skill)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int Get(uint n) => GolemStat(skill.Stats, n) + GolemStat(playerStats, n);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return;
@@ -535,7 +537,7 @@ public static partial class Game
             * LoneMessengerHeraldDotMore(Get)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
         double radius = ReservationRadius(player, aura, 10, skill, playerStats);
-        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000);
+        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000, skill);
         foreach (var (id, m) in player.Area.Monsters)
             if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false } && Dist(m.Walk.Position(now), at) <= radius
                 && m.HeraldBurns.Add(now, dps, burnSeconds))
@@ -551,6 +553,7 @@ public static partial class Game
 
     public static async Task ReservationSkillsTick(Player player, double now)
     {
+        using var statScope = new PlayerStatScope(player);
         var summons = new List<AuraCatalog.Aura>();
         bool catChanged = false, thunderHitOwner = false, thunderChangedLife = false, thunderChangedMana = false;
         int? thunderDeathEpoch = null;
@@ -574,13 +577,15 @@ public static partial class Game
                 if (aura.EffectId == "HeraldOfPurity") summons.Add(aura);
                 else if (aura.EffectId == "HeraldOfAsh")
                 {
-                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At);
-                    ReservationAshLocked(player, aura, proc.At, proc.Target, now);
+                    var skill = SupportedSkill(player, aura.SkillId);
+                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At, skill);
+                    ReservationAshLocked(player, aura, proc.At, proc.Target, now, skill);
                 }
                 else if (aura.EffectId == "HeraldOfIce")
                 {
-                    ShowHeraldOfIceExplosionLocked(player, aura, proc.At);
-                    ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
+                    var skill = SupportedSkill(player, aura.SkillId);
+                    ShowHeraldOfIceExplosionLocked(player, aura, proc.At, skill);
+                    ReservationDamageLocked(player, aura, proc.At, now, proc.Target, skill);
                 }
                 else ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
             }
@@ -694,11 +699,10 @@ public static partial class Game
 
     // Herald of Ice's shatter explosion: the worn skin's herald_of_ice_impact (MiscAnimatedArtVariations by
     // skill_art_variation), drawn at the explosion's radius where the shattered monster stood.
-    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, SupportedGem skill)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
         double radius = ReservationRadius(player, aura, 12, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ice_impact", variation) ?? Art.Animated("herald_of_ice_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ice explosion at ({at.X}, {at.Y}), radius {radius:0.#} (base {ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius)}, "
@@ -711,11 +715,10 @@ public static partial class Game
     // Herald of Ash's on-kill explosion: the worn skin's herald_of_ash_impact (MiscAnimatedArtVariations by
     // skill_art_variation; the base one is HeraldOfAshExplosion, flameherald_explode.ao), drawn where the overkilled monster
     // died at the burning's radius. Without it the burn landed with nothing on screen (live 2026-11-29).
-    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, SupportedGem skill)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
         double radius = ReservationRadius(player, aura, 10, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ash_impact", variation) ?? Art.Animated("herald_of_ash_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ash explosion at ({at.X}, {at.Y}), radius {radius:0.#}, "

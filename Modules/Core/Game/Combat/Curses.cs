@@ -1002,7 +1002,7 @@ public static partial class Game
     {
         double until = target.NonAuraHexUntilAtDeath;
         if (until <= Math.Max(now, player.WitchbaneImmunityUntil) || player.PlayerLife == 0
-            || StatSourceValues(player).GetValueOrDefault(Stat.ImmuneToCursesOnKillingCursedEnemyForRemainingDurationOfCurse) == 0)
+            || RawStatSourceValues(player).GetValueOrDefault(Stat.ImmuneToCursesOnKillingCursedEnemyForRemainingDurationOfCurse) == 0)
             return;
         player.WitchbaneImmunityUntil = until;
         if (HasMapHexes(MapModsOf(player))) RecomputePoolsAndSpeed(player);
