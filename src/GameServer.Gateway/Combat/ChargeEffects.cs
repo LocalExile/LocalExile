@@ -344,6 +344,7 @@ public static class ChargeEffects
             Volatile.Write(ref _globalMerged, null);
             _leagueTables.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
         }
         if (compiled.LoadedRules + compiled.LoadedConditions > 0)
             Console.WriteLine($"[rules] {compiled.LoadedRules} per-charge stat(s) and {compiled.LoadedConditions} charge condition(s) from the fx tables");
@@ -371,6 +372,7 @@ public static class ChargeEffects
             Volatile.Write(ref _globalMerged, null);
             _leagueTables.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasOverlays, 1);
         }
         var handle = new OverlayHandle(entry);
@@ -389,6 +391,7 @@ public static class ChargeEffects
             _leagueTables.Clear();
             Volatile.Write(ref _hasOverlays, 0);
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
         }
     }
 
@@ -411,6 +414,7 @@ public static class ChargeEffects
                     Volatile.Write(ref _globalMerged, null);
                     _leagueTables.Clear();
                     Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
                     Volatile.Write(ref _hasOverlays, _overlays.Count > 0 ? 1 : 0);
                 }
             }

@@ -68,6 +68,9 @@ public static partial class Game
         ImpaleRules rules, double hitMore = 1)
     {
         if (target.Invulnerable) return (directDamage, 0, false);
+        if (rules.Base.Chance <= 0 && rules.ConsumeAllChance <= 0 && rules.DoNotConsumeHitChance <= 0
+            && rules.PreserveStrongestChance <= 0 && target.Impale.Stacks == 0)
+            return (ImpaleStats.AddReflected(directDamage, 0), 0, false);
         double physical = rolled[DamageType.Physical].Min
             * (critical ? Math.Max(0, sourceCriticalMultiplier) / 100.0 : 1) * Math.Max(0, hitMore);
         return ApplyPlayerImpaleContact(player, target, directDamage, physical, AreaTime(player), ProjectileWorldTime(player),
@@ -285,11 +288,11 @@ public static partial class Game
     }
 
     static void IncomingImpaleContactLocked(Player player, uint attacker, SpawnedMonster monster, bool attack, double physical, double at,
-        (int X, int Y) center, IReadOnlyDictionary<uint, int> stats)
+        (int X, int Y) center, IReadOnlyDictionary<uint, int> stats, int skillChance)
     {
         var source = monster.Effects;
         int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
-            + source[Stat.AttacksImpaleOnHitPctChance] + stats.GetValueOrDefault(Stat.ReceivedAttackHitsHaveImpaleChancePct), 0, 100) : 0;
+            + source[Stat.AttacksImpaleOnHitPctChance] + skillChance + stats.GetValueOrDefault(Stat.ReceivedAttackHitsHaveImpaleChancePct), 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {

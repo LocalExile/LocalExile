@@ -370,6 +370,7 @@ public static partial class Game
             || !PlayerLinkSnapshots.TryGetValue(incoming.Link, out var snapshot) || snapshot.Stats.Intercept <= 0)
             return (physical, other, chaos);
         var shield = incoming.Source.EnergyShield;
+        uint shieldBefore = shield.Current;
         long carry = 0;
         int AfterIntercept(int value)
         {
@@ -378,6 +379,10 @@ public static partial class Game
             carry = share % 100;
             return value - intercept + shield.Damage(intercept, bypass: false, now);
         }
-        return (AfterIntercept(physical), AfterIntercept(other), AfterIntercept(chaos));
+        var result = (AfterIntercept(physical), AfterIntercept(other), AfterIntercept(chaos));
+        if (shield.Current != shieldBefore)
+            incoming.Source.Frames.Area?.Life.ChangedEnergyShield(incoming.Source,
+                GameServer.Core.Protocol.Instance.InstanceProtocol.LifeReasonHit);
+        return result;
     }
 }

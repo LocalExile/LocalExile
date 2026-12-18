@@ -8,10 +8,45 @@ public static partial class Game
         ApplyProjectilePanelStats(effect, stats, stats.TryGetValue(Stat.MainHandWeaponType, out int hand)
             ? hand : ArrowsForSkill(effect) ? WeaponTypeStats.Bow : WeaponTypeStats.EmptyHand);
 
-    public static void ApplyProjectilePanelStats(int effect, Dictionary<uint, int> stats, int mainHandType)
+    public static void ApplyProjectilePanelStats(int effect, Dictionary<uint, int> stats, int mainHandType) =>
+        ApplyProjectilePanelStats(effect, stats, mainHandType,
+            (name, value) => { if (name is var key) stats[key] = value; },
+            name => { if (name is var key) stats.Remove(key); },
+            (profile, parameters) => parameters.PanelStats?.Invoke(profile, stats));
+
+    internal static void ApplyProjectilePanelStats(int effect, SkillStatMap stats, int mainHandType)
+    {
+        ApplyProjectilePanelStats(effect, stats, mainHandType,
+            stats.Set,
+            name => stats.Remove(name),
+            (profile, parameters) =>
+            {
+                if (parameters.PanelStatsWrites is { } writes)
+                {
+                    writes(profile, stats.Set);
+                    return;
+                }
+                if (parameters.PanelStats is not { } panel) return;
+                // External callbacks use the public Dictionary API, which cannot report a write equal to the value
+                // already present; the built-in parameters above use PanelStatsWrites so every write is kept.
+                var pairs = stats.PairsUntracked();
+                var before = new Dictionary<uint, int>(pairs.Length);
+                foreach (var (key, value) in pairs) before[key] = value;
+                var after = new Dictionary<uint, int>(before);
+                panel(profile, after);
+                foreach (var (key, value) in after)
+                    if (!before.TryGetValue(key, out int old) || old != value) stats.Set(key, value);
+                foreach (uint key in before.Keys)
+                    if (!after.ContainsKey(key)) stats.Remove(key);
+            });
+    }
+
+    static void ApplyProjectilePanelStats(int effect, IReadOnlyDictionary<uint, int>? stats, int mainHandType,
+        Action<uint, int> put, Action<uint> remove, Action<ProjectileProfile, ProjectileSkillParameters> panel)
     {
         if (ResolveProjectilePanelParameters(effect) is not { } parameters) return;
-        int Get(uint key) => key == Stat.MainHandWeaponType ? mainHandType : stats.GetValueOrDefault(key);
+        int Get(uint key) => key == Stat.MainHandWeaponType ? mainHandType
+            : stats is not null && stats.TryGetValue(key, out int value) ? value : 0;
         ProjectileProfile profile;
         bool arrows = FiresArrows(effect, mainHandType, Get(Stat.SkillCanFireArrows));
         try { profile = parameters.Resolve(Get, 1, arrows); }
@@ -35,9 +70,9 @@ public static partial class Game
         }
         else
         {
-            stats.Remove(Stat.TotalNumberOfArrowsToFire);
-            stats.Remove(Stat.VirtualTotalNumberOfArrows);
-            stats.Remove(Stat.VirtualArrowNumberToSplit);
+            Remove(Stat.TotalNumberOfArrowsToFire);
+            Remove(Stat.VirtualTotalNumberOfArrows);
+            Remove(Stat.VirtualArrowNumberToSplit);
         }
         Put(Stat.ProjectileNumberOfTargetsToPierce, profile.CannotPierce || profile.Pierce < 0 ? 0 : profile.Pierce);
         Put(Stat.VirtualAlwaysPierce, !profile.CannotPierce && profile.Pierce < 0 ? 1 : 0);
@@ -68,8 +103,9 @@ public static partial class Game
         Put(Stat.ReturningProjectilesAlwaysPierce, !profile.CannotReturn && !profile.CannotPierce
             && (profile.Returns || profile.ReturnChancePercent > 0) && profile.PierceAllOnReturn ? 1 : 0);
         if (profile.NativeVolley?.Nova == true) Put(Stat.ProjectilesNova, 1);
-        parameters.PanelStats?.Invoke(profile, stats);
+        panel(profile, parameters);
 
-        void Put(uint name, int value) { if (name is var key) stats[key] = value; }
+        void Put(uint name, int value) { if (name is var key) put(key, value); }
+        void Remove(uint name) { if (name is var key) remove(key); }
     }
 }

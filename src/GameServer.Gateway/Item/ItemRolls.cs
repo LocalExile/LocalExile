@@ -220,7 +220,7 @@ public sealed class ItemRolls
     bool TryModifiable(Item item, out ItemCatalog.BaseType type)
     {
         type = null!;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Components.Contains("Mods") ||
             catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods") ||
             found.Unmodifiable) return false;
         type = found;
@@ -232,7 +232,7 @@ public sealed class ItemRolls
     bool TryModifiableBase(Item item, out ItemCatalog.BaseType type)
     {
         type = null!;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Components.Contains("Mods") ||
             catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods")) return false;
         type = found;
         return true;
@@ -558,8 +558,8 @@ public sealed class ItemRolls
 
     Item? EldritchImplicit(Item item, ItemCatalog.BaseType type, int tier, int influence, int keptInfluence, Random random)
     {
-        // An item cannot carry both Eldritch implicits and an influence: influenced items are refused.
-        if (tier is < 1 or > 4 || item.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare) ||
+        // An item cannot carry both Eldritch implicits and an influence, and 3.29 refuses Vestigial items (0x141f8ea90 -> 0x11D1).
+        if (tier is < 1 or > 4 || item.Vestigial || item.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare) ||
             item.Influences != ItemInfluence.None ||
             type.Class is not ("Helmet" or "Body Armour" or "Gloves" or "Boots") ||
             !TryModifiable(item, out _)) return null;
@@ -589,7 +589,7 @@ public sealed class ItemRolls
     /// spending, including missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Normal || item.Components.Contains("Tincture") || HasEldritchImplicit(item) ||
+        if (item.Vestigial || item.Rarity != ItemRarity.Normal || item.Components.Contains("Tincture") || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
         if (item.Components.Contains("Flask")) return Roll(item, ItemRarity.Magic, random) with { Identified = true };
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random) : Roll(item, ItemRarity.Magic, random))
@@ -602,7 +602,7 @@ public sealed class ItemRolls
     /// Influenced and synthesised items are refused (ItemErrorCannotFractureSpecialItems, poewiki).</summary>
     public Item? Fracture(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Rare || item.FracturedCount > 0 || item.Influences != ItemInfluence.None || item.Synthesised ||
+        if (item.Vestigial || item.Rarity != ItemRarity.Rare || item.FracturedCount > 0 || item.Influences != ItemInfluence.None || item.Synthesised ||
             !TryModifiable(item, out var type) || !type.CanBeFractured) return null;
         return item.Mods.Count(m => m.Section == ModSection.Explicit) < 4 ? null : FractureRandomExplicit(item, random);
     }
@@ -648,20 +648,19 @@ public sealed class ItemRolls
     }
 
     /// <summary>Mirror of Kalandra: a mirrored copy of an identified non-unique equipment item, jewel (regular, abyss
-    /// or cluster), flask, tier 1-16 map or Expedition Logbook. The copy keeps the item's properties and socket layout.
+    /// or cluster), flask, tier 1-16 map or Expedition Logbook. Corrupted items are refused unless a local modifier
+    /// permits modification while corrupted (3.29 0x1421f3080). The copy keeps the item's properties and socket layout.
     /// Socketed items stay in the original.</summary>
     public Item? Mirror(Item item) =>
-        item.Identified && item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        item.Identified && item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique
         && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
             : null;
 
     /// <summary>Why Reflecting Mist (CurrencyItems Action reflect_jewelry) refuses the item, as the client's error code
     /// (ClientStrings row + 1), in the order of the client's validator (3.29.3d 0x141f8f850, then 0x141fcf210); null when it
-    /// takes it: an identified, modifiable rare ring or amulet that is not veiled, vestigial, corrupted, mirrored,
-    /// synthesised or influenced, has no sockets (Unset Ring) and a base that can be mirrored. The vestigial check is
-    /// ours: the client's Mist validator never reads that flag; 0x11D1 is the code other currencies' validators use
-    /// for it.
+    /// takes it: an identified, modifiable rare ring or amulet that is not veiled, corrupted (unless modifiable while
+    /// corrupted), mirrored, synthesised or influenced, has no sockets (Unset Ring) and a base that can be mirrored.
     /// </summary>
     public ushort? ReflectRefusal(Item item)
     {
@@ -670,7 +669,6 @@ public sealed class ItemRolls
             return 0x04F2;
         if (!item.Identified) return 0x04BC;
         if (!type.Supported || type.Unmodifiable) return 0x1902;
-        if (item.Vestigial) return 0x11D1;
         if (ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return 0x04B4;
         if (item.Mirrored) return 0x04C8;
         if (item.Synthesised) return 0x132B;
@@ -756,7 +754,7 @@ public sealed class ItemRolls
     {
         if (CurrencyEffects.IsMap(item, type))
         {
-            if (item.Corrupted || item.Mirrored) return null;
+            if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored) return null;
             Item map = item;
             if (TryModifiable(item, out _) && Pool(type, item).Count > 0)
             {
@@ -772,13 +770,13 @@ public sealed class ItemRolls
         }
         if (CurrencyEffects.IsExpeditionLogbook(item, type))
         {
-            if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || !type.CanBeCorrupted || !TryModifiable(item, out _))
+            if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || !type.CanBeCorrupted || !TryModifiable(item, out _))
                 return null;
             return CorruptExpeditionLogbook(type, item, random);
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
-        if (!target || item.Corrupted || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
+        if (!target || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
             Pool(type, item).Count == 0) return null;
         int roll = random.Next(100);
         Item result = item.Rarity != ItemRarity.Rare || roll >= 90 ? Roll(item, ItemRarity.Rare, random)
@@ -1036,7 +1034,7 @@ public sealed class ItemRolls
     /// change the mod, and the client reorders the tooltip by mod). Null when the item has no explicit mods.</summary>
     public Item? Reforge(Item item, Random rng, UniqueCatalog.StatRoll? own = null)
     {
-        if (item.Vestigial || Unmodifiable(item)) return null;
+        if (Unmodifiable(item)) return null;
         var rules = new MetacraftRules(item, catalog.Mods);
         bool Mutable(int i) => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is not null;
         if (!Enumerable.Range(0, item.Mods.Count).Any(Mutable)) return null;
@@ -1101,7 +1099,7 @@ public sealed class ItemRolls
     /// mod (nothing is spent).</summary>
     public Item? Bless(Item item, Random rng, UniqueCatalog.StatRoll? own = null)
     {
-        if (item.Vestigial || Unmodifiable(item)) return null;
+        if (Unmodifiable(item)) return null;
         bool hasItemImplicits = item.Mods.Any(m => m.Section == ModSection.Implicit);
         bool hasSagaImplicits = item.ExpeditionSaga is { Areas.Count: > 0 } saga
             && saga.Areas.Any(a => a.Implicits.Any(m => catalog.Mods.ByHash(m.Hash) is not null));

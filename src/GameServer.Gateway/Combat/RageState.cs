@@ -14,6 +14,7 @@ public sealed class RageState
         public double ActiveDrainFractionPerUnitPerSecond { get; init; }
         public int AdditionalLossPerMinute { get; init; }
         public int MinimumBonus { get; init; }
+        public int MaximumIncreasePercent { get; init; }
         public int Minimum => Math.Clamp(MinimumBonus, 0, Maximum);
 
         static readonly string[] s_rageMaximumInputs = ["maximum_bonus", "half_maximum"];
@@ -24,7 +25,10 @@ public sealed class RageState
         {
             get
             {
-                long maximum = Math.Clamp(30L + MaximumBonus, 0, int.MaxValue);
+                long baseMaximum = Math.Clamp(30L + MaximumBonus, 0, int.MaxValue);
+                // Client 0x1428b39a0: (100 + floor_towards_zero(life_+% / 5)) * baseMaxRage / 100.
+                long maximum = MaximumIncreasePercent == 0 ? baseMaximum
+                    : Math.Clamp(Math.Max(0L, 100L + MaximumIncreasePercent) * baseMaximum / 100, 0, int.MaxValue);
                 int code = (int)(HalfMaximum ? maximum / 2 : maximum);
                 return !Quantities.HasOverrides ? code
                     : (int)Math.Clamp(Quantities.OfDouble("rage_maximum", code, s_rageMaximumInputs,
@@ -84,6 +88,8 @@ public sealed class RageState
     double nonDelayingRegenProgress;
     double pendingActiveDrain, activeDrainCarry;
     public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
+    /// <summary>The current Rage balance (read-only).</summary>
+    public int Current => current;
     Inputs previous;
 
     /// <summary>The Rage regeneration from mana and life regeneration that the last advance was given.</summary>

@@ -493,7 +493,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         player.PlayerSkillsCache = null;
-        PlayerSkillsInputs.Remove(player);
+        PlayerSkillsStates.Remove(player);
         ActiveSkillSets.Remove(player);
         MarkPlayerStats(player, PlayerStatStep.ActorScale);
         PresentStats(player);

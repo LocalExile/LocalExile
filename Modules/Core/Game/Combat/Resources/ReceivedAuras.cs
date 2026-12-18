@@ -252,6 +252,9 @@ public static partial class Game
             var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
             Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
             Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
+            if (AllyPerquilsToeSourceLocked(player, minion, at, auraTime) is not null
+                && values.GetValueOrDefault(Stat.BaseExtraDamageRolls) <= 0)
+                values[Stat.BaseExtraDamageRolls] = values.GetValueOrDefault(Stat.BaseExtraDamageRolls) + 1;
         }
         uint? actionFloorSource = immuneToAllyBuffs ? null : AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
         if (actionFloorSource is not null)
@@ -278,19 +281,19 @@ public static partial class Game
     public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body,
         out List<(ushort Row, uint Source, ushort SkillId)> icons)
     {
-        // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
-        // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
+        bool linked = linkedOnly && player.Companion is { } linkedComp && linkedComp.EntityId == id
+            && ActiveCompanionLink(player, id, AreaTime(player)) is not null;
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
+        if (player.PlayerLife > 0 && !InTown(player) && (!linkedOnly || linked) && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
-                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
+                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && (linked || SharedAuraReaches(player, player.Id, a.SkillId, id)))
                     icons.Add((a.BuffRow, player.Id, a.SkillId));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
-        var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
+        var values = AllyAuraValues(player, id, body, linkedOnly, linked: linked, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
         AddMinionNecromancerCorpseAuras(player, body, values, auraTime);
         if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
@@ -301,6 +304,15 @@ public static partial class Game
             if (shield > 0) values[Stat.BaseMaximumEnergyShield] =
                 ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + shield);
         }
+        var fortAlly = MinionAllyFortificationLocked(player, golem: null, at, auraTime, excludeEntityId: id);
+        if (fortAlly.KingmakerCulling)
+            values[Stat.KillEnemyOnHitIfUnder10PctLife] = Math.Max(values.GetValueOrDefault(Stat.KillEnemyOnHitIfUnder10PctLife), 1);
+        if (fortAlly.KingmakerCritMulti != 0)
+            values[Stat.BaseCriticalStrikeMultiplierPlus] = ActorScale.Saturate(
+                (long)values.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + fortAlly.KingmakerCritMulti);
+        if (fortAlly.KingmakerIir != 0)
+            values[Stat.BaseItemFoundRarityPlusPct] = ActorScale.Saturate(
+                (long)values.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + fortAlly.KingmakerIir);
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
         if (actionFloorSource is uint floorSource)
         {
@@ -308,6 +320,13 @@ public static partial class Game
             icons.Add((GarbActionSpeedFloorBuffRow, floorSource, 0));
         }
         body.ReceivedActionFloor = actionFloorSource is not null;
+        uint? perquilsSource = AllyPerquilsToeSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
+        if (perquilsSource is uint luckySource)
+        {
+            if (values.GetValueOrDefault(Stat.BaseExtraDamageRolls) <= 0)
+                values[Stat.BaseExtraDamageRolls] = values.GetValueOrDefault(Stat.BaseExtraDamageRolls) + 1;
+            icons.Add((PerquilsToeBuffRow, luckySource, 0));
+        }
         return values;
     }
 

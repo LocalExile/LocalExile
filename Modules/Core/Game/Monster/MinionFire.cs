@@ -99,6 +99,7 @@ public static partial class Game
                 if (basis <= 0) continue;
                 double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
                     * MinionTacticsBaseDamage(owner, minion, now, minion.Player)
+                    * LoyalFewDamageDealt(owner, minion.Player, now)
                     * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
@@ -231,10 +232,18 @@ public static partial class Game
         }
         double radius = MinionFireRadius(minion, 22);
         double basis = monster.MaxLife * (percent / 100d);
+        double loyalFewMore = LoyalFewDamageDealt(player, minion.Player, now);
         double raw = MinionFireDamage(minion, basis, damageOverTime: false)
-            * DoedreSewers.MinionDamageFactor(player);
+            * loyalFewMore * DoedreSewers.MinionDamageFactor(player);
         var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
-        var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis) : MonsterIgnites.Settings.None;
+        int extraChaosPct = monster.Effects[Stat.NonChaosDamageToAddAsChaosDamagePct];
+        if (extraChaosPct > 0 && raw > 0)
+        {
+            double extraChaos = MinionAreaDamageFactor(monster, DamageType.Chaos, minion.Own)
+                * basis * (extraChaosPct / 100d) * loyalFewMore * DoedreSewers.MinionDamageFactor(player);
+            if (extraChaos > 0) damagePacket = damagePacket.Add(DamageType.Chaos, new(extraChaos, extraChaos));
+        }
+        var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis * loyalFewMore) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
@@ -255,7 +264,7 @@ public static partial class Game
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var added = PoachersAddedPhysical(target, now);
-            int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own)).Roll(rng);
+            int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own) * loyalFewMore).Roll(rng);
             double nearby = MeatShieldDamage(player, minion.Own, target, now);
             var contact = damagePacket.Add(DamageType.Physical, new(physical, physical)).Scale(nearby);
             var penetration = cursedPen != 0 && target.HasCurses && target.Curses.HasActive(now)
@@ -265,7 +274,9 @@ public static partial class Game
             var mitigated = MitigateMonsterHit(target, contact, now, penetration,
                 cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull)
+            var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
+            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
+                impale: impale, breakdown: physical > 0 || extraChaosPct > 0 ? mitigated : null)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
                 && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now, default, out _,
                     playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
@@ -303,13 +314,26 @@ public static partial class Game
             effects.Stats, null, spell: false, "secondary", includeActorBaseArea: true);
     }
 
+    static ImpaleContact? MinionExplosionImpaleContact(GolemState.Golem minion, SpawnedMonster target,
+        DamagePacket rolled, double now, Random random)
+    {
+        double physical = target.Effects.IsImmuneTo(DamageType.Physical) ? 0 : rolled[DamageType.Physical].Min;
+        bool existing = target.Impale.Stacks > 0;
+        if (physical <= 0 && !existing) return null;
+        var stats = minion.Monster.Effects.Stats;
+        ImpaleRules rules = WithRingImpaleDuration(ImpaleStats.FromSecondaryHit(stats, minion.Own), stats);
+        return existing || rules.Base.Chance > 0 ? new(physical, now, rules, random) : null;
+    }
+
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
-        (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default)
+        (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default,
+        ImpaleContact? impale = null, DamagePacket? breakdown = null)
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
-        if (ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at, cull: cull,
-            singleType: DamageType.Fire) is not { } hit) return false;
+        int chaosDamage = breakdown is { } b ? MonsterHitChaosDamage(target, b, spell: false, now, damage) : 0;
+        if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at, cull: cull,
+            breakdown: breakdown, singleType: breakdown is null ? DamageType.Fire : null, impale: impale) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, id, target, now);

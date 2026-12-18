@@ -146,6 +146,10 @@ public static partial class Game
                 }
                 else if (OwnedFighter(player, link.Target) is { } fighter && ActiveMinionLink(player, fighter, now) is not null)
                     GrantMinionChargeLocked(player, fighter, type, count, now, shared: true);
+                else if (player.Companion is { } comp && comp.EntityId == link.Target
+                    && !comp.Monster.Dead && comp.Monster.Life > 0
+                    && ActiveCompanionLink(player, comp.EntityId, now) is not null)
+                    GrantMonsterChargeLocked(player.Area, comp.EntityId, comp.Monster, type, now, count, allowFriendly: true);
             }
         }
     }
@@ -196,6 +200,31 @@ public static partial class Game
         }
         if (fighter.CombatCharges is { } mc && mc.Held(type) is int fHeld && fHeld > ownerHeld && mc.ExpiresAt(type) > now)
             RestoreSyncedChargeLocked(owner, type, fHeld, mc.ExpiresAt(type) - now, now);
+    }
+
+    static void SyncPlayerAndCompanionChargesLocked(Player owner, ActiveCompanion comp, ChargeType type, double now)
+    {
+        var body = comp.Monster;
+        if (body.Dead || body.Life == 0 || !ReferenceEquals(owner.Area.Monsters.GetValueOrDefault(comp.EntityId), body)) return;
+        var ownerSession = ChargesOf(owner);
+        int ownerHeld = ownerSession.State.ExpiresAt(type) > now ? ownerSession.State.Held(type) : 0;
+        int compHeld = 0;
+        double compUntil = double.NegativeInfinity;
+        if (MonsterCharges.TryGetValue(body, out var state))
+        {
+            (compHeld, compUntil) = type switch
+            {
+                ChargeType.Endurance => (state.Endurance, state.EnduranceUntil),
+                ChargeType.Frenzy => (state.Frenzy, state.FrenzyUntil),
+                ChargeType.Power => (state.Power, state.PowerUntil),
+                _ => (0, double.NegativeInfinity),
+            };
+            if (compUntil <= now) compHeld = 0;
+        }
+        if (ownerHeld > compHeld)
+            GrantMonsterChargeLocked(owner.Area, comp.EntityId, body, type, now, ownerHeld - compHeld, allowFriendly: true);
+        else if (compHeld > ownerHeld && compUntil > now)
+            RestoreSyncedChargeLocked(owner, type, compHeld, compUntil - now, now);
     }
 
     static void SyncGuardianBeastChargesLocked(Player owner, BeastCompanions.ActiveBeast beast, double now)
@@ -493,6 +522,13 @@ public static partial class Game
                 {
                     for (int t = 0; t < Charges.Types.Length; t++)
                         SyncPlayerAndFighterChargesLocked(player, fighter, Charges.Types[t], now);
+                }
+                else if (player.Companion is { } comp && comp.EntityId == link.Target
+                    && !comp.Monster.Dead && comp.Monster.Life > 0
+                    && ActiveCompanionLink(player, comp.EntityId, now) is not null)
+                {
+                    for (int t = 0; t < Charges.Types.Length; t++)
+                        SyncPlayerAndCompanionChargesLocked(player, comp, Charges.Types[t], now);
                 }
             }
         }

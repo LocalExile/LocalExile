@@ -228,7 +228,7 @@ internal sealed class CelestialHazards(uint casterId, SpawnedMonster caster, Pla
         if (runner is null) { visuals.Clear(); return; }
         foreach (var v in visuals.Values.OrderBy(v => v.Link is null).ToArray()) await Drop(runner, v.Id);
     }
-    internal void Stop()
+    internal void Stop(GameArea? retireArea = null)
     {
         stopped = true; beam = null; patches.Clear(); impacts.Clear(); meteors.Clear(); flares.Clear();
         var present = Present.ToArray();
@@ -236,7 +236,10 @@ internal sealed class CelestialHazards(uint casterId, SpawnedMonster caster, Pla
         foreach (var p in present)
             foreach (uint id in ids)
                 Scenes(p).Remove(id);
-        if (present.FirstOrDefault() is { } runner)
+        if (retireArea is not null)
+            foreach (uint id in ids)
+                retireArea.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+        else if (present.FirstOrDefault() is { } runner)
             foreach (uint id in ids)
                 _ = SendWorldRemoval(runner, id, null);
         visuals.Clear();

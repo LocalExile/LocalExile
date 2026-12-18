@@ -27,7 +27,7 @@ public static partial class Game
         double reach = Math.Max(impact, Math.Sqrt(length * length + width * width));
         bool Impact((int X, int Y) at) => PurifyingFlameImpactCovers(from, aim, direction, length, width, impact, at);
         bool StandingOnConsecration((int X, int Y) at, double time) =>
-            MonsterConsecratedGrounds.TryGetValue(area, out var hostile) && hostile.Any(patch => patch.Ends > time && patch.Covers(at))
+            MonsterConsecratedGrounds.TryGetValue(area, out var hostile) && hostile.Any(patch => patch.Active(area, time) && patch.Covers(at))
             || PlayerConsecratedGrounds(instance, area, time).Any(patch => patch.Kind == FlaskGrounds.Kind.ConsecratedGround && patch.Covers(at));
 
         System.Diagnostics.Debug.Assert(wave > impact && duration > 0);

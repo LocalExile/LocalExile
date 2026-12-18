@@ -33,21 +33,72 @@ public sealed class IncomingDamagingAilments
     public long BleedSeries { get; private set; }
     public long PoisonSeries { get; private set; }
 
-    public bool Bleeding(double now) => bleeds.Any(b => Active(b.From, b.Until, now));
-    public int PoisonStacks(double now) => poisons.Count(p => Active(p.From, p.Until, now));
-    public double BleedPerSecond(double now) =>
-        bleeds.Where(b => Active(b.From, b.Until, now)).Select(b => b.DamagePerSecond).DefaultIfEmpty(0).Max();
-    public double PoisonPerSecond(double now) =>
-        poisons.Where(p => Active(p.From, p.Until, now)).Sum(p => p.DamagePerSecond);
-    public double BleedingUntil(double now) =>
-        bleeds.Where(b => Active(b.From, b.Until, now)).Select(b => b.Until).DefaultIfEmpty(double.NegativeInfinity).Max();
-    public double PoisonUntil(double now) =>
-        poisons.Where(p => Active(p.From, p.Until, now)).Select(p => p.Until)
-            .DefaultIfEmpty(double.NegativeInfinity).Max();
+    public bool Bleeding(double now)
+    {
+        for (int i = 0; i < bleeds.Count; i++)
+            if (Active(bleeds[i].From, bleeds[i].Until, now)) return true;
+        return false;
+    }
+
+    public int PoisonStacks(double now)
+    {
+        int count = 0;
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now)) count++;
+        return count;
+    }
+
+    public double BleedPerSecond(double now)
+    {
+        double best = 0;
+        for (int i = 0; i < bleeds.Count; i++)
+            if (Active(bleeds[i].From, bleeds[i].Until, now)) best = Math.Max(best, bleeds[i].DamagePerSecond);
+        return best;
+    }
+
+    public double PoisonPerSecond(double now)
+    {
+        double sum = 0;
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now)) sum += poisons[i].DamagePerSecond;
+        return sum;
+    }
+
+    public double StrongestPoisonPerSecond(double now)
+    {
+        double best = 0;
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now)) best = Math.Max(best, poisons[i].DamagePerSecond);
+        return best;
+    }
+
+    public double BleedingUntil(double now)
+    {
+        double until = double.NegativeInfinity;
+        for (int i = 0; i < bleeds.Count; i++)
+            if (Active(bleeds[i].From, bleeds[i].Until, now)) until = Math.Max(until, bleeds[i].Until);
+        return until;
+    }
+
+    public double PoisonUntil(double now)
+    {
+        double until = double.NegativeInfinity;
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now)) until = Math.Max(until, poisons[i].Until);
+        return until;
+    }
     public bool Idle => bleeds.Count == 0 && poisons.Count == 0;
-    public double OldestUnsettledTime => Idle ? double.PositiveInfinity : Math.Max(last, Math.Min(
-        bleeds.Select(bleed => bleed.From).DefaultIfEmpty(double.PositiveInfinity).Min(),
-        poisons.Select(poison => poison.From).DefaultIfEmpty(double.PositiveInfinity).Min()));
+    public double OldestUnsettledTime
+    {
+        get
+        {
+            if (Idle) return double.PositiveInfinity;
+            double earliest = double.PositiveInfinity;
+            for (int i = 0; i < bleeds.Count; i++) earliest = Math.Min(earliest, bleeds[i].From);
+            for (int i = 0; i < poisons.Count; i++) earliest = Math.Min(earliest, poisons[i].From);
+            return Math.Max(last, earliest);
+        }
+    }
 
     /// <summary>A bleed or poison was added or removed (the stats and presentation that show them follow).</summary>
     public Action? Changed;

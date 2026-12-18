@@ -108,6 +108,8 @@ public sealed partial class UniqueCatalog
         "Rigwald's Charge" => "Rigvald's Charge",
         "The Broken Elegy" => "Broken Elegy",
         "The Goddess Unleashed" => "The GoddessUnleashed",
+        "Utula's Hunger" => "Kitava's Hunger",
+        "Victario's Flight" => "Ondar's Flight",
         var key => key,
     };
 
@@ -146,7 +148,14 @@ public sealed partial class UniqueCatalog
         public int? MinDropLevel { get; init; }
     }
 
-    public sealed record Variant(string Name, string? BaseTypeId, string[] Mods, int Weight = 0);
+    public sealed record Variant(string Name, string? BaseTypeId, string[] Mods, int Weight = 0)
+    {
+        /// <summary>The variant's own art (an ItemVisualIdentity Id), or null for the unique's.</summary>
+        public string? VisualIdentityId { get; init; }
+
+        /// <summary>The variant's own influences, or null for the unique's.</summary>
+        public ItemInfluence? Influences { get; init; }
+    }
 
     static readonly Dictionary<string, string[]> HiddenMods = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -322,9 +331,12 @@ public sealed partial class UniqueCatalog
         if (variantStart > 0 && name.EndsWith(')'))
         {
             string parent = NameKey(name[..variantStart]), wanted = name[(variantStart + 2)..^1];
-            if (All.FirstOrDefault(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)) is { Variants: not null } definition)
-                return definition.Variants.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } selected
-                    ? definition with { CreationVariant = selected.Name } : null;
+            // The bases of one unique can have different variants (Grand Spectrum).
+            var named = All.Where(d => d.Variants is not null && NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
+            foreach (var definition in named)
+                if (definition.Variants!.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } selected)
+                    return definition with { CreationVariant = selected.Name };
+            if (named.Length > 0) return null;
             // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
             // Uber Eldritch pool whose ascendancy notable the jewel rolls.
             if (ForbiddenJewels.Is(parent) && (ForbiddenJewels.IsClass(wanted) || ForbiddenJewels.IsUberVariant(wanted, out _))
@@ -406,7 +418,7 @@ public sealed partial class UniqueCatalog
         Identity(definition)?.Word;
 
     /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable. When
-    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Dissolution of the Flesh and
+    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Precursor's Emblem and
     /// other multi-base uniques), a random one is chosen so callers by name reach the whole base pool.</summary>
     public Item? Create(string name, Random random)
     {
@@ -496,23 +508,21 @@ public sealed partial class UniqueCatalog
             mods.Add(corruption);
             item = item with { Corrupted = true };
         }
-        if (definition.Name == "Grand Spectrum" && GrandSpectrum.Roll(type.Name, random) is { } spectrumVariant)
-            definition = definition with { Mods = [spectrumVariant] };
         string[] explicitMods = definition.Mods;
         mods.AddRange(Rolled(definition, explicitMods, ModSection.Explicit, random));
         if (HiddenMods.TryGetValue($"{NameKey(definition.Name)}|{definition.BaseTypeId}", out var hidden))
             mods.AddRange(Rolled(definition, hidden, ModSection.Hidden, random));
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
-        if (definition.Name == "Rational Doctrine")
+        if (definition.Name is "Rational Doctrine" or "Nebulis")
         {
-            var pool = RationalDoctrinePool(definition).ToList();
+            var pool = SynthesisImplicitsFor(items.Mods, type.Class, definition.ItemLevel).ToList();
             mods.RemoveAll(m => m.Section == ModSection.Implicit);
             for (int i = 0; i < 3; i++)
             {
                 if (pool.Count == 0) return null;
                 var chosen = pool[random.Next(pool.Count)];
-                mods.Add(chosen.Roll(ModSection.Implicit, random));
+                mods.Add(RollOwn(chosen, ModSection.Implicit, random, null));
                 pool.RemoveAll(m => m.Stats.Any(s => chosen.Stats.Any(value => value.Id == s.Id)));
             }
             item = item with { Synthesised = true };
@@ -568,7 +578,10 @@ public sealed partial class UniqueCatalog
         {
             CreationVariant = selected.Name,
             BaseTypeId = selected.BaseTypeId ?? definition.BaseTypeId,
+            VisualIdentityId = selected.VisualIdentityId ?? definition.VisualIdentityId,
+            Influences = selected.Influences ?? definition.Influences,
             Mods = [.. definition.Mods.Where(id => !variantMods.Contains(id)), .. selected.Mods],
+            RollGroups = definition.RollGroups?.Where(g => g.Variant is null || g.Variant == selected.Name).ToArray(),
         };
     }
 

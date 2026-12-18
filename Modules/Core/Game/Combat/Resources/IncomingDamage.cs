@@ -53,7 +53,8 @@ public static partial class Game
             + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct) : 0;
         long reflectedElem = reflected ? (long)Get(Stat.ElementalReflectDamageTakenPlusPct)
             + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct) : 0;
-        double hitMore = InfusedChannellingHitFactor(player, now);
+        double hitMore = InfusedChannellingHitFactor(player, now)
+            * (Get(Stat.KeystoneAbyssSearching) != 0 ? 1.15 : 1);
         var taken = shifted.Select((type, range) =>
         {
             int resisted = type == DamageType.Physical
@@ -407,7 +408,7 @@ public static partial class Game
                 + Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct));
             if (warcryRecoup != 0 && player.RecentEvents.Happened(StatConditions.UsedWarcry, at))
                 manaRecoup = ActorScale.Saturate((long)manaRecoup + warcryRecoup);
-            state.Mana.Hit(at, recoupable, manaRecoup, ManaRecoupSeconds(Get), ManaRecoupRate(Get));
+            state.Mana.Hit(at, recoupable, manaRecoup, ManaRecoupSeconds(Get), ManaRecoupRate(Get) * RecoupRecoveryFactor(Get));
             int delayedPct = Get(Stat.FourSecondsAfterBeingHitLoseLifeEqualToXPctOfHit);
             long delayed = recoupable * (long)delayedPct / 100;
             if (delayed > 0) state.DelayedHitLifeLoss.Enqueue((uint)Math.Min(uint.MaxValue, delayed), at + 4);

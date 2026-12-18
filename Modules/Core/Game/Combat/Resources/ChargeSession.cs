@@ -180,6 +180,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         LastHitAt = double.NegativeInfinity;
         bool hadHeldBrine = State.Brine.Held > 0;
         bool any = State.Clear();
+        if (any && Owner is { } owner) Game.SkillDynamic.MarkChanged(owner,
+            (1UL << (int)Game.SkillDynamicKey.ChargeEndurance) | (1UL << (int)Game.SkillDynamicKey.ChargeFrenzy)
+            | (1UL << (int)Game.SkillDynamicKey.ChargePower));
         Array.Clear(expected);
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
@@ -459,7 +462,12 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         foreach (var type in Charges.Types)
         {
             int count = Effective(type);
-            if (count != applied[(int)type]) { applied[(int)type] = count; changed = true; }
+            if (count != applied[(int)type])
+            {
+                applied[(int)type] = count;
+                changed = true;
+                if (Owner is { } owner) Game.MarkChargeDynamicChanged(owner, type);
+            }
         }
         return new(changed, log);
     }

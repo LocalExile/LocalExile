@@ -6,6 +6,37 @@ using GameServer.Core.Protocol.Instance;
 
 static partial class Game
 {
+    internal const int MercenaryFireLightningStrike = 1511;
+
+    static void ReleaseMercenaryFireLightningStrike(Player player, uint id, SpawnedMonster source,
+        MonsterAttack attack, uint target, (int X, int Y) aim, double now, ushort sequence, bool meleeHit)
+    {
+        var catalog = SkillsFor(player);
+        if (!source.Hostile || !source.CanFight(player) || MonsterDamageSuppressed(source, now)
+            || BossKits.ArtShot(catalog, MercenaryFireLightningStrike, source.Level) is not { } projectile) return;
+        var stats = GolemData.Skill(catalog, MercenaryFireLightningStrike, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        var from = source.Walk.Position(now);
+        var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(from)).Unit;
+        if (direction.Length == 0) direction = new(0, -1);
+        projectile = projectile with { Count = Math.Max(1, projectile.Count + source.Mods.Effects.AdditionalProjectiles) };
+        var shot = attack with
+        {
+            Range = Math.Max(45, attack.Range),
+            Damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal))),
+            CannotBeEvaded = meleeHit,
+        };
+        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, player.Area) && source.CanFight(peer)).ToArray();
+        ReleaseMercenaryProjectiles(player, peers, id, source, shot, projectile, meleeHit ? target : null, from, direction, sequence,
+            use => use with
+            {
+                Profile = NativeVolley(use.Profile, Get) with
+                {
+                    SpeedVariationPercent = Math.Clamp(Get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99),
+                },
+            });
+    }
+
     internal static bool IsLightningStrike(int effect) => Skills.EffectId(effect) is "LightningStrike" or "LightningStrikeAltX";
 
     readonly record struct ExtraProjectileStrike(uint? Target, (int X, int Y) From, (int X, int Y) Aim);

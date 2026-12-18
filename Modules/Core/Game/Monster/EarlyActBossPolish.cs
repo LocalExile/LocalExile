@@ -230,7 +230,6 @@ public static class EarlyActBossPolish
             if (weaverBossId != 0 && gameArea.Monsters.TryGetValue(weaverBossId, out var weaver))
             {
                 ClearInvulnerableOnUnload(gameArea, weaverBossId, weaver);
-                weaver.WorldHidden = false;
             }
         }
 
@@ -362,6 +361,24 @@ public static class EarlyActBossPolish
             var pos = boss.Walk.Position(now);
             var phases = boss.LifePhases;
 
+            if (!weaverHidden && boss.WorldHidden)
+            {
+                // A reload forgets the ceiling state; re-adopt surviving spiders and let the return timer bring her back.
+                weaverHidden = true;
+                weaverReturnAt = now + (phases.Active ? 14 : 0);
+                if (phases.Active) SetInvulnerable(runner, bossId, boss, true);
+                foreach (var (mid, sm) in runner.Area.Monsters)
+                    if (sm.SummonerId == bossId && Alive(sm)
+                        && sm.Variety?.Id is WeaverSpiderExplode or WeaverSpiderSmall)
+                        weaverWave.Add(mid);
+            }
+            else if (!weaverHidden && phases.Active)
+            {
+                // Interrupted between opening the gate and hiding: clear the gate instead of leaving her immune.
+                SetInvulnerable(runner, bossId, boss, false);
+                phases.Finish();
+            }
+
             if (!weaverHidden && phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
             {
                 weaverHidden = true;
@@ -386,7 +403,7 @@ public static class EarlyActBossPolish
             if (weaverHidden)
             {
                 bool spidersAlive = weaverWave.Any(id => runner.Area.Monsters.TryGetValue(id, out var s) && Alive(s));
-                if (spidersAlive && now < weaverReturnAt) return;
+                if (phases.Active && spidersAlive && now < weaverReturnAt) return;
                 weaverHidden = false;
                 SetInvulnerable(runner, bossId, boss, false);
                 await SetWorldHidden(runner, bossId, boss, false);

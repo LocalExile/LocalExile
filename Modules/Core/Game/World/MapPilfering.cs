@@ -493,6 +493,7 @@ public static class MapPilfering
             }
             var cooldowns = monster.KitReadyAtSlot;
             monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack ? Scale(baseAttack) : null));
+            ClearMonsterKitState(monster);
             monster.KitReadyAtSlot = cooldowns;
         }
         else if (mState.BaseAttack is { } baseAttack)

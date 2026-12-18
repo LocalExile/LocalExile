@@ -67,10 +67,22 @@ public static partial class Game
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
 
     internal static double GolemSupportDamageTaken(Player player, GolemState.Golem golem, double now) =>
-        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now);
+        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now)
+        * LoyalFewDamageTaken(player, golem.Player, now);
 
     static double MonsterElementalReductionFactor(SpawnedMonster m, double now) =>
         (100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d;
+
+    static double MonsterElementalReductionFactor(SpawnedMonster m, double now, MonsterDefenseDerived derived)
+    {
+        int reduction = derived.ElementalReductionPct;
+        if (derived.ElementalReductionChaosHalf)
+        {
+            var chaos = CompanionHitResistance(m, DamageType.Chaos, now);
+            reduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
+        }
+        return (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
+    }
 
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
         MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
@@ -80,7 +92,7 @@ public static partial class Game
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
-            * GolemMeatShieldDamageFactor(minion);
+            * GolemMeatShieldDamageFactor(minion) * LoyalFewDamageTaken(player, minion.Player, now);
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage
@@ -194,7 +206,8 @@ public static partial class Game
         bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0
             || MinionRecentlySummonedImmune(golem, to);
         double companionshipReduction = CompanionshipDamageTaken(player, golem, to);
-        double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
+        double sharedTaken = companionshipReduction * LoyalFewDamageTaken(player, golem.Player, to);
+        double supportReduction = GolemMeatShieldDamageFactor(golem) * sharedTaken;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
             : MinionDotTaken(golem, DamageType.Fire, to) * linkDamageTaken;
@@ -206,9 +219,9 @@ public static partial class Game
         bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
         bool noPoison = unaffected || effects[Stat.BaseUnaffectedByPoison] != 0 || effects[Stat.VirtualUnaffectedByPoison] != 0;
         int fire = m.Ignites.Advance(to, noIgnite ? 0 : fireFactor * supportReduction, 0, out double? fireAt);
-        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
+        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * sharedTaken);
         int blessing = ignoresDots ? 0
-            : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
+            : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, sharedTaken);
         double bleedFactor = ignoresDots ? 0
             : MinionDotTaken(golem, DamageType.Physical, to) * m.Ruptures.More(to) * supportReduction * linkDamageTaken
                 * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
@@ -343,15 +356,180 @@ public static partial class Game
         return (int)Math.Min(int.MaxValue, whole);
     }
 
-    static void UpdateGolemDotBuffsLocked(Player player, GolemState.Golem golem, double now)
+    static void UpdateGolemDotBuffsLocked(Player player, GolemState.Golem golem, double now) =>
+        UpdateMonsterDotBuffsLocked(player, golem.Id, golem.Monster, now);
+
+    static void UpdateMonsterDotBuffsLocked(Player player, uint id, SpawnedMonster m, double now)
     {
-        var m = golem.Monster;
-        if (!m.Ignites.Burning) EndDot(player, golem.Id, ref m.Ignites.Buff, m.Ignites.BuffSource);
-        if (!m.Bleeds.Burning) EndDot(player, golem.Id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
-        if (!m.Poisons.Poisoned) { EndDot(player, golem.Id, ref m.Poisons.Buff, m.Poisons.BuffSource); return; }
+        if (!m.Ignites.Burning) EndDot(player, id, ref m.Ignites.Buff, m.Ignites.BuffSource);
+        if (!m.Bleeds.Burning) EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
+        if (!m.Poisons.Poisoned) { EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource); return; }
         uint source = m.Poisons.BuffSource != 0 ? m.Poisons.BuffSource : player.Id;
-        ShowDot(player, golem.Id, ref m.Poisons.Buff, ref m.Poisons.BuffSource, new(PoisonBuffRow, source,
+        ShowDot(player, id, ref m.Poisons.Buff, ref m.Poisons.BuffSource, new(PoisonBuffRow, source,
             Stacks: (ushort)Math.Clamp(m.Poisons.Stacks(now), 1, ushort.MaxValue), U68: Buff.Seconds(m.Poisons.Until - now)));
+    }
+
+    /// <summary>Advances ignite, bleed, poison, and corrupted blood DoTs on an active allied companion using its own
+    /// resistances, Soul Link damage-taken factor, and ailment-immunity flags. Returns mitigated damage totals for
+    /// routing through the companion's Energy Shield pool and death lifecycle.</summary>
+    public static (int NonChaos, int Chaos, bool ChaosBypassesEs, double? LastDamageAt, bool Healed, bool ActiveFireDot)
+        StepCompanionDotsLocked(Player player, ActiveCompanion companion, double from, double to,
+            ref double poisonChaosCarry, ref double poisonNonChaosCarry, bool fireDotImmune = false)
+    {
+        var m = companion.Monster;
+        if (!(to > from) || !CompanionAliveInArea(player, companion)) return default;
+        bool hasCorruptedBlood = MonsterCorruptedBloods.TryGetValue(m, out var cb);
+        if (m.Ignites.Idle && m.Bleeds.Idle && m.Poisons.Idle && !hasCorruptedBlood) return default;
+
+        var effects = m.Effects;
+        bool ignoresDots = InGracePeriod(player) || m.Invulnerable || effects[Stat.BaseCannotBeDamaged] != 0
+            || BastionProtectionStat(player.Area, m, BastionInvulnerabilityBuffRow, to) != 0;
+        double atLink = Math.BitDecrement(to);
+        double linkDamageTaken = ActiveCompanionLink(player, companion.EntityId, atLink) is { EffectId: "SoulLink" }
+            ? CompanionLinkDefenceAt(player, companion, CharacterPlayerStats(player), atLink).DamageTakenFactor : 1;
+        bool unaffected = effects[Stat.UnaffectedByDamagingAilments] != 0;
+        bool noIgnite = unaffected || effects[Stat.UnaffectedByIgnite] != 0 || effects[Stat.VirtualUnaffectedByIgnite] != 0;
+        bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
+        bool noPoison = unaffected || effects[Stat.BaseUnaffectedByPoison] != 0 || effects[Stat.VirtualUnaffectedByPoison] != 0;
+
+        double fireFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Fire, to) * linkDamageTaken;
+        double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * linkDamageTaken;
+        bool healsElemental = effects[Stat.BaseElementalDamageHeals] != 0;
+        bool activeFireDot = !ignoresDots && !noIgnite && fireFactor > 0 && !healsElemental && m.Ignites.IgnitedAt(to);
+
+        int fire = m.Ignites.Advance(to, noIgnite || fireDotImmune ? 0 : fireFactor,
+            m.Ignites.HasTakenAsChaos && !noIgnite ? chaosFactor : 0, 0, out int igniteChaos, out double? fireAt);
+        int fireNonChaos = Math.Max(0, fire - igniteChaos);
+
+        double bleedFactor = ignoresDots ? 0
+            : MonsterDotTaken(m, DamageType.Physical, to) * m.Ruptures.More(to) * linkDamageTaken
+                * (effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+                    && m.Bleeds.StackLimitAt(to) == 1 && BleedCountsAsMoving(m, to) ? MovingBleedMultiplier : 1);
+        double aggravation = ignoresDots ? 0 : AggravatedExtra(m, to);
+        double bleedTakenAsFire = Math.Clamp(effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
+        if (bleedTakenAsFire > 0)
+        {
+            if (!ignoresDots && !noBleed && fireFactor > 0 && !healsElemental && m.Bleeds.IgnitedAt(to))
+                activeFireDot = true;
+            bool moving = m.Bleeds.StackLimitAt(to) == 1 && effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+                && (BleedCountsAsMoving(m, to) || IsEnsnared(m, to));
+            double shiftedFire = (fireDotImmune ? 0 : fireFactor) * m.Ruptures.More(to);
+            bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
+                + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
+        }
+        if (noBleed) bleedFactor = aggravation = 0;
+        int bleed = 0;
+        double? bleedAt = null;
+        double step = from;
+        do
+        {
+            SetBleedingExpiryRate(m, step);
+            double end = effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0
+                && m.Walk.MovingChangesIn(step) is double duration && step + duration > step
+                ? Math.Min(to, step + duration) : to;
+            bleed = ActorScale.Saturate((long)bleed + m.Bleeds.Advance(end, bleedFactor, aggravation, out var damageAt));
+            bleedAt = damageAt ?? bleedAt;
+            step = end;
+        } while (step < to);
+        SetBleedingExpiryRate(m, to);
+
+        int cbDamage = 0;
+        if (hasCorruptedBlood && cb is not null)
+        {
+            cb.Settle(to);
+            double raw = cb.Accrued;
+            cb.Accrued = 0;
+            if (!ignoresDots && raw > 0)
+            {
+                double total = cb.Carry + raw * MonsterDotTaken(m, DamageType.Physical, to) * linkDamageTaken;
+                cbDamage = (int)Math.Min(int.MaxValue, Math.Floor(total));
+                cb.Carry = total - cbDamage;
+            }
+            if (cb.Stacks.Count == 0)
+            {
+                if (cb.Shown)
+                {
+                    player.Area.Buffs.Clear(companion.EntityId, MonsterCorruptedBloodBuffRow, cb.SourceActor);
+                    cb.Shown = false;
+                }
+                cb.Carry = 0;
+                MonsterCorruptedBloods.Remove(m);
+            }
+        }
+
+        int poison, shiftedPoison = 0;
+        double? poisonAt;
+        if (!noPoison && !ignoresDots && !m.Poisons.Idle
+            && HasOverTimeShift(DamageType.Chaos, effects.Get, out var poisonTypes))
+        {
+            double raw = m.Poisons.AdvanceUnrounded(to, out poisonAt);
+            double chaos = raw * poisonTypes[DamageType.Chaos].Min * chaosFactor;
+            double nonChaos = 0;
+            foreach (var (type, portion) in poisonTypes.Components)
+                if (type != DamageType.Chaos)
+                {
+                    if (type == DamageType.Fire && fireFactor > 0 && !healsElemental) activeFireDot = true;
+                    double typeFactor = type == DamageType.Fire && fireDotImmune ? 0
+                        : MonsterDotTaken(m, type, to) * linkDamageTaken;
+                    nonChaos += raw * portion.Min * typeFactor;
+                }
+            poison = WholeCarry(chaos, ref poisonChaosCarry);
+            shiftedPoison = WholeCarry(nonChaos, ref poisonNonChaosCarry);
+            if (chaos <= 0 && nonChaos <= 0) poisonAt = null;
+        }
+        else poison = m.Poisons.Advance(to, noPoison ? 0 : chaosFactor, out poisonAt);
+        if (m.Poisons.Idle) poisonChaosCarry = poisonNonChaosCarry = 0;
+
+        static int WholeCarry(double damage, ref double carry)
+        {
+            double whole = Math.Floor(damage + carry);
+            carry = damage + carry - whole;
+            return (int)Math.Min(int.MaxValue, whole);
+        }
+
+        if (ignoresDots) fireNonChaos = igniteChaos = bleed = poison = shiftedPoison = cbDamage = 0;
+
+        bool healed = false;
+        if (healsElemental && fireNonChaos > 0)
+        {
+            healed = RecoverMinionElementalDamageAsLife(m, fireNonChaos);
+            fireNonChaos = 0;
+            if (igniteChaos == 0) fireAt = null;
+        }
+
+        double? lastDamageAt = cbDamage > 0 ? to : fireAt;
+        if (bleedAt.HasValue && (!lastDamageAt.HasValue || bleedAt > lastDamageAt)) lastDamageAt = bleedAt;
+        if (poisonAt.HasValue && (!lastDamageAt.HasValue || poisonAt > lastDamageAt)) lastDamageAt = poisonAt;
+
+        bool chaosBypassesEs = effects[Stat.KeystoneChaosInoculation] == 0
+            && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
+            && (effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] == 0 || MonsterOnLowLife(m));
+
+        UpdateMonsterDotBuffsLocked(player, companion.EntityId, m, to);
+        int totalNonChaos = ActorScale.Saturate((long)fireNonChaos + bleed + shiftedPoison + cbDamage);
+        int totalChaos = ActorScale.Saturate((long)poison + igniteChaos);
+        return (totalNonChaos, totalChaos, chaosBypassesEs, lastDamageAt, healed, activeFireDot);
+    }
+
+    /// <summary>Clears all active damaging DoTs and their buff icons on a dead or dismissed companion.</summary>
+    public static void ClearCompanionDotsLocked(Player player, uint id, SpawnedMonster m)
+    {
+        EndDot(player, id, ref m.Ignites.Buff, m.Ignites.BuffSource);
+        m.Ignites.Clear();
+        EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
+        m.Bleeds.Clear();
+        EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
+        m.Poisons.Clear();
+        if (MonsterCorruptedBloods.TryGetValue(m, out var cb))
+        {
+            if (cb.Shown) player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourceActor);
+            cb.Clear();
+            MonsterCorruptedBloods.Remove(m);
+        }
+        player.Area.ActiveIgniteMonsters.Remove(id);
+        player.Area.ActiveBleedMonsters.Remove(id);
+        player.Area.ActivePoisonMonsters.Remove(id);
     }
 
     static void ShowGolemDotBuffLocked(Player player, GolemState.Golem golem, ref ushort? shown, ref uint shownSource,

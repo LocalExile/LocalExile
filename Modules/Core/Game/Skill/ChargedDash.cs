@@ -5,6 +5,8 @@ public static partial class Game
 {
     const ushort ChargedDashAction = 0x2d76;
     public const double ChargedDashWaveStep = .03125;
+    internal const int MercenaryChargedDash = 9485;
+    const int MercenaryChargedDashTicks = 8;
     static readonly RuleTable<Player, ChargedDashChannel> ChargedDashChannels = new();
 
     public sealed class ChargedDashPath((int X, int Y) origin, int travelPct)
@@ -66,14 +68,13 @@ public static partial class Game
         public (int X, int Y)[] WavePoints() => Stopped && wave[^1] != End ? [.. wave, End] : [.. wave];
 
         internal (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> barriers,
-            IReadOnlyList<ClientPathfinder.Blocker> blockers)
+            IReadOnlyList<ClientPathfinder.Blocker> blockers, int size = LivingCollision.PlayerSize)
         {
             for (int i = cells.Count - 1; i > 0; i--)
             {
                 var cell = cells[i];
-                if (layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)
-                    && !barriers.Contains(cell) && !ClientPathfinder.ObjectBlocks(blockers, cell.X, cell.Y,
-                        LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4))
+                if (layout.WalkableFor(cell.X, cell.Y, size)
+                    && !barriers.Contains(cell) && !ClientPathfinder.ObjectBlocks(blockers, cell.X, cell.Y, size + 1, size + 4))
                     return cell;
             }
             return origin;
@@ -254,9 +255,71 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
+    static async Task RunMercenaryChargedDash(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double interval, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var area = player.Area;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryChargedDash, monster.Level).Stats;
+        var effects = monster.Effects;
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + effects[key]);
+        var path = new ChargedDashPath(origin, Get(Stat.SkillTravelDistancePlusPct));
+        double speed = monster.Walk.Speed * DamageFactor(Get(Stat.ChargedDashMovementSpeedPlusPctFinal))
+            * DamageFactor(Get(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal));
+        int scale = 100 + SkillArea.RadiusPercent(Get, spell: false);
+        int stages = 1;
+        bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, monster, action);
+        System.Diagnostics.Debug.Assert(stats.GetValueOrDefault(Stat.ChargedDashDamagePlusPctFinalPerStack) > 0
+            && stats.GetValueOrDefault(Stat.ChargedDashChannellingDamageAtFullStacksPlusPctFinal) > 0);
+
+        // shortcut: use a straight aim and an eight-tick hold limit until the mercenary AI can steer and choose when to release.
+        await Wave(startedAt, release: false);
+        for (int tick = 1; tick <= MercenaryChargedDashTicks; tick++)
+        {
+            double at = startedAt + tick * interval;
+            if (!await WaitMonsterActionTime(player, id, monster, action, at) || !Current()) return;
+            double previous = path.Distance;
+            path.Advance(aim, interval * speed, player.Layout, player.Barrier);
+            if (path.Distance > previous) stages++;
+            if ((tick & 1) != 0) continue;
+            await Wave(at, release: false);
+            if (path.Stopped) break;
+        }
+        if (!await SendMonsterAction(player, id, monster, action, () =>
+        {
+            if (!Current()) return null;
+            double now = AreaTime(player);
+            var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(monster)));
+            monster.Walk.Teleport(landing.X, landing.Y, now);
+            monster.BusyUntil = now + interval + player.LockstepActionTail;
+            return [.. InstanceProtocol.ChannelFinished(id, sequence), .. InstanceProtocol.Teleport(id, landing.X, landing.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ)];
+        })) return;
+        await Wave(AreaTime(player), release: true);
+
+        async Task Wave(double at, bool release)
+        {
+            var points = path.WavePoints();
+            var (hitMore, hitAndAilmentMore) = ChargedDashDamage(stats, release, path.Stopped, stages);
+            var pulse = attack with { Damage = attack.Damage.Scale(hitMore * hitAndAilmentMore) };
+            int final = Get(Stat.ChargedDashAreaOfEffectRadiusPlusOfFinalExplosion) + (release ? 5 : 0);
+            var struck = new HashSet<uint>();
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (!await WaitMonsterActionTime(player, id, monster, action, at + i * ChargedDashWaveStep) || !Current()) return;
+                var centre = points[i];
+                int radius = ChargedDashRadius(path.Progress, scale, i == points.Length - 1 ? final : 0);
+                if (radius <= 0) continue;
+                foreach (var peer in AreaPlayers(player).ToArray())
+                    await MonsterPeerAreaHit(peer, area, id, monster, pulse, centre, radius, sequence, hitOnce: struck,
+                        coverage: target => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(centre, target, sight, 1),
+                        current: Current);
+            }
+        }
+    }
+
     // Both variants use the client's ChargedDashAim action, which can relocate the local actor on release.
     // Follow the finish with the authoritative landing in the same record so both variants agree with the server.
-    static byte[] ChannelFinishedRecord(Player player, ushort sequence, (int X, int Y)? landing) => landing is { } at
+    internal static byte[] ChannelFinishedRecord(Player player, ushort sequence, (int X, int Y)? landing) => landing is { } at
         ? [.. InstanceProtocol.ChannelFinished(player.Id, sequence), .. InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ)]
         : InstanceProtocol.ChannelFinished(player.Id, sequence);
 }

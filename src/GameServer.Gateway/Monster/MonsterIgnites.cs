@@ -509,7 +509,12 @@ public sealed class MonsterIgnites
     }
 
     public bool Burning => active.Count > 0;
-    public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
+    public bool BurningAt(double now)
+    {
+        for (int i = 0; i < active.Count; i++)
+            if (active[i].From <= now && now < active[i].Until) return true;
+        return false;
+    }
 
     public void SetLastPhysicalConversion(int percent)
     {

@@ -59,20 +59,36 @@ public static partial class Game
         return true;
     }
 
-    // WornGrantedSkills.For reads every mod of every worn item; its answer is a pure function of the catalog and of
-    // the items in their rows. The Physical Aegis condition asks on every stat-sources lookup (12 us of one).
-    sealed record WornGrants(WornGrantedSkills Owner, long ExtraModsRevision, (byte Row, InventoryItem Item)[] Equipment, IReadOnlyList<WornGrantedSkills.Grant> Grants);
+    // WornGrantedSkills.For reads every mod of every worn item; its answer is a pure function of the catalog, the
+    // left/right ring active state (for Kalandra's Touch ring reflection) and the items in their rows.
+    sealed record WornGrants(WornGrantedSkills Owner, long ExtraModsRevision, bool LeftRingInactive, bool RightRingInactive,
+        (byte Row, InventoryItem Item)[] Equipment, IReadOnlyList<WornGrantedSkills.Grant> Grants);
     static readonly Store<Player, WornGrants> WornGrantsOf = new();
+
+    static Func<InventoryItem, bool>? ActiveItemFilter(HashSet<uint>? inactive) =>
+        inactive is { Count: > 0 } ? item => !inactive.Contains(item.Id) : null;
 
     static IReadOnlyList<WornGrantedSkills.Grant> WornGrantsFor(Player player, IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
     {
         var owner = WornGrantedSkillOwner(player);
         long extraRev = GameEvents.ItemExtraMods.Revision;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        bool leftInactive = false, rightInactive = false;
+        if (inactive is { Count: > 0 })
+        {
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var (row, worn) = equipment[i];
+                if (row == PlayerInventories.Ring1) leftInactive = inactive.Contains(worn.Id);
+                else if (row == PlayerInventories.Ring2) rightInactive = inactive.Contains(worn.Id);
+            }
+        }
         if (WornGrantsOf.TryGetValue(player, out var known) && ReferenceEquals(known.Owner, owner)
-            && known.ExtraModsRevision == extraRev && Same(known.Equipment, equipment))
+            && known.ExtraModsRevision == extraRev && known.LeftRingInactive == leftInactive
+            && known.RightRingInactive == rightInactive && Same(known.Equipment, equipment))
             return known.Grants;
-        WornGrantedSkills.Grant[] grants = [.. owner.For(equipment)];
-        WornGrantsOf.AddOrUpdate(player, new(owner, extraRev, [.. equipment], grants));
+        WornGrantedSkills.Grant[] grants = [.. owner.For(equipment, ActiveItemFilter(inactive))];
+        WornGrantsOf.AddOrUpdate(player, new(owner, extraRev, leftInactive, rightInactive, [.. equipment], grants));
         return grants;
 
         // An inventory item is a new record whenever its place, its id or its item changes.

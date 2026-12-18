@@ -32,6 +32,7 @@ public static partial class Game
             if (!ShepherdOfSouls(CharacterPlayerStats(player))) return;
             RefreshVaalSouls(player, onlyWhenChanged: true);
             player.PlayerSkillsCache = null;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.RecentVaalUses);
             if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
         }
     }
@@ -54,7 +55,8 @@ public static partial class Game
             value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
         if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
         {
-            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * RecentVaalUseCount(player);
+            int recentUses = SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
+            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * recentUses;
             if (key == VaalSoulCost.FinalPercent) value = (100 + value) / 5 - 100;
         }
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);

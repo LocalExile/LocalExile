@@ -13,6 +13,7 @@ public static partial class Game
     sealed record ReflectionDebuff(double Until);
 
     static readonly RuleTable<SpawnedMonster, ReflectionDebuff> MistyReflectionDebuffs = new();
+    static volatile bool AnyMistyReflections;
 
     static double MistyReflectionBaseLife(Player player, SupportedGem gem) =>
         Math.Max(1, player.PlayerMaxLife * (double)GolemStat(gem.Stats,
@@ -68,6 +69,7 @@ public static partial class Game
 
     static void SetMistyReflectionDebuff(Player player, uint id, SpawnedMonster enemy, double now, double until)
     {
+        AnyMistyReflections = true;
         MistyReflectionDebuffs.AddOrUpdate(enemy, new(until));
         player.Area.Buffs.Set(id, new(MistyReflectionDebuffRow,
             Values: [unchecked((uint)-MistyReflectionDamagePct), MistyReflectionDamagePct], U68: Buff.Seconds(until - now)));
@@ -82,5 +84,5 @@ public static partial class Game
     }
 
     internal static int MistyReflectionDamageTaken(SpawnedMonster enemy, double now) =>
-        MistyReflectionDebuffs.TryGetValue(enemy, out var debuff) && now < debuff.Until ? MistyReflectionDamagePct : 0;
+        AnyMistyReflections && MistyReflectionDebuffs.TryGetValue(enemy, out var debuff) && now < debuff.Until ? MistyReflectionDamagePct : 0;
 }

@@ -1155,7 +1155,15 @@ public static partial class Game
         {
             if (!Active) return ProjectileHitResult.Miss;
             // A monster's shot: the player is the target and the monster's damage pipeline commits the hit.
-            if (contact.Projectile.Use.Payload is HostileProjectileOffense hostile) return HostileHit(this, contact, hostile);
+            if (contact.Projectile.Use.Payload is HostileProjectileOffense hostile)
+            {
+                var primary = hostile.LightningArrowTargets > 0 && contact.Stage == "direct"
+                    ? Actor(contact.Target, contact.At)?.Position(contact.At) : null;
+                var hostileResult = HostileHit(this, contact, hostile);
+                if (hostileResult == ProjectileHitResult.Hit && primary is { } primaryPosition)
+                    QueueMercenaryLightningArrow(this, contact, hostile, primaryPosition);
+                return hostileResult;
+            }
             // A player minion's shot: a hostile monster is the target and the existing minion outcome pipeline owns it.
             if (contact.Projectile.Use.Payload is MinionProjectileOffense minion) return MinionProjectileHit(this, contact, minion);
             // A server object's shot (a trial's dart trap): its own rule commits the hit.
@@ -1579,6 +1587,7 @@ public static partial class Game
                 return ProjectileHitResult.Blocked;
             }
             int directDamage = damage;
+            double arctic = MonsterArcticArmourFactor(target, ProjectileWorldTime(Player));
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
@@ -1587,13 +1596,14 @@ public static partial class Game
             double totemPhysicalLeech = canTotemLeech
                 ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
-                LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, critical, contact.Target.Id, takenRules);
+                LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, MonsterArcticInt(damage, arctic), at, player, critical,
+                    contact.Target.Id, takenRules);
             else if (canTotemLeech)
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
             else if (!shot.FromTrapOrMine && !shot.FromTotem)
             {
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
-                LeechOnHitTargetLocked(Player, target, taken, damage,
+                LeechOnHitTargetLocked(Player, target, MonsterArcticPacket(taken, arctic), MonsterArcticInt(damage, arctic),
                     MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
                     contact.Target.Id, critical);
             }
@@ -1619,7 +1629,7 @@ public static partial class Game
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             // Before the hit is applied: its stun can give it Culling Strike, and it aggravates only the bleeding that was there.
-            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
+            var projStun = OwnerStun(Player, shot.Effect, target, MonsterArcticInt(damage, arctic), mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
                 localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             var cull = Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
                     bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
@@ -1639,7 +1649,7 @@ public static partial class Game
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
-                LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech,
+                LeechFromTotemHitLocked(Player, target, MonsterArcticInt(directDamage, arctic), at, player, critical, totemPhysicalLeech,
                     SkillsFor(Player).EffectId(shot.Effect));
                 if (!shot.Spell && target.Hostile && !target.EntranceGrace
                     && shot.SkillStats.GetValueOrDefault(Stat.BaseLifeGainPerTarget) is > 0 and var gain
@@ -1647,7 +1657,8 @@ public static partial class Game
                     source.Life = (uint)Math.Min(source.MaxLife, (long)source.Life + gain);
                 if (canTotemLeech && taken is { } totemTaken)
                     GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
-                        target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
+                        target, MonsterArcticPacket(totemTaken, arctic), MonsterArcticInt(directDamage, arctic),
+                        lifeBefore, critical, shot.Leech, at);
             }
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
@@ -1659,7 +1670,7 @@ public static partial class Game
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).
             if (ownHit && target.Hostile)
-                CrueltyOnHitLocked(Player, shot.SourceSkill, damage, lifeBefore, target.MaxLife, shot.SkillStats, at);
+                CrueltyOnHitLocked(Player, shot.SourceSkill, MonsterArcticInt(damage, arctic), lifeBefore, target.MaxLife, shot.SkillStats, at);
             if (!shot.Spell) ReleaseCriticalTrigger(Player, this, shot.CriticalTrigger, critical, target.Hostile,
                 target.Walk.Position(at), at);
             else if (!shot.FromTrapOrMine)
@@ -1717,7 +1728,8 @@ public static partial class Game
             {
                 bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;
                 bool isProjectileHit = !contact.IsArea || shot.ProjectileAttack == true;
-                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player,
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, MonsterArcticPacket(taken!, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, at, player,
                     shot.SkillStats, spell: shot.Spell, secondary: secondary, projectile: isProjectileHit);
                 if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                     ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, monster: target, projectile: isProjectileHit);
@@ -1876,6 +1888,9 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.DirectDamage && !p.ContinuesFlight
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
+            if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0 && p.Profile.Id == ScourgeMenaceProjectile
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryScourgeMenace } hostileScourge)
+                ScheduleMercenaryScourgePods(p, hostileScourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
             if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
             {
@@ -1914,6 +1929,7 @@ public static partial class Game
                 if (p.Use.Payload is ObjectProjectileOffense { OnEnd: { } objectEnd }) objectEnd(value);
                 LeaveKnifeBlade(value);
                 ExplosiveArrowAtEnd(value);
+                MercenaryExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);
                 ElectrocutionAtEnd(value);
                 // A player projectile that flies and lands breaks breakables and smashables along its flight segment
@@ -1957,6 +1973,8 @@ public static partial class Game
                 }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
+                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is HostileProjectileOffense { HostileVenomGyre: not null } hostileBlade)
+                    CatchHostileVenomGyre(p.Use, hostileBlade);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
                     LandUnearth(corpse, (x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.ParentId == 0
@@ -1967,14 +1985,22 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile end use={p.UseId} entity={p.Id}"
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
+            if (value.Kind == ProjectileEventKind.End && value.Reason == ProjectileEndReason.Enemy
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryCobraLash } cobra)
+                ContinueMercenaryCobra(this, value, cobra, (x, y));
             if (value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense mortar
-                && (p.Profile.Lobbed || mortar.Attack.Effect == ExpeditionOrbBurst)
-                && StagedMortar(mortar.Monster, mortar.Attack))
+                && (mortar.Attack.Effect == MercenarySplittingSteel
+                    || (p.Profile.Lobbed || mortar.Attack.Effect is ExpeditionOrbBurst or MercenaryFireballImpact)
+                        && StagedMortar(mortar.Monster, mortar.Attack)))
                 ShareStagedProjectile(this, p.Use, mortar, value);
-            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }
-                && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
+            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense endShot
+                && value.Reason is ProjectileEndReason endReason
+                && endReason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
-                Enqueue(() => onEnd((x, y)));
+            {
+                if (endShot.OnEndReason is { } onEndReason) Enqueue(() => onEndReason((x, y), endReason));
+                else if (endShot.OnEnd is { } onEnd) Enqueue(() => onEnd((x, y)));
+            }
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense spine
                 && UsesBreachBatSpines(spine.Monster.Variety, spine.Attack.Effect)
                 && value.Reason is { } reason
@@ -1985,6 +2011,23 @@ public static partial class Game
             }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
+            if (valid && value.Kind == ProjectileEventKind.Area && value.Stage == MercenaryKineticBlastStage
+                && p.Profile.ContactArea is { } cluster && p.Use.Payload is HostileProjectileOffense kineticBlast)
+            {
+                var area = Player.Area;
+                double multiplier = p.DamageMultiplier * cluster.Multiplier;
+                RainArt(value.Position, "Metadata/Effects/Spells/cluster_burst/mini.ao", 1, value.Radius);
+                Enqueue(() => ShareMercenaryKineticBlast(Player, area, kineticBlast, value.Projectile, (x, y), value.Radius, multiplier));
+            }
+            if (value.Kind == ProjectileEventKind.Area && value.Stage == HostileVaalBurningArrowBlast
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryVaalBurningArrow } burningArrow)
+            {
+                var area = Player.Area;
+                double multiplier = value.Projectile.DamageMultiplier
+                    * (value.Projectile.Profile.ContactArea?.Multiplier ?? 1);
+                Enqueue(() => ShareMercenaryVaalBurningArrowBlast(Player, area, burningArrow, value.Projectile,
+                    (x, y), value.Radius, multiplier));
+            }
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
                 PlaceCausticCloud(value.Position, cloud, KillLootSupport.Read(cloudShot.SkillStats));
@@ -2411,6 +2454,15 @@ public static partial class Game
         static bool Quiet(object? payload) => payload is ObjectProjectileOffense { Quiet: true };
     }
 
+    // A newly created session starts at zero, even when the encounter is already in progress.
+    static ProjectileSession EncounterProjectiles(Player player)
+    {
+        if (player.ProjectileRuntime is { Active: true } current) return current;
+        var session = ProjectilesFor(player);
+        session.AdvanceTo(ProjectileRuntime.Time(AreaTime(player)));
+        return session;
+    }
+
     public static ProjectileSession ProjectilesFor(Player player)
     {
         if (!CurrentGameWork) throw new OperationCanceledException("The Game generation retired");
@@ -2430,6 +2482,26 @@ public static partial class Game
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
     // change, so the pump cannot read the replacement as past movement.
     public static IDisposable ProjectileMutation(Player player, bool advance = true, string? phase = null) => new ProjectileMutationScope(player, advance, phase);
+    // Allocation-free form for the hot per-victim loop; the public entry keeps returning IDisposable for mods.
+    internal static ProjectileMutationFastScope ProjectileMutationFast(Player player, bool advance = true) => new(player, advance);
+    internal ref struct ProjectileMutationFastScope
+    {
+        readonly System.Threading.Lock gate;
+        public ProjectileMutationFastScope(Player player, bool advance)
+        {
+            gate = LevelUpdatesFor(player).Gate;
+            gate.Enter();
+            try
+            {
+                player.Area.AssertOwner();
+                if (advance && !player.Paused && player.ProjectileRuntime is { Active: true } session)
+                    session.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))));
+                if (ChargeSessions.TryGetValue(player, out var charges)) charges.SettleDegeneration(ResourceEffectsTime(player));
+            }
+            catch { gate.Exit(); throw; }
+        }
+        public void Dispose() => gate.Exit();
+    }
     public static double ProjectileWorldTime(Player player) => player.ProjectileRuntime is { Active: true } session
         ? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond : AreaTime(player);
 

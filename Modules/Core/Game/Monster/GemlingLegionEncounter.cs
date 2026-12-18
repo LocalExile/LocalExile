@@ -22,9 +22,9 @@ internal sealed class GemlingLegionEncounter : IEncounter
     public const string GlacialCascade = "Metadata/Monsters/GemlingLegionnaire/GemlingLegionnaireGlacialCascade"; // MV 4654
     public const string Captain = "Metadata/Monsters/GemlingLegionnaire/GemlingLegionnaireCaptain";               // MV 4658
 
-    static readonly int[] FireballEffects = [11, 12, 13, 6189];
+    static readonly int[] FireballEffects = [406, 11, 12, 13, 6189];
     static readonly int[] EarthquakeEffects = [406, 5469, 5470, 5471, 6189];
-    static readonly int[] CascadeEffects = [3312, 3313, 3314, 6189];
+    static readonly int[] CascadeEffects = [406, 3312, 3313, 3314, 6189];
     static readonly int[] CaptainEffects = [406, 6189, 5999, 11, 12, 13, 5469, 5470, 5471, 3312, 3313, 3314];
 
     const ushort TauntedBuffRow = 408; // taunted
@@ -128,7 +128,7 @@ internal sealed class GemlingLegionEncounter : IEncounter
         readonly Dictionary<uint, MemberState> members = [];
         readonly HashSet<uint> countedDead = [];
 
-        bool cleaned, stopped;
+        bool cleaned, stopped, sawMembers;
 
         public void StopAndClear()
         {
@@ -148,7 +148,12 @@ internal sealed class GemlingLegionEncounter : IEncounter
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
             var all = runner.Area.Monsters.Where(p => p.Value.Hostile && IsLegionnaire(p.Value.Variety?.Id)).ToArray();
-            if (all.Length == 0) return;
+            if (all.Length == 0)
+            {
+                if (sawMembers && !cleaned) await Cleanup(runner);
+                return;
+            }
+            sawMembers = true;
 
             // The kill hook only reports ids; the host applies each reported death as its own event (base's hook path),
             // before the scan fallback, which stays one batch for every death it alone finds (base's step path).
@@ -323,10 +328,12 @@ internal sealed class GemlingLegionEncounter : IEncounter
                 {
                     st.NextSkillAt = now + 4.6 * cdScale;
                     int eff = 3311 + tier; // 3312, 3313, 3314
-                    if (await CastAction(runner, id, m, eff, aim, 1.1, now, $"[Gemling] Glacial Cascade T{tier}") is { } gen)
+                    int bursts = 2 + tier;
+                    // Tier 3's last burst is at 1.2s; keep the cast alive through it so it is not dropped.
+                    double castSeconds = Math.Max(1.1, 0.4 + bursts * 0.16 + 0.05);
+                    if (await CastAction(runner, id, m, eff, aim, castSeconds, now, $"[Gemling] Glacial Cascade T{tier}") is { } gen)
                     {
                         double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                        int bursts = 2 + tier;
                         var atk = HybridAttack(m, DamageType.Cold, 0.4, 0.65 + tier * 0.15, 10, spell: true);
                         for (int s = 1; s <= bursts; s++)
                         {

@@ -175,7 +175,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(curseStats, n);
         int Get(uint n) => GolemStat(playerStats, n) + Own(n);
         bool hexMaster = Get(Stat.KeystoneHexMaster) != 0;
-        if (monster.Effects[Stat.ImmuneToCurses] != 0) return false;
+        if (monster.Effects[Stat.ImmuneToCurses] != 0 || MonsterConsecrationBlocksCurses(player.Area, monster, now)) return false;
         uint caster = casterId ?? auraSource ?? player.Id;
         MonsterCurses.Curse? existingAura = aura && monster.HasCurses
             && monster.Curses.FindApplication(caster, effect, ignoresLimit) is { Aura: true } foundAura
@@ -606,7 +606,7 @@ public static partial class Game
             if (limit < 1) continue;
             foreach (var target in owner.Area.MonstersNear(at, radius).Select(entry => entry.Value)
                 .Where(m => m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
-                    && m.Effects[Stat.ImmuneToCurses] == 0)
+                    && m.Effects[Stat.ImmuneToCurses] == 0 && !MonsterConsecrationBlocksCurses(owner.Area, m, now))
                 .Select(m => (Monster: m, Distance: Dist(at, m.Walk.Position(now))))
                 .Where(candidate => candidate.Distance <= radius).OrderBy(candidate => candidate.Distance))
             {
@@ -655,7 +655,7 @@ public static partial class Game
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
         bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false,
-        bool secondaryHit = false)
+        bool secondaryHit = false, SocketedHitHex[]? capturedHitHexes = null)
     {
         bool secondary = player.Reservations.Secondary;
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
@@ -673,7 +673,7 @@ public static partial class Game
                     hitStats.GetValueOrDefault(Stat.CurseOnMeleeStrikeHitLevelFlammabilityIgnoringCurseLimit),
                     now, hitStats, ignoresLimit: true);
         }
-        if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
+        if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random, capturedHitHexes);
         bool markOnHit = !secondary && !secondaryHit && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
@@ -713,13 +713,16 @@ public static partial class Game
                 {
                     player.Frames.Area?.Life.Resend(player);
                     if (player.ProjectileRuntime is { Active: true } runtime)
-                        runtime.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
+                        EnqueueSkillCost(runtime, player, lifeCost, "Mark on Hit cost");
                 }
                 player.SkillReadyAt[markKey] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
                 release();
             }
         }
     }
+
+    static void EnqueueSkillCost(ProjectileSession runtime, Player player, uint life, string label) =>
+        runtime.Enqueue(() => SendSkillCost(player, life, label));
 
     internal static double MarkOnHitCooldownSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
@@ -1145,6 +1148,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura, Func<string, bool> inFlaskAura)
     {
+        if (m.HasCurses && m.Curses.All.Count > 0 && MonsterConsecrationBlocksCurses(player.Area, m, now))
+            RemoveMonsterCursesForNova(player, m, now);
         bool hasCurses = m.HasCurses;
         if (hasCurses || auras.Length > 0 || flaskAuras.Length > 0)
         {
@@ -1262,7 +1267,11 @@ public static partial class Game
                 if (m.Curses.All.Count > 0)
                 {
                     var effects = m.Effects;
-                    int Get(uint key) => effects[key];
+                    bool unaffectedTc = effects[Stat.UnaffectedByTemporalChains] != 0
+                        || effects[Stat.VirtualUnaffectedByTemporalChains] != 0;
+                    int tcExpiry = unaffectedTc ? m.Curses[Stat.BuffTimePassedPlusPctOtherThanTemporalChains] : 0;
+                    int Get(uint key) => effects[key]
+                        - (key == Stat.BuffTimePassedPlusPctOtherThanTemporalChains ? tcExpiry : 0);
                     m.Curses.Retime(now, RecipientEffectTime.Rate(5, Get), RecipientEffectTime.Rate(5, Get, temporalChains: true));
                 }
                 MonsterCurses.Curse? Visible(uint caster, string effect) =>
@@ -1291,7 +1300,9 @@ public static partial class Game
         PresentMaledictionLocked(player, id, m, now);
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         if (anyActiveCurse) anyActiveCurse = m.Curses.HasActive(now);
-        double slow = !anyActiveCurse ? 0
+        bool unaffectedByTemporalChains = m.Effects[Stat.UnaffectedByTemporalChains] != 0
+            || m.Effects[Stat.VirtualUnaffectedByTemporalChains] != 0;
+        double slow = !anyActiveCurse || unaffectedByTemporalChains ? 0
             : m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 ? m.Curses[Stat.TemporalChainsActionSpeedPlusPctVsRareOrUniqueFinal] : m.Curses[Stat.TemporalChainsActionSpeedPlusPctFinal];
         if (!ExternalTemporalChains(player, "TemporalChains"))
@@ -1305,7 +1316,11 @@ public static partial class Game
             else
             {
                 var effects = m.Effects;
-                rate = RecipientEffectTime.Rate(2, n => effects[n] + (n == Stat.BuffTimePassedPlusPct ? shapersPresence : 0));
+                int curseExpiry = unaffectedByTemporalChains && anyActiveCurse
+                    ? m.Curses[Stat.BuffTimePassedPlusPctOtherThanTemporalChains] : 0;
+                rate = RecipientEffectTime.Rate(2, n => effects[n]
+                    + (n == Stat.BuffTimePassedPlusPct ? shapersPresence
+                        : n == Stat.BuffTimePassedPlusPctOtherThanTemporalChains ? -curseExpiry : 0));
             }
             if (rate != oldRate)
             {
