@@ -206,9 +206,20 @@ public sealed class RitualEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, State> _states = new();
+    readonly ConditionalWeakTable<SpawnedMonster, Func<Player, double, int>> _tributeSources = new();
     volatile bool _unloaded;
 
-    public void Clear() { _unloaded = true; _states.Clear(); }
+    public void Clear()
+    {
+        _unloaded = true;
+        lock (_tributeSources)
+        {
+            foreach (var (monster, capture) in _tributeSources)
+                Interlocked.CompareExchange(ref monster.CaptureRitualTribute, null, capture);
+            _tributeSources.Clear();
+        }
+        _states.Clear();
+    }
 
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _states.TryGetValue(instance, out var state) && Volatile.Read(ref state.Run) is not null;
@@ -1723,9 +1734,18 @@ public sealed class RitualEncounter
             register: id =>
             {
                 if (run is not null && area.Monsters.TryGetValue(id, out var monster))
-                    monster.CaptureRitualTribute = (killer, now) =>
+                {
+                    int Capture(Player killer, double now) =>
                         ReferenceEquals(killer.Instance, instance) && Current(killer)
                             && IsWispBlessed(killer, run, killer.Walk.Position(now), now) ? WispTributeBonusPct : 0;
+                    lock (_tributeSources)
+                    {
+                        if (_unloaded) return;
+                        Func<Player, double, int> capture = Capture;
+                        _tributeSources.AddOrUpdate(monster, capture);
+                        monster.CaptureRitualTribute = capture;
+                    }
+                }
             });
         if (id != 0 && mine)
         {
