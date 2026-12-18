@@ -1704,6 +1704,8 @@ public static partial class Game
                 fullLife: fullLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
                 powerCharges: MinionEffectiveCharges(g, currentPlayer, effects.Stats, ChargeType.Power),
                 enduranceCharges: MinionEffectiveCharges(g, currentPlayer, effects.Stats, ChargeType.Endurance));
+        if (MonsterOnLowLife(target))
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal) / 100d);
         if (chilled)
             ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d);
         if (!a.Attack.Spell && !a.Attack.Secondary && fullLife)
