@@ -15,7 +15,8 @@ public static partial class Game
         internal void ReleaseVaalRainOfArrows((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, ushort sequence, Func<bool> current, SupportedGem source,
             IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore, SacrificeUse? sacrifice,
-            TotemState.Totem? totem = null, bool? placedMine = null, (int X, int Y)? placedFrom = null)
+            TotemState.Totem? totem = null, bool? placedMine = null, (int X, int Y)? placedFrom = null,
+            int? artVariation = null)
         {
             if (!Active || !current()) return;
             var area = Player.Area;
@@ -24,7 +25,8 @@ public static partial class Game
             var use = CaptureGemProjectile(Player, this, gem.Id, gem, aim, roll, weaponHand: null, sequence: sequence,
                 sacrifice: sacrifice, capturedSkill: source, hitAndAilmentMore: damageMore, from: placedFrom,
                 totem: totem, placedMine: placedMine,
-                additionalArrows: totem is null && placedMine is null && placedFrom is null ? TakeBowArrows(Player, gem.Effect) : 0);
+                additionalArrows: totem is null && placedMine is null && placedFrom is null ? TakeBowArrows(Player, gem.Effect) : 0,
+                capturedArtVariation: artVariation);
             var shot = (ProjectileOffense)use.Payload!;
             int ownMaim = source.Stats.GetValueOrDefault(Stat.MaimEffectPlusPct);
             int casterMaim = caster.GetValueOrDefault(Stat.MaimEffectPlusPct);
@@ -41,10 +43,9 @@ public static partial class Game
             };
             int count = Math.Clamp(use.Profile.Count, 1, 256);
             int waves = 1 + Math.Clamp(source.Stats.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
-            int variation = SkillArtVariation(Player, gem.Gem);
-            string? down = Art.Animated("expanding_rain_of_arrows_arrow", variation)
+            string? down = Art.Animated("expanding_rain_of_arrows_arrow", shot.ArtVariation)
                 ?? Art.Animated("expanding_rain_of_arrows_arrow", 0);
-            string? impact = Art.Animated("expanding_rain_of_arrows_explosion", variation)
+            string? impact = Art.Animated("expanding_rain_of_arrows_explosion", shot.ArtVariation)
                 ?? Art.Animated("expanding_rain_of_arrows_explosion", 0);
             var (radius, spread) = RainArea(Player, VaalRainOfArrowsEffect, gem.Effect, source.Stats, caster);
             var target = Vector(aim);
@@ -91,6 +92,9 @@ public static partial class Game
             if (!Active || !current() || !paid.Executed) return false;
             var area = Player.Area;
             var source = SupportedSkill(Player, gem.Id);
+            int variation = SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+                ?? SkillArtBase.Variation(SkillsFor(Player), gem.Effect, WornSkillArt(Player, gem.Gem),
+                    source.Stats.GetValueOrDefault(Stat.SkillArtVariation));
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             bool ActiveInArea() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
@@ -99,7 +103,7 @@ public static partial class Game
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             ScheduleContact(ProjectileRuntime.Time(releaseAt), ReleaseCurrent, () =>
                 ReleaseVaalRainOfArrows(gem, aim, sequence, ActiveInArea, source,
-                    CharacterPlayerStats(Player), critical, paid.PactDamageMore, sacrifice));
+                    CharacterPlayerStats(Player), critical, paid.PactDamageMore, sacrifice, artVariation: variation));
             return true;
         }
     }

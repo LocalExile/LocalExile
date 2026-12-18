@@ -32,6 +32,8 @@ public static partial class Game
     static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
     const int ThunderbirdScreechCast = 11290, ThunderbirdScreechImpact = 11241, ThunderbirdScreechExposureImpact = 11242,
         ThunderbirdDashCast = 11292, ThunderbirdDashGt1 = 11235, ThunderbirdDashGt2 = 11237, ThunderbirdDashZap = 7123;
+    const int ArenaMasterEnrage = 9689, PaleSeraphimStabWeb = 7334, PaleSeraphimSkyStab = 7355,
+        HulkingPhysAsExtraLightning = 6866;
     const int CannibalPartnerRadius = 60;
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
@@ -42,7 +44,8 @@ public static partial class Game
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
         or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell or SpectreTarMortar;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell or SpectreTarMortar
+        or ArenaMasterEnrage or PaleSeraphimStabWeb or PaleSeraphimSkyStab or HulkingPhysAsExtraLightning;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -326,6 +329,11 @@ public static partial class Game
                         && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
                         GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
             }
+            return true;
+        }
+        if (action.Ability.Effect is PaleSeraphimStabWeb or PaleSeraphimSkyStab)
+        {
+            ReleasePaleSeraphimScourgeLocked(player, fighter, action, now);
             return true;
         }
         if (action.Ability.Effect == ZarokhNova)

@@ -134,7 +134,8 @@ public static partial class Game
         }
 
         void SuspendFlameWall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, double more)
+            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas,
+            double more, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension) return;
             var caster = new Dictionary<uint, int>(suspension.Owner);
@@ -147,7 +148,7 @@ public static partial class Game
                 foreach (var at in extraAreas.Prepend(aim))
                     end = Math.Max(end, ReleaseFlameWall(id, id, pattern, from, at, more * suspension.More));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
 
         void EndFlameWall(FlameWall wall, long at)

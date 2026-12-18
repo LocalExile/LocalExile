@@ -225,6 +225,7 @@ effect is refused with "type mismatch" (`0x1424f2440`, 0xb27; live 2026-10-23 wi
 fits the slot (`0x1424b2cb0`) when its MtxTypeGameSpecific `__col4` and ItemisedVisualEffect `__col8` hold 27, its
 `EffectSlotType` is the slot's type (`MicrotransactionSkillGemEffectSlotTypes`: 0 PrimaryVisuals, 1 TotemSkin; a gem's
 types are its SkillGems `MtxSlotTypes`), and its `BaseItemTypes` and `ItemClasses` lists hold the gem's or are empty.
+A malformed `BaseItemTypes` list disables the skill pick. An empty list still allows any gem that satisfies the other checks.
 **A skill effect's art.** The effect's `skill_art_variation` (its ItemisedVisualEffect stats) selects the skill's
 art: `SkillArtVariations` names the variants (Righteous Fire: Default, NoRing, White, …, Zana), and
 `MiscAnimatedArtVariations` / `BuffVisualsArtVariations` give the MiscAnimated object and the BuffVisuals row per
@@ -245,10 +246,45 @@ For projectile skills, `ProjectilesArtVariations` gives the projectile object fo
 (Id, Variant), found by its variant 0 (Fireball: `fireball` → `Metadata/Projectiles/StygianFireball` …; the object has
 no .ot, the client builds it from its Projectiles.dat row and its AOFiles, sounds included), and
 `MiscAnimatedArtVariations` the explosion in place of the default .ao (`fireball_standard`: `explode_new2.ao` →
-`stygian/aoe.ao` …). A variation with no row there keeps the default.
-**A skill's own variation.** Holy Sweep's (`sweep`: Default, NoEffect, Holy, Zana, Sirius, Abyssal) is 2: its hammer
+`stygian/aoe.ao` …). A variation with no row there keeps the default. When families share a variant-0 projectile,
+the server normally uses the first matching family with the requested variant. Bow Barrage using `DefaultArrow`
+looks up `barrage_bow` directly and keeps the stock arrow when that family has no matching row.
+
+**A skill's own variation.** Its GrantedEffects `__col23` (`SkillCatalog.ArtVariation`), which the network stats do not
+add, so the skill list sends it plus the worn effect's value. Arc's is 10 (`arc`: … WithCurve at 10), and Celestial Arc
+Effect's -2 lands on Celestial (8); sent alone, "index 0 of skill art data (arc:-2, )" crashed the client (live
+2026-12-11). Others: Leap Slam 19 (NewLeapSlam), Ice Spear 3, Sunder 5 (DefaultPlayer), Firestorm 30. Aura gems have
+none. Zero-base skills use the named range when available, with exceptions for values linked to the gem by
+`ItemisedVisualEffect`, including negative aura indices into `global_auras` and Stygian Scourge Arrow (3). Ice Nova and Stormbind
+have no variant list; use their known skin offsets. For a positive base within its known range, an invalid offset
+normally keeps the skill's own art; a base outside that range falls back to zero unless a shipped exception applies.
+Without a worn effect, a nonzero mod stat now selects a final index for named positive-base skills.
+To preserve Celestial Arc, supply 8 instead of -2. Worn effects, the three-argument overload and Holy Sweep still use offsets. A skill with a positive base keeps its own art for a contributed index outside its named
+range (Arc uses its shipped range). On zero-base skills both sources fall back to 0 outside the supported
+values (Fireball accepts 0 through 27 and Spark 0 through 19 even when names are absent).
+Even without names, negative indices require both a known signed cosmetic and a matching gem link.
+Shipped limits and reserved slots still apply. Vaal Ground Slam slot 8 and Sunder slots 2–4 are unused and fall back
+to safe art from either source.
+The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
+Valid `GrantedEffect` and `ActiveSkill` links still constrain the range when another member of the array is invalid.
+Positional lists such as `ProjectileArt` are rejected as a whole to preserve slot numbering.
+Blood Slam (1) has its own spikes. Regular Ground Slam also has DwellerDeep (8).
+The Solartwine and Biting Braid novas keep their intrinsic indices 1 and 2: `simple_nova_spell` names only Default,
+while its animated slot has both rows.
+Arc and Holy Sweep keep
+their shipped ranges if the local index is incomplete. Xoph Molten Shell and Tul Tornado retain their authored
+animated variants (8 and 2) for zero or unsupported inputs. Worn and contributed indices 1 through 8 for Xoph
+and 1 through 2 for Tul select those slots directly. The last slot exists in each animation despite its omission
+from the names list. Proxies keep original indices from zero through that slot and otherwise use zero. Ice Spear's projectile draws the
+same variation; its speed still comes from the server's combat definition before the art swap (`ProjectileRelease`).
+Unparented suspended mirages and Mirage Warriors copy resolved art
+when the skill has a positive base and the valid variants are known, including Ice Nova's explicit choices without a
+named list. Otherwise they retain their original skill stat subject to the same zero-base bounds,
+shipped limits and reserved slots.
+
+Holy Sweep's (`sweep`: Default, NoEffect, Holy, Zana, Sirius, Abyssal) is 2: its hammer
 (`sweep_hammer_fall`) has rows only at 2–5, and its effects' values (Originator's 1, Awakener's 2, Abyssal 3) land on
-Zana, Sirius and Abyssal only added to 2 (`SkillArtBase`). Each 0x1af hit makes the client draw the hammer; at 0 it
+Zana, Sirius and Abyssal only added to 2. Each 0x1af hit makes the client draw the hammer; at 0 it
 logged "GetArtVariationItemInternal failed trying to access data from index 3 of skill art data (sweep:0, )" and
 crashed (live 2026-11-08). In that line the index is the art's place in the row's `AnimatedArt` and the number after
 the Id the variation: "index 2 … (ground_slam_ancestral:1, )" came with Blood Slam (1) worn, a slot that row lacks.
@@ -262,8 +298,7 @@ Hideout Armour Mannequins open `S→C 0x7b` kind `0x47` (`CosmeticsEquipScreen`)
 
 ## 4. Open
 
-- Pets, the portrait and skill effects are built as above and await live verification (skill picks: 0x1fa seen live,
-  its handling not yet).
+- Pets and the portrait await live verification. Skill effects were selected through `0x1fa` in the Arc check; selecting them through the Cosmetics window remains to be checked.
 - Derived stats (§3). An ailment's or a buff's art also needs its buff to name the BuffVisuals row, as the charges'
   do: the ignite, poison and bleed the player causes (`AilmentArtVisual`, the art of the skill that last worked out its
   ailments) and the player's Onslaught, Fortification and Phasing (`BuffArtVisual`) do. Seen live 2026-11-12: a

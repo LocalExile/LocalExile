@@ -232,6 +232,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {ailmentBearerRefused}");
             return false;
         }
+        if (gem.Name is not null && RighteousFireRequiresMana(player, gem.Effect))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: requires maximum mana");
+            return false;
+        }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
             using var mutation = ProjectileMutation(player, advance: false);
@@ -520,7 +525,8 @@ public static partial class Game
             return accepted;
         }
         state.Dash = gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect));
-        if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
+        if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo,
+            skill: skillId, flags: state.Context.Flags))
             return false;
         state.CriticalRoll = state.VaalUse?.CriticalRoll;
         return null;
@@ -540,7 +546,8 @@ public static partial class Game
         int? channelWalk = ChannelWalkPercent(player, skillId, gem.Effect);
         {
             if (!state.Current()) return false;
-            if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
+            if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo,
+                skill: skillId, flags: context.Flags))
                 return false;
             // Dispose the pre-payment scope before opening the fresh post-payment scope so disposing on
             // lifeCost > 0 does not fall back to pre-payment stats, while lifeCost == 0 reuses this snapshot.
@@ -831,7 +838,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             {
                 if (!CanDetonateMines(player)) return false;
-                if (!context.DeferMineDetonation) DetonateMinesLocked(player, AreaTime(player), state.To);
+                if (!context.DeferMineDetonation) DetonateMinesLocked(player, AreaTime(player), state.To, skillId);
             }
             return true;
         }

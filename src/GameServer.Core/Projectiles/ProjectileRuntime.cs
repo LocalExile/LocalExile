@@ -1022,7 +1022,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (terrainNormal is { } normal) p.Position += normal * .001;
             p.Phase = 1; p.Contacts.Clear();
             if (p.Profile.ExcludeTurnaroundTarget) p.TurnaroundTarget = victim;
-            if (p.Profile.CoincidentReturnOffset is { } offset && SameCell(p.Position, destination))
+            if (!p.Profile.Lobbed && p.Profile.CoincidentReturnOffset is { } offset && SameCell(p.Position, destination))
             {
                 destination = new(Math.Round(p.Position.X), Math.Round(p.Position.Y));
                 p.Position = destination;
@@ -1114,7 +1114,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         && Now < p.ExpiresAt
         && (reason != ProjectileEndReason.Enemy || !p.Profile.StopOnEnemy)
         && (reason != ProjectileEndReason.Distance || p.Profile.ReturnOnDistance)
-        && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime or ProjectileEndReason.Terrain
+        && (reason != ProjectileEndReason.Landing || p.GroundChains == 0)
+        && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Distance
+            or ProjectileEndReason.Terrain or ProjectileEndReason.Landing
             ? p.Use.ReturnPosition(world, Now) : null;
 
     static bool AllowsEndArea(ProjectileEntity p, ProjectileEndReason reason) =>

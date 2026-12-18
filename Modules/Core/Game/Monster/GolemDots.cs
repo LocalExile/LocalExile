@@ -85,14 +85,15 @@ public static partial class Game
     }
 
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
-        MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
+        MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now)
+        * Math.Max(0, 1 + GolemStat(minion.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d);
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
-            * GolemMeatShieldDamageFactor(minion) * LoyalFewDamageTaken(player, minion.Player, now);
+            * GolemSupportDamageTaken(player, minion, now);
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage

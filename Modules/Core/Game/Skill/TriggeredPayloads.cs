@@ -297,7 +297,8 @@ public static partial class Game
 
     static Action? PrepareRighteousFireRoute(TriggerPayloadContext ctx)
     {
-        if (ctx.AllowDead || ctx.Player.RighteousFire is not null) return null;
+        if (ctx.AllowDead || ctx.Player.RighteousFire is not null
+            || RighteousFireRequiresMana(ctx.Player, ctx.Gem.Effect)) return null;
         return () => ctx.Session.Enqueue(async () =>
         {
             if (ctx.Current())
@@ -317,7 +318,7 @@ public static partial class Game
     static Action? PrepareMineDetonationRoute(TriggerPayloadContext ctx)
     {
         if (!CanDetonateMineForTrigger(ctx.Player, ctx.Aim, AreaTime(ctx.Player))) return null;
-        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, AreaTime(ctx.Player), ctx.Aim); };
+        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, AreaTime(ctx.Player), ctx.Aim, ctx.SkillId); };
     }
 
     static Action? PrepareBrandRecallRoute(TriggerPayloadContext ctx)
@@ -336,10 +337,10 @@ public static partial class Game
 
     static Action? PrepareBannerRoute(TriggerPayloadContext ctx)
     {
-        if (!CanUseBanner(ctx.Player, ctx.SkillId)) return null;
+        if (!CanUseBanner(ctx.Player, ctx.SkillId, triggered: true)) return null;
         return () => ctx.Session.Enqueue(async () =>
         {
-            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current);
+            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current, triggered: true);
         });
     }
 

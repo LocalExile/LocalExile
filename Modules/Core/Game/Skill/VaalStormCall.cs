@@ -13,7 +13,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) aim, Func<bool> current,
         IReadOnlyDictionary<uint, int> caster, double damageMore,
-        Action<(int X, int Y), int, double> strike)
+        Action<(int X, int Y), int, double> strike, int? artVariation = null)
     {
         if (!session.Active || !current()) return;
         var area = player.Area;
@@ -28,7 +28,7 @@ public static partial class Game
         var areaStats = SkillAreaStats(player, stats, gem.Effect, caster);
         int small = SkillArea.Radius(VaalStormCallStrikeRadius, areaStats.GetValueOrDefault, spell: true);
         int large = SkillArea.Radius(VaalStormCallFinalRadius, areaStats.GetValueOrDefault, spell: true);
-        int variation = SkillArtVariation(player, gem.Gem);
+        int variation = artVariation ?? StormCallVariation(player, gem.Id, gem.Effect, gem.Gem, stats);
         string? ArtOf(string key) => Art.Animated(key, variation) ?? Art.Animated(key, 0);
         var loop = ArtOf("storm_call_loop");
         var pulse = ArtOf("storm_call_pulse");
@@ -87,6 +87,7 @@ public static partial class Game
 
             var area = Player.Area;
             var source = SupportedSkill(Player, gem.Id);
+            int variation = StormCallVariation(Player, gem.Id, gem.Effect, gem.Gem, source.Stats);
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             bool MarkerCurrent() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
@@ -104,7 +105,7 @@ public static partial class Game
                             scheduledSession: this, triggeredSpellSource: source, savedVaalPayment: paid);
                         if (!strike.IsCompleted) throw new InvalidOperationException("Scheduled Vaal Storm Call strike must not yield.");
                         strike.GetAwaiter().GetResult();
-                    }));
+                    }, artVariation: variation));
             return true;
         }
     }

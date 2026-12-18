@@ -26,6 +26,7 @@ public static partial class Game
         public ushort SkillId;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) SkillEffect;
         public SupportedGem SkillGem = null!;
+        public int ArtVariation;
         public (int X, int Y) Aim;
         public uint TargetId;
         public double DamageFactor = 1.0;
@@ -263,7 +264,7 @@ public static partial class Game
         double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out _, out _);
 
         var spawnAt = player.Layout.WalkableFor(from.X, from.Y, 0) ? from : player.Walk.Position(AreaTime(player));
-        var actorSkill = BuildMirageWarriorSkill(player, skillId, gem);
+        var actorSkill = BuildMirageWarriorSkill(player, skillId, gem, out int artVariation);
         var looks = Looks(player, ItemsOf(player));
         byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
 
@@ -288,6 +289,7 @@ public static partial class Game
                     SkillId = skillId,
                     SkillEffect = gemEffect,
                     SkillGem = gem,
+                    ArtVariation = artVariation,
                     Aim = to,
                     TargetId = targetId,
                     DamageFactor = damageFactor,
@@ -538,8 +540,8 @@ public static partial class Game
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
                 && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin,
-                    capturedSkill: wildStrikeFollowup);
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, from: origin,
+                    capturedSkill: wildStrikeFollowup, capturedArtVariation: chieftain.ArtVariation);
                 var shot = (ProjectileOffense)use.Payload!;
                 ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
                     ? session.ActorKey(meleeExcludedId, exM) : null;

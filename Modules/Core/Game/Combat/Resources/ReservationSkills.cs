@@ -394,8 +394,7 @@ public static partial class Game
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 rolled = GameEvents.WithOutgoingDamage(player, playerStats, m, rolled);
                 rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
-                bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
-                    Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+                bool invertElemental = hitRolls.InvertsResistance(AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration),
                     cannotPenetrateOrIgnore:
                         Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),

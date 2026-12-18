@@ -2407,7 +2407,7 @@ public static partial class Game
         int witheredElemental = playerHit ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
             PenetrationAgainst(player, monsterId, now, pen),
-            hitRolls.InvertsResistance(AreaRng(player), gem.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)), AreaRng(player), trapOrMine: placement is not null,
+            hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: playerHit ? witheredElemental : 0,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, playerStats, gem.Stats));
         if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));

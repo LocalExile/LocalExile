@@ -147,7 +147,7 @@ public static partial class Game
         uint gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         if (gem != 0)
             foreach (var (key, cosmetic) in CharacterSaves.SkillCosmetics(CharacterName(player)))
-                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(cosmetic) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
+                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(cosmetic) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
                     foreach (var (k, v) in fx.Stats) worn[k] = v;
         var derived = SkillCosmeticDerivedStats(player, worn).ToDictionary(s => s.Stat, s => s.Value);
         var noted = AilmentArt.GetOrCreateValue(player);

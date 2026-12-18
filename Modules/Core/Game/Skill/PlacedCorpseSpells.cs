@@ -292,6 +292,8 @@ public static partial class Game
                     minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit, skill: own, stun: stun);
                 if (playerHit && accepted.Life == 0 && ConsumeDevouredCorpseLocked(Player, id, monster, now))
                     Enqueue(() => SendWorldRemoval(Player, id, $"0x02bd corpse 0x{id:x} devoured by corpse explosion"));
+                else if (!playerHit && accepted.Life == 0 && monster.Hostile)
+                    ReleasePlacedAnnihilationLocked(Player, id, monster, supported.Effect, own, caster, now);
             }
         }
     }

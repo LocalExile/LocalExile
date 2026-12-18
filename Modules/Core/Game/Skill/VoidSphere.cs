@@ -293,7 +293,7 @@ public static partial class Game
 
         void SuspendVoidSphere((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, VoidSpherePattern pattern,
-            double damageMore, double hitAndAilmentMore)
+            double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
@@ -307,7 +307,7 @@ public static partial class Game
                     ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
                         damageMore, hitAndAilmentMore * suspension.More));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
 
         public void RemoveVoidSphereForCaster(uint caster)
