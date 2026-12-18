@@ -149,7 +149,7 @@ public static partial class Game
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
         int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar
-            ? 1 : IsMercenaryBarrage(grantedEffect) ? projectile.Count : MonsterVolleyCount(m, projectile.Count, skill);
+            ? 1 : IsMercenaryBarrage(grantedEffect) ? Math.Clamp(projectile.Count, 1, 256) : MonsterVolleyCount(m, projectile.Count, skill);
         bool mercenaryMagma = grantedEffect == 5101 && SkillStat(Stat.DisplayProjectilesChainWhenImpactingGround) != 0;
         if (mercenaryMagma)
             count = (int)Math.Clamp((long)Math.Max(1, SkillStat(Stat.BaseNumberOfProjectiles))

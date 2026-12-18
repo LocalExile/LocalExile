@@ -1319,7 +1319,7 @@ public static class BossKits
             if (shot is null) return null;
             shot = shot with
             {
-                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+                Count = SkillProjectileCount(stats),
                 SpreadRadians = Get(Stat.NoBarrageProjectileSpread) == 0 ? Math.PI / 6 : 0,
             };
             return attack with { Ranged = true, Range = Math.Max(45, attack.Range), Projectile = shot, ReleaseEffect = effect,
