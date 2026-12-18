@@ -54,13 +54,15 @@ public sealed class ConnectionPerformance
         }
     }
 
-    public void CancelLockstepRequests(bool heldUpdateOnly = false)
+    public void CancelLockstepRequests(ushort? request = null)
     {
         if (!TraceLockstep) return;
         lock (samples)
         {
-            if (heldUpdateOnly) lockstepPending?.RemoveAll(r => r.RequestId == InstanceProtocol.LockstepMoveUpdateId);
-            else lockstepPending?.Clear();
+            if (request is null) lockstepPending?.Clear();
+            else if (lockstepPending is { } pending)
+                for (int i = pending.Count - 1; i >= 0; i--)
+                    if (pending[i].RequestId == request) pending.RemoveAt(i);
         }
     }
 
