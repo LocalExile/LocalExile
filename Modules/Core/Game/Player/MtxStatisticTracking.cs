@@ -466,6 +466,7 @@ public static class MtxStatisticTracking
     internal static void Register(string owner)
     {
         Volatile.Write(ref _catalog, BuildCatalog());
+        GameEvents.BeforeSaveFlush.Add(owner, () => FlushAccounts(retire: false));
         GameEvents.ClientReady.Add(owner, Prepare);
         GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);
@@ -475,17 +476,21 @@ public static class MtxStatisticTracking
         GameEvents.PlayerDied.Add(owner, OnPlayerDied);
     }
 
-    /// <summary>Flush dirty counters and drop the in-memory cache when the module unloads/reloads.</summary>
-    internal static void Unload()
+    static void FlushAccounts(bool retire)
     {
         foreach (var state in Accounts.Values)
         {
             lock (state.PersistLock)
             {
                 if (Program.Items is { } items && Saves.IsOpen) Persist(state, items, force: true);
-                state.Retired = true;
+                if (retire) state.Retired = true;
             }
         }
+    }
+
+    internal static void Unload()
+    {
+        FlushAccounts(retire: true);
         Accounts.Clear();
         Runs.Clear();
         MapAreaCache.Clear();
