@@ -617,7 +617,8 @@ public static partial class Game
         long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell, blockedRecently);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
-                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
+                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0,
+                stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
         if (blocked)
         {
             g.BlockedAt = now;
@@ -632,6 +633,17 @@ public static partial class Game
             if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
                 && RandomRolls.Chance(effects[Stat.DesecrateOnBlockPctChanceToCreate], 100, random))
                 PlaceGuardianBlockDesecrationLocked(player, g, now);
+            if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
+                && RandomRolls.Chance(effects[Stat.ConsecrateOnBlockPctChanceToCreate], 100, random))
+            {
+                int radius = effects[Stat.ConsecrateOnBlockBaseRadius] is > 0 and var r ? r : 18;
+                double seconds = effects[Stat.ConsecrateOnBlockDurationMs] is > 0 and var ms ? ms / 1000d : 8.0;
+                int regen = effects[Stat.ConsecrateOnBlockPctLifeRegenPerMinute];
+                var ground = CreateOwnConsecratedGroundLocked(player, m.Walk.Position(now), radius, now + seconds, effects.Stats);
+                if (regen > 0) ground = ground with { LifeRegenerationPerMinutePct = regen };
+                player.FlaskGrounds.Add(ground);
+                PresentNearby(player);
+            }
             int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
             int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
             if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
@@ -737,7 +749,8 @@ public static partial class Game
         if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
-            int fire = source.Ignites.ActivePhysicalConversion(now);
+            int fire = ActorScale.Saturate((long)source.Ignites.ActivePhysicalConversion(now)
+                + NearbyEnemyPhysToFireAuraLocked(player, source.Walk.Position(now), now));
             int lightning = source.Ailments.ShockPhysicalConversion(now);
             int cold = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
             if (fire > 0 || cold > 0 || lightning > 0)
@@ -765,7 +778,8 @@ public static partial class Game
             + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
-            * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
+            * CompanionshipDamageTaken(player, g, now) * LoyalFewDamageTaken(player, currentPlayer, now)
+            * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         if (area)
         {
             increasedTaken += effects[Stat.AreaDamageTakenFromHitsPlusPct];
@@ -790,8 +804,10 @@ public static partial class Game
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
         {
-            suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random,
-                extraRolls: effects[Stat.SpellSuppressionChanceIsLucky] != 0 ? 1 : 0);
+            suppressed = suppressionChance >= 100
+                || suppressionChance > 0 && DamageModel.Suppresses((int)suppressionChance, random,
+                    lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0, unlucky: false,
+                    stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
             if (suppressed)
             {
                 prevented = AllySuppressionEffect(effects, suppressedRecently);
@@ -968,7 +984,9 @@ public static partial class Game
                 long share = interceptedCarry + (long)value * interceptedPct;
                 int intercept = (int)(share / 100);
                 interceptedCarry = share % 100;
-                value -= intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                int absorbed = intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                if (absorbed > 0) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
+                value -= absorbed;
             }
             if (frostShield && value > 0)
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
@@ -1375,7 +1393,9 @@ public static partial class Game
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
+        ClearGuardianBootEffectsLocked(g);
         SyncGuardianTyrantResistance(player, g, 0, now);
+        ClearAllyEquipmentEnemyAuras(player, g.Id);
         player.Minions.StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts

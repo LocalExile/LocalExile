@@ -121,11 +121,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Conditional item operators and qualified source lifetimes (#504). Docs: [13](../docs/protocol/13-items.md).
   Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks
   and chaos damage for off-hand attacks.
-- Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit and ground immunities included.
+- Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit, ground immunities and nearby-enemy helmet
+  auras (Player, Mercenary and Animate Guardian) included.
   Item-local Assassin's Mark levels enter the wearer's accepted-hit trigger path.
-  Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.
-  Not read yet: nearby-enemy auras, reflect, Unholy Might, Conflux, damage against ailing enemies,
-  damage over time with attacks and the weapon-local ailment stats.
+  Not checked live: ground immunities, bleeding removal on warcry, nearby-enemy helmet auras, Assassin's Mark.
+  Not read yet: reflect, Unholy Might, Conflux, damage against ailing enemies, damage over time with attacks and
+  the weapon-local ailment stats.
 - Item modifier effect and affix-cap implicits, plus tagged explicit-modifier magnitude scaling (live client check
   pending for tagged scalers). Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;

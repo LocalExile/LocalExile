@@ -265,7 +265,8 @@ public static partial class Game
                 * MinionFortificationHitFactor(player, minion, now)
                 * GolemMeatShieldDamageFactor(minion) * MinionSoulEaterDamageTaken(minion, now)
                 * DamageFactor(GolemStat(minion.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal))
-                * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)));
+                * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)
+                * LoyalFewDamageTaken(player, minion.Player, now)));
             if (damage <= 0) return;
             receivedAt = now;
             int life = minion.ShieldPool.Damage(damage, bypass: false, now);

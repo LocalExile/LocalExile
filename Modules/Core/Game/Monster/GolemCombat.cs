@@ -281,8 +281,12 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
-        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
-            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+        if (g.Definition.Kind == "AnimatedGuardian")
+        {
+            if (!m.Ailments.Idle) PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+            TickGuardianBootScorchLocked(player, g, now);
+            LeaveGuardianBootGroundLocked(player, g, now);
+        }
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
@@ -1507,6 +1511,7 @@ public static partial class Game
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
             * (1 + GolemStat(g.Auras, RadiantDamage) / 100d)
             * MindlessAggressionDamage(ownerStats)
+            * LoyalFewDamageDealt(player, ownerStats, now)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
             * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)

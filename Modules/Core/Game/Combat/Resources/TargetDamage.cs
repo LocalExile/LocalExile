@@ -291,7 +291,7 @@ public static partial class Game
             };
             if (count > 0) flat = (flat ?? DamagePacket.Empty).Add(type, range.Scale(count));
         }
-        return flat;
+        return flat is { } packet ? RetypeTargetAdded(packet, get) : null;
     }
 
     static IReadOnlyDictionary<uint, int> WithAilmentTargetAddedStats(IReadOnlyDictionary<uint, int> stats, TargetContact contact)

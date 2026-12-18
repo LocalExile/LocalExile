@@ -303,10 +303,14 @@ public static partial class Game
 
     internal static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
         IReadOnlyDictionary<uint, int> casterStats, double now) =>
-        Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
-            + LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now)
+        LinkBuffPercent(player, fighter, link, key => casterStats.GetValueOrDefault(key), now);
+
+    static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
+        Func<uint, int> casterStat, double now) =>
+        Math.Max(0, 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(player, link, casterStat, now)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
-            + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
+            + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStat(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 
     static int ScaledLinkStat(LinkSkills.Link link, uint stat, long effect) =>
         ActorScale.Saturate(link.SkillStats.GetValueOrDefault(stat) * effect / 100);
@@ -417,7 +421,10 @@ public static partial class Game
             if (flask.Extra is ushort extra) player.Area.Buffs.Clear(flask.Target, flask.ExtraRow, player.Id, tag: extra);
         }
         foreach (uint target in spent.Select(f => f.Target).Distinct())
+        {
             if (OwnedFighter(player, target) is { } minion) RefreshMinionFlaskStatsLocked(player, minion, now);
+            else if (player.Companion is { } comp && comp.EntityId == target) RefreshCompanionLinkedFlaskStatsLocked(player, comp, now);
+        }
         bool canTargetMinions = Stat.LinkSkillsCanTargetMinions is var can && playerStats.GetValueOrDefault(can) != 0;
         bool guardianAllowed = playerStats.GetValueOrDefault(Stat.LinkSkillsCanTargetAnimateGuardian) != 0;
         bool oathProtectsMerc = playerStats.GetValueOrDefault(Stat.ObjectsLinkedToYourPermanenetMercenariesDoNotDieWhenTheyDie) != 0;
@@ -565,15 +572,39 @@ public static partial class Game
                 ApplyLinkedPeerFlaskLocked(player, peer, utility, stats, seconds, now);
                 continue;
             }
-            if (OwnedFighter(player, link.Target) is not { } minion || !LinkTargetAliveLocked(player, link.Target)
-                || ActiveMinionLink(player, minion, now) is null) continue;
+            var minion = OwnedFighter(player, link.Target);
+            var comp = player.Companion;
+            if (minion is not null)
+            {
+                if (!LinkTargetAliveLocked(player, link.Target) || ActiveMinionLink(player, minion, now) is null) continue;
+            }
+            else if (comp is null || comp.EntityId != link.Target || !CompanionAliveInArea(player, comp)
+                || ActiveCompanionLink(player, comp.EntityId, now) is null) continue;
+
             ushort buff = player.NextBuff++;
             ushort? extra = utility.Extra is null ? null : player.NextBuff++;
             player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
             player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
             if (utility.Extra is { } x && extra is ushort e)
                 player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
-            RefreshMinionFlaskStatsLocked(player, minion, now);
+            if (minion is not null) RefreshMinionFlaskStatsLocked(player, minion, now);
+            else RefreshCompanionLinkedFlaskStatsLocked(player, comp!, now);
         }
+    }
+
+    static void RefreshCompanionLinkedFlaskStatsLocked(Player player, ActiveCompanion comp, double now)
+    {
+        comp.LinkedFlaskStats = null;
+        if (!CompanionAliveInArea(player, comp)) return;
+        var sources = player.Links.Flasks.Where(flask => flask.Target == comp.EntityId && now < flask.Until)
+            .SelectMany(flask => flask.Stats).ToArray();
+        if (sources.Length == 0) return;
+        var merged = new Dictionary<uint, int>();
+        if (ItemsFor(player).Onslaught is { } onslaught
+            && sources.Any(source => source.Effect == $"buff {onslaught.BuffRow}"))
+            merged[Stat.CurrentlyHasOnslaught] = 1;
+        foreach (var (stat, value) in UtilityFlasks.Strongest(sources))
+            if (value != 0) merged[stat] = ActorScale.Saturate((long)merged.GetValueOrDefault(stat) + value);
+        if (merged.Count != 0) comp.LinkedFlaskStats = merged;
     }
 }

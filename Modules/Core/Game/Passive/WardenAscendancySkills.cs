@@ -94,7 +94,7 @@ public static partial class Game
         var descendancy = player.Character.DescendancyNodes;
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
+        int hash = unchecked((PassiveNodesHash(passives, ascendancy) * 31 + forbidden) * 31 + TimelessReplacedHash(player));
         foreach (ushort node in descendancy) hash = unchecked(hash * 31 + node);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.DescendancyCount == descendancy.Count && state.NodeHash == hash && state.HardMode == hardMode)
@@ -105,9 +105,7 @@ public static partial class Game
         state.DescendancyCount = descendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = forbidden == 0
-            ? [.. passives, .. ascendancy, .. descendancy]
-            : [.. passives, .. ascendancy, .. descendancy, forbidden];
+        ushort[] nodes = [.. EffectivePassiveGrantNodes(player), .. descendancy];
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == BarkskinEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);
@@ -317,7 +315,7 @@ public static partial class Game
         var ascendancy = player.Character.MainAscendancy.Allocated;
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
+        int hash = unchecked((PassiveNodesHash(passives, ascendancy) * 31 + forbidden) * 31 + TimelessReplacedHash(player));
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.NodeHash == hash && state.HardMode == hardMode)
             return state.HasGrant;
@@ -326,7 +324,7 @@ public static partial class Game
         state.AscendancyCount = ascendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
+        ushort[] nodes = EffectivePassiveGrantNodes(player);
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == AilmentBearerEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);
