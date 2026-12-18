@@ -63,7 +63,7 @@ public static partial class Game
         state.Settle(now, player.PlayerMaxLife);
         state.PercentPerMinute = coefficient;
         state.Hosts = hosts; state.Items = items; state.ItemIds = ids;
-        var window = player.RecentEvents.LastWindow(StatConditions.BeenHit);
+        var window = coefficient > 0 ? player.RecentEvents.LastWindow(StatConditions.BeenHit) : null;
         (state.Started, state.Until) = window ?? (now, now);
     }
 
