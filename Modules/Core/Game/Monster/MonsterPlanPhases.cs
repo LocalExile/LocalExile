@@ -701,7 +701,11 @@ public static partial class Game
     static void PlanTricksterFlee(in MonsterPlanStep step)
     {
         var (player, id, m, plan, cadence, now, at, target) = step;
-        if (!m.Hostile || !m.Aggro || !m.Mods.Mods.Any(mod => mod.Hash == TricksterModHash)) return;
+        if (!m.Hostile || !m.Aggro) return;
+        var mods = m.Mods.Mods;
+        int index = 0;
+        while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
+        if (index == mods.Count) return;
         var cycle = TricksterCycles.GetValue(m, _ => new());
         bool FleeFromPlayer()
         {
