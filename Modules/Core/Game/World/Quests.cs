@@ -539,7 +539,7 @@ public static partial class Game
         // instance state) even though a4q1-QuestComplete was set on the kill.
         if (transition.SourceType == MalachaiEncounter.MalachaiDeathPortalType && player.Layout.Id == MalachaiEncounter.Area
             && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true) return false;
-        if (IsCampaignScriptedTransition(transition.SourceType)) return true;
+        if (FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id) is { ScriptedOnEntry: true }) return true;
         return player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag);
     }
 

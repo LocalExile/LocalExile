@@ -276,6 +276,10 @@ public static partial class Game
             ? AreaTransitionCatalog.ComponentIndex(updated.Type, "InteractionAction") : -1;
         int tr = areaTransitionableIndex(updated);
         bool delivered = false;
+        // Initial exits are part of SendPlayer, so the shared delta may have no private viewer registered.
+        // The flag and layout state belong to this character alone.
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
         try
         {
             bool sent = true;
@@ -305,6 +309,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] Campaign transition 0x{id:x} update failed for {player.Connection.Remote}: {ex.Message}");
             delivered = false;
         }
+        finally { Program.ViewOf.Value = previousView; }
         if (!delivered)
         {
             // Keep pending state so the next AreaTick / flag sync / interaction retries delivery.
@@ -335,7 +340,7 @@ public static partial class Game
     {
         if (!HasQuestObjectsModule(player)) return true;
         var type = CampaignTransitionType(transition);
-        if (!IsCampaignScriptedTransition(type)) return true;
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true }) return true;
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
         // even if no 0x02bc update reached the client yet.
         if (!CampaignTransitionFlagOpen(player, transition)) return false;

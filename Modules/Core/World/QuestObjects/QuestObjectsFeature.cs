@@ -352,50 +352,57 @@ static class QuestObjectsFeature
     // a1q1-KilledHillock: the flag path in Quests/QuestEngine sends that update), then 2 -> 3 once the player comes
     // within ~30 cells, opening the gate, clipping the icon and enabling the transition. Re-entering with the flag
     // present spawns both in state 3 (CampaignTransitions.InitialCampaignTransitionState / ObjectRule fresh state).
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> PendingDoormen = new();
+
     internal static async Task SyncStrandGate(Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
-            || player.Layout.Id != TutorialObjects.Strand
-            || !ClientHasQuestFlag(player, "a1q1-KilledHillock")) return;
+            || player.Layout.Id != TutorialObjects.Strand) return;
+        if (!ClientHasQuestFlag(player, "a1q1-KilledHillock"))
+        {
+            PendingDoormen.Remove(player);
+            return;
+        }
         var entry = player.Layout.AreaTransitions.FirstOrDefault(e =>
             (e.Transition.SourceType ?? e.Transition.Type) == "Metadata/QuestObjects/SouthBeachTownEntrance");
         if (entry.Transition is null) return;
         byte state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
-        if (state >= 3) return;
+        if (state >= 3 && !PendingDoormen.TryGetValue(player, out _)) return;
         if (state < 2)
         {
             await SetCampaignTransitionState(player, entry.Id, 2, "a1q1-KilledHillock");
-            await SendDoormanState(player, 2, "a1q1-KilledHillock");
             state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
             if (state != 2) return;
         }
-        (int X, int Y) gate = (entry.Transition.GridX, entry.Transition.GridY);
-        var at = player.Walk.Position(AreaTime(player));
-        (int, int)? doormanAt = null;
-        foreach (var (_, value) in player.QuestObjects)
-            if (value.Rule.ObjectType == TutorialObjects.Doorman)
-            {
-                doormanAt = (value.At.X, value.At.Y);
-                break;
-            }
-        if (Dist(at, gate) > 30 && (doormanAt is not { } d || Dist(at, d) > 30)) return;
-        if (!await SetCampaignTransitionState(player, entry.Id, 3, "player near the Twilight Strand gate")) return;
-        await SendDoormanState(player, 3, "player near the Twilight Strand gate");
-    }
-
-    internal static async Task SendDoormanState(Player player, byte target, string why)
-    {
-        if (player.Closed || player.LeavingArea) return;
-        if (QuestObjectTypes.Find(TutorialObjects.Doorman) is not { } info) return;
+        uint doorman = 0;
+        (int X, int Y)? doormanAt = null;
+        lock (player.QuestObjects)
+            foreach (var (id, value) in player.QuestObjects)
+                if (value.Rule.ObjectType == TutorialObjects.Doorman)
+                {
+                    doorman = id;
+                    doormanAt = (value.At.X, value.At.Y);
+                    break;
+                }
+        if (state < 3)
+        {
+            var at = player.Walk.Position(AreaTime(player));
+            if (Dist(at, (entry.Transition.GridX, entry.Transition.GridY)) > 30
+                && (doormanAt is not { } d || Dist(at, d) > 30)) return;
+            // A rejected exit update can succeed on Game's retry tick before this module runs again.
+            PendingDoormen.GetOrCreateValue(player);
+            if (!await SetCampaignTransitionState(player, entry.Id, 3, "player near the Twilight Strand gate")) return;
+        }
+        if (doorman == 0 || QuestObjectTypes.Find(TutorialObjects.Doorman) is not { } info) return;
         int index = QuestObject.TransitionableIndex(info.Components);
         if (index < 0) return;
-        uint? id = null;
-        foreach (var (objectId, value) in player.QuestObjects)
-            if (value.Rule.ObjectType == TutorialObjects.Doorman) { id = objectId; break; }
-        if (id is not uint doorman) return;
-        await global::Game.SendWorldRecord(player, doorman,
-            InstanceEntities.TransitionableUpdate(doorman, (byte)index, target),
-            $"0x02bc Doorman 0x{doorman:x} Transitionable → {target} ({why})");
+        await Private(player, async () =>
+        {
+            if (await global::Game.SendWorldRecord(player, doorman,
+                () => InstanceEntities.TransitionableUpdate(doorman, (byte)index, 3),
+                $"0x02bc Doorman 0x{doorman:x} opens at the Twilight Strand gate"))
+                PendingDoormen.Remove(player);
+        });
     }
 
 }
