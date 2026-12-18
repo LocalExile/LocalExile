@@ -33,6 +33,8 @@ public static partial class Game
         public double ContactAt;
         public double FinishAt;
         public double ExpiresAt;
+        public double MoveOrderAt = double.NegativeInfinity;
+        public bool Attacking;
         public int ContactsRemaining;
         public double ContactGap;
         public SkillCriticalRoll Critical = null!;
@@ -215,6 +217,12 @@ public static partial class Game
                         state.Active.RemoveAt(i);
                         continue;
                     }
+                    if (!m.Attacking)
+                    {
+                        if (AdvanceMirageChieftainApproach(player, m, now) is { } action)
+                            packets.Add((m.Id, action));
+                        continue;
+                    }
                     if (m.ContactsRemaining > 0 && now >= m.ContactAt)
                     {
                         m.ContactsRemaining--;
@@ -240,6 +248,45 @@ public static partial class Game
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage chieftain 0x{id:x} dissipated");
+    }
+
+    static byte[]? AdvanceMirageChieftainApproach(Player player, MirageChieftainActor actor, double now)
+    {
+        var here = actor.Monster.Walk.Position(now);
+        static bool Eligible(SpawnedMonster? m) => m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false };
+        uint targetId = actor.TargetId;
+        var target = player.Area.Monsters.GetValueOrDefault(targetId);
+        if (!Eligible(target) || Dist(here, target!.Walk.Position(now)) > TawhoaEnemyNearRadius)
+        {
+            var picked = player.Area.MonstersNear(here, (int)TawhoaEnemyNearRadius)
+                .Where(e => Eligible(e.Value))
+                .OrderBy(e => Dist(e.Value.Walk.Position(now), actor.Aim)).FirstOrDefault();
+            (targetId, target) = (picked.Key, picked.Value);
+        }
+        if (target is null) return null;
+
+        var at = target.Walk.Position(now);
+        var gem = actor.SkillGem;
+        var weapon = WeaponFor(player);
+        bool slam = Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
+        int reach = slam ? SkillRadius(player, gem.Stats, spell: false, gem.Effect)
+            : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, gem.Stats) + 2, 8) + 2;
+        if (Dist(here, at) <= reach + Math.Max(0, LivingCollision.Size(target)) && MeleeArcSight(player, here, at))
+        {
+            actor.Monster.Walk.Cancel(now);
+            actor.Attacking = true;
+            actor.TargetId = targetId;
+            actor.Aim = at;
+            actor.ContactAt += now;
+            actor.FinishAt += now;
+            return InstanceProtocol.ActionStarted(actor.Id, here.X, here.Y, at.X, at.Y, actor.SkillId, 0xffff,
+                player.MonsterOrderFlags, targetObjectId: targetId);
+        }
+        if (now - actor.MoveOrderAt < 0.25) return null;
+        actor.MoveOrderAt = now;
+        actor.Monster.Walk.Order(at.X, at.Y, now);
+        return InstanceProtocol.ActionStarted(actor.Id, here.X, here.Y, at.X, at.Y, 0x2909,
+            NextMonsterMoveSequence(player, actor.Monster), player.MonsterOrderFlags);
     }
 
     static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
@@ -278,7 +325,7 @@ public static partial class Game
         MirageChieftainActor? actor = null;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
             spawnAt.X, spawnAt.Y, friendly: true, log: false, scripted: true, nonBlocking: true,
-            placement: MonsterPlacement.Established,
+            placement: MonsterPlacement.Established, movement: new MonsterMovement { ThroughBodies = true },
             extraStats: [(Stat.HideMiniLifeBar, 1)],
             ownedLooks: looks,
             ownedSkills: actorSkill is null ? [] : [actorSkill],
@@ -300,11 +347,11 @@ public static partial class Game
                     Aim = to,
                     TargetId = targetId,
                     DamageFactor = damageFactor,
-                    ContactAt = now + contact,
+                    ContactAt = contact,
                     ContactsRemaining = contacts,
                     ContactGap = contactGap,
                     Critical = CaptureSkillCriticalRoll(player, skillId),
-                    FinishAt = now + Math.Max(attackSeconds, contact + (contacts - 1) * contactGap + 0.05),
+                    FinishAt = Math.Max(attackSeconds, contact + (contacts - 1) * contactGap + 0.05),
                     ExpiresAt = now + duration,
                 };
                 state.Active.Add(actor);
@@ -313,10 +360,6 @@ public static partial class Game
         if (id == 0 || actor is null) return;
         await SendWorldRecord(player, id, MirageWarriorDisplay(id),
             $"0x01c1 mirage chieftain 0x{id:x} visual", still: Current);
-        await SendWorldRecord(player, id,
-            InstanceProtocol.ActionStarted(id, spawnAt.X, spawnAt.Y, to.X, to.Y, skillId, 0xffff,
-                player.MonsterOrderFlags, targetObjectId: targetId),
-            $"0x01ab mirage chieftain 0x{id:x} uses {gemEffect.Name}", still: Current);
     }
 
     static void ScheduleMirageGroundSlam(Player player, ProjectileSession session, uint actor,
