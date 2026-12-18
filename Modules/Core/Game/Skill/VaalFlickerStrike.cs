@@ -182,6 +182,10 @@ public static partial class Game
                     playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: weapon.LocalSources))
                 {
                     QueueMonsterTempestShieldLocked(player, target, now);
+                    if (MonsterBlockedDamagePct(target) is > 0 and var blockedPct)
+                        ApplyMonsterBlockedDamageLocked(player, target, blockedPct, wound.Damage, wound.Chaos, now,
+                            ignoresProximityShield: true, cannotKill: wound.Cull.PreventsKill(target, now),
+                            skillStats: source.Stats, meleeKill: true);
                     continue;
                 }
                 var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
