@@ -121,11 +121,13 @@ public static partial class Game
     {
         if (at <= dash.At) return;
         var stats = dash.Source.Stats;
-        double movement = (1 + stats.GetValueOrDefault(Stat.ChargedDashMovementSpeedPlusPctFinal) / 100d)
-            * (1 + stats.GetValueOrDefault(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal) / 100d);
-        dash.Path.Advance(dash.Aim, (at - dash.At) * player.Walk.Speed * Math.Max(0, movement), player.Layout, player.Barrier);
+        dash.Path.Advance(dash.Aim, (at - dash.At) * player.Walk.Speed * ChargedDashMovement(stats), player.Layout, player.Barrier);
         dash.At = at;
     }
+
+    static double ChargedDashMovement(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(0, (1 + stats.GetValueOrDefault(Stat.ChargedDashMovementSpeedPlusPctFinal) / 100d)
+            * (1 + stats.GetValueOrDefault(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal) / 100d));
 
     static bool AimChargedDash(Player player, (int X, int Y) aim, double at)
     {

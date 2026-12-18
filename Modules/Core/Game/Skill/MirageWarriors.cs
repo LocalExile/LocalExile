@@ -63,6 +63,7 @@ public static partial class Game
         public bool Channelled;
         public double ChannelInterval;
         public BladeFlurryChannel? Flurry;
+        public ChargedDashChannel? Dash;
         public bool Repeating;
         public object? Cry;
         public bool VaalDouble;
@@ -494,7 +495,7 @@ public static partial class Game
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet, string? Log)> actions = [];
         List<(MirageWarrior Warrior, bool FollowUp)> toStrike = [];
-        List<MirageWarrior> toReleaseFlurry = [];
+        List<MirageWarrior> toReleaseChannel = [];
         bool retireAll = false;
 
         {
@@ -589,7 +590,13 @@ public static partial class Game
                                     ? new(skill, w.LinkedSkillId, 0, 0, player.ProjectileEpoch, 0, 0xffff, picked.At,
                                         BladeFlurryMaxStages(skill.Stats, CharacterPlayerStats(player)), false, player.Area, null)
                                     : null;
-                                w.ContactAt = now + Math.Min(0.1, interval * 0.5);
+                                if (IsChargedDash(player, skill.Effect))
+                                {
+                                    int travel = ActorScale.Saturate((long)skill.Stats.GetValueOrDefault(Stat.SkillTravelDistancePlusPct)
+                                        + PlayerStat(player, Stat.SkillTravelDistancePlusPct));
+                                    w.Dash = new(skill, w.LinkedSkillId, 0xffff, 0, 0, player.ProjectileEpoch, 0, now, here, picked.At, travel, w.AttackCritical);
+                                }
+                                w.ContactAt = w.Dash is null ? now + Math.Min(0.1, interval * 0.5) : now;
                                 w.FinishAt = Math.Min(w.ExpiresAt, now + MirageWarriorChannelLimit);
                             }
                             else
@@ -633,8 +640,14 @@ public static partial class Game
                                 {
                                     w.Phase = MirageWarriorPhase.Releasing;
                                     w.FinishAt = now + .13 + flurry.Stages * .025;
-                                    toReleaseFlurry.Add(w);
+                                    toReleaseChannel.Add(w);
                                     actions.Add((w.Id, InstanceProtocol.ChannelFinished(w.Id, 0xffff), null));
+                                }
+                                else if (w.Dash is not null)
+                                {
+                                    w.Phase = MirageWarriorPhase.Releasing;
+                                    w.FinishAt = now + .4;
+                                    toReleaseChannel.Add(w);
                                 }
                                 else
                                 {
@@ -663,6 +676,7 @@ public static partial class Game
                     else if (w.Phase == MirageWarriorPhase.Releasing && now >= w.FinishAt)
                     {
                         w.Flurry = null;
+                        w.Dash = null;
                         w.Phase = w.Repeating ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
                     }
                 }
@@ -682,8 +696,8 @@ public static partial class Game
 
         foreach (var (warrior, followUp) in toStrike)
             await ExecuteMirageWarriorHit(player, warrior, followUp);
-        foreach (var warrior in toReleaseFlurry)
-            await ExecuteMirageWarriorHit(player, warrior, followUp: false, releaseFlurry: true);
+        foreach (var warrior in toReleaseChannel)
+            await ExecuteMirageWarriorHit(player, warrior, followUp: false, releaseChannel: true);
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage warrior 0x{id:x} vanishes");
@@ -696,6 +710,53 @@ public static partial class Game
         const uint range = Stat.HolyPathTeleportRangePlusPct;
         int increased = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(range) + PlayerStat(player, range));
         return PlanConsecratedPath(player, from, aim, targetId, radius, increased, now);
+    }
+
+    static void ReleaseMirageChargedDashWave(Player player, ProjectileSession session, MirageWarrior warrior,
+        ChargedDashChannel dash, SupportedGem gem, SkillCatalog.Unarmed weapon, SkillCriticalRoll critical,
+        (int X, int Y) origin, double now, double factor, bool release)
+    {
+        var path = dash.Path;
+        double previous = path.Distance;
+        double advance = Math.Max(0, now - dash.At) * warrior.Monster.Walk.Speed * ChargedDashMovement(gem.Stats);
+        path.Advance(dash.Aim, advance, player.Layout, player.Barrier);
+        dash.At = now;
+        if (path.Distance > previous) dash.Stages++;
+        if (!release && (dash.PaidSteps++ & 1) != 0) return;
+
+        if (release)
+        {
+            var landing = path.Landing(player.Layout, player.Barrier, player.Blockers, Math.Max(0, LivingCollision.Size(warrior.Monster)));
+            warrior.Monster.Walk.Teleport(landing.X, landing.Y, now);
+            session.World(warrior.Id, [.. InstanceProtocol.ChannelFinished(warrior.Id, dash.Sequence),
+                .. InstanceProtocol.Teleport(warrior.Id, landing.X, landing.Y)]);
+        }
+
+        var wave = CaptureChargedDashWave(dash);
+        var stats = SkillAreaStats(player, gem.Stats, gem.Effect);
+        int scale = 100 + SkillArea.RadiusPercent(stats.GetValueOrDefault, spell: false);
+        int final = stats.GetValueOrDefault(Stat.ChargedDashAreaOfEffectRadiusPlusOfFinalExplosion) + (release ? 5 : 0);
+        double more = factor * ChargedDashDamage(gem.Stats, release, wave.Stopped, wave.Stages).Hit;
+        var attack = CaptureAreaAttack(player, warrior.LinkedSkillId, gem, warrior.Hand, weapon, null, more, factor, "Charged Dash")
+            with { ProxyActor = (warrior.Id, origin), MirageProxy = true };
+        var struck = new HashSet<uint>();
+        bool Current() => session.Active && player.PlayerLife > 0 && !warrior.Replaced && !player.Closed && !player.LeavingArea;
+        for (int i = 0; i < wave.Points.Length; i++)
+        {
+            var centre = wave.Points[i];
+            int radius = ChargedDashRadius(wave.Progress, scale, i == wave.Points.Length - 1 ? final : 0);
+            if (radius <= 0) continue;
+            session.ScheduleContact(ProjectileRuntime.Time(now + i * ChargedDashWaveStep), Current, () =>
+            {
+                var hit = AreaSkillHitForUse(RuthlessUse.None, player, warrior.LinkedSkillId, warrior.LinkedEffect, centre, centre,
+                    immediate: true, sequence: dash.Sequence, criticalRoll: critical, radiusOverride: radius, once: struck,
+                    triggeredCurrent: Current, targetFilter: (id, at) => player.Area.Monsters.TryGetValue(id, out var target)
+                        && !target.WorldHidden && MeleeArcSight(player, centre, at),
+                    scheduledSession: session, retainedAttack: attack, allowMeleeSplash: false, nearbyOnly: true);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Charged Dash wave must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        }
     }
 
     static double MirageWarriorReach(Player player, MirageWarrior w, SkillCatalog.Unarmed weapon, SpawnedMonster target)
@@ -749,7 +810,7 @@ public static partial class Game
     /// factor, handling melee strikes, area/slam/channelling melee skills, and melee-with-projectile attacks
     /// (e.g. Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure).
     /// </summary>
-    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w, bool followUp, bool releaseFlurry = false)
+    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w, bool followUp, bool releaseChannel = false)
     {
         ushort skillId = w.LinkedSkillId;
         var gem = w.LinkedEffect;
@@ -825,10 +886,17 @@ public static partial class Game
                     ? statWarcries : w.ExertingWarcries;
             double factor = exertingWarcries <= 0 ? w.DamageFactor
                 : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
+            if (w.Dash is { } dash)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ReleaseMirageChargedDashWave(player, session, w, dash, admittedGem, weapon, criticalRoll, warriorPos, now, factor,
+                    releaseChannel);
+                return;
+            }
             if (w.Flurry is { } flurry)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                if (targetMonster is not null && !releaseFlurry) flurry.Aim = aim;
+                if (targetMonster is not null && !releaseChannel) flurry.Aim = aim;
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "Blade Flurry")
                     with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
                 bool Current() => session.Active && player.PlayerLife > 0 && !w.Replaced && !player.Closed && !player.LeavingArea;
@@ -841,7 +909,7 @@ public static partial class Game
                     pending.GetAwaiter().GetResult();
                 }
 
-                if (releaseFlurry)
+                if (releaseChannel)
                 {
                     for (int hit = 0; hit < flurry.Stages; hit++)
                     {
