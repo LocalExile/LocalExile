@@ -3,6 +3,12 @@ using static CampaignBossHelpers;
 
 public static partial class Game
 {
+    internal static void RemoveTentaclePortalsOnUnload()
+    {
+        foreach (var (area, state) in MapExtras)
+            state.Tentacles?.Retire(area);
+    }
+
     sealed class MaddeningTentacles
     {
         const int Skill = 10467; // EDSElderSlammingTentacles
@@ -14,6 +20,13 @@ public static partial class Game
         double next = -1, contactAt;
         SpawnedMonster? source;
         MonsterAttack? attack;
+
+        internal void Retire(GameArea area)
+        {
+            ArenaHazards.RetireObjects(area, [.. portals.Select(portal => portal.Id)]);
+            portals.Clear();
+            strikes.Clear();
+        }
 
         internal async Task Step(Player runner, double now)
         {
@@ -63,8 +76,8 @@ public static partial class Game
             {
                 var at = RingSpot(runner, target, angle + i * Math.PI, 12);
                 if (strikes.Any(strike => strike.At == at)) continue;
-                uint id = await SpawnTimedEffect(runner, portals, at, Portal, now + 2.4);
-                if (Current()) strikes.Add((id, at));
+                uint id = await SpawnTimedEffect(runner, portals, at, Portal, now + 2.4, still: Current);
+                if (id != 0 && Current()) strikes.Add((id, at));
             }
         }
     }

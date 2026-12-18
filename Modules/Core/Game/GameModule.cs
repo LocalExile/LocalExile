@@ -68,6 +68,7 @@ public sealed class GameModule : IModule, IDisposable
         MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
+        Rules.RemoveTentaclePortalsOnUnload();
         global::HunterCitadel.CleanupOnUnload();
         global::MavenArena.CleanupOnUnload();
         global::TowerPair.CleanupOnUnload();
