@@ -452,8 +452,17 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = chieftain.Critical;
             double factor = chieftain.DamageFactor;
+            if (IsSmite(gem.Effect))
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                    factor, factor, "mirage smite") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                ReleaseSmite(player, session, skillId, gem, origin, aim, chieftain.TargetId, criticalRoll, 0xffff,
+                    repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
+                return;
+            }
+
             var catalog = SkillsFor(player);
-            var action = catalog.ActionHash(gem.Effect);
+            var skillAction = catalog.ActionHash(gem.Effect);
             var effect = catalog.EffectId(gem.Effect);
             if (effect == "Earthshatter")
             {
@@ -463,19 +472,19 @@ public static partial class Game
                     mirage: chieftain.Id);
                 return;
             }
-            if (action == GroundSlamWave.Action && effect == "GroundSlam")
+            if (skillAction == GroundSlamWave.Action && effect == "GroundSlam")
             {
                 ScheduleMirageGroundSlam(player, session, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
                     criticalRoll, origin, aim, now, factor);
                 return;
             }
-            if (action == SunderWave.Action)
+            if (skillAction == SunderWave.Action)
             {
                 ScheduleMirageSunder(player, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
                     criticalRoll, origin, aim, now, factor);
                 return;
             }
-            if (effect == "VolcanicFissureAltX" && action is ushort fissureAction)
+            if (effect == "VolcanicFissureAltX" && skillAction is ushort fissureAction)
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null, factor, factor, "fissure")
                     with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
@@ -496,14 +505,6 @@ public static partial class Game
                             0xffff, repeat: 0, cryExerted: false, ruthless: RuthlessUse.None, traumaUse: null,
                             ancestralTargets: 0, rallyingDamage: null, mirage: attack);
                 });
-                return;
-            }
-            if (IsSmite(gem.Effect))
-            {
-                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
-                    factor, factor, "mirage smite") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
-                ReleaseSmite(player, session, skillId, gem, origin, aim, chieftain.TargetId, criticalRoll, 0xffff,
-                    repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
                 return;
             }
 
@@ -675,13 +676,13 @@ public static partial class Game
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
+                            hitOrigin: origin, attackerSize: LivingCollision.Size(chieftain.Monster),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
-                            hitOrigin: origin, attackerSize: LivingCollision.Size(chieftain.Monster),
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
-                        knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
+                        knockback = TakeNativeKnockbackLocked(m);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
