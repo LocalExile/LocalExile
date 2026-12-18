@@ -1441,21 +1441,18 @@ public static partial class Game
         // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
         if (CastingSpell(player, effect) && Stat.YourSpellsAreDisabled is var spellsOff
             && playerStats.GetValueOrDefault(spellsOff) != 0) stats[OwnAuraRestriction.SkillDisabled] = 1;
-        // Crafted trigger-wand spells carry spell_has_trigger_from_crafted_item_mod without
-        // spell_uncastable_if_triggerable in GrantedEffectStatSets; publish both disable flags so the client greys
-        // out manual slots and avoids playing bogus local cast animations for server-rejected triggers.
-        // A Pact needs its client action when a trigger casts it (the action holds its empowering charges).
-        // skill_disabled_by_stat clears the skill's usable flag (+0xb0, FUN_141eee810), which the triggered 0x1ce
-        // lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1). A trigger that
-        // cannot cast it (Automation) or a weapon that disables it keeps skill_disabled_by_stat.
-        bool triggerablePact = IsPactSkill(player, effect) && TriggerPayloadExecutableForGem(player, id, supported)
-            && SupportWeaponDisabledReason(player, effect, supported) is null;
-        uint triggerOnly = triggerablePact ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
+        // Triggered 0x1ce (0x14219c1f0, flag 0x80) needs +0xb0, but ignores +0xb1 (0x141ef22b0).
+        // skill_unusable sets only +0xb1. Keep hard disables for weapons and unsupported payloads.
+        bool weaponDisabled = SupportWeaponDisabledReason(player, effect, supported) is not null;
+        uint TriggerOnlyFlag() => !weaponDisabled && (supported.WornGrant is not null
+                && !supported.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered))
+            || TriggerPayloadExecutableForGem(player, id, supported))
+            ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
         if (GolemStat(own, Stat.SpellHasTriggerFromCraftedItemMod) != 0
             || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
         {
             stats[Stat.SpellUncastableIfTriggerable] = 1;
-            stats[triggerOnly] = 1;
+            stats[TriggerOnlyFlag()] = 1;
         }
         // These companion skills have a native instant action, which checks the disabled flag too.
         else if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) == 0
@@ -1466,8 +1463,8 @@ public static partial class Game
             && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
             && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
             && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
-            || SupportWeaponDisabledReason(player, effect, supported) is not null)
-            stats[triggerOnly] = 1;
+            || weaponDisabled)
+            stats[TriggerOnlyFlag()] = 1;
         // These display aliases use the same raw snapshot as the character derivation. Apply them after
         // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
         int RawPanel(uint key) { tracker.Read(key); return panelSources.Raw.GetValueOrDefault(key); }

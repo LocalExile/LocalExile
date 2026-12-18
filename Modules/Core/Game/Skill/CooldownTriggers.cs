@@ -501,7 +501,7 @@ public static partial class Game
         {
             const int SignalPreyRange = 120;
             var closest = player.Area.MonstersNear(aim, SignalPreyRange)
-                .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && !p.Value.Invulnerable
+                .Where(p => ValidMinionCombatTarget(player, p.Value)
                     && Dist(p.Value.Walk.Position(now), aim) <= SignalPreyRange)
                 .OrderBy(p => Dist(p.Value.Walk.Position(now), aim))
                 .ThenBy(p => p.Key)
@@ -548,10 +548,9 @@ public static partial class Game
                 + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
-        // The trigger-only self-buff is published with skill_disabled_by_stat (Skills.cs).
-        // The client's triggered factory rejects it before consuming the action sequence. The
-        // server already publishes the buff, so send cooldown progress instead of a Lockstep 0x1ce.
-        bool serverBuff = player.Connection.LockstepClient && resolution.Kind == TriggerPayloadKind.SelfBuff;
+        // Self-buffs and Bladefall's righteous_blades already carry their visuals. The native
+        // Bladefall toggle rejects a second activation. Sync the cooldown without a second action.
+        bool serverBuff = player.Connection.LockstepClient && (bladefall || resolution.Kind == TriggerPayloadKind.SelfBuff);
         ticket.CommitNativeUse(player, skillId, synchronizeProgress: serverBuff);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release?.Invoke();
@@ -563,7 +562,15 @@ public static partial class Game
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
             // Keep IceDash in the frame whose delimiter the cooldown correction waits for.
             if (frostblink && player.Connection.LockstepClient && InAreaFrame(player))
+            {
+                // A prior recovery correction can leave a fraction of a tick on the native timer.
+                // Admission proved the single use fully recovered. Clear it before IceDash spends it.
+                if (ticket is { UseVersion: > 1, State: { Uses: 1 } blink })
+                    _ = SendOwnWorldRecord(player, InstanceEntities.PlayerSingleUseCooldowns(player.Id,
+                        [new(skillId, 0, blink.TotalBaseMilliseconds / 1000f, (float)blink.Rate, 0)],
+                        canDetonateMines: CanDetonateMines(player)), "0x02bc Automation Frostblink ready");
                 _ = SendWorldRecord(player, player.Id, instant, $"0x01ce Automation triggers {effect}");
+            }
             else
                 session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
                     warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
