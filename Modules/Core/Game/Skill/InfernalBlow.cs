@@ -27,12 +27,14 @@ public static partial class Game
         }
     }
 
-    sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
+    sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target,
+        SpawnedMonster? mirage = null)
     {
         public readonly ProjectileSession Session = session;
         public readonly InfernalBlowUse First = first;
         public readonly uint Entity = entity;
         public readonly SpawnedMonster? Target = target;
+        public readonly SpawnedMonster? Mirage = mirage;
         public ushort Charges;
         public long Expires;
         public bool Retired;
@@ -40,13 +42,14 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, InfernalBlowMark> InfernalBlowMarks = new();
     static readonly RuleTable<Player, InfernalBlowMark> ImmolationMarks = new();
+    static readonly RuleTable<SpawnedMonster, InfernalBlowMark> MirageImmolationMarks = new();
     static readonly RuleTable<ProjectileSession, ConcurrentQueue<(InfernalBlowMark Mark, long At)>> InfernalBlowDeaths = new();
 
     static bool IsInfernalBlow(string? effect) =>
         effect is "InfernalBlow" or "InfernalBlowAltX" or "InfernalBlowAltY" or "InfernalBlowRoyale";
 
     static void ApplyInfernalBlowContact(Player player, uint id, SpawnedMonster target, InfernalBlowUse use,
-        bool immolation, bool splash, IReadOnlyDictionary<uint, int> playerStats, double now)
+        bool immolation, bool splash, IReadOnlyDictionary<uint, int> playerStats, double now, SpawnedMonster? mirage = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return;
@@ -54,13 +57,15 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             playerStats.GetValueOrDefault, stats.GetValueOrDefault);
         long time = ProjectileRuntime.Time(now);
-        bool found = immolation ? ImmolationMarks.TryGetValue(player, out var mark) : InfernalBlowMarks.TryGetValue(target, out mark);
+        bool found = !immolation ? InfernalBlowMarks.TryGetValue(target, out var mark)
+            : mirage is null ? ImmolationMarks.TryGetValue(player, out mark) : MirageImmolationMarks.TryGetValue(mirage, out mark);
         bool starts = !found || mark is null || mark.Retired || !mark.Session.Active || mark.Expires <= time;
         if (starts)
         {
-            mark = new(session, use, immolation ? player.Id : id, immolation ? null : target);
-            if (immolation) ImmolationMarks.AddOrUpdate(player, mark);
-            else InfernalBlowMarks.AddOrUpdate(target, mark);
+            mark = new(session, use, immolation ? mirage?.ObjectId ?? player.Id : id, immolation ? null : target, mirage);
+            if (!immolation) InfernalBlowMarks.AddOrUpdate(target, mark);
+            else if (mirage is not null) MirageImmolationMarks.AddOrUpdate(mirage, mark);
+            else ImmolationMarks.AddOrUpdate(player, mark);
         }
         if (mark is null) return;
         if (!splash) mark.Charges++;
@@ -111,6 +116,11 @@ public static partial class Game
         player.Area.Buffs.Clear(mark.Entity, InfernalBlowDebuffRow, mark.Session.Player.Id);
         if (mark.Target is { } enemy && InfernalBlowMarks.TryGetValue(enemy, out var existing) && ReferenceEquals(existing, mark))
             InfernalBlowMarks.Remove(enemy);
+        else if (mark.Mirage is { } mirage)
+        {
+            if (MirageImmolationMarks.TryGetValue(mirage, out existing) && ReferenceEquals(existing, mark))
+                MirageImmolationMarks.Remove(mirage);
+        }
         else if (mark.Target is null && ImmolationMarks.TryGetValue(player, out existing) && ReferenceEquals(existing, mark))
             ImmolationMarks.Remove(player);
         if (!session.Active || mark.Charges == 0 && !death) return;
@@ -128,7 +138,7 @@ public static partial class Game
             if (current != target && (!death || current is not null || !target.CorpseConsumed)) return;
         }
         double now = ProjectileWorldTime(player);
-        var from = use.MirageAttack?.ProxyActor?.At ?? player.Walk.Position(now);
+        var from = mark.Mirage?.Walk.Position(now) ?? use.MirageAttack?.ProxyActor?.At ?? player.Walk.Position(now);
         var at = mark.Target?.Walk.Position(now) ?? from;
         var stats = use.Source.Stats;
         int percent = stats.GetValueOrDefault(Stat.InfernalBlowExplosionDamagePctOfTotalPerStack)

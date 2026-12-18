@@ -169,15 +169,24 @@ public static partial class Game
         internal static void DetonateStormBurst(StormBurstChannel burst, bool valid, Action<StormBurstOrb, int, double, string> hit)
         {
             long at = burst.ReleasedAt!.Value;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
             foreach (var orb in burst.Orbs)
             {
-                orb.Remove?.Invoke();
-                if (!valid || at >= orb.Expires) continue;
-                long remainingJumps = (orb.Expires - at) / burst.Interval;
-                double scale = Math.Max(0, 1 + burst.DamagePerJump * remainingJumps / 100d);
-                hit(orb, burst.ExplosionRadius, scale, "release");
+                try
+                {
+                    orb.Remove?.Invoke();
+                    if (!valid || at >= orb.Expires) continue;
+                    long remainingJumps = (orb.Expires - at) / burst.Interval;
+                    double scale = Math.Max(0, 1 + burst.DamagePerJump * remainingJumps / 100d);
+                    hit(orb, burst.ExplosionRadius, scale, "release");
+                }
+                catch (Exception error)
+                {
+                    failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                }
             }
             burst.Orbs.Clear();
+            failure?.Throw();
         }
 
         void StormBurstHit(AimedPulseChannel channel, StormBurstChannel burst,

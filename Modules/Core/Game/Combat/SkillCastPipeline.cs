@@ -917,7 +917,7 @@ public static partial class Game
                 state.VaalUse?.TotemPlacements ?? state.CooldownUse?.TotemPlacements ?? TotemsPerUse(player, skillId));
             return true;
         }
-        if (gem.Name is not null && UseWarcryInstance(player, skillId, gem.Effect)) return true;
+        if (gem.Name is not null && UseWarcryInstance(player, skillId, gem.Effect, state.To)) return true;
         if (gem.Name is not null && IsBrandSkill(player, gem.Effect))
             return CompleteSupportedUse(await CastBrand(player, skillId, gem, state.From, state.To, state.RecoveryGeneration, state.Current, state.CriticalRoll));
         if (gem.Name is not null && IsBrandRecall(player, gem.Effect))

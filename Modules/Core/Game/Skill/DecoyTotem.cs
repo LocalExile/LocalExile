@@ -637,6 +637,7 @@ public static partial class Game
         {
             TotemVitality.Remove(totem);
             totem.DiedAt = clock;
+            EndStormBurstTotem(player, totem, clock);
             if (totem.MercenaryOwner is null) TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
         }
         if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(attacker, now))

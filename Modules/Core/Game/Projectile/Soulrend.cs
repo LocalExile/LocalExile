@@ -44,7 +44,7 @@ public static partial class Game
         foreach (uint stat in EssenceDrainSupportMore) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (placed.Trap || placed.Mine)
             more *= Math.Max(0, 1 + own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d)
-                * Math.Max(0, 1 + own(placed.Mine ? Stat.SupportRemoteMine2DamagePlusPctFinal : Stat.SupportTrapDamagePlusPctFinal) / 100d);
+                * ChaosProjectilePlacementMore(own, placed.Mine);
         if (placed.Trap) more *= DamageFactor(own(Stat.SupportClustertrapDamagePlusPctFinal));
         double multiplier = 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
             + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;

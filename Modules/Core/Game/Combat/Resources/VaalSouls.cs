@@ -157,6 +157,7 @@ public static partial class Game
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
         ProjectileSession.RecordColdSnapDeath(runner, monster, ProjectileWorldTime(runner));
         if (player is null) return;
+        if (monster.CaptureRitualTribute is not null) monster.RecordRitualTributeAtDeath(player, AreaTime(player));
         RecordVaalDeathFortification(player, monster);
         RefreshVaalSouls(player, onlyWhenChanged: true);
         if (!player.VaalSouls.CanGain)

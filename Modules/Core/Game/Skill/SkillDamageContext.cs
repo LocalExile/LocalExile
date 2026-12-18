@@ -46,10 +46,13 @@ public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDic
 
     // Outgoing skill damage only. RF's independent self-burn must not pass through this context.
     // The caster's damage-type prohibitions (DamageStats.ProhibitedOverTime) also stop a DoT of that type (PoB canDeal).
-    public DamageOverTime OverTime(DamageOverTime damage) =>
+    public DamageOverTime OverTime(DamageOverTime damage) => OverTime(damage, channellingSpellModifiers: false);
+
+    public DamageOverTime OverTime(DamageOverTime damage, bool channellingSpellModifiers) =>
         damage with
         {
             DamagePerSecond = Suppressed || Prohibits(damage.Type) ? 0 : damage.DamagePerSecond * DamageFactor
+                * (channellingSpellModifiers && Kind == SkillHitKind.Spell ? Game.SpiritInfusionDamageFactor(Get) : 1)
                 * (damage.Type == DamageType.Fire ? Game.RingBurningDamageFactor(Get(Game.RingBurningDamageFactorDelta)) : 1),
         };
 

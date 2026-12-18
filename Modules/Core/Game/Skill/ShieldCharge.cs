@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -402,6 +403,110 @@ public static partial class Game
     public const int ShieldChargePathRadius = 8, ShieldChargeEndRadius = 16;
     const int ShieldChargeWaveRadius = 28;
 
+    readonly record struct ShieldChargeScaling(int Damage, int PerTarget, int Threshold, int Duration, int Knockback, bool Remove)
+    {
+        public static ShieldChargeScaling From(IReadOnlyDictionary<uint, int> stats) => new(
+            stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum, 100),
+            stats.GetValueOrDefault(Stat.ShieldChargeDamagePerTargetHitPlusPct),
+            stats.GetValueOrDefault(Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange, 75),
+            stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum),
+            stats.GetValueOrDefault(Stat.ShieldChargeKnockbackDistancePlusPctMaximum),
+            stats.GetValueOrDefault(Stat.ShieldChargeRemoveStunAndKnockback) != 0);
+
+        public (double Hit, int Threshold, int Duration, int Knockback) At(double distance, double maximum, int targets)
+        {
+            double fraction = maximum > 0 ? Math.Clamp(distance / maximum, 0, 1) : 0;
+            double more = (1 + Damage / 100d * fraction) * Math.Max(0, 1 + PerTarget / 100d * targets);
+            return (more, (int)Math.Round(Threshold * fraction), (int)Math.Round(Duration * fraction),
+                (int)Math.Round(Knockback * fraction));
+        }
+    }
+
+    static void ScheduleMirageShieldCharge(Player player, ProjectileSession session, MirageWarrior warrior,
+        SupportedGem gem, SkillCatalog.Unarmed shield, SkillCriticalRoll critical, (int X, int Y) from,
+        (int X, int Y) aim, double now, double factor)
+    {
+        ushort skill = warrior.LinkedSkillId;
+        int maximum = Math.Max(1, ShieldChargeMaxDistance(player, skill));
+        int extra = gem.Stats.GetValueOrDefault(Stat.ShieldChargeExtraDistance);
+        int pathRadius = Math.Max(1, SkillRadius(player, ShieldChargePathRadius, gem.Stats, spell: false, gem.Effect));
+        int endRadius = Math.Max(1, SkillRadius(player, ShieldChargeEndRadius, gem.Stats, spell: false, gem.Effect));
+        int waveRadius = Math.Max(1, SkillRadius(player, ShieldChargeWaveRadius, gem.Stats, spell: false, gem.Effect));
+        var scaling = ShieldChargeScaling.From(gem.Stats);
+        var pathHit = new HashSet<uint>();
+        var walk = warrior.Monster.Walk;
+        double ordinarySpeed = walk.Speed;
+        walk.Charge(aim.X, aim.Y, maximum, now, extra, ShieldChargeMinDistance, out bool traveling);
+        if (traveling)
+        {
+            double bonus = Math.Max(.01, 1 + ShieldChargeBonusPct(player, skill, gem.Effect) / 100d);
+            walk.SetSpeed(ordinarySpeed * bonus * ShieldChargeAttackSpeedMultiplier(player, skill), now);
+            walk.ChargesThrough = true;
+        }
+        var end = traveling ? walk.Destination : from;
+        double arrives = traveling ? walk.ArrivesAt : now;
+        double distance = Dist(from, end);
+        double endSeconds = ShieldChargeEndAttackSeconds(player, skill, noCharge: !traveling);
+        warrior.FinishAt = Math.Min(warrior.ExpiresAt, arrives + endSeconds + TickSeconds);
+        var attack = CaptureAreaAttack(player, skill, gem, warrior.Hand, shield, null, factor, factor, "Shield Charge")
+            with { MirageProxy = true };
+        bool Current() => session.Active && player.PlayerLife > 0 && !warrior.Replaced && !player.LeavingArea && !player.Closed
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(warrior.Id), warrior.Monster);
+        void Hit((int X, int Y) at, int radius, HashSet<uint> once, double traveled,
+            Func<uint, (int X, int Y), bool>? coverage = null)
+        {
+            var scale = scaling.At(traveled, maximum, pathHit.Count);
+            var hit = AreaSkillHitForUse(RuthlessUse.None, player, skill, warrior.LinkedEffect, at, at,
+                immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, once: once,
+                triggeredCurrent: Current, scheduledSession: session, allowMeleeSplash: false, nearbyOnly: true,
+                targetFilter: (id, point) => player.Area.Monsters.GetValueOrDefault(id) is { WorldHidden: false }
+                    && (coverage?.Invoke(id, point) ?? true),
+                extraStunThresholdReduction: scale.Threshold, extraStunDurationPct: scale.Duration,
+                extraKnockbackDistancePct: scale.Knockback, removeStunAndKnockback: scaling.Remove,
+                retainedAttack: attack with { ProxyActor = (warrior.Id, at), HitMore = factor * scale.Hit });
+            if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Shield Charge hit must not yield.");
+            hit.GetAwaiter().GetResult();
+        }
+
+        if (traveling && distance > 0)
+        {
+            for (int offset = 0; offset <= distance; offset += pathRadius)
+            {
+                double fraction = offset / distance;
+                double traveled = offset;
+                var cell = ((int)Math.Round(from.X + (end.X - from.X) * fraction),
+                    (int)Math.Round(from.Y + (end.Y - from.Y) * fraction));
+                session.ScheduleContact(ProjectileRuntime.Time(now + (arrives - now) * fraction), Current,
+                    () => Hit(cell, pathRadius, pathHit, traveled));
+            }
+        }
+        else
+        {
+            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+            arrives += endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
+        }
+        var endHit = new HashSet<uint>();
+        session.ScheduleContact(ProjectileRuntime.Time(arrives), Current, () =>
+        {
+            if (traveling)
+            {
+                walk.ChargesThrough = false;
+                walk.SetSpeed(ordinarySpeed, ProjectileWorldTime(player));
+            }
+            Hit(end, endRadius, endHit, distance);
+        });
+        var forward = GroundSlamWave.Direction(from, traveling ? end : aim);
+        double waveAt = traveling ? arrives + endSeconds : now + endSeconds;
+        if (from != aim)
+            session.ScheduleContact(ProjectileRuntime.Time(waveAt), Current, () =>
+                Hit(end, waveRadius, endHit, distance, (_, point) =>
+                {
+                    double dx = point.X - end.X, dy = point.Y - end.Y;
+                    double length = Math.Sqrt(dx * dx + dy * dy);
+                    return length <= 4 || dx * forward.X + dy * forward.Y >= length * ShieldChargeConeCos;
+                }));
+    }
+
     // After the use's echo: distance-driven path hits while the server's walk runs, the arrival hit + forward cone wave
     // where it arrives, and guaranteed speed cleanup on interruption (a later charge takes over with its own run).
     public static Task RunShieldCharge(Player player,
@@ -423,15 +528,10 @@ public static partial class Game
                 && PlayerActionCurrent(player, actionToken)));
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         var skillStats = SupportedStats(player, skillId);
-        int maximumMore = skillStats.TryGetValue(Stat.ShieldChargeDamagePlusPctMaximum, out int dmgMax) ? dmgMax : 100;
-        int maxStunReduction = skillStats.TryGetValue(Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange, out int stunRedMax) ? stunRedMax : 75;
-        int maxStunDuration = skillStats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum);
-        int maxKnockbackDist = skillStats.GetValueOrDefault(Stat.ShieldChargeKnockbackDistancePlusPctMaximum);
-        bool removeStunAndKnockback = skillStats.GetValueOrDefault(Stat.ShieldChargeRemoveStunAndKnockback) != 0;
-        int damagePerTargetPct = skillStats.GetValueOrDefault(Stat.ShieldChargeDamagePerTargetHitPlusPct);
+        var scaling = ShieldChargeScaling.From(skillStats);
         if (ShieldWeapon(player, skillId) is { } shieldWeapon)
             Console.WriteLine($"[gateway] {player.Connection.Remote} Shield Charge damage: shield base {shieldWeapon.MinDamage}-{shieldWeapon.MaxDamage}, " +
-                $"up to {maximumMore}% more at {run.MaxDistance:0} cells{(charged ? "" : " (no-charge)")}");
+                $"up to {scaling.Damage}% more at {run.MaxDistance:0} cells{(charged ? "" : " (no-charge)")}");
         criticalRoll ??= CaptureSkillCriticalRoll(player, skillId);
         RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, id => skillStats.GetValueOrDefault(id));
         var pathHit = new HashSet<uint>();
@@ -439,20 +539,14 @@ public static partial class Game
             Func<uint, (int X, int Y), bool>? targetFilter = null)
         {
             if (gem.Name is null) return Task.CompletedTask;
-            double frac = run.MaxDistance > 0 ? Math.Clamp(distForScale / run.MaxDistance, 0.0, 1.0) : 0.0;
-            double more = 1.0 + maximumMore / 100.0 * frac;
-            if (damagePerTargetPct != 0 && pathHit.Count > 0)
-                more *= Math.Max(0.0, 1.0 + damagePerTargetPct * pathHit.Count / 100.0);
-            int stunRed = (int)Math.Round(maxStunReduction * frac);
-            int stunDur = (int)Math.Round(maxStunDuration * frac);
-            int kbDist = (int)Math.Round(maxKnockbackDist * frac);
+            var scale = scaling.At(distForScale, run.MaxDistance, pathHit.Count);
             return AreaSkillHitForUse(ruthless, player, skillId, gem, at, at, immediate: true, sequence: sequence,
                 actionToken: hitAction, cooldownUse: hitAction is null ? null : cooldownUse,
-                damageMore: more, criticalRoll: criticalRoll, radiusOverride: radius, once: once, cryExerted: cryExerted,
+                damageMore: scale.Hit, criticalRoll: criticalRoll, radiusOverride: radius, once: once, cryExerted: cryExerted,
                 rallyingDamage: rallyingDamage,
-                targetFilter: targetFilter, extraStunThresholdReduction: stunRed,
-                extraStunDurationPct: stunDur, extraKnockbackDistancePct: kbDist,
-                removeStunAndKnockback: removeStunAndKnockback, offHandWeapon: true);
+                targetFilter: targetFilter, extraStunThresholdReduction: scale.Threshold,
+                extraStunDurationPct: scale.Duration, extraKnockbackDistancePct: scale.Knockback,
+                removeStunAndKnockback: scaling.Remove, offHandWeapon: true);
         }
         Task HitCone((int X, int Y) origin, (int X, int Y) dirFrom, (int X, int Y) dirTo, int radius, ISet<uint> once,
             int? hitAction, double distForScale)

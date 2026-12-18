@@ -1479,7 +1479,7 @@ public static class BossKits
                     { PulseSeconds = .5, PulseRadius = 3, StationaryPulses = true },
             };
         }
-        if (variety.Row == 9561 && effect == 2332
+        if (SkillCatalog.ActionTypeId(effect) == "Arc"
             && Get(Stat.ArcToMinionMonsterVarietyHash) is > 0 and <= ushort.MaxValue and var minion
             && Get(Stat.ArcChainDistance) is > 0 and var chainRange)
             return attack with { Ranged = true, Range = 45, Projectile = null, AreaRadius = 0,
@@ -2582,6 +2582,8 @@ public static class BossKits
         "OfferingOfJudgementChaos" or "OfferingOfJudgementChaosMercenary" =>
             new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
         "CGEThaumaturgistDesecratedGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
+        "CGEDoomFodder2CausticGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
+        "CGEConsumePhantasmShockGround" => new("Lightning", Stat.GroundVortexLightningArtVariation, ActionClasses.GroundAt.Landing),
         _ => kind?.Ground,
     };
 

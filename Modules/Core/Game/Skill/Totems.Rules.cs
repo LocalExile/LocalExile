@@ -1022,6 +1022,7 @@ public static partial class Game
         if (left == 0)
         {
             totem.DiedAt = clock;
+            EndStormBurstTotem(player, totem, clock);
             SkillDynamic.MarkChanged(player, SkillDynamicKey.TotemLiving);
             player.RemoveBlocker(totem.Id);
             MarkPlayerStats(player, PlayerStatStep.TotemAura);
@@ -1404,7 +1405,7 @@ public static partial class Game
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
         IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null, bool forceCritical = false,
-        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0, double decayMore = 1)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1588,7 +1589,7 @@ public static partial class Game
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
-                    decay: new(DecayActor.Totem, totem.Id), who: CombatActors.Totem);
+                    decay: new(DecayActor.Totem, totem.Id, More: decayMore), who: CombatActors.Totem);
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;

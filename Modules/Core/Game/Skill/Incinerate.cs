@@ -49,7 +49,7 @@ public static partial class Game
         public readonly int Action = action, Epoch = epoch, Interruption = interruption, Maximum = maximum;
         public readonly int InitialStages = initialStages;
         public readonly double Started = started;
-        public int Stages;
+        public int Stages, Pulses;
     }
 
     readonly record struct IncinerateWave(double Speed, double IgniteMore, bool AlwaysIgnites);
@@ -135,7 +135,7 @@ public static partial class Game
             if (!ChannelCurrent(player, channel.Skill, cast.Action, channel.Generation, now)
                 || cast.Interruption != player.ActionInterruptionGeneration || PlayerActionBlocked(player, now, now))
                 return Task.CompletedTask;
-            stage = Math.Min(cast.Maximum, cast.Stages == 0 ? 1 + cast.InitialStages : cast.Stages + 1);
+            stage = Math.Min(cast.Maximum, cast.InitialStages + ++cast.Pulses / 2);
             if (cast.Stages != stage)
             {
                 cast.Stages = stage;
@@ -165,7 +165,7 @@ public static partial class Game
 
     static void ReleaseIncinerateLocked(Player player, double now, LyciaChannel? lycia)
     {
-        if (ActiveAimedPulseChannel(player) is not { Incinerate: { } cast } channel || cast.Stages == 0) return;
+        if (ActiveAimedPulseChannel(player) is not { Incinerate: { } cast } channel || cast.Pulses == 0) return;
         int stage = cast.Stages;
         cast.Stages = 0;
         PresentIncinerateStages(player, channel.Skill, 0);
@@ -220,15 +220,19 @@ public static partial class Game
         int length = IncinerateLength(player, spell, maximum, caster: caster);
         var target = PickSpellTotemTarget(player, totem, Math.Min(range, length), now, preferSight: true);
         var wave = IncinerateReleaseProfile(SkillsFor(player).EffectId(spell.Effect), own);
-        if (target.Monster is null)
+        if (target.Monster is null || existing is { Active: true, IncinerateTarget: { } retained }
+            && (retained.Dead || retained.Life == 0
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(retained.ObjectId), retained)))
         {
             if (existing is { Active: true })
             {
+                bool started = existing.IncineratePulses > 0;
                 int pulses = existing.Pulses;
                 var releaseAim = existing.Aim;
                 ushort releaseSequence = existing.Sequence;
                 double releaseStartedAt = existing.StartedAt;
                 StopTotemChannel(player, totem, bytes);
+                if (!started) return;
                 var earlySession = ProjectilesFor(player);
                 ScheduleWave(earlySession, pulses, releaseAim, releaseSequence, releaseStartedAt,
                     Math.Max(earlySession.Runtime.Now, ProjectileRuntime.Time(now)), now);
@@ -237,7 +241,8 @@ public static partial class Game
         }
         var aim = NonZeroTotemAim(origin, target.Pos);
         if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
-        int stage = Math.Min(maximum, channel.Pulses == 0 ? 1 + initial : channel.Pulses + 1);
+        channel.IncinerateTarget = target.Monster;
+        int stage = Math.Min(maximum, initial + ++channel.IncineratePulses / 2);
         if (channel.Pulses != stage)
         {
             channel.Pulses = stage;
@@ -284,7 +289,7 @@ public static partial class Game
         void ScheduleWave(ProjectileSession activeSession, int pulses, (int X, int Y) releaseAim, ushort releaseSequence,
             double releaseStartedAt, long baseDue, double atTime)
         {
-            if (wave is not { } release || pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            if (wave is not { } release || !SpellTotemCurrent(player, totem)) return;
             int waveLength = IncinerateLength(player, spell, pulses, release.LengthScale, caster);
             var facing = GroundSlamWave.Direction(origin, releaseAim);
             double waveMore = IncinerateMore(own, pulses, atTime - releaseStartedAt);

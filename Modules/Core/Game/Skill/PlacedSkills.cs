@@ -904,6 +904,8 @@ public static partial class Game
                         WitheringStepOnSkillUse(player, admission.Skill);
                         RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
                         TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
+                        if (player.ProjectileRuntime is { Active: true } stormRuntime && stormRuntime.HasStormOrb(player.Id))
+                            stormRuntime.StormOrbOnLightningUse(gem.Effect, now);
                     }
                     player.Placed.Dirty = true;
                     player.Minions.StatRevision++;
@@ -1871,7 +1873,9 @@ public static partial class Game
                     () => session.ReleaseStormOrb(player.Id, placed.Effect, placed.Skill, placed.Own, placed.At, Current,
                         (centre, reach, ids, struck) => PlacedAreaDamageLocked(player, placed, centre, reach,
                             ProjectileWorldTime(player), releaseMore, currentSkill: true, spellDamage: true, onHit: struck,
-                            selected: ids.Select(id => KeyValuePair.Create(id, player.Area.Monsters[id])).ToArray())));
+                            selected: ids.Select(id => KeyValuePair.Create(id, player.Area.Monsters[id])).ToArray()),
+                        companion: null, hitHydrosphere: victim => session.HydrosphereSkillHit(victim, placed.Skill,
+                            placedGem, spell: true, criticalRoll: null, area: true, more: releaseMore)));
             else if (staticOrb)
                 session.SchedulePlacedStaticBall(new(placed, releaseMore), Current);
             else if (bladefall)
@@ -2739,7 +2743,10 @@ public static partial class Game
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
                         ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;
-                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
+                    // PoE treats a trap activated by your Skitterbots as triggered by an enemy for its
+                    // "trap triggered by an enemy" effects (Charged Traps, trap masteries, Slavedriver's Hand,
+                    // Arcane Pyrotechnics, Vixen's Entrapment, ...). It is still not a player detonation.
+                    bool triggeredByEnemy = !placed.Mine && !chainTriggered && !expired && (nearby || skitter);
                     bool enemyForCharges = placed.Mine
                         ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
                             && player.Area.MonstersNear(releasePlaced.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
@@ -2816,7 +2823,7 @@ public static partial class Game
                     }
                     if (ownerStats is not null)
                     {
-                        if (nearby && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
+                        if (triggeredByEnemy && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
                             && ownerStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                             && ownerStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
                         {

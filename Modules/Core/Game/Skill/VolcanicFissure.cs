@@ -43,6 +43,38 @@ public static partial class Game
 
     static bool IsDirectedFissure(string? effect) => effect is "VolcanicFissureAltX" or VaalVolcanicFissureEffect;
 
+    static void ScheduleVolcanicFissureSweep(Player player, ProjectileSession session, (int X, int Y) from,
+        (int X, int Y) end, int radius, double now, Func<bool> current, Func<SpawnedMonster, bool> eligible,
+        Action<KeyValuePair<uint, SpawnedMonster>> hit)
+    {
+        var origin = ProjectileSession.Vector(from);
+        var path = ProjectileSession.Vector(end) - origin;
+        var direction = path.Unit;
+        double step = GroundSlamWave.CellsPerSecond * FrameMs / 1000d;
+        var struck = new HashSet<uint>();
+        Sweep(0);
+
+        void Sweep(double start)
+        {
+            double next = Math.Min(path.Length, start + step);
+            session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(next)), current, () =>
+            {
+                double contactAt = ProjectileWorldTime(player);
+                var middle = origin + direction * ((start + next) / 2);
+                foreach (var entry in player.Area.MonstersNear((middle.X, middle.Y), radius + (next - start) / 2))
+                {
+                    var target = entry.Value;
+                    if (target.WorldHidden || !eligible(target) || struck.Contains(entry.Key)) continue;
+                    var at = target.Walk.Position(contactAt);
+                    if (!double.IsFinite(VolcanicFissureSweep.ContactDistance(origin, direction, start, next, at, radius))) continue;
+                    struck.Add(entry.Key);
+                    hit(entry);
+                }
+                if (next < path.Length) Sweep(next);
+            });
+        }
+    }
+
     static void ScheduleFissureEruption(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) end, double now, int epoch, SkillCriticalRoll roll,

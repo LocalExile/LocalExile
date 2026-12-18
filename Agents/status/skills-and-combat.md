@@ -67,7 +67,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
-  The mirage repeats the attack under the shared trigger cooldown.
+  The mirage approaches its target and repeats the attack under the shared trigger cooldown. Its own
+  position anchors knockback and returning projectiles. Double Strike, the slam waves, the Boneshatter
+  stun pulse and the secondary hits of Elemental Hit and Infernal Blow use skill-specific contacts.
 - The Eternal Apple triggers one warcry from its own sockets when Endurance Charges are lost, with a shared trigger
   delay and each warcry's own cooldown.
 - Mark of Submission applies its socketed Hex to the enemy hit by the wearer.
@@ -701,7 +703,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player minions: Conviction novas, Multistrike, Ruthless and Melee Splash. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Infernal Legion causes self-burn and burning damage nearby. The only living minion receives the linked
   Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life. Meat Shield
-  scales that hit and its ignite against enemies near the player.
+  scales that hit and its ignite against enemies near the player. The explosion uses flat damage,
+  gained chaos, guaranteed critical strikes, Concentrated Effect and the marked prey multiplier.
+  Holy Relic novas resolve on the triggering hit. Their recovery excludes the caster and uses the
+  strongest active source. Reapers dash to distant enemies and resolve each part of their combos.
 - Minion Instability applies linked Culling Strike to the explosion hit, with the same 10% threshold as melee hits.
 - Beast companions apply Ruthless hit, ailment and stun modifiers every third supported melee use.
 - Life Recoup. Docs: [20](../docs/protocol/20-damage.md) Â§5.
@@ -949,6 +954,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
   A sequence starts at the nearest ready mine (including newly thrown mines mid-air), chains in range, and Skitterbots
   yield to mines already scheduled for player detonation. Active traps and mines report their live HUD counter.
+  A trap triggered by a Skitterbot counts as triggered by an enemy for its trigger effects.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
@@ -1209,8 +1215,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Sacred Wisps take their lifetime from the linked summon skill and preserve their shared limit when switching attacks.
 - Snipe (`channelled_snipe` gem and Assailum) charges stages and fires on release. Interrupting the channel clears the
   stages.
-  General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
-  scaling) to summon non-blocking Mirage Warriors (not checked live). Docs: [11](../docs/protocol/11-skills.md).
+- General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
+  scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
+  debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.

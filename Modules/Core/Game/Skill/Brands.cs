@@ -116,6 +116,7 @@ public static partial class Game
 
     public sealed class ActiveBrand
     {
+        internal object? ChillSource;
         public required long Id;
         public required ushort SkillId;
         public required int Effect;
@@ -605,6 +606,10 @@ public static partial class Game
         public void Dispose()
         {
             Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+            foreach (var (_, state) in BrandStates)
+                foreach (var brand in state.Brands)
+                    if (brand.ChillSource is { } token)
+                        brand.AttachedMonster?.Ailments.RemoveAttachedChill(token);
             foreach (var (area, ids) in WintertidePresentedBuffs)
             {
                 uint[] snapshot;
@@ -798,26 +803,34 @@ public static partial class Game
                     foulgrasp[foulgraspSkill] = foulgrasp.GetValueOrDefault(foulgraspSkill) + 1;
                 }
 
-                // Reattach near the recall origin using Brand Recall's search range bonus.
-                if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
-                    excludeMonster: 0, triggerOnAttach: false))
-                    SpawnDetachedVisualLocked(player, brand, bytes);
-
-                // Immediate activation on every recalled brand (bypassing Armageddon Brand of Recall's -80% penalty)
-                if (state.Brands.Contains(brand))
+                void Reattach()
                 {
-                    if (spendPct > 0)
-                    {
-                        if (SupportedSkill(player, brand.SkillId).Effect != brand.Effect ||
-                            !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false, upfront: false)) continue;
-                        paid |= mana > 0 || life > 0;
-                        extraLifeSpent += life;
-                    }
-                    ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, recallCircle: circle);
-                    double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
-                        brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
-                    brand.NextActivationAt = now + interval;
+                    if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
+                        excludeMonster: 0, triggerOnAttach: false))
+                        SpawnDetachedVisualLocked(player, brand, bytes);
                 }
+
+                // Armageddon Brands place the recalled meteor at the player before picking their next target.
+                bool activateAtPlayer = brand.Family == BrandFamily.Cataclysm;
+                if (!activateAtPlayer) Reattach();
+                if (!state.Brands.Contains(brand)) continue;
+
+                if (spendPct > 0)
+                {
+                    if (SupportedSkill(player, brand.SkillId).Effect != brand.Effect ||
+                        !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false, upfront: false))
+                    {
+                        if (activateAtPlayer) Reattach();
+                        continue;
+                    }
+                    paid |= mana > 0 || life > 0;
+                    extraLifeSpent += life;
+                }
+                ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, recallCircle: circle);
+                if (activateAtPlayer) Reattach();
+                double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
+                    brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
+                brand.NextActivationAt = now + interval;
             }
 
             if (foulgrasp is not null)
@@ -1462,7 +1475,9 @@ public static partial class Game
         }
         brand.SpreadRecipients.Clear();
 
-        if (brand.AttachedMonster is not { } monster || !BrandMonsterMarks.TryGetValue(monster, out var mark)) return;
+        if (brand.AttachedMonster is not { } monster) return;
+        if (brand.ChillSource is { } token) monster.Ailments.RemoveAttachedChill(token);
+        if (!BrandMonsterMarks.TryGetValue(monster, out var mark)) return;
         mark.TakenPct -= brand.AttachedTakenPct;
         brand.AttachedTakenPct = 0;
         brand.WintertidePrimaryDps = 0;
@@ -1647,9 +1662,7 @@ public static partial class Game
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), meteor.At) > meteor.Radius) continue;
             bool isBranded = id == meteor.BrandedTargetId;
-            double hitMore = bypassPenalty ? 1.0
-                : isBranded ? Math.Max(0, 1 + attachedMorePct / 100.0)
-                : meteor.EffectId == "ArmageddonBrandAltY" ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
+            double hitMore = isBranded && !bypassPenalty ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
             DealBrandSpellHitLocked(player, meteor.SkillId, meteor.Gem, playerStats, multipliers, id, m,
                 now, hitMore, ailmentMore: 1.0,
                 extraPenetrationType: isBranded && extraFirePen > 0 ? (DamageType.Fire, extraFirePen) : null,
@@ -1964,13 +1977,14 @@ public static partial class Game
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
         if (MonsterElementalAilments.CannotInflict("chill", Get)) return;
-        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats);
+        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats, brand.ChillSource ??= new object());
     }
 
     static void WintertideChillLocked(Player player, ActiveBrand brand, SpawnedMonster target, double duration,
-        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats)
+        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats, object? attachment = null)
     {
-        var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0);
+        var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0,
+            stated: null, rules: default, attachment: attachment);
         if (chill is null) return;
         if (brand.Placement is null && brand.Totem is null)
             InflictedLocked(player, target, chill, countAsInflicted: true, playerStats);
@@ -1985,7 +1999,7 @@ public static partial class Game
         int radius = BrandEffectiveRadius(player, brand, playerStats);
         SpawnTempEffectLocked(player, state, at, WintertideNovaAo, now + 0.5, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
-        double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement, totem: brand.Totem is not null);
+        double dps = brand.WintertidePrimaryDps;
         if (!(dps > 0)) return;
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;
@@ -2170,9 +2184,16 @@ public static partial class Game
             double brandRate = 0;
             long brandCdMs = 0;
             void StoreBrandReadyAt(double value) => triggerState.ReadyAt[spellGem.Effect] = value;
+            var cascadeFrom = origin;
+            if (brand.Attached && aim == origin)
+            {
+                cascadeFrom = brand.Home != aim ? brand.Home : player.Walk.Position(now);
+                if (cascadeFrom == aim) cascadeFrom = (aim.X - 1, aim.Y);
+            }
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
                 triggerbotsMayReplaceOrigin: true, options: new()
                 {
+                    CascadeOrigin = cascadeFrom,
                     FrostblinkRecovery = bonus =>
                     {
                         if (ticket is { } use)

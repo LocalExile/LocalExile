@@ -114,6 +114,7 @@ public static partial class Game
         public Action<bool>? ReleaseCompleted { get; init; }
         public SpawnedMonster? CurseTarget { get; init; }
         public bool CurseFromPlacement { get; init; }
+        public (int X, int Y)? CascadeOrigin { get; init; }
         public (int X, int Y)? CurseCascadeFrom { get; init; }
         public double? At { get; init; }
         public bool WrapTriggerbots { get; init; } = true;

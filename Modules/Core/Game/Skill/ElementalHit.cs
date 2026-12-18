@@ -75,14 +75,21 @@ static partial class Game
     static SupportedGem? MirageElementalHit(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats,
         out int element)
     {
+        element = SelectMirageElement(player, gem, stats);
+        return element < 0 ? null : WithMirageElement(gem, element);
+    }
+
+    static int SelectMirageElement(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats)
+    {
         Span<int> pool = stackalloc int[3];
         int count = ElementalHitPool(stats, gem.Stats, pool, last: -1, out _);
-        element = count == 0 ? -1 : pool[AreaRng(player).Next(count)];
-        return element < 0 ? null : gem with
-        {
-            Stats = new Dictionary<uint, int>(gem.Stats) { [ElementalHitOnly[element]] = 1 },
-        };
+        return count == 0 ? -1 : pool[AreaRng(player).Next(count)];
     }
+
+    static SupportedGem WithMirageElement(SupportedGem gem, int element) => gem with
+    {
+        Stats = new Dictionary<uint, int>(gem.Stats) { [ElementalHitOnly[element]] = 1 },
+    };
 
     [Flags]
     enum ElementalHitAilments

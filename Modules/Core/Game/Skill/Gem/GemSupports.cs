@@ -6,6 +6,8 @@ using GameServer.Core;
 /// <summary>Compatibility uses skill types, not the display tags printed on a gem.</summary>
 public sealed class GemSupports
 {
+    const int CooldownSkillType = 89;
+
     readonly string folder;
 
     public GemSupports(string folder = "data")
@@ -200,6 +202,7 @@ public sealed class GemSupports
     static bool CompatibleTypes(Effect support, IReadOnlySet<int> types, IReadOnlySet<int> minionTypes) =>
         (Matches(support.Allowed, types, true) || !support.IgnoreMinions && minionTypes.Count > 0
             && Matches(support.Allowed, minionTypes, false))
+        && (support.Id != "SupportCrabTotem" || !types.Contains(CooldownSkillType))
         && !Matches(support.Excluded, types, false);
 
     (uint Row, int Cost, int Speed)? Level(int effect, int level)
