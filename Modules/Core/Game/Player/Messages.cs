@@ -116,6 +116,15 @@ public static partial class Game
         state.NonInstantUntil = sameAction && !overwrite ? Math.Max(state.NonInstantUntil, until) : until;
     }
 
+    internal static void ClearNonInstantSkillBusyForActionLocked(Player player, int actionToken, int recoveryGeneration, int epoch)
+    {
+        if (WeaponSwapStates.TryGetValue(player, out var state)
+            && state.NonInstantAction == actionToken
+            && state.NonInstantRecovery == recoveryGeneration
+            && state.NonInstantEpoch == epoch)
+            state.NonInstantUntil = double.NegativeInfinity;
+    }
+
     /// <summary>Whether the player is currently performing a non-instant skill (channel, attack swing, or cast/placement windup).</summary>
     public static bool IsPerformingNonInstantSkillLocked(Player player, double now)
     {
@@ -779,7 +788,7 @@ public static partial class Game
                 bool accepted = ApplyLockstepRequest(player, id, bytes);
                 if (accepted && ConnectionPerformance.TraceLockstep)
                     player.Connection.Performance.LockstepRequest(readAt, id);
-                if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
+                if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepMovingChannel(player))
                     await AimLockstepChannel(player);
             }
             else if (id == InstancePause.RequestId)

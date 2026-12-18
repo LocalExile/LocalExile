@@ -348,13 +348,13 @@ static partial class Game
         var primaries = primary.Where(p => Dist(from, p.Position) <= radius && Sight(from, p.Position))
             .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id)
             .DistinctBy(p => p.Id).Take(count).ToList();
-        var primaryIds = primaries.Select(p => p.Id).ToHashSet();
-        var result = new List<StaticStrikeBeamTarget>();
+        HashSet<uint>? primaryIds = chains > 0 ? primaries.Select(p => p.Id).ToHashSet() : null;
+        var result = new List<StaticStrikeBeamTarget>(primaries.Count);
         foreach (var first in primaries)
         {
             result.Add(new(first.Id, first.Position, 0));
-            if (cannotChainFrom?.Invoke(first.Id) == true) continue;
-            var visited = new HashSet<uint>(primaryIds);
+            if (chains <= 0 || cannotChainFrom?.Invoke(first.Id) == true) continue;
+            var visited = new HashSet<uint>(primaryIds!);
             var origin = first.Position;
             for (int hop = 1; hop <= chains; hop++)
             {

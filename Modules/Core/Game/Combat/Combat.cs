@@ -4068,16 +4068,24 @@ public static partial class Game
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
                         player.LastChannelUpdateAt = now;
-                        if (HeldLockstepAimedChannel(player))
+                        bool movingChannel = player.ChannelMovement.Skill != 0
+                            && player.ChannelMovement.Skill == player.ChannelSkill;
+                        if (movingChannel && HeldLockstepAimedChannel(player))
                             player.LockstepChannelAimPending = true;
                         else
                         {
                             ChannelAimedAt(player, aim.X, aim.Y, at);
+                            if (HeldLockstepAimedChannel(player))
+                            {
+                                player.LastLockstepChannelAim = (aim, at);
+                                player.LastLockstepChannelSentAim = aim;
+                                player.LockstepChannelAimPending = false;
+                            }
                             aimLockstepChannel = true;
                         }
                     }
                     else
-                        aimLockstepChannel = player.LockstepSkill.Channel is not null && !HeldLockstepAimedChannel(player);
+                        aimLockstepChannel = player.LockstepSkill.Channel is not null;
                 }
             }
             else if (player.ChannelSkill != 0)

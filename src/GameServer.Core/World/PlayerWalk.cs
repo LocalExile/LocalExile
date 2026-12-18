@@ -529,12 +529,15 @@ public sealed class PlayerWalk
     /// (what the echo must report).</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now) => Walk((targetX, targetY), 0, -1, now);
 
+    private const double MaxOrderSpeedScale = 1000.0;
+
     /// <summary>A walk order whose segments advance at <paramref name="speedScale"/> times the walker's speed. An
     /// ordinary <see cref="Order(int,int,double)"/> or <see cref="Cancel"/> resets the scale to 1.</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale)
     {
-        if (!double.IsFinite(speedScale) || speedScale <= 0)
-            throw new ArgumentOutOfRangeException(nameof(speedScale), speedScale, "Speed scale must be finite and positive.");
+        if (!double.IsFinite(speedScale) || speedScale <= 0 || speedScale > MaxOrderSpeedScale)
+            throw new ArgumentOutOfRangeException(nameof(speedScale), speedScale,
+                $"Speed scale must be finite, positive, and at most {MaxOrderSpeedScale}.");
         return Walk((targetX, targetY), 0, -1, now, speedScale: speedScale);
     }
 

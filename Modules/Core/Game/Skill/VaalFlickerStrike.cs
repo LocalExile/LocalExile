@@ -27,6 +27,9 @@ public static partial class Game
     {
         if (VaalFlickerRuns.TryGetValue(player, out var current) && ReferenceEquals(current, run))
             VaalFlickerRuns.Remove(player);
+        // If Vaal Flicker exited early (e.g. last target died), clear the full-sequence NonInstantUntil
+        // weapon-swap gate when no newer action has superseded this run.
+        ClearNonInstantSkillBusyForActionLocked(player, run.Action, run.Interruption, run.Epoch);
     }
 
     internal static double VaalFlickerDuration(Player player, ushort skill, ushort sequence)

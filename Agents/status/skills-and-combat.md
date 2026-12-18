@@ -217,8 +217,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Warcry admission restriction (#297). Docs: [11](../docs/protocol/11-skills.md) Â§10b.
 - A lockstep player is held for a warcry's cast time over warcry speed, as long as the cry takes.
 - A lockstep player's held channel starts again once a stun, freeze or position correction that ended it is over.
-- Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
-  match client timing, repath/deadzone tiers, buff refresh and beam chaining (pending live client verification).
 - Own-aura restriction (#304). Docs: [11](../docs/protocol/11-skills.md) Â§10c.
 - Spell skills deal no damage (#293). Docs: [20](../docs/protocol/20-damage.md) Â§2g.
 - Spells are released at the cast animation's contact keyframe. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -241,6 +239,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
+  server timing, repath/deadzone tiers, buff refresh and beam chaining are implemented; live client verification is
+  pending.
 - Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
   Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
   Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.

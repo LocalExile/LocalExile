@@ -90,6 +90,7 @@ public sealed class GameModule : IModule, IDisposable
     /// Gateway's own (WorldLoader). Tests that use the module call it once.</summary>
     public static void LoadData()
     {
+        global::Game.ResetLockstepPreFramesOnLoad();
         Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
