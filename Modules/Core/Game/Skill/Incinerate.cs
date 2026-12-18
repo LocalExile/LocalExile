@@ -220,7 +220,7 @@ public static partial class Game
         int length = IncinerateLength(player, spell, maximum, caster: caster);
         var target = PickSpellTotemTarget(player, totem, Math.Min(range, length), now, preferSight: true);
         var wave = IncinerateReleaseProfile(SkillsFor(player).EffectId(spell.Effect), own);
-        if (target.Monster is null)
+        if (target.Monster is null || existing is { Active: true, IncinerateTarget.Dead: true })
         {
             if (existing is { Active: true })
             {
@@ -237,6 +237,7 @@ public static partial class Game
         }
         var aim = NonZeroTotemAim(origin, target.Pos);
         if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
+        channel.IncinerateTarget = target.Monster;
         int stage = Math.Min(maximum, channel.Pulses == 0 ? 1 + initial : channel.Pulses + 1);
         if (channel.Pulses != stage)
         {
