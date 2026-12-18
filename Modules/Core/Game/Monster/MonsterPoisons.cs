@@ -445,7 +445,7 @@ public static partial class Game
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         if (source is not null) m.LastHitBy = credited;
-                        if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
+                        RecordMonsterDeathLocked(player, m, credited);
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
                         RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);

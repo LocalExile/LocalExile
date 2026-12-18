@@ -707,7 +707,7 @@ public static partial class Game
                     if (spreadOwner is not null) m.LastHitBy = owner;
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
-                    if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    RecordMonsterDeathLocked(player, m, owner);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
