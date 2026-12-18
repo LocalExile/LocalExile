@@ -52,9 +52,9 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     public IReadOnlyList<(uint Key, int Value)> Stats { get; init => field = Owned.List(value); } = [];
     /// <summary>Base-data script variables containing one entity reference (141dedf80 / 141dfe5a0, type 1).</summary>
     public IReadOnlyDictionary<uint, uint> EntityVariables { get; init; } = new Dictionary<uint, uint>();
-    /// <summary>Base-data script variables containing one i32 (type 9, read by 0x141806520), written after the entity ones.</summary>
+    /// <summary>Base-data script variables containing one i32 (type 8: 0x141806520 takes it as is), written after the entity ones.</summary>
     public IReadOnlyDictionary<uint, int> IntVariables { get; init; } = new Dictionary<uint, int>();
-    /// <summary>Base-data script variables containing one f32 (type 8), written after the int ones.</summary>
+    /// <summary>Base-data script variables containing one f32 (type 9: 0x141806520 truncates it), written after the int ones.</summary>
     public IReadOnlyDictionary<uint, float> FloatVariables { get; init; } = new Dictionary<uint, float>();
     /// <summary>Extended or multi-value base-data script variables (types 1, 7, 8, 9, 10, 11 or empty clears), written after the typed dictionaries.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
@@ -201,10 +201,11 @@ public enum EntityVariableType : byte
     Entity = 1,
     /// <summary>Two little-endian u32 values (0x141e00260 → 0x140df7350).</summary>
     IntPair = 7,
-    /// <summary>IEEE-754 little-endian f32 (0x141e00330).</summary>
-    Float = 8,
-    /// <summary>Little-endian i32 (0x141e00430).</summary>
-    Int = 9,
+    /// <summary>Little-endian i32 (0x141e00330). The number reader 0x141806520 takes a type 8 value as it is and
+    /// 0x1402bd900 (map_device_index for check_reward_icon_visibility) accepts type 8 only.</summary>
+    Int = 8,
+    /// <summary>IEEE-754 little-endian f32 (0x141e00430): 0x141806520 truncates a type 9 value (cvttss2si).</summary>
+    Float = 9,
     /// <summary>Single u8 / boolean byte (0x141e00530).</summary>
     Byte = 10,
     /// <summary>u32 LE char count + UTF-16LE wide string (0x141e00620 → 0x140e27600).</summary>
