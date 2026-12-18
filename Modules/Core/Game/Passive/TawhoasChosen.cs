@@ -636,7 +636,7 @@ public static partial class Game
                                 attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
                     }
-                    if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
                     directContact |= !m.Invulnerable && !splashMore.ContainsKey(id);
                     if (!splashMore.ContainsKey(id) && !m.Invulnerable && IsFrostBladesOfKatabasis(gem.Effect))
                         PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, skillStats, playerStats, targetAt);
@@ -686,6 +686,8 @@ public static partial class Game
                     ClientPredicted = false,
                     ActualCaster = playerStats,
                     ExcludedTarget = excluded,
+                    AccuracyProfile = meleeExcludedId != 0 && shot.AccuracyProfile is { } projectileAccuracy
+                        ? projectileAccuracy with { CannotBeEvaded = true } : shot.AccuracyProfile,
                     Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
                     Hit = shot.Hit.Scale(factor),
                     AreaHit = shot.AreaHit?.Scale(factor),
