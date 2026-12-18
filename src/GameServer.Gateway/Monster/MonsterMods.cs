@@ -1176,24 +1176,46 @@ public sealed class MonsterModCatalog
         var tags = TagsOf(variety, rarity, alone);
         var chosen = new List<ModCatalog.Mod>(forced ?? []);
         if (rarity is MonsterRarity.Magic or MonsterRarity.Rare)
-        {
-            int want = count ?? AffixCount(rarity, level, rng);
-            var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-            var pool = Pool(tags, level, RollUnsupported);
-            while (chosen.Count < want)
-            {
-                var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
-                        < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
-                    && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
-                if (allowed.Count == 0) break;
-                chosen.Add(Pick(allowed, rng));
-            }
-        }
+            DrawAffixes(chosen, Pool(tags, level, RollUnsupported), rarity, count ?? AffixCount(rarity, level, rng), rng);
         var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng));
         var innate = Innate(rarity).Select(m => m.Roll(ModSection.Hidden, rng));
         var all = (IReadOnlyList<ItemMod>)[.. innate, .. affixes];
         var name = rarity == MonsterRarity.Rare ? RareName(tags, rng) : [];
         return Create(all, name, rarity, level);
+    }
+
+    void DrawAffixes(List<ModCatalog.Mod> chosen, IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool,
+        MonsterRarity rarity, int count, Random rng)
+    {
+        var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
+        while (chosen.Count < count)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
+                && !chosen.Any(c => Conflicts(c, p.Mod))).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+    }
+
+    static bool Conflicts(ModCatalog.Mod first, ModCatalog.Mod second) =>
+        first.Hash == second.Hash || first.Families.Intersect(second.Families).Any();
+
+    public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
+        Random rng, bool alone)
+    {
+        var existing = set.Mods.Select(m => mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToArray();
+        var pool = Pool(TagsOf(variety, MonsterRarity.Rare, alone), level, RollUnsupported)
+            .Where(p => !existing.Any(m => Conflicts(m, p.Mod))).ToArray();
+        var chosen = new List<ModCatalog.Mod>();
+        DrawAffixes(chosen, pool, MonsterRarity.Rare, count, rng);
+        var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0)
+            .Select(m => m.Roll(ModSection.Explicit, rng)).ToArray();
+        return set with
+        {
+            Mods = [.. set.Mods, .. affixes],
+            Effects = set.Effects.Plus(Create(affixes, [], MonsterRarity.Normal, level).Effects),
+        };
     }
 
     /// <summary>

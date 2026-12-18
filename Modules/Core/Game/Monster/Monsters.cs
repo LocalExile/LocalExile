@@ -1662,6 +1662,13 @@ public static partial class Game
                         AppliedSources = [.. mods.AppliedSources, titanicScarab],
                     };
             }
+            const string titanicLegend = "ScarabUniqueMonsters3";
+            if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapUniqueMonsterXAdditionalMods) is > 0 and var legendAffixes
+                && !mods.AppliedSources.Contains(titanicLegend))
+            {
+                mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0);
+                mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicLegend] };
+            }
             var mapLeague = LeagueFor(player);
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
