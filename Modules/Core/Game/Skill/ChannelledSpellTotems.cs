@@ -27,6 +27,7 @@ public static partial class Game
         session.ScheduleContact(burst.ReleasedAt.Value, () => true, () =>
         {
             bool valid = player.PlayerLife > 0 && !player.LeavingArea
+                && SpellTotemSourceCurrent(player, totem, requireLivingTotem: false)
                 && GemSourceLifetimeCurrentLocked(player, totem.SkillId, burst.Effect, burst.Source)
                 && GemSkillInstanceDisabled(player, burst.Effect, totem.SkillId) is null;
             ProjectileSession.DetonateStormBurst(burst, valid, (orb, radius, scale, phase) =>
