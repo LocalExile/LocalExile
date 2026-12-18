@@ -1014,8 +1014,10 @@ public static partial class Game
                 weaponResistance = new(mainRolled, offRolled, PenetrationAgainst(player, id, at, offPen),
                     mainCritical, offCritical);
             }
+            uint? witherAttacker = state.MirageProxy ? state.ProxyActor?.Id : null;
             int witheredElemental = snap.WitheredElementalTakenPct == 0 ? 0
-                : WitheredElementalHitTaken(m, state.MirageProxy ? state.ProxyActor?.Id ?? player.Id : player.Id, at, snap.WitheredElementalTakenPct);
+                : witherAttacker is uint proxyId ? WitheredElementalHitTaken(m, proxyId, at, snap.WitheredElementalTakenPct)
+                : WitheredElementalHitTaken(m, player.Id, at, snap.WitheredElementalTakenPct);
             bool cannotSuppress = snap.CannotSuppressSpell
                 || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats));
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHitWithTaken(m, rolled, critical,
@@ -1326,7 +1328,7 @@ public static partial class Game
                     weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
                     targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                     decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
-                    meleeStrike: snap.IsStrikeSkill && !isSplashVictim, witherAttacker: state.MirageProxy ? state.ProxyActor?.Id : null,
+                    meleeStrike: snap.IsStrikeSkill && !isSplashVictim, witherAttacker: witherAttacker,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
                     playerLookup: snap.PlayerGet, skillLookup: snap.SkillGet, ailmentAreaOverride: snap.AilmentArea,
                     maceChillDamage: profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
