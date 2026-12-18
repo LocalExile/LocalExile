@@ -607,7 +607,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
   gain that share of their physical damage as extra fire while the buff lives (7.5 s).
-  The same warcry buff also reaches the hostile monsters allied to the howler within its radius (base 60).
+  The same warcry buff also reaches the hostile monsters allied to the howler within its radius (base 60),
+  except warcries whose ActiveSkill is abyssal_cry (effects 4883/4884/4885/4887): it hinders enemies, allies get nothing
+  (LD-4249, fixing LD-4240's branch on PR 2465).
   A hostile mercenary's Battlemage's Cry (effect 11985) likewise empowers its own hostile allies within the cry's radius.
   Code: `Modules/Core/Game/Monster/MonsterSkills.cs`, `Modules/Core/Game/Monster/MonsterTemporaryOffence.cs`.
 - Player hits on monsters: each one records the time on the monster (`PlayerHitAt`), and the player's death clears it.

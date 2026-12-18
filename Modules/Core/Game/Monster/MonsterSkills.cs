@@ -1214,7 +1214,7 @@ public static partial class MonsterSkills
                     // A warcry's buff also reaches the hostile monsters allied to the howler within the warcry's
                     // radius (the warcry page: warcries buff the user and nearby allies). The radius is the warcry
                     // base 60 scaled by the monster's own area stats, as the mercenary warcries read it.
-                    if (a.Effect is int warcry && SkillsFor(player).IsWarcry(warcry))
+                    if (a.Effect is int warcry && SkillsFor(player).IsWarcry(warcry) && !SkillsFor(player).IsVariantOf(warcry, "abyssal_cry"))
                     {
                         var own = GolemData.Skill(SkillsFor(player), warcry, m.Level).Stats;
                         double radius = NonPlayerSkillRadius(player, Game.WarcryRadius, own, spell: false, warcry, m.Effects.Stats);
