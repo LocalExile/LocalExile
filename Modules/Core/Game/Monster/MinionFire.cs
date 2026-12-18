@@ -315,9 +315,11 @@ public static partial class Game
                 cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
-            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
-                impale: impale, critical: critical, breakdown: mitigated)
-                && target.Life > 0 && !target.Dead && ignite.Max > 0
+            if (damage <= 0 || !CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
+                impale: impale, critical: critical, breakdown: mitigated)) continue;
+            if (target.Life == 0 || target.Dead) continue;
+            WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
+            if (ignite.Max > 0
                 && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
                     playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
