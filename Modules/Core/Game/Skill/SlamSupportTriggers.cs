@@ -21,10 +21,8 @@ public static partial class Game
             && !WeaponIdentity.AllOneHandMelee(weapon.LocalSources)
             && weapon.ItemClass is not ("One Hand Axe" or "One Hand Mace" or "Staff"
                 or "Two Hand Axe" or "Two Hand Mace" or "Sceptre" or "Warstaff")) return;
-        var source = GemSkillEffects(player).FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == effectId
-            && CurrentPlayerSkillSourceLocked(player, g.Id) is { Active: true } child
-            && child.Identity.Host == parent.Host && child.Identity.Socket == support.Gem.Socket);
-        if (source.Name is null || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null
+        if (SupportCompanionSourceLocked(player, parent, support, effectId) is not { } source
+            || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null
             || CooldownForSkill(player, source.Id) is not { } cooldown) return;
         var session = ProjectilesFor(player);
         bool Active() => session.Active && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
