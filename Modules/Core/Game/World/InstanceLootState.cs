@@ -5,6 +5,7 @@ public static partial class Game
     public sealed class InstanceLootState
     {
         public int NightmareMapsDropped;
+        public int AltarExperiencePct;
         public int AltarIiqPct;
         public int AltarIirPct;
         public MapDropEquity Equity { get; } = new();

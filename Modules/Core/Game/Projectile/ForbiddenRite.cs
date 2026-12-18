@@ -3,7 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const string ForbiddenRitePrimary = "Metadata/Projectiles/SoulfeastPrimaryMortar";
+    internal const int MercenaryForbiddenRiteTotem = 12003;
+    internal const string ForbiddenRitePrimary = "Metadata/Projectiles/SoulfeastPrimaryMortar";
     const string ForbiddenRiteSecondary = "Metadata/Projectiles/SoulfeastSecondaryMortar";
 
     internal readonly record struct ForbiddenRiteCast(int SecondaryLimit, int Backlash, TotemState.Totem? Totem, int ArtVariation);
@@ -24,6 +25,50 @@ public static partial class Game
         int backlash = placed ? 0 : (int)Math.Clamp((life * (double)get(Stat.SoulfeastTakePctMaximumLifeAsChaosDamage)
             + shield * (double)get(Stat.SoulfeastTakePctMaximumEnergyShieldAsChaosDamage)) / 100d, 0, int.MaxValue);
         return new(Math.Clamp(get(Stat.SoulfeastNumberOfSecondaryProjectiles), 0, 256), backlash, totem, variation);
+    }
+
+    static (double AddedChaos, int Backlash) CaptureMercenaryForbiddenRite(Player player, SpawnedMonster totem)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryForbiddenRiteTotem, totem.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        uint life = totem.MaxLife;
+        uint shield = MonsterEnergyShieldOf(totem).Max;
+        double added = (life * (double)Get(Stat.SkillBaseChaosDamagePctMaximumLife)
+            + shield * (double)Get(Stat.SkillBaseChaosDamagePctMaximumEnergyShield)) / 100d;
+        int backlash = (int)Math.Clamp((life * (double)Get(Stat.SoulfeastTakePctMaximumLifeAsChaosDamage)
+            + shield * (double)Get(Stat.SoulfeastTakePctMaximumEnergyShieldAsChaosDamage)) / 100d, 0, int.MaxValue);
+        return (added, backlash);
+    }
+
+    static void ApplyMercenaryForbiddenRiteBacklash(ProjectileSession session, uint id, SpawnedMonster totem, int backlash)
+    {
+        if (backlash <= 0 || totem.Dead || totem.Life == 0 || totem.Invulnerable
+            || totem.Effects[Stat.BaseCannotBeDamaged] > 0) return;
+
+        var player = session.Player;
+        var area = player.Area;
+        double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+        var raw = DamagePacket.Of(DamageType.Chaos, backlash, backlash);
+        int damage = ResolveMonsterHit(totem, raw, critical: false, attack: false, now, default, spell: false).Damage;
+        damage = AbsorbMonsterAegisLocked(area, totem, damage, 0, 0, null, DamageType.Chaos, now);
+        int chaos = damage;
+        damage = AbsorbMonsterWardLocked(area, totem, damage, ref chaos, now);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, totem, damage, chaos, now);
+        if (lifeDamage <= 0) return;
+
+        uint before = totem.Life;
+        var (life, stageStarts) = TakeAreaDamageLocked(area, totem, lifeDamage, now);
+        totem.Life = life;
+        if (life == 0)
+        {
+            totem.Aggro = false;
+            totem.Dead = true;
+            CleanupDeadMonsterLocked(area, id, totem);
+        }
+        CommitAcceptedHitLocked(player, id, totem, new(life, stageStarts), (int)(before - life), now,
+            "Forbidden Rite", playerKill: false, stun: new(0));
+        if (stageStarts) CommitBossStage(player, id, totem, now);
+        session.Enqueue(() => PublishMinionOutcomes(player));
     }
 
     public sealed partial class ProjectileSession

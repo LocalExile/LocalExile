@@ -173,7 +173,9 @@ public sealed class BestiaryModule : IModule
                 return true;
             }
             var beast = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData).FirstOrDefault(b => BestiaryCaptures.WireId(b.Id) == wire);
-            string? why = beast is null ? "That beast is not in your Menagerie." : await BestiaryItemise.TakeOut(player, beast.Id, payOrb: true);
+            // Since 3.27 the Menagerie's Bestiary UI itemises a beast directly and free of charge. Empty Bestiary
+            // Orbs are no longer sold or dropped, so requiring one here made every itemise attempt impossible.
+            string? why = beast is null ? "That beast is not in your Menagerie." : await BestiaryItemise.TakeOut(player, beast.Id, payOrb: false);
             if (why is not null) await PlayerOf(player).Tell(why);
             return true;
         });

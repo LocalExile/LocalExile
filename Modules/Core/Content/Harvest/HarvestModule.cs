@@ -52,6 +52,7 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         LoadData();
         module.Lifetime.Own(RegisterDeliriumPauseSource(SacredGrove.IsActivePause));
+        GameEvents.ItemEnchantingQuery.Add(module.Manifest.Id, HarvestCrafting.Enchantings);
         GameEvents.HideoutReady.Add(module.Manifest.Id, async player =>
         {
             if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced)) return;

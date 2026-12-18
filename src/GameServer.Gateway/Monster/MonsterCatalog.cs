@@ -383,14 +383,16 @@ public sealed class MonsterCatalog
     public int? BaseEvasiveEvasion(int level) =>
         _life is { } t && level >= 1 && level <= t.Levels.Count ? t.Levels[level - 1].EvasiveEvasion : null;
 
-    /// <summary>A variety's base armour rating at this level: DefaultMonsterStats `Armour` × MonsterTypes `Armour` / 100
-    /// (0 when MonsterTypes.Armour is 0; null when tables are missing).</summary>
+    /// <summary>A variety's base armour rating at this level: the level's monster armour from GameConstants
+    /// `MonsterDamageReductionImprovement` ((10 + 2 * level) * (1 + rate)^level, the table Path of Building generates
+    /// because DefaultMonsterStats.Armour is wrong) * MonsterTypes `Armour` / 100 (0 when MonsterTypes.Armour is 0;
+    /// null when tables are missing).</summary>
     public int? BaseArmour(Variety? variety, int level)
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
         int pct = t.Types[variety.MonsterType].Armour;
-        int levelArmour = t.Levels[level - 1].Armour;
+        int levelArmour = (int)Math.Floor((10d + 2d * level) * Math.Pow(1d + t.ArmourImprovement, level));
         int code = pct <= 0 ? 0 : (int)Math.Clamp((long)levelArmour * pct / 100, 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_base_armour", code, s_monsterBaseArmourInputs, [levelArmour, pct]),
@@ -548,10 +550,10 @@ public sealed class MonsterCatalog
 
     private sealed record LifeTables(List<(int MonsterLife, int MinionLife, int AltLife1, int AltLife2, double Damage,
         int Experience, int Accuracy, int Evasion, int EvasiveEvasion, double MinionDamage,
-        int Armour, int AilmentThreshold, double AltDamage1, double AltDamage2)> Levels,
+        int AilmentThreshold, double AltDamage1, double AltDamage2)> Levels,
         List<(bool Minion, bool AltLife1, bool AltLife2, int DamageSpread, bool IgnoresAttackSpeed,
             int Armour, int EnergyShield, int Evasion, int Accuracy)> Types,
-        int EnergyShieldRatioOfLife)
+        int EnergyShieldRatioOfLife, double ArmourImprovement)
     {
         public static LifeTables? Load(string folder)
         {
@@ -559,17 +561,17 @@ public sealed class MonsterCatalog
             var s = ClientTables.Table("DefaultMonsterStats");
             var t = ClientTables.Table("MonsterTypes");
             int esRatio = 40;
+            double armourImprovement = .067;
             if (ClientTables.TableOrNull("GameConstants") is { } constants)
             {
                 foreach (var c in constants)
                 {
-                    if (c.Text("Id") == "EnergyShieldRatioOfLife")
-                    {
-                        int val = c.IntOrNull("Value") ?? 40;
-                        int div = c.IntOrNull("Divisor") ?? 1;
-                        if (val > 0 && div > 0) esRatio = val / div;
-                        break;
-                    }
+                    string? id = c.Text("Id");
+                    int val = c.IntOrNull("Value") ?? 0;
+                    int div = c.IntOrNull("Divisor") ?? 1;
+                    if (div <= 0) continue;
+                    if (id == "EnergyShieldRatioOfLife" && val > 0) esRatio = val / div;
+                    else if (id == "MonsterDamageReductionImprovement" && val >= 0) armourImprovement = val / (double)div / 100d;
                 }
             }
             return new LifeTables(
@@ -577,7 +579,6 @@ public sealed class MonsterCatalog
                     r.Int("AltLife1"), r.Int("AltLife2"), r.Real("Damage"),
                     r.Int("Experience"), r.Int("Accuracy"), r.Int("Evasion"),
                     r.Int("EvasiveEvasion"), r.Real("MinionDamage"),
-                    r.IntOrNull("Armour") ?? 0,
                     r.IntOrNull("AilmentThreshold") ?? r.Int("MonsterLife"),
                     r.RealOrNull("AltDamage1") ?? r.Real("Damage"),
                     r.RealOrNull("AltDamage2") ?? r.Real("Damage")))],
@@ -589,7 +590,7 @@ public sealed class MonsterCatalog
                     r.IntOrNull("EnergyShield") ?? 0,
                     r.IntOrNull("Evasion") ?? 0,
                     r.IntOrNull("Accuracy") ?? 100))],
-                esRatio);
+                esRatio, armourImprovement);
         }
     }
 

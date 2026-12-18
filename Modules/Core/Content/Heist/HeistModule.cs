@@ -196,6 +196,7 @@ public sealed partial class HeistModule : IModule
             : HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) && HeistTrip.Plan(MapRunOf(p)) is not null
                 ? (contractRules, null) : null);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
+        GameEvents.ItemEnchantingQuery.Add(id, HeistEnchantments.Enchantings);
         VendorStock.Provide(id, HeistStock.Whakano, HeistStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
