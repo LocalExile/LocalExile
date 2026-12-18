@@ -505,23 +505,20 @@ public sealed class SkillCatalog
     /// <summary>The effect's art (GrantedEffects <c>__col23</c>), the number the client takes as <c>skill_art_variation</c>:
     /// SkillArtVariations' Variants of its skill (Izaro's Leap Slam 5 LabyrinthBoss, his Upheaval 5 Ornaments). Sent only on
     /// the records that ask for it: without it the Upheaval drew Glacial Cascade's ice (live, Izaro).</summary>
-    public int ArtVariation(int effectRow) => _artVariations.GetValueOrDefault(effectRow);
+    public int ArtVariation(int effectRow) => AuthoredArtVariation(effectRow) ?? 0;
 
     internal int? AuthoredArtVariation(int effectRow) =>
-        _artVariations.TryGetValue(effectRow, out int variation) ? variation : null;
+        (uint)effectRow < _artVariations.Length && _artVariations[effectRow] >= 0 ? _artVariations[effectRow] : null;
 
-    private readonly Dictionary<int, int> _artVariations;
+    // Most rows explicitly select zero. Keep missing cells distinct without a dictionary entry per effect.
+    private readonly int[] _artVariations;
 
-    Dictionary<int, int> LoadArtVariations()
+    static int[] LoadArtVariations()
     {
-        var result = new Dictionary<int, int>();
-        if (!ClientTables.Has("GrantedEffects")) return result;
-        int row = 0;
-        foreach (var effect in ClientTables.Table("GrantedEffects"))
-        {
-            int index = row++;
-            if (effect.LongOrNull("__col23") is long value and >= 0 and <= int.MaxValue) result[index] = (int)value;
-        }
+        if (ClientTables.TableOrNull("GrantedEffects") is not { } effects) return [];
+        var result = new int[effects.Count];
+        foreach (var effect in effects)
+            result[effect.Index] = effect.LongOrNull("__col23") is long value and >= 0 and <= int.MaxValue ? (int)value : -1;
         return result;
     }
 

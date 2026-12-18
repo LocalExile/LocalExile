@@ -892,14 +892,22 @@ public static partial class Game
 
     static int? SentSkillStat(Player player, ushort skillId, uint stat, int? effect)
     {
-        if (!(stat is var key) || !SentSkillLists.TryGetValue(player, out var sent)) return null;
+        if (!SentSkillLists.TryGetValue(player, out var sent)) return null;
         var catalog = effect.HasValue ? SkillsFor(player) : null;
         lock (sent)
         {
-            if (sent.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill) return null;
-            if (catalog is not null && catalog.EffectsPerLevel((int)skill.EffectsPerLevelRow)?.Effect != effect) return null;
-            foreach (var (k, value) in skill.Stats ?? []) if (k == key) return value;
-            return 0;
+            if (sent.Skills is not { } skills) return null;
+            for (int i = 0; i < skills.Count; i++)
+            {
+                var skill = skills[i];
+                if (skill.Id != skillId) continue;
+                if (catalog is not null && catalog.EffectsPerLevel((int)skill.EffectsPerLevelRow)?.Effect != effect) return null;
+                if (skill.Stats is { } stats)
+                    for (int j = 0; j < stats.Count; j++)
+                        if (stats[j] is var pair && pair.Key == stat) return pair.Value;
+                return 0;
+            }
+            return null;
         }
     }
 }
