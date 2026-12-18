@@ -292,14 +292,14 @@ public static partial class Game
             && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value));
         int bias = Own(Stat.RepeatTargetSelectionDistanceFromInitialTargetBias);
         var target = repeat.RepeatTargets is { } visits && bias > 0
-            ? targets.MinBy(p =>
+            ? targets.OrderBy(p =>
             {
                 int count = 0;
                 for (int i = 0; i <= repeat.RepeatIndex; i++)
                     if (visits[i] == p.Key) count++;
                 long score = MeleeRepeatTargetScore(count, bias, repeat.RepeatInitialAim, p.Value.Walk.Position(now));
                 return (score, p.Key ^ (16807u * repeat.RepeatSeed));
-            })
+            }).FirstOrDefault()
             : targets.OrderBy(p => p.Key == repeat.Target ? 0 : 1).ThenBy(p => Dist(at, p.Value.Walk.Position(now))).FirstOrDefault();
         if (target.Value is null && !a.Attack.Spell) return false;
         GolemReserveLocked(player, fighter, a, target.Value is null ? repeat.Target : target.Key,
