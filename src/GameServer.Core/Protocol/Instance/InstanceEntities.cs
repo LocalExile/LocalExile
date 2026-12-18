@@ -1466,7 +1466,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // Emerge monsters are created in 1, buried (Gateway MonsterEmerge).
                 // State 0 is invalid: the post-create slot 0x1421c9060 runs event [(state − 1) × 0x18] and crashed in the
                 // event interpreter (0x141df0e19).
-                case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
+                case "Transitionable": w.U8(AreaTransitionObject.NormalizeTransitionState(TransitionState)); break;
                 case "MinimapIcon":
                     if (HideMinimapIcon) w.U8(0x06);
                     else if (MinimapIcon > 0) w.U8(1).U16(MinimapIcon);
@@ -1811,7 +1811,7 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
         w.I32(StartGridX).I32(StartGridY).F32(0).U16(0).U8(0).U8(0);
         w.U8(0);                                                        // Animated: the Beam row's art
         WriteBeamComponent(w);
-        if (TransitionState is byte state) w.U8(state);
+        if (TransitionState is byte state) w.U8(AreaTransitionObject.NormalizeTransitionState(state));
         w.U8(0);                                                        // tasks
         return w.ToArray();
     }

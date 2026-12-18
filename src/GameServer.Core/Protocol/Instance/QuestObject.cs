@@ -119,7 +119,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                         flags0: Flipped ? (byte)0x01 : (byte)0);
                     break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
-                case "Transitionable": w.U8((byte)(Math.Max((byte)1, TransitionState) & 0x7f)); break;
+                case "Transitionable": w.U8(AreaTransitionObject.NormalizeTransitionState(TransitionState)); break;
                 case "Timer": break; // server-only timer writes no wire bytes (BloodWingIntro's 21-byte blob)
                 case "Chest": w.U8((byte)((Opened ? 1 : 0) | (ChestFlags & 0xfe))).U8(0).U8(0); break;
                 // As a monster's (0x1421c98b0): compact count + pairs, u32, f32, u8.
