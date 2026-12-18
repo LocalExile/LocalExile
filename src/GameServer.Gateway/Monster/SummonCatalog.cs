@@ -130,6 +130,10 @@ public sealed class SummonedMinions
     public bool LostPersistentOnDeath;
     public bool SpectreBankLoaded;
     public readonly List<string> SpectreBank = [];
+    // Existing compiled mods still bind these fields. Gameplay uses the per-source list below.
+    public double HolyRegenerationUntil;
+    public int HolyRegenerationPerMinute;
+    public ushort HolyBuff;
     public sealed record HolyRegeneration(uint Source, int RatePerMinute, double Until);
     public readonly List<HolyRegeneration> HolyRegenerations = [];
     public HolyRegeneration? VisibleHolyRegeneration;
