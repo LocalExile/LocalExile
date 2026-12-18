@@ -120,6 +120,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Storms { get; set; }
         /// <summary>Whether Vengeful Chase is among them.</summary>
         public bool? Chases { get; set; }
+        /// <summary>Whether Vengeful Skyfire is among them.</summary>
+        public bool? Skyfires { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }

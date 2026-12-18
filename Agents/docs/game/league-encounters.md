@@ -474,6 +474,15 @@ later the daemon uses its one skill (`AfflictionDaemonSummonVolatile`, a 0x1ce) 
 core is there, 3 cells west and 1 south of the daemon (the nearest walkable cell), with the daemon as its parent. The
 daemon goes 29 frames after the use. In the recording every daemon brought exactly one core.
 
+Vengeful Skyfire (Mods row 22747) is in none of the official recordings; the server has it in one encounter of five,
+there with the share of Banishing Flame, and gives it the light of Vengeful Blast (visual 1306). A carrier that dies in
+the fog leaves `AfflictionFirestormOnDeathDaemon_` at its cell, which casts `AfflictionOnDeathFirestorm` (action
+`FireStorm`, 2400 ms) on the spot 6 frames later, as Blast's daemon does. When the cast ends the storm lasts its 900 ms:
+the skill has no `fire_storm_fireball_delay_ms`, so the server drops a fall every 100 ms (9 falls), each a 0x1ce of the
+skill, within 5 cells of the daemon (base radius 10, `firestorm_base_area_of_effect_+%` -75), each burning 5 cells.
+The skill carries `firestorm_use_server_effects`: the server sets off each fall. The daemon goes 12 frames after the
+last fall.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
