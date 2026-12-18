@@ -254,14 +254,7 @@ public static partial class Game
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
-                if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-                    QueueFlaskTrigger(Player, FlaskEnchantments.Trigger.RareHit);
-                if (playerHit && scavenging)
-                {
-                    ChargesOnHit(Player, monster, critical, spell: false, criticalUse: criticalRoll, effect: supported.Effect,
-                        level: supported.Level, melee: false, skillStats: own);
-                    CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
-                }
+                FlaskIgniteLeech? igniteLeech = null;
                 if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
                 if (accepted.StageStarts)
                 {
@@ -279,10 +272,20 @@ public static partial class Game
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
                                 : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
-                        IgniteOnHitLocked(this, id, monster, ignite, critical, now, playerIgnite: playerHit);
+                        igniteLeech = IgniteOnHitLocked(this, id, monster, ignite, critical, now, default,
+                            playerIgnite: playerHit, ownIgnite: true);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }
                 }
+                if (playerHit && scavenging)
+                {
+                    ChargesOnHit(Player, monster, critical, spell: false, criticalUse: criticalRoll, effect: supported.Effect,
+                        level: supported.Level, melee: false, skillStats: own, igniteLeech: igniteLeech);
+                    CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
+                }
+                else if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+                    QueueFlaskTrigger(Player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
+                        { IgniteLeech = igniteLeech });
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
                 else if (accepted.Life == 0) DevourOnKill(Player, monster, own);
                 StunHit? stun = scavenging ? OwnerStun(Player, supported.Effect, monster, damage, resisted, melee: false,

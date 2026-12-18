@@ -359,24 +359,41 @@ public static partial class Game
 
     // The hit's ignite against this target: its chilled ranges, the chance against cursed enemies, and the target's own
     // ignite duration and chance to be ignited.
+    static bool TryIgniteContribution(SpawnedMonster target, DamagePacket hit, MonsterIgnites.Settings settings,
+        bool critical, bool chilled, double now, bool playerIgnite, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? skill, Random random, out double min, out double max, out bool igniteCrit)
+    {
+        min = max = 0;
+        igniteCrit = critical && !settings.NeverFromCrit;
+        if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), now)
+            || settings.OnlyFromCrit && !igniteCrit || !settings.CanIgnite(hit)) return false;
+        var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
+        min = igniteCrit ? ranges.CriticalMin : ranges.Min;
+        max = igniteCrit ? ranges.CriticalMax : ranges.Max;
+        if (max <= 0) return false;
+        if (igniteCrit && !settings.CriticalNeedsIgniteChance
+            && target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] == 0) return true;
+        return RandomRolls.Chance(IgniteChanceOnTarget(target, now, settings.Chance, playerIgnite, stats, skill), 100, random);
+    }
+
+    static double TargetIgniteDuration(SpawnedMonster target, double seconds) =>
+        seconds * MonsterIgnites.SelfDuration(name => target.Effects[name]);
+
+    static bool ValidIgniteDuration(SpawnedMonster target, double seconds, double now) =>
+        seconds > 0 && double.IsFinite(seconds) && double.IsFinite(now + seconds / target.Ignites.ExpiryRate);
+
     static MonsterIgnites.Settings IgniteAgainst(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, double now,
         bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
     {
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
-        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
-        {
-            var stats = playerStats ?? StatSourceValues(player);
-            long extraChance = (long)stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
-                + (skillStats?.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) ?? 0);
-            if (extraChance != 0)
-                settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
-        }
         var e = target.Effects;
         return settings with
         {
-            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
-            Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
+            Seconds = TargetIgniteDuration(target, settings.Seconds),
+            Chance = IgniteChanceOnTarget(target, now, settings.Chance, playerIgnite,
+                playerStats ?? (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now)))
+                    ? StatSourceValues(player) : null), skillStats, cursedBeforeHit),
             CriticalNeedsIgniteChance = settings.CriticalNeedsIgniteChance || e[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
         };
     }
@@ -399,6 +416,7 @@ public static partial class Game
     {
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        if (!ValidIgniteDuration(target, settings.Seconds, now)) return;
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
         if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
@@ -410,11 +428,21 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null, bool ailmentOwned = true) =>
+        IgniteOnHitLocked(player, id, target, settings, critical, now, attackGains, out igniteDps, out _,
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned);
+
+    static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
+        MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
+        out double igniteDps, out FlaskIgniteLeech? activation, bool playerIgnite = true, bool ownIgnite = true,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
+        activation = null;
         igniteDps = 0;
         if (target.Invulnerable) return null;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        if (!ValidIgniteDuration(target, settings.Seconds, now)) return null;
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
         if (controlledBlaze is { } blaze && ControlledBlazeIgnitesLocked(player, blaze, now)?.Count is > 0 and int recent)
@@ -455,10 +483,11 @@ public static partial class Game
                 OnUniqueKeystoneIgniteLocked(player, ownStats, now);
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
-                if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
-                    && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)
-                    LeechFromOwnedDamageLocked(player, target,
-                        igniteDps * settings.Seconds * leech / (target.Ignites.ExpiryRate * 10_000d), now);
+                double expected = igniteDps * settings.Seconds / target.Ignites.ExpiryRate;
+                if (leech > 0)
+                    LeechFromExpectedIgniteLocked(player, target, expected, leech, now);
+                else if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+                    activation = new(target, expected, player.ProjectileEpoch);
             }
             if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
@@ -478,6 +507,19 @@ public static partial class Game
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         return [];
+    }
+
+    static int IgniteChanceOnTarget(SpawnedMonster target, double now, int chance, bool playerIgnite,
+        IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        bool? cursedBeforeHit = null)
+    {
+        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
+        {
+            uint bonus = Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies;
+            chance = ActorScale.Saturate((long)chance + (playerStats?.GetValueOrDefault(bonus) ?? 0)
+                + (skillStats?.GetValueOrDefault(bonus) ?? 0));
+        }
+        return ActorScale.Saturate((long)chance + target.Effects[Stat.ChanceToBeIgnitedPct]);
     }
 
     static double LifeOnFreshIgnite(Player player, SpawnedMonster target, double now)
@@ -516,6 +558,13 @@ public static partial class Game
         $"monster 0x{id:x} ({target.Label}) ignited{(critical ? " by a critical hit" : "")} for {target.Ignites.Until - now:0.##} s, {target.Ignites.PerSecond(now):0.#}/s"
         + (target.Ignites.SpreadRadius > 0 ? $", spreads {target.Ignites.SpreadRadius} cells" : "");
 
+    static void LeechFromExpectedIgniteLocked(Player player, SpawnedMonster target, double expectedDamage, int rate, double now)
+    {
+        if (rate > 0 && player.PlayerLife > 0 && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && (!LeechOf(player).ConvertsLifeToEnergyShield || target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0))
+            LeechFromOwnedDamageLocked(player, target, expectedDamage * rate / 10_000d, now);
+    }
+
     public static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool playerIgnite = true) =>
         IgniteOnHitLocked(session, id, target, settings, critical, now, default(AttackAilmentGains), playerIgnite);
@@ -525,16 +574,17 @@ public static partial class Game
         bool playerIgnite = true) =>
         IgniteOnHitLocked(session, id, target, settings, critical, now, attackGains, playerIgnite, ownIgnite: true);
 
-    static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
+    static FlaskIgniteLeech? IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         bool playerIgnite, bool ownIgnite,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
-        if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
+        if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _, out var activation,
             playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
+        return activation;
     }
 
     // Queues a projectile hit's ignited or bleeding buff packets on its session, the log on the last.
@@ -657,7 +707,7 @@ public static partial class Game
                     if (spreadOwner is not null) m.LastHitBy = owner;
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
-                    if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    RecordMonsterDeathLocked(player, m, owner);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);

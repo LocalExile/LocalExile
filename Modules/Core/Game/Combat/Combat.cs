@@ -15,6 +15,10 @@ using RandomRolls = GameServer.Core.World.RandomRolls;
 
 public static partial class Game
 {
+    static bool ShieldAvoidsStun(PlayerHitRecovery.HitContext hit, Func<uint, int> get) =>
+        hit.HasCurrentEnergyShield && get(Stat.KeystoneEldritchBattery) == 0
+        && get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+
     static void ClearPaidChannel(Player player)
     {
         if (player.PaidChannel is null) return;
@@ -334,7 +338,7 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, uint? sourceId = null, WeaponProfile? sourceWeapons = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -345,8 +349,8 @@ public static partial class Game
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
-            blinded: Blinded(player, id, now),
+        var state = TargetStateSnapshot.From(target, now, sourceId ?? player.Id,
+            blinded: MonsterBlindValue(player, id, target, now).Less > 0,
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
@@ -357,7 +361,7 @@ public static partial class Game
             return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
-        var weapons = WeaponProfileFor(player, activeSet: true);
+        var weapons = sourceWeapons ?? WeaponProfileFor(player, activeSet: true);
         long baseInc = spell
             ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
                 + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
@@ -798,6 +802,7 @@ public static partial class Game
             byte hitCode = 0;
             bool impaled = false, critical = false, evaded = false, blockedHit = false;
             string? resistance = null;
+            FlaskIgniteLeech? igniteLeech = null;
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";
             StunHit stun = default;
@@ -1189,7 +1194,7 @@ public static partial class Game
                         skillStats: ownPenetration, cursedBeforeHit: preCursed);
                 if (life > 0 && hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
-                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
+                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _, out igniteLeech,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
@@ -1254,7 +1259,7 @@ public static partial class Game
                     $"0x01af player hit on monster 0x{targetId:x} blocked (sequence 0x{use.Sequence:x4})");
                 return true;
             }
-            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
+            ChargesOnHit(player, m, critical, spell: false, criticalUse: null, primary: !primaryCharged, igniteLeech: igniteLeech);
             primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
@@ -2928,7 +2933,8 @@ public static partial class Game
 
     // Each Spellslinger keeps its own buff instance (same row, same source): tagged with its skill id.
     static ushort OwnAuraBuffTag(AuraCatalog.Aura aura) =>
-        aura.EffectId == SpellslingerEffect ? aura.SkillId :
+        // Smite sources with different recipient scopes can share the same buff row.
+        aura.EffectId == SpellslingerEffect || (aura.EffectId == "Smite" && !aura.AffectsSelf) ? aura.SkillId :
         aura.EffectId == "VaalDiscipline" ? (ushort)BuffTag.VaalAura :
         StanceCatalog.SourceFamily(aura.EffectId) == StanceCatalog.BloodAndSand
             ? (ushort)BuffTag.BloodAndSand : (ushort)0;
@@ -5374,9 +5380,7 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
-        bool hasCurrentEs = (hadShield ?? player.EnergyShield.Current > 0)
-            && Get(Stat.KeystoneEldritchBattery) == 0
-            && Get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        bool hasCurrentEs = hadShield ?? player.EnergyShield.Current > 0;
         int extraAvoidStun = Get(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
             && player.RecentEvents.Happened(StatConditions.KilledEnemy, now) ? killAvoid : 0;
         var hit = new PlayerHitRecovery.HitContext(Melee: melee, PhysicalShare: physicalOnly ? 1 : 0,
@@ -5389,7 +5393,8 @@ public static partial class Game
                 + SnipeStunAvoidance(player, Get(Stat.AvoidStunPctWhileChannelingSnipe))),
             HitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now),
         };
-        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
+        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit,
+            applyEnergyShieldAvoidance: ShieldAvoidsStun(hit, Get));
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
@@ -5870,6 +5875,7 @@ public static partial class Game
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
+        var coldSnap = ProjectileSession.TakeColdSnapDeath(player, m, m.Walk.Position(deathNow), deathNow);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, m.Walk.Position(deathNow), deathNow);
         if (playerKill) RecordVaalDeathFortification(player, m);
         playerKill = CountsAsPlayerKill(player, m, playerKill || creditedByGravebind);
@@ -6003,7 +6009,7 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster, coldSnap);
         if (gravebindRecipient is null)
             await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage
@@ -6026,7 +6032,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, MarkedKillFlaskGain(player, m, personalKill));
         await DropLoot(player, m, at, firstBossKill);
     }
 

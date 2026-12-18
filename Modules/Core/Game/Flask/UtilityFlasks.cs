@@ -129,6 +129,9 @@ public static partial class Game
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             // Replica Rumi's petrification holds every action from here (SyncFlaskPetrificationLocked in the recompute).
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (signal is { Signal.IgniteLeech: { } ignite } activation && ignite.Epoch == player.ProjectileEpoch
+                && stats.FirstOrDefault(s => s.Stat == Stat.LifeLeechExpectedIgniteDamagePermyriad).Value is > 0 and var igniteLeech)
+                activation.Chain.IgniteLeechRate = Math.Max(activation.Chain.IgniteLeechRate, igniteLeech);
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
                 RefreshVaalSouls(player);
@@ -292,6 +295,7 @@ public static partial class Game
     static void CaptureLootAilmentsAtDeath(SpawnedMonster monster, double now)
     {
         monster.ChilledAtDeath = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        monster.HadElementalAilmentAtDeath ??= MonsterHasElementalAilment(monster, now);
         monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(now);
         monster.FrozenAtDeath = monster.Ailments.FrozenAtDeath(now);
         monster.MaimedAtDeath = EnemyMaimed(monster, now);
@@ -446,6 +450,7 @@ public static partial class Game
         {
             if (player.AuraStatsDirty && player.Auras.Count > 0)
                 RestampOwnAurasLocked(player, CharacterStatSources(player).Stats);
+            RefreshPlacedManaReservation(player);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeedAt(AreaTime(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));

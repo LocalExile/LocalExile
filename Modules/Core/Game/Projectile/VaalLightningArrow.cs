@@ -55,7 +55,7 @@ public static partial class Game
         {
             if (blocked || turns >= redirects) return null;
             turns++;
-            return new(Leg(from));
+            return new ProjectileLegTurn(Leg(from)) { ResetDirectHits = true };
         }
 
         ProjectileLeg Leg(ProjectileVector from)

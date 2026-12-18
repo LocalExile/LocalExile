@@ -10,22 +10,27 @@ public static partial class Game
         const ushort VaalLightningStrikeOrbBuff = 1132;
         const string VaalLightningStrikeOrbArt = "Metadata/Effects/Spells/lightning_strike/vaalorb.ao";
         const int VaalLightningStrikeTargetRange = 40;
-        static readonly long VaalLightningStrikePulse = ProjectileRuntime.Time(.5);
+        const double VaalLightningStrikeBasePulseSeconds = .5;
         readonly HashSet<Action> vaalLightningStrikeOrbRemovals = [];
 
         internal bool ScheduleVaalLightningStrike(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            (int X, int Y) aim, uint targetId, ushort sequence, double contactAt, Func<bool> current,
+            (int X, int Y) aim, uint targetId, ushort sequence, double contactAt, double attackSeconds, Func<bool> current,
             VaalUseReservation paid)
         {
             using var mutation = ProjectileMutation(Player, advance: false);
             if (!Active || !current() || !paid.Executed) return false;
 
             var area = Player.Area;
+            var hand = AttackHandFor(Player, gem.Id, sequence);
+            var weapon = hand == AttackHand.Off ? OffhandWeaponFor(Player) ?? WeaponFor(Player) : WeaponFor(Player);
+            double speedAdjustedPulse = VaalLightningStrikeBasePulseSeconds * attackSeconds / (weapon.AttackMs / 1000d);
+            long pulseInterval = Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(speedAdjustedPulse));
             var source = SupportedSkill(Player, gem.Id);
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             int Own(uint stat) => source.Stats.GetValueOrDefault(stat);
+            double overheat = ConsumeOverheatAilmentMore(Player, Own, ProjectileWorldTime(Player));
             bool OrbCurrent() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
                 && paid.Epoch == Player.ProjectileEpoch && sacrifice.Current
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
@@ -41,12 +46,14 @@ public static partial class Game
                     CharacterPlayerStats(Player).GetValueOrDefault, Own, DurationKinds(Player, gem.Effect));
                 if (duration <= 0) return;
 
+                int reach = MeleeSkillReach(Player, weapon, gem.Effect, source.Stats);
                 var direction = Vector(aim) - Vector(from);
-                var at = RoundCell(Vector(from) + direction.Unit * Math.Min(direction.Length, WeaponFor(Player).Range));
+                var at = RoundCell(Vector(from) + direction.Unit * Math.Min(direction.Length, reach));
                 if (!Player.Layout.WalkableFor(at.X, at.Y, 0) || !MeleeArcSight(Player, from, at)) at = from;
                 var captured = CaptureGemProjectile(Player, this, gem.Id, gem, aim, critical, weaponHand: null,
-                    sequence: sequence, sacrifice: sacrifice, from: at, capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore);
-                uint hostId = LightningStrikeTarget(Player, from, aim, targetId, now);
+                    sequence: sequence, sacrifice: sacrifice, from: at, capturedSkill: source,
+                    hitAndAilmentMore: paid.PactDamageMore, capturedOverheat: overheat);
+                uint hostId = LightningStrikeTarget(Player, from, aim, targetId, now, reach - WeaponFor(Player).Range);
                 SpawnedMonster? host = null;
                 if (area.Monsters.GetValueOrDefault(hostId) is { WorldHidden: false } target)
                 {
@@ -84,7 +91,7 @@ public static partial class Game
 
                 vaalLightningStrikeOrbRemovals.Add(Remove);
                 ScheduleContact(expires, () => true, Remove);
-                SchedulePulse(Runtime.Now + VaalLightningStrikePulse);
+                SchedulePulse(Runtime.Now + pulseInterval);
 
                 void SchedulePulse(long pulse)
                 {
@@ -109,7 +116,7 @@ public static partial class Game
                         if (nearby.Key != 0)
                             ReleaseNow(captured with { Origin = origin, Aim = Vector(nearby.At), ReturnPoint = origin,
                                 Profile = profile, Payload = offense, CanEmit = OrbCurrent });
-                        SchedulePulse(pulse + VaalLightningStrikePulse);
+                        SchedulePulse(pulse + pulseInterval);
                     });
                 }
 
@@ -131,7 +138,7 @@ public static partial class Game
                     sequence: sequence, melee: strike, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: OrbCurrent,
                     hitAndAilmentMore: paid.PactDamageMore, scheduledSession: this, savedVaalPayment: paid,
                     singleStrikeTarget: id, contactTargets: [id], onHit: landed is null ? null : _ => landed(),
-                    allowMeleeSplash: strike, triggeredSpellSource: source);
+                    allowMeleeSplash: strike, triggeredSpellSource: source, projectileImpact: !strike, ailmentMore: overheat);
                 if (!contact.IsCompleted) throw new InvalidOperationException("Scheduled Vaal Lightning Strike contact must not yield.");
                 contact.GetAwaiter().GetResult();
             }

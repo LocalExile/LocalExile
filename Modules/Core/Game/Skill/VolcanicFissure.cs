@@ -80,7 +80,8 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) end, double now, int epoch, SkillCriticalRoll roll,
         ushort sequence, int repeat, double more, bool cryExerted, bool seismicExerted, double radiusMore,
         int? rallyingDamage, int fistArea = 0, ProjectileUse? prepared = null, uint? mirage = null, bool arrived = false,
-        SupportedGem? slam = null, AttackHand hand = default, SkillCatalog.Unarmed? weapon = null, int? offCritical = null)
+        SupportedGem? slam = null, AttackHand hand = default, SkillCatalog.Unarmed? weapon = null, int? offCritical = null,
+        TotemState.Totem? totem = null, Func<bool>? current = null)
     {
         var origin = ProjectileSession.Vector(end);
         var direction = (origin - ProjectileSession.Vector(from)).Unit;
@@ -94,7 +95,7 @@ public static partial class Game
         }
         var use = prepared ?? CaptureGemProjectile(player, session, skillId, gem, target, roll, weaponHand: null, sequence: sequence,
             cryExerted: cryExerted, repeat: repeat, capturedSkill: source, otherWarcryExertions: seismicExerted ? 1 : 0, rallyingDamage: rallyingDamage,
-            seismicExerted: seismicExerted);
+            seismicExerted: seismicExerted, totem: totem);
         var shot = (ProjectileOffense)use.Payload!;
         if (weapon is not null && slam is { } parent && parent.Stats.GetValueOrDefault(Stat.SupportCrystalfallChanceToTriggerCrystalfallOnHitPct) > 0)
         {
@@ -107,12 +108,12 @@ public static partial class Game
         }
         var profile = use.Profile with
         {
-            NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, (uint)repeat) },
+            NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? totem?.Id ?? player.Id, aim - origin, (uint)repeat) },
             EndArea = use.Profile.EndArea is { } area ? area with { Radius = area.Radius * radiusMore } : null
         };
         double travel = arrived ? 0 : GroundSlamWave.AdvanceSeconds(Dist(from, end));
         session.Schedule(ProjectileRuntime.Time(now + travel),
-            () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
+            () => player.ProjectileActive(epoch) && player.PlayerLife > 0 && current?.Invoke() != false,
             () => use with
             {
                 Origin = origin, Aim = aim, Profile = profile,
@@ -120,7 +121,7 @@ public static partial class Game
             },
             released: () =>
             {
-                if (!arrived && mirage is null && profile.EndArea is { Radius: > 0 } eruption)
+                if (!arrived && mirage is null && totem is null && profile.EndArea is { Radius: > 0 } eruption)
                     TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, ProjectileWorldTime(player));
             });
     }

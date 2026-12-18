@@ -42,7 +42,10 @@ public static partial class Game
     const ushort IcicleMineBuff = 1400, HighImpactMineBuff = 1402;
     const int IcicleMineCriticalCap = 500;
     sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
-        int Exposure, int DamageTaken, int DoubleDamage, int CriticalChance);
+        int Exposure, int DamageTaken, int DoubleDamage, int CriticalChance)
+    {
+        public PlacedSkills.Placed Mine { get; set; } = Mine;
+    }
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
     static volatile bool AnyEnemyMineAuraRecipient;
@@ -111,6 +114,12 @@ public static partial class Game
         aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage, criticalChance);
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
         area.Zones.Add(zone, CombatLifetime);
+    }
+
+    static void RearmEnemyMineAura(GameArea area, PlacedSkills.Placed mine)
+    {
+        if (EnemyMineAuras.TryGetValue(area, out var active) && active.TryGetValue(mine.Id, out var aura))
+            aura.Mine = mine;
     }
 
     static void DropRecipient(GameArea area, uint mineId, EntityId id)

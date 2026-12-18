@@ -138,7 +138,7 @@ public static partial class Game
                     total += (long)filled * value;
                     break;
                 case SocketedGemRuleKind.OnlySocketedGem:
-                    if (filled == 1) total += value;
+                    if (host.Sockets.Count(s => s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null) == 1) total += value;
                     break;
                 case SocketedGemRuleKind.ActivePerXPlayerLevels:
                     if (!info.IsSupport && value > 0 && playerLevel > 0)
@@ -163,22 +163,23 @@ public static partial class Game
     const int MaxPlayerShockedGroundsPerArea = 48;
 
     sealed class PlayerShockedGround(uint objectId, uint ownerId, (int X, int Y) at, double radius, double until,
-        int baseMagnitude, IReadOnlyDictionary<uint, int> attackerStats)
+        int baseMagnitude, Func<uint, int> attackerStat, TrapShockedGroundSpec release)
     {
         public readonly uint ObjectId = objectId;
+        public readonly TrapShockedGroundSpec Release = release;
         public readonly uint OwnerId = ownerId;
         public readonly (int X, int Y) At = at;
         public readonly double Radius = radius;
         public readonly double Until = until;
         public readonly int BaseMagnitude = baseMagnitude;
-        public readonly IReadOnlyDictionary<uint, int> AttackerStats = attackerStats;
+        public readonly Func<uint, int> AttackerStat = attackerStat;
         public HashSet<SpawnedMonster> Contacts = [];
         public HashSet<SpawnedMonster> Scratch = [];
         public ulong AuraSource => (2UL << 32) | ObjectId;
     }
 
     sealed record TrapShockedGroundSpec(Player Player, double Radius, double DurationSeconds, int BaseMagnitude,
-        IReadOnlyDictionary<uint, int> CasterStats);
+        Func<uint, int> AttackerStat);
 
     static readonly RuleTable<GameArea, List<PlayerShockedGround>> PlayerShockedGrounds = new();
     static readonly RuleTable<object, TrapShockedGroundSpec> TrapShockedGroundCallbacks = new();
@@ -197,27 +198,28 @@ public static partial class Game
     /// <see cref="Stat.ShockedGroundBaseMagnitudeOverride"/>).
     /// </summary>
     static void CreatePlayerShockedGroundLocked(Player player, (int X, int Y) at, double radius,
-        double durationSeconds, int baseShockMagnitude, IReadOnlyDictionary<uint, int> attackerStats, double now)
+        TrapShockedGroundSpec release, double now)
     {
+        double durationSeconds = release.DurationSeconds;
         if (!double.IsFinite(now) || !double.IsFinite(durationSeconds) || durationSeconds <= 0
             || !double.IsFinite(radius) || radius <= 0 || player.Closed || player.LeavingArea
             || GroundKindOf("Lightning") is not { ArtCells: > 0 } art)
             return;
 
-        int magnitude = baseShockMagnitude > 0 ? baseShockMagnitude : DefaultShockedGroundBaseMagnitude;
+        int magnitude = release.BaseMagnitude;
         var grounds = PlayerShockedGrounds.GetValue(player.Area, _ => []);
         double minSpacing = radius * 0.5;
         foreach (var existing in grounds)
         {
-            if (existing.OwnerId == player.Id && existing.Until > now
-                && existing.BaseMagnitude >= magnitude
+            if (ReferenceEquals(existing.Release, release) && existing.Until > now
                 && Dist(existing.At, at) <= minSpacing)
                 return;
         }
         if (grounds.Count >= MaxPlayerShockedGroundsPerArea) return;
 
         uint id = player.TakeObjectId();
-        var ground = new PlayerShockedGround(id, player.Id, at, radius, now + durationSeconds, magnitude, attackerStats);
+        var ground = new PlayerShockedGround(id, player.Id, at, radius, now + durationSeconds, magnitude,
+            release.AttackerStat, release);
         grounds.Add(ground);
 
         var effect = new GroundEffectObject(at.X, at.Y, art.ArtRow, art.Art, (float)durationSeconds) { Team = 0 };
@@ -268,9 +270,9 @@ public static partial class Game
                 continue;
 
             int Target(uint stat) => monster.Effects[stat];
-            if (MonsterElementalAilments.CannotInflict("shock", ground.AttackerStats.GetValueOrDefault)) continue;
+            if (MonsterElementalAilments.CannotInflict("shock", ground.AttackerStat)) continue;
             monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
-                remaining, now, ground.AttackerStats.GetValueOrDefault, Target, stated: ground.BaseMagnitude,
+                remaining, now, ground.AttackerStat, Target, stated: ground.BaseMagnitude,
                 coldTakenFromChill: false, owner: ground.OwnerId);
             standing.Add(monster);
         }
@@ -301,7 +303,9 @@ public static partial class Game
             ? shockGround.ArtCells : DefaultShockedGroundRadius;
         double speed = Math.Max(1.0, use.Profile.Speed);
 
-        var spec = new TrapShockedGroundSpec(player, radius, duration, baseMagnitude, casterStats);
+        int AttackerStat(uint stat) => ActorScale.Saturate((long)casterStats.GetValueOrDefault(stat)
+            + PanelStats.Of(stat, skillStats.GetValueOrDefault));
+        var spec = new TrapShockedGroundSpec(player, radius, duration, baseMagnitude, AttackerStat);
         TrapShockedGroundCallbacks.AddOrUpdate(use.Payload, spec);
 
         // Emit periodic ground markers along flight while keeping the primary projectile payload intact.
@@ -341,8 +345,7 @@ public static partial class Game
 
         double now = ProjectileWorldTime(player);
         var at = ((int)Math.Round(value.Position.X), (int)Math.Round(value.Position.Y));
-        CreatePlayerShockedGroundLocked(spec.Player, at, spec.Radius, spec.DurationSeconds,
-            spec.BaseMagnitude, spec.CasterStats, now);
+        CreatePlayerShockedGroundLocked(spec.Player, at, spec.Radius, spec, now);
     }
 
     /// <summary>

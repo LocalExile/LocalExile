@@ -5,6 +5,10 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static double TinctureBurnInterval(Tinctures.Definition definition, IReadOnlyDictionary<uint, int> local,
+        Func<uint, int> character, int quality) =>
+        Tinctures.DebuffInterval(definition, local, character, rateMultiplier: 1 + quality / 100d);
+
     // Tincture weapon-scoped stats mapped to existing attack/weapon-only stat consumers so active tinctures apply to
     // eligible weapon attacks without leaking into spells or unarmed attacks. Ailment chances/effects/durations, DoT
     // multipliers, stun, crit multiplier, culling, and low-life enemy damage are read directly on weapon-only paths.
@@ -144,7 +148,7 @@ public static partial class Game
             double multiplier = Tinctures.EffectMultiplier(current.Item, local, GetId, emptySlots,
                 highToxicity, usedLifeFlaskRecently, usingFlask: AnyFlaskEffect(player));
             var scaled = Tinctures.ScaledMods(current.Item, catalog.Mods, multiplier);
-            double interval = Tinctures.DebuffInterval(definition, local, GetId);
+            double interval = TinctureBurnInterval(definition, local, GetId, current.Item.Quality);
             double cooldown = Tinctures.CooldownSeconds(definition, local, GetId);
             var buffs = catalog.TinctureBuffs;
             ushort buffRow = Tinctures.ResolveBuffRow(current.Item, catalog.Mods, definition, buffs);
@@ -647,11 +651,10 @@ public static partial class Game
             retainOutput: true);
     }
 
-    // Extra flask effect granted by Nature's Concoction / Tincture Mastery 4 to flasks adjacent to an active tincture
-    // when the player has hit an enemy with a weapon recently. Zero-allocation fast path when no tincture is active.
+    // Extra flask effect from an adjacent tincture still applying to the player after a recent weapon hit.
     public static int AdjacentTinctureFlaskEffect(Player player, byte slot, Func<uint, int> character, double now)
     {
-        if (!player.TinctureEffects.HasActiveAdjacentTo(slot)) return 0;
+        if (!player.TinctureEffects.HasEffectiveAdjacentTo(slot, now)) return 0;
         int bonus = character(Stat.FlasksAdjacentToActiveTincturesHaveEffectPlusPctIfHitWithWeaponRecently);
         if (bonus == 0) return 0;
         return player.RecentEvents.Happened(StatConditions.HitEnemyWithWeapon, now) ? bonus : 0;
@@ -673,29 +676,7 @@ public static partial class Game
         if (TinctureStat(playerStats, "tincture_applied") == 0) return;
         int Get(string name) => TinctureStat(playerStats, name);
         random ??= AreaRng(player);
-
-        // Grasping Nightshade & Wildfire Phloem apply while active or lingering on living hostile targets.
-        if (target.Hostile && !target.Dead && !target.Invulnerable && target.Life > 0)
-        {
-            int witherStacks = Get("apply_X_wither_stacks_for_2_seconds_with_tinctured_weapons");
-            if (witherStacks > 0)
-                ApplyWitherStacksLocked(target, witherStacks, WitherDurationSeconds(2.0, k => playerStats.GetValueOrDefault(k)),
-                    k => playerStats.GetValueOrDefault(k), now, player.Id, random, applyResistances: true, reflectTo: player);
-            int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
-            if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
-                RefreshMonsterIgnitesLocked(target, now);
-            if (targetLifeBefore == target.MaxLife)
-            {
-                int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
-                int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
-                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
-                if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
-                if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
-            }
-            int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
-            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
-                AddMonsterGraspingVineLocked(target, now);
-        }
+        TincturedWeaponTargetEffectsLocked(player, playerStats, target, targetLifeBefore, now, random);
 
         if (!effects.AnyActive) return;
 
@@ -727,6 +708,34 @@ public static partial class Game
             SyncTinctureBurnBuffLocked(player, effects.LifeBurn);
         RecomputePoolsAndSpeed(player);
         Automation(player).StatRevision++;
+    }
+
+    static void TincturedWeaponTargetEffectsLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random random)
+    {
+        int Get(string name) => TinctureStat(playerStats, name);
+        // Grasping Nightshade & Wildfire Phloem apply while active or lingering on living hostile targets.
+        if (target.Hostile && !target.Dead && !target.Invulnerable && target.Life > 0)
+        {
+            int witherStacks = Get("apply_X_wither_stacks_for_2_seconds_with_tinctured_weapons");
+            if (witherStacks > 0)
+                ApplyWitherStacksLocked(target, witherStacks, WitherDurationSeconds(2.0, k => playerStats.GetValueOrDefault(k)),
+                    k => playerStats.GetValueOrDefault(k), now, player.Id, random, applyResistances: true, reflectTo: player);
+            int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
+            if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
+                RefreshMonsterIgnitesLocked(target, now);
+            if (targetLifeBefore == target.MaxLife)
+            {
+                int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
+                int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
+                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
+                if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
+                if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
+            }
+            int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
+            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
+                AddMonsterGraspingVineLocked(target, now);
+        }
     }
 
     // Called on player kill: handles "X% chance to remove 1 stack of Mana Burn on Kill".

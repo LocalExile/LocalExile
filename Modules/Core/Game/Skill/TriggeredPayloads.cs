@@ -571,7 +571,11 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             {
                 if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || (!allowDead && player.PlayerLife == 0)) return;
-                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false, preferredTarget: preferredTarget);
+                double now = AreaTime(player);
+                var origin = player.Walk.Position(now);
+                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, now, fromPlacement: false, preferredTarget: preferredTarget);
+                foreach (var at in SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim))
+                    CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, at, now, fromPlacement: false);
             }
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));

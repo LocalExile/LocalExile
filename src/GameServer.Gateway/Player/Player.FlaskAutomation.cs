@@ -1,12 +1,17 @@
 using System.Collections.Concurrent;
 
 // Reload-persistent data only: no Game delegate, task, module type or lifetime is retained here.
-public readonly record struct FlaskAutomationEvent(FlaskEnchantments.Trigger Trigger, uint Item, byte Slot, long Activation = 0);
+public sealed record FlaskIgniteLeech(SpawnedMonster Target, double ExpectedDamage, int Epoch);
+public readonly record struct FlaskAutomationEvent(FlaskEnchantments.Trigger Trigger, uint Item, byte Slot, long Activation = 0)
+{
+    public FlaskIgniteLeech? IgniteLeech { get; init; }
+}
 public sealed class FlaskAutomationChain
 {
     public readonly HashSet<uint> Accepted = [];
     public readonly HashSet<FlaskAutomationEvent> Pending = [];
     public bool Finished;
+    public int IgniteLeechRate;
 }
 public readonly record struct FlaskAutomationStep(FlaskAutomationEvent Signal, FlaskAutomationChain Chain, bool Root)
 {
@@ -59,15 +64,17 @@ public sealed class FlaskAutomationState
     {
         lock (gate) step.Chain.Accepted.Add(item);
     }
-    public void Complete(FlaskAutomationStep step)
+    public void Complete(FlaskAutomationStep step) => TryComplete(step);
+    public bool TryComplete(FlaskAutomationStep step)
     {
         lock (gate)
         {
-            if (!Events.TryPeek(out var head) || head != step || !Events.TryDequeue(out _)) return;
+            if (!Events.TryPeek(out var head) || head != step || !Events.TryDequeue(out _)) return false;
             if (step.Root) roots.Remove(step.Signal);
             step.Chain.Pending.Remove(step.Signal);
             if (step.Chain.Pending.Count == 0)
             { step.Chain.Finished = true; step.Chain.Accepted.Clear(); }
+            return true;
         }
     }
     public void Discard()

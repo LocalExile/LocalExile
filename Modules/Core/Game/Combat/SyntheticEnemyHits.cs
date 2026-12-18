@@ -45,7 +45,7 @@ public static partial class Game
             int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
             bool blocked = block && RollPlayerBlock(player, blockChance, stats, now, spell);
             bool ArmourRelevant(DamageType part, DamageRange range) => !immune.Contains(part)
-                && Math.Round(range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, part, stats.GetValueOrDefault) > 0;
+                && Math.Round(range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, part, stats.GetValueOrDefault, player.RecentEvents.Happened(StatConditions.Blocked, now)) > 0;
             bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
             bool armourRelevant = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, mitigated[DamageType.Physical]);
             var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats,
@@ -123,6 +123,7 @@ public static partial class Game
             if (suppressed && player.PlayerLife > 0 && RandomRolls.Chance(
                 stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSuppressPct), 100, player.IncomingHitRandom))
                 player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
+            if (spell && suppressed) OnSuppressedEnemySpellLocked(player, source, stats, now);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
@@ -164,7 +165,8 @@ public static partial class Game
         int effectiveArmour, IReadOnlyDictionary<uint, int> stats)
     {
         var (physical, elemental) = PlayerDamageReduction(player, stats);
-        int share = PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault);
+        int share = PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault,
+            player.RecentEvents.Happened(StatConditions.Blocked, AreaTime(player)));
         if (stats.GetValueOrDefault(Stat.KeystoneSacredBastion) != 0) effectiveArmour = ActorScale.Saturate(2L * effectiveArmour);
         if (type == DamageType.Physical)
             return $"{DamageModel.ArmourReduction(share > 0 ? effectiveArmour : 0, amount)}% armour"

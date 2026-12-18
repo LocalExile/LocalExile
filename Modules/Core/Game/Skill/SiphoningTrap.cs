@@ -1,4 +1,5 @@
 using GameServer.Core.Diagnostics;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 
@@ -24,7 +25,7 @@ public static partial class Game
                 : ActorScale.Saturate((long)count * Trap.Own.GetValueOrDefault(perEnemy) + Trap.Own.GetValueOrDefault(withAny));
         }
 
-        internal void StartSiphoningTrap(PlacedSkills.Placed placed, double more)
+        internal void StartSiphoningTrap(PlacedSkills.Placed placed, double now, double more)
         {
             if (!Active || placed.EffectDurationSeconds <= 0) return;
             var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
@@ -36,9 +37,11 @@ public static partial class Game
             var links = new SiphoningLinks(placed, stats);
             if (links.Limit == 0 || radius <= 0) return;
 
-            double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true)
+            double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true, liveSupports: true)
                 * Math.Max(0, 1 + Get(Stat.IceSiphonTrapDamagePlusPct) / 100d)
-                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * more;
+                * LifetapDamageOverTimeMore(Player, now, own.GetValueOrDefault)
+                * InspirationElementalDamageFactor(Player, own)
+                * more;
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, dps, placed.EffectDurationSeconds)).DamagePerSecond;
             stats[Stat.VirtualChillEffectPlusPct] = ActorScale.Saturate((long)Get(Stat.VirtualChillEffectPlusPct)

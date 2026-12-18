@@ -32,6 +32,10 @@ public static partial class Game
 
     public static DamageOverTime BowRainBurnDamage(ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
+        => BowRainBurnDamage(null, shot, own, caster, seconds, trap, mine, recentMine, damageFactor);
+
+    static DamageOverTime BowRainBurnDamage(Player? player, ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
     {
         var merged = MergeSkillStats(caster, own);
         int Get(uint key) => merged.GetValueOrDefault(key);
@@ -42,6 +46,10 @@ public static partial class Game
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + Get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+        if (player is not null) more *= LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
+        int fullLifeMore = own.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal);
+        if (player is not null && fullLifeMore != 0 && AttackSupportOnFullLife(player))
+            more *= Math.Max(0, 1 + fullLifeMore / 100d);
         foreach (uint stat in BowRainBurnMore) more *= Math.Max(0, 1 + Get(stat) / 100d);
         if (trap || mine)
         {
@@ -55,7 +63,7 @@ public static partial class Game
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * more * dotMultiplier * (shot?.Mirage == true ? MirageDamageFactor(own) : 1) * damageFactor
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: player is null);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }
@@ -201,8 +209,8 @@ public static partial class Game
         var shot = (ProjectileOffense)use.Payload!;
         var caster = shot.ActualCaster ?? playerStats;
         double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            caster.GetValueOrDefault, own.GetValueOrDefault);
-        var burn = BowRainBurnDamage(shot, own, caster, seconds, trap, mine,
+            caster.GetValueOrDefault, own.GetValueOrDefault, BowDurationKind(player, effect));
+        var burn = BowRainBurnDamage(player, shot, own, caster, seconds, trap, mine,
             mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
         int radius = SkillRadius(player, own, spell: false, effect);
         int waveRadius = SkillSecondaryRadius(player, own, spell: false, effect);

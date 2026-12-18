@@ -389,7 +389,8 @@ public static class AuraCatalog
         foreach (var placement in placed)
         {
             if (placement.ReservesLife != life) continue;
-            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct, placement.Efficiency, false,
+            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct,
+                (int)Math.Clamp(placement.Efficiency + placement.OwnerMineManaEfficiencyChange, int.MinValue, int.MaxValue), false,
                 placement.Flat, placement.Percent);
         }
         return ReservationTotal(life ? pools.Life : pools.Mana, flat, percent, hasOverrides);

@@ -73,13 +73,14 @@ public static partial class Game
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
         IReadOnlyDictionary<uint, int>? skillStats = null, Func<uint, int>? skillLookup = null,
-        bool skipHitEvent = false, bool skipNearbyCharges = false)
+        bool skipHitEvent = false, bool skipNearbyCharges = false, FlaskIgniteLeech? igniteLeech = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
                 random: null, skillStats: spell ? null : skillStats);
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-            QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
+            QueueFlaskTrigger(player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
+                { IgniteLeech = igniteLeech });
         Func<uint, int>? skill = null;
         if (skillLookup is not null) skill = skillLookup;
         else if (skillStats is { Count: > 0 })
@@ -264,8 +265,6 @@ public static partial class Game
             Taunted = m.TauntedUntil > now,
         };
         RaiseCombatEvent(player, kill);
-        // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
-        if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SpiritChargeOnKill(player, AreaTime(player));
         SelfBuffsOnKill(player);
         var stats = PlayerStatValues(player);
@@ -540,10 +539,12 @@ public static partial class Game
     // armour plus additional physical reduction; the other types take resistance before the shared hit-only pass.
     public static int MitigateTaken(Player player, DamageType type, int amount, int resistance, int maxResistance)
     {
-        int priorContacts = player.RecentEnemyHits.Count(AreaTime(player));
+        double now = AreaTime(player);
+        int priorContacts = player.RecentEnemyHits.Count(now);
         var stats = CharacterPlayerStats(player);
         bool relevant = amount > 0
-            && PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault) > 0
+            && PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault,
+                player.RecentEvents.Happened(StatConditions.Blocked, now)) > 0
             && (type == DamageType.Physical || DamageModel.Mitigate(amount, resistance, maxResistance) > 0);
         var armour = IncomingArmourLocked(player, relevant, priorContacts, stats,
             nonPhysicalRelevant: relevant && type != DamageType.Physical);
@@ -578,12 +579,14 @@ public static partial class Game
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
             + additionalIncreased);
         var reduction = PlayerDamageReduction(player, stats);
+        double now = AreaTime(player);
+        int share = PlayerHitMitigation.ArmourPercent(player.Pools, type, Get,
+            player.RecentEvents.Happened(StatConditions.Blocked, now));
         int value = Math.Max(0, PlayerHitMitigation.AfterResistance(player.Pools, type, resisted,
-            reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
+            reduction.Physical, reduction.Elemental, effectiveArmour, share,
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get) + additionalFlat);
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
-        double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore * PlayerDamageTaken.TypedFinalFactor(type, Get));
     }

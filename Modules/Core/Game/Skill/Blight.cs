@@ -124,7 +124,7 @@ public static partial class Game
     {
         public readonly List<BlightLayer> Layers = [];
         public double From = now, Carry;
-        public double HinderFrom, HinderUntil;
+        public double HinderUntil, RegenerationFrom, RegenerationUntil;
         public int Slow, Regeneration, ShownCount;
         public double VaalHinderUntil;
         public int VaalSlow, VaalChaosTaken;
@@ -219,7 +219,7 @@ public static partial class Game
     static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
     {
         if (!BlightDebuffs.TryGetValue(monster, out var state) || state.Regeneration == 0 || to <= from) return 1;
-        double overlap = Math.Max(0, Math.Min(to, state.HinderUntil) - Math.Max(from, state.HinderFrom));
+        double overlap = Math.Max(0, Math.Min(to, state.RegenerationUntil) - Math.Max(from, state.RegenerationFrom));
         return 1 + overlap / (to - from) * Math.Clamp(state.Regeneration / 100d, -1, 0);
     }
 
@@ -369,9 +369,14 @@ public static partial class Game
         if (applied <= 0) return;
         bool active = state.HinderUntil > now;
         state.Slow = active ? Math.Max(state.Slow, applied) : applied;
-        state.HinderFrom = now;
         state.HinderUntil = Math.Max(state.HinderUntil, now + duration);
-        state.Regeneration = active ? Math.Min(state.Regeneration, regeneration) : regeneration;
+        if (regeneration < 0)
+        {
+            bool regenerationActive = state.RegenerationUntil > now;
+            if (!regenerationActive) state.RegenerationFrom = now;
+            state.RegenerationUntil = Math.Max(state.RegenerationUntil, now + duration);
+            state.Regeneration = regenerationActive ? Math.Min(state.Regeneration, regeneration) : regeneration;
+        }
         RecordHinderChaosTakenLocked(monster, now, duration, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
@@ -423,6 +428,7 @@ public static partial class Game
             state.Layers[i] = layer with { Until = now + (layer.Until - now) * scale };
         }
         if (state.HinderUntil > now) state.HinderUntil = now + (state.HinderUntil - now) * scale;
+        if (state.RegenerationUntil > now) state.RegenerationUntil = now + (state.RegenerationUntil - now) * scale;
         if (state.VaalHinderUntil > now) state.VaalHinderUntil = now + (state.VaalHinderUntil - now) * scale;
     }
 }

@@ -35,18 +35,27 @@ public static partial class Game
             if (!CastCurrent()) return;
             int radius = Size(depth);
             if (radius <= 0) return;
-            if (depth > 0)
+            if (depth > 0 || at != player.Walk.Position(ProjectileWorldTime(player)))
                 session.Effect(at.X, at.Y, VaalIceNovaRingArt, ProjectileRuntime.Time(IceNovaRing.Seconds(variation)), radius);
             long started = session.Runtime.Now;
-            double now = ProjectileWorldTime(player);
-            foreach (var (id, target) in player.Area.MonstersNear(at, radius))
+            long duration = Math.Max(1L, ProjectileRuntime.Time(IceNovaRing.Seconds(variation)));
+            long ends = started + duration;
+            var contacted = new HashSet<uint>();
+            Pulse();
+
+            void Pulse()
             {
-                if (id == origin || target is not
-                    { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }) continue;
-                double distance = Dist(at, target.Walk.Position(now));
-                if (distance > radius) continue;
-                long reaches = started + ProjectileRuntime.Time(IceNovaRing.Reach(distance, radius, variation));
-                session.ScheduleContact(reaches, CastCurrent, () => Hit(id, target));
+                double now = ProjectileWorldTime(player);
+                double reach = radius * Math.Clamp((session.Runtime.Now - started) / (double)duration, 0, 1);
+                foreach (var (id, target) in player.Area.MonstersNear(at, reach))
+                {
+                    if (id == origin || target is not
+                        { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                        || Dist(at, target.Walk.Position(now)) > reach || !contacted.Add(id)) continue;
+                    Hit(id, target);
+                }
+                if (session.Runtime.Now < ends)
+                    session.ScheduleContact(Math.Min(ends, session.Runtime.Now + ProjectileRuntime.TickQuanta), CastCurrent, Pulse);
             }
 
             void Hit(uint id, SpawnedMonster target)
@@ -70,7 +79,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         internal bool ScheduleVaalIceNova((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            ushort sequence, double releaseAt, Func<bool> current, VaalUseReservation paid)
+            (int X, int Y) aim, ushort sequence, double releaseAt, Func<bool> current, VaalUseReservation paid)
         {
             using var mutation = ProjectileMutation(Player, advance: false);
             if (!Active || !current() || !paid.Executed) return false;
@@ -84,7 +93,7 @@ public static partial class Game
                 && paid.Epoch == Player.ProjectileEpoch && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CastCurrent(), () =>
             {
-                var origin = Player.Walk.Position(ProjectileWorldTime(Player));
+                var origin = SpellCentre(Player, gem.Effect, Player.Walk.Position(ProjectileWorldTime(Player)), aim);
                 ReleaseVaalIceNovaCore(Player, this, gem, source, origin, CastCurrent,
                     CharacterPlayerStats(Player), 1, (id, at, radius, more, onHit) =>
                     {

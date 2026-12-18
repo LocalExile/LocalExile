@@ -33,7 +33,7 @@ public readonly record struct TerrainContact(double Fraction, ProjectileVector N
     public ProjectileVector? StopPosition { get; init; }
 }
 public enum ProjectileHitResult { Miss, Blocked, Hit }
-public enum ProjectileHitScope { Emission, Projectile }
+public enum ProjectileHitScope { Emission, Projectile, InitialProjectile }
 public enum ProjectileRepeat { Once, Interval, Window }
 public sealed record ProjectileHitRule(ProjectileHitScope Scope = ProjectileHitScope.Emission,
     ProjectileRepeat Repeat = ProjectileRepeat.Once, long Period = 0);
@@ -60,6 +60,7 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     public bool RequireOpenAreaEndpoint { get; init; }
     /// <summary>The terminal impact supplies the direct victim's damage profile.</summary>
     public bool ReplacesDirectContact { get; init; } = true;
+    public bool MeasureDistanceToTarget { get; init; }
     /// <summary>Lower placement radius; offset is the upper radius.</summary>
     public double MinimumOffset { get; init; }
     /// <summary>Place one independently sampled centre in each angular sector.</summary>
@@ -143,6 +144,8 @@ public sealed record ProjectileNativeVolley
     public bool Nova { get; init; }
     /// <summary>The host's seeded direction of each projectile from the aim (random_projectile_direction, 0x141bbbd10).</summary>
     public IReadOnlyList<double>? Angles { get; init; }
+    /// <summary>Each initial flight may contact only its assigned actor until its first chain or return.</summary>
+    public IReadOnlyList<ProjectileActorKey>? InitialContactTargets { get; init; }
 
     public double Angle(int index, int count, double distance)
     {
@@ -224,7 +227,10 @@ public interface IProjectileLegs
 }
 public readonly record struct ProjectileLeg(ProjectileVector Target, double Speed);
 public readonly record struct ProjectileLegTurn(ProjectileLeg Leg, ProjectileProfile? SecondaryProfile = null,
-    ProjectileVector SecondaryDirection = default);
+    ProjectileVector SecondaryDirection = default)
+{
+    public bool ResetDirectHits { get; init; }
+}
 
 /// <summary>Terrain clearance and launch height for flights that move in discrete grid steps at a fixed height.</summary>
 public readonly record struct ProjectileTerrainSteps(int Clearance, int LaunchHeight);
@@ -433,6 +439,7 @@ public sealed class ProjectileEntity
         ProjectileVector position, ProjectileVector direction, long at)
     {
         Id = id; UseId = useId; EmissionId = emissionId; ParentId = parent; Use = use;
+        InitialProjectileId = id;
         SegmentOrigin = Position = position; Direction = direction.Unit; CreatedAt = at;
         Remaining = use.Profile.Range; Pierce = use.Profile.Pierce;
         Fork = use.Profile.Fork; Chain = use.Profile.Chain; Split = use.Profile.Split;
@@ -451,6 +458,7 @@ public sealed class ProjectileEntity
     public long Id { get; }
     public long UseId { get; }
     public long EmissionId { get; }
+    internal long InitialProjectileId { get; set; }
     public long ParentId { get; }
     public bool ContinuesFlight { get; internal init; }
     public ProjectileUse Use { get; }
@@ -466,6 +474,8 @@ public sealed class ProjectileEntity
     public int VolleyIndex { get; internal set; }
     public long ExpiresAt { get; internal set; }
     public int Phase { get; internal set; }
+    internal int LegHitWindow;
+    internal int DirectHitPhase => LegHitWindow * 2 + Phase;
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
     internal double DistanceAtSpawn;
@@ -538,6 +548,7 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     /// <summary>Continuation selected for a successful direct hit, before spending its flight budget.</summary>
     public bool PiercesTarget { get; init; }
     public bool ForksAtTarget { get; init; }
+    public double? DistanceToTarget { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

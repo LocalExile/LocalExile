@@ -5,7 +5,10 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
+    public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own) =>
+        CausticGroundDps(get, own, lifetap: true);
+
+    static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own, bool lifetap)
     {
         if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
@@ -25,7 +28,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * Game.SupportedDotMore(DamageType.Chaos, get);
+            * Game.SupportedDotMore(DamageType.Chaos, get, lifetap: lifetap);
     }
 
     static readonly uint[] FireGroundMore =
@@ -36,7 +39,7 @@ public static partial class Game
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.ActiveSkillDamagePlusPctFinal,
         Stat.ActiveSkillFireDamagePlusPctFinal, Stat.ActiveSkillElementalDamagePlusPctFinal,
         Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal,
-        Stat.SupportCrabTotemDamagePlusPctFinal,
+        Stat.SupportCrabTotemDamagePlusPctFinal, Stat.SupportSpellCascadeDamagePlusPctFinal,
     ];
 
     public static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
@@ -51,10 +54,21 @@ public static partial class Game
         if (mine || trap)
             increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += Get(Stat.TotemDamagePlusPct);
-        if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        bool spellDamageApplies = own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
+        if (spellDamageApplies)
             increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1);
+            * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1) * LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
+        if (spellDamageApplies)
+        {
+            more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportControlledDestructionSpellDamagePlusPctFinal) / 100d);
+            int surgeMore = own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            if (surgeMore != 0 && ArcaneSurgeActive(player, ProjectileWorldTime(player)))
+                more *= Math.Max(0, 1 + surgeMore / 100d);
+        }
+        int morePerPowerCharge = own.GetValueOrDefault(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge);
+        if (morePerPowerCharge != 0)
+            more *= Math.Max(0, 1 + morePerPowerCharge * (double)StandardChargeCount(player, ChargeType.Power) / 100);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         if (mine || trap)
         {
@@ -73,7 +87,7 @@ public static partial class Game
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false, powerSupport: false);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
     }
 
@@ -129,6 +143,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         enum FlameWallBurn { None, Primary, Secondary }
+        public enum ColdGroundKind { Generic, ColdSnap, VaalColdSnap, CreepingFrost, Vortex, Katabasis }
 
         sealed record DamageGround(ProjectileSession Source, ProjectileVector Centre, double Radius, long Start, long End,
             DamageType Type, double Dps, Visual? Visual, uint ChillSource, IReadOnlyDictionary<uint, int>? ChillStats,
@@ -152,6 +167,8 @@ public static partial class Game
             public SiphoningLinks? Siphoning { get; init; }
             public bool Proxy { get; init; }
             public TotemState.Totem? Totem { get; init; }
+            public int ColdSnapKillChance { get; init; }
+            public ColdGroundKind ColdKind { get; init; }
             public bool Registered;
             public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
 
@@ -190,7 +207,8 @@ public static partial class Game
 
         sealed class GroundDamageCarry
         {
-            public double Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public double Fire, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public Dictionary<ColdGroundKind, double>? Cold;
         }
 
         sealed class AreaDamageGrounds
@@ -322,6 +340,13 @@ public static partial class Game
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
             double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
             bool desecrated = false, int tarSlow = 0, int oilSlow = 0, SpawnedMonster? motionAnchor = null, string? groundArt = null)
+            => PlaceTypedDamageGround(centre, radius, seconds, type, dps, start, artVariation, chillStats, linger,
+                loot, proxy, totem, desecrated, tarSlow, oilSlow, motionAnchor, groundArt);
+
+        void PlaceTypedDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
+            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
+            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
+            bool desecrated = false, int tarSlow = 0, int oilSlow = 0, SpawnedMonster? motionAnchor = null, string? groundArt = null, ColdGroundKind coldKind = ColdGroundKind.Generic)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null && tarSlow <= 0 && oilSlow <= 0) return;
             Visual? visual = null;
@@ -351,7 +376,7 @@ public static partial class Game
                 }, wake: true);
             }
             var placed = AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor, coldKind: coldKind);
             placed.TarSlow = tarSlow;
             placed.OilSlow = oilSlow;
         }
@@ -395,7 +420,7 @@ public static partial class Game
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
             SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0, bool proxy = false, SpawnedMonster? motionAnchor = null,
-            TotemState.Totem? totem = null)
+            TotemState.Totem? totem = null, int coldSnapKillChance = 0, ColdGroundKind coldKind = ColdGroundKind.Generic)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -422,6 +447,8 @@ public static partial class Game
                 Siphoning = siphoning,
                 Proxy = proxy,
                 Totem = totem,
+                ColdSnapKillChance = coldSnapKillChance,
+                ColdKind = coldKind,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -513,7 +540,8 @@ public static partial class Game
         sealed class GroundExposure(SpawnedMonster monster)
         {
             public readonly SpawnedMonster Monster = monster;
-            public DamageGround? Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public DamageGround? Fire, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public Dictionary<ColdGroundKind, DamageGround>? Cold;
             public DegenLootSource? Loot;
 
             public void Consider(DamageGround ground, long from, long to)
@@ -543,7 +571,12 @@ public static partial class Game
                         {
                             if (ground.Dps > (Siphoning?.Dps ?? 0)) Siphoning = ground;
                         }
-                        else if (ground.Dps > (Cold?.Dps ?? 0)) Cold = ground;
+                        else
+                        {
+                            var cold = Cold ??= [];
+                            if (ground.Dps > (cold.GetValueOrDefault(ground.ColdKind)?.Dps ?? 0))
+                                cold[ground.ColdKind] = ground;
+                        }
                         break;
                     case DamageType.Chaos:
                         if (ground.Desecrated)
@@ -647,7 +680,8 @@ public static partial class Game
                             ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
-                            coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
+                            coldTakenFromChill: linked is null ? ChillingAreaIncreasesColdTaken(chill)
+                                : chill.GetValueOrDefault(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0, owner: owner);
                         if (applied is not null)
                             ground.Chilled.Add(monster);
                         else
@@ -694,7 +728,18 @@ public static partial class Game
                     return (int)Math.Clamp(whole, 0, int.MaxValue);
                 }
                 int fire = Accrue(exposure.Fire, ref carry.Fire);
-                int cold = Accrue(exposure.Cold, ref carry.Cold);
+                int cold = 0;
+                if (exposure.Cold is { } coldGrounds)
+                {
+                    var remainders = carry.Cold ??= [];
+                    foreach (var (kind, ground) in coldGrounds)
+                    {
+                        double fraction = remainders.GetValueOrDefault(kind);
+                        int amount = Accrue(ground, ref fraction);
+                        remainders[kind] = fraction;
+                        cold = ActorScale.Saturate((long)cold + amount);
+                    }
+                }
                 int chaos = Accrue(exposure.Chaos, ref carry.Chaos);
                 int physical = Accrue(exposure.Physical, ref carry.Physical);
                 int desecrated = Accrue(exposure.Desecrated, ref carry.Desecrated);

@@ -75,6 +75,9 @@ public static partial class Game
             && ActiveMainHand(player)?.Type?.Class != "Sceptre" && ActiveOffHand(player)?.Type?.Class != "Sceptre")
             remove(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace);
         int typed = SkillArea.TypedIncrease(Get, types);
+        if (types.Mine && Get(Stat.MineAreaOfEffectPlusPctIfDetonatedMineRecently) is int recentMineArea and not 0
+            && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)))
+            typed = ActorScale.Saturate((long)typed + recentMineArea);
         if (known && skills.IsSpell(effect) && skills.IsNova(effect)
             && Get(Stat.LocalRingNovaSpellsAreaOfEffectPlusPctFinal) is not 0 and var ringNova)
         {

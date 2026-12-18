@@ -120,7 +120,7 @@ public sealed class PlayerHitRecovery
         if (applyEnergyShieldAvoidance && hit.HasCurrentEnergyShield) chance *= 0.5;
         if (Quantities.HasOverrides)
             chance = Quantities.OfDouble("player_stun_final_chance", chance, StunFinalChanceInputs,
-                [rawChance, avoidPct, hit.HasCurrentEnergyShield ? 1 : 0]);
+                [rawChance, avoidPct, applyEnergyShieldAvoidance && hit.HasCurrentEnergyShield ? 1 : 0]);
         // Generic avoid_interruption_% rolls multiplicatively alongside avoid_stun_% and ES 50% avoid.
         int avoidInterruptPct = get(Stat.AvoidInterruptionPct);
         if (avoidInterruptPct > 0)

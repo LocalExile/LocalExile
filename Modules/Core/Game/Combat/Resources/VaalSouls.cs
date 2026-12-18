@@ -149,10 +149,15 @@ public static partial class Game
     // Called with Life=0/Dead=true in the SAME Monsters section as the lethal mutation, before notification awaits.
     // Shared hit paths do not carry an object ID; resolve actual ownership here without accepting another recipient.
     public static void CollectVaalSoulAtDeathLocked(Player player, SpawnedMonster monster)
+        => RecordMonsterDeathLocked(player, monster, player);
+
+    // Capture under the area runner's gate even when the damage owner has left.
+    static void RecordMonsterDeathLocked(Player runner, SpawnedMonster monster, Player? player)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        ProjectileSession.RecordColdSnapDeath(runner, monster, ProjectileWorldTime(runner));
+        if (player is null) return;
         if (monster.CaptureRitualTribute is not null) monster.RecordRitualTributeAtDeath(player, AreaTime(player));
-        // This is also the lethal mutation boundary for hits whose kill notification yields before awarding achievements.
         RecordVaalDeathFortification(player, monster);
         RefreshVaalSouls(player, onlyWhenChanged: true);
         if (!player.VaalSouls.CanGain)

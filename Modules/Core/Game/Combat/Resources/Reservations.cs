@@ -43,6 +43,10 @@ public static partial class Game
     static bool HasFixedManaReservation(string effect, Func<uint, int> get) =>
         IsHeraldAura(effect) && get(Stat.HeraldManaReservationOverride45Pct) != 0;
 
+    static long MineManaEfficiency(IReadOnlyDictionary<uint, int> stats) =>
+        (long)stats.GetValueOrDefault(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines)
+        - 2L * stats.GetValueOrDefault(Stat.ManaReservationEfficiencyMinus2PctPer1ForSkillsThatThrowMines);
+
     public static (bool Life, int Efficiency) ReservationContext(Player player, ushort skill) =>
         ReservationContext(player, skill, null);
 
@@ -80,10 +84,8 @@ public static partial class Game
                     - 2 * Get(Stat.SpellslingerManaReservationEfficiencyMinus2PctPer1);
             if (curse) efficiency += Get(Stat.CurseAuraSkillsManaReservationEfficiencyPlusPct)
                 - 2 * Get(Stat.CurseAuraSkillsManaReservationEfficiencyMinus2PctPer1);
-            long mineEfficiency = (long)Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines)
-                - 2L * Get(Stat.ManaReservationEfficiencyMinus2PctPer1ForSkillsThatThrowMines);
-            if (mineEfficiency != 0 && PlacedKind(gem).Mine)
-                efficiency += mineEfficiency;
+            if (PlacedKind(gem).Mine)
+                efficiency += MineManaEfficiency(playerStats) + MineManaEfficiency(gem.Stats);
         }
         if (!life && AuraCatalog.IsStance(effect)) efficiency += Get(Stat.StanceSkillsManaReservationEfficiencyPlusPct);
         if (curse) efficiency += Get(Stat.CurseAuraSkillsReservationEfficiencyPlusPct);

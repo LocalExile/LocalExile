@@ -66,6 +66,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     || use.Profile.Acceleration < 0 && s * s + 2 * use.Profile.Acceleration * use.Profile.Range <= 1e-6)
                     throw new ArgumentOutOfRangeException(nameof(use), "Per-projectile speed must be finite and positive across its range.");
         }
+        if (use.Profile.NativeVolley is { InitialContactTargets: { } contacts } native)
+        {
+            if (contacts.Count != use.Profile.Count)
+                throw new ArgumentException("Initial contact target count must match initial projectile count.", nameof(use));
+            var snapshot = new ProjectileActorKey[use.Profile.Count];
+            for (int i = 0; i < snapshot.Length; i++) snapshot[i] = contacts[i];
+            use = use with { Profile = use.Profile with { NativeVolley = native with { InitialContactTargets = snapshot } } };
+        }
         long useId = ++sequence, emission = ++sequence;
         // One sample per released use, independent of spread, damage and child RNG streams.
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
@@ -248,6 +256,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
             p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
+            p.InitialProjectileId = previous.InitialProjectileId;
             p.TurnaroundTarget = previous.TurnaroundTarget;
             p.Pierce = fork && p.Profile.PierceAllAfterFork && !p.Profile.CannotPierce ? -1 : previous.Pierce;
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
@@ -349,12 +358,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
+                activeGroups.Add(p.InitialProjectileId);
                 activeGroups.Add(p.ChildEmission);
             }
             foreach (var (p, _) in pendingAreas.Values)
             {
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
+                activeGroups.Add(p.InitialProjectileId);
                 activeGroups.Add(p.ChildEmission);
             }
             foreach (var id in pendingEmissions) activeGroups.Add(id);
@@ -576,6 +587,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ref readonly var sweep = ref motion[index];
             var actor = sweep.Actor;
             if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) return;
+            if (p.Phase == 0 && p.ParentId == 0 && p.CompletedChains == 0
+                && p.Profile.NativeVolley?.InitialContactTargets is { } targets && actor.Key != targets[p.VolleyIndex]) return;
             if (cells is not null && actor.Size < 0) return;
             double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
             var gap = p.Position - sweep.From;
@@ -592,8 +605,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 {
                     // This emission has already hit the actor. A Once rule cannot reopen while the
                     // flight lives, even when many sibling arrows still overlap the same target.
-                    if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                        p.Phase, "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
+                    if (skipDenied && !ledger.CanHit(HitGroup(p, directRule.Scope), p.DirectHitPhase,
+                        "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
                     earliest = entry;
                 }
             }
@@ -624,8 +637,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.Contacts.Add(actor.Key);
                 return;
             }
-            if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
+            if (skipDenied && !ledger.CanHit(HitGroup(p, directRule.Scope), p.DirectHitPhase,
+                "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At || at == hit.Value.At && hit.Value.Target is { } previous
                 && world.ContactScanOrder(actor, at).CompareTo(world.ContactScanOrder(previous, at)) < 0)
             {
@@ -804,6 +817,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var secondary = Spawn(secondaryUse, p.UseId, p.EmissionId, p.Id, p.Position, secondaryDir, continuing: p);
             secondary.Split = p.Split;
         }
+        if (turn.ResetDirectHits)
+        {
+            p.LegHitWindow++;
+            p.Contacts.Clear();
+        }
         StartLeg(p, turn.Leg);
     }
 
@@ -837,13 +855,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
         bool isArea = false, int? admissionPhase = null, bool isDirectContact = false,
-        bool pierces = false, bool forks = false)
+        bool pierces = false, bool forks = false, double? distanceToTarget = null)
     {
-        rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
-        long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
+        bool direct = (admissionStage ?? stage) == "direct";
+        rule ??= direct ? DirectHitRule(p) : p.Profile.HitRule;
+        long g = group ?? HitGroup(p, rule.Scope);
         contactEpoch++;
         var result = ProjectileHitResult.Blocked;
-        ledger.TryHit(g, admissionPhase ?? p.Phase, admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
+        ledger.TryHit(g, admissionPhase ?? (direct ? p.DirectHitPhase : p.Phase), admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
         {
             if (p.Profile.LifetimeDamageGainPercent != 0)
             {
@@ -852,7 +871,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
             result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
-                { IsArea = isArea, IsDirectContact = isDirectContact, PiercesTarget = pierces, ForksAtTarget = forks });
+                { IsArea = isArea, DistanceToTarget = distanceToTarget, IsDirectContact = isDirectContact, PiercesTarget = pierces, ForksAtTarget = forks });
             return result != ProjectileHitResult.Miss || p.Profile.RememberMissedContacts;
         });
         if (result == ProjectileHitResult.Hit)
@@ -862,6 +881,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         return result;
     }
+
+    static long HitGroup(ProjectileEntity p, ProjectileHitScope scope) => scope switch
+    {
+        ProjectileHitScope.Projectile => p.Id,
+        ProjectileHitScope.InitialProjectile => p.InitialProjectileId,
+        _ => p.EmissionId,
+    };
 
     static ProjectileHitRule DirectHitRule(ProjectileEntity p) =>
         p.Phase > 0 ? p.Profile.ReturnHitRule ?? p.Profile.HitRule : p.Profile.HitRule;

@@ -9,10 +9,10 @@ using GameServer.Core;
 public static partial class Game
 {
     sealed record SpectralTrapHand(AttackHand Hand);
-    sealed record LightningTrapPayload(GrantedSkill Proxy, MasterDistillerCast? Distiller);
+    sealed record MinedTrapPayload(GrantedSkill Proxy, MasterDistillerCast? Distiller);
     sealed record PlacedTrapBirth(uint Id, (int X, int Y) From, (int X, int Y) At, double Land, byte[] Create);
     // Skitterbot rearming replaces the placement record but retains this immutable skill snapshot.
-    static readonly RuleTable<IReadOnlyDictionary<uint, int>, LightningTrapPayload> MinedLightningTraps = new();
+    static readonly RuleTable<IReadOnlyDictionary<uint, int>, MinedTrapPayload> MinedLightningTraps = new();
     sealed record MineFlight((int X, int Y) From, double ThrownAt);
     const string TriggeredTrapEvent = StatConditions.TriggeredTrap;
     static readonly RuleTable<PlacedSkills.Placed, SpectralTrapHand> SpectralTrapHands = new();
@@ -157,6 +157,10 @@ public static partial class Game
 
     /// <summary>The object's stats: one life, no mana, and which kind it is (Trap.ot's is_trap_object), with the
     /// flight it was thrown for.</summary>
+    static double TrapProtectionDeadline(double now, Func<uint, int> get) =>
+        get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
+            : now + Math.Max(2000, get(Stat.TrapsInvulnerableForDurationMs)) / 1000d;
+
     public static List<(uint, int)> PlacedObjectStats(bool mine, double flight)
     {
         var stats = new List<(uint, int)>();
@@ -500,6 +504,15 @@ public static partial class Game
     }
 
     static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedSkills.DamageSnapshot> RecentMineAreaProfiles = new();
+    sealed record PlacedHitInputs(SupportedHitInputs Inputs, long DeviceDamage);
+    static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedHitInputs> PlacedDeviceDamage = new();
+    static long ActiveDeviceDamage(Player player, IReadOnlyDictionary<uint, int> stats)
+    {
+        int perDevice = stats.GetValueOrDefault(Stat.DamagePlusPctForEachTrapAndMineActive);
+        if (perDevice == 0) return 0;
+        var (mines, traps) = OwnedCountItemStats.ActivePlacements(player, AreaTime(player));
+        return (long)(mines + traps) * perDevice;
+    }
     sealed record HydrospherePlacedProfiles(PlacedSkills.DamageSnapshot? Lightning, PlacedSkills.DamageSnapshot? Mixed);
     static readonly RuleTable<PlacedSkills.DamageSnapshot, HydrospherePlacedProfiles> PlacedHydrosphereDamage = new();
     sealed record PlacedTornadoElement(DamageType Type);
@@ -551,20 +564,10 @@ public static partial class Game
     {
         bool spell = !inputs.Attack;
         long additionalIncreased = inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
-        SupportedHitInputs WithChaos(long baseChaos) => baseChaos <= 0 ? inputs
-            : inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) };
-        PlacedSkills.DamageProfile Profile(long increased, long baseChaos = 0)
-        {
-            var source = WithChaos(baseChaos);
-            return new(
-                SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, spell, inputs.Caster, melee: inputs.Melee,
-                    additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
-        }
+        PlacedSkills.DamageProfile Profile(long increased, long paid = 0) =>
+            BuildPlacedDamageProfile(player, skill, inputs, increased, paid);
         var normal = Profile(0);
-        return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
+        var snapshot = new PlacedSkills.DamageSnapshot(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
                 local: inputs.Attack ? MainHandLocalSources(player) : null, bow: false, offHand: false,
@@ -573,6 +576,39 @@ public static partial class Game
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
             RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
+        };
+        PlacedDeviceDamage.Add(snapshot, new(inputs, ActiveDeviceDamage(player, inputs.Caster)));
+        return snapshot;
+    }
+
+    static PlacedSkills.DamageProfile BuildPlacedDamageProfile(Player player, ushort skill, SupportedHitInputs inputs, long increased, long paid = 0)
+    {
+        if (paid > 0) inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(paid, paid)) };
+        bool spell = !inputs.Attack;
+        return new(SupportedHitFrom(inputs, suppress: true, additionalIncreased: increased),
+            SupportedIgnite(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: inputs),
+            SupportedBleed(player, skill, spell, inputs.Caster, melee: inputs.Melee,
+                additionalIncreased: increased, capturedInputs: inputs),
+            SupportedPoison(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: inputs));
+    }
+
+    static PlacedSkills.DamageSnapshot WithCurrentDeviceDamage(Player player, ushort skill,
+        PlacedSkills.DamageSnapshot snapshot, IReadOnlyDictionary<uint, int> owner)
+    {
+        long current = ActiveDeviceDamage(player, owner);
+        if (!PlacedDeviceDamage.TryGetValue(snapshot, out var saved) || current == saved.DeviceDamage) return snapshot;
+        long delta = current - saved.DeviceDamage;
+        long blinded = saved.Inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
+        var normal = BuildPlacedDamageProfile(player, skill, saved.Inputs, delta);
+        return snapshot with
+        {
+            Normal = normal,
+            Blinded = blinded == 0 ? normal : BuildPlacedDamageProfile(player, skill, saved.Inputs, delta + blinded),
+            NormalWithBaseChaos = paid => BuildPlacedDamageProfile(player, skill, saved.Inputs, delta, paid),
+            BlindedWithBaseChaos = paid => BuildPlacedDamageProfile(player, skill, saved.Inputs, delta + blinded, paid),
+            RecomputeProfile = (blind, paid, extra) => BuildPlacedDamageProfile(player, skill, saved.Inputs,
+                delta + (blind ? blinded : 0) + extra, paid),
+            Spider = snapshot.Spider is { } spider ? spider with { ExtraIncreased = spider.ExtraIncreased + delta } : null,
         };
     }
 
@@ -755,14 +791,14 @@ public static partial class Game
                     payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
                     var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
                     var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
-                    var flamethrower = CaptureFlamethrower(effectId, payload, Get);
+                    var flamethrower = CaptureFlamethrower(effectId, payload, Get, areaStats);
                     var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
                     var seismic = CaptureSeismicTrap(player, gem.SourceGem?.TypeHash ?? 0, effectId, payload, Get);
                     var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                     if (proxy is null) return null;
                     proxy = proxy with { Parent = (player.Id, admission.Skill) };
                     var distiller = CastingMasterDistiller(player, admission.Skill);
-                    LightningTrapPayload? nestedTrap = null;
+                    MinedTrapPayload? nestedTrap = null;
                     if (admission is { Mine: true, Trap: true } && LightningTrapEffect(effectId))
                     {
                         nestedTrap = new(proxy, distiller);
@@ -822,10 +858,11 @@ public static partial class Game
                             damage, new Dictionary<uint, int>(gem.Stats), reserve?.Flat ?? 0, reserve?.Percent ?? 0,
                             context.Life, context.Efficiency)
                         {
-                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
-                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
-                            LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
+                            TrapProtectedUntil = TrapProtectionDeadline(now, Get),
+                            LandAt = land, PlacedAt = now, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
+                            TrapPayload = admission.Mine && IsSiphoningTrap(effectId) ? proxy : null,
+                            OwnerMineManaEfficiencyAtPlacement = MineManaEfficiency(playerStats),
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                             VaalDamageMore = vaalUse?.PactDamageMore ?? 1,
@@ -879,7 +916,7 @@ public static partial class Game
                 });
             void PublishRoster(WorldRecordBuilder bytes)
             {
-                PlacedResourcesLocked(player, bytes);
+                PlacedResourcesLocked(player);
                 bool detonation = CanDetonateMines(player);
                 var added = new List<MinionOwnershipChange>(born.Count);
                 foreach (var birth in born)
@@ -916,19 +953,49 @@ public static partial class Game
         }
     }
 
-    internal static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
+    static bool RemovePlacedStateLocked(Player player, PlacedSkills.Placed placed)
     {
-        if (!player.Placed.All.Remove(placed.Id)) return;
+        if (!player.Placed.All.Remove(placed.Id)) return false;
         RemoveEnemyMineAura(player.Area, placed.Id);
         player.Area.Buffs.Clear(placed.Id, TrarthanRuin, placed.Id);
+        player.Placed.Dirty = true;
+        player.Minions.StatRevision++;
+        return true;
+    }
+
+    internal static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
+    {
+        if (!RemovePlacedStateLocked(player, placed)) return;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
             bytes.Remove(placed.Id);
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
         RecordDetonationPublished(player, detonation);
-        player.Placed.Dirty = true;
-        player.Minions.StatRevision++;
+    }
+
+    internal static bool HostileAreaHitsMinesLocked(Player player, double now, Func<PlacedSkills.Placed, DamagePacket?> damageAt)
+    {
+        if (player.Placed.All.Count == 0 || CharacterPlayerStats(player).GetValueOrDefault(Stat.MinesInvulnerable) != 0)
+            return false;
+        List<MinionOwnershipChange>? removed = null;
+        foreach (var mine in player.Placed.All.Values.Where(p => p.Mine && p.Landed && p.Armed <= now
+            && now >= p.PlacedAt + 2 && now < p.Until).ToArray())
+        {
+            if (damageAt(mine) is not { } damage || damage.RollTotal(AreaRng(player)) < 1
+                || !RemovePlacedStateLocked(player, mine)) continue;
+            if (!player.Placed.Grounds.Any(g => g.Object == mine.Id))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(mine.Id), "mine destroyed by hostile area hit",
+                    WorldId: mine.Id, RemovesObject: true));
+            (removed ??= []).Add(new(mine.Id, 0, PlacedMinionType(true)));
+        }
+        if (removed is null) return false;
+        bool detonation = CanDetonateMines(player);
+        player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removed, detonation),
+            "destroyed mines removed from roster", WorldId: player.Id));
+        RecordDetonationPublished(player, detonation);
+        PlacedResourcesLocked(player);
+        return true;
     }
 
     // A trap or mine that has gone off stays for its activation to play, then is removed (0.6 s, a local value):
@@ -956,6 +1023,8 @@ public static partial class Game
         player.Minions.StatRevision++;
     }
 
+
+
     // A sustained trap keeps its first release until the effect ends before replaying its Arm action.
     static double TrapRepeatReadyAt(PlacedSkills.Placed trap, string? effect, double now)
     {
@@ -972,7 +1041,16 @@ public static partial class Game
         return now + activeSeconds + TrapRearmSeconds;
     }
 
-    static void PlacedResourcesLocked(Player player, WorldRecordBuilder bytes)
+    static void RefreshPlacedManaReservation(Player player)
+    {
+        if (player.Placed.All.Count == 0) return;
+        long current = MineManaEfficiency(StatSourceValues(player));
+        foreach (var placement in player.Placed.All.Values)
+            if (placement.Mine && !placement.ReservesLife)
+                placement.OwnerMineManaEfficiencyChange = current - placement.OwnerMineManaEfficiencyAtPlacement;
+    }
+
+    static void PlacedResourcesLocked(Player player)
     {
         player.Placed.Dirty = false;
         player.Frames.Area?.Life.Changed(player);
@@ -1330,12 +1408,12 @@ public static partial class Game
         return true;
     }
 
-    static bool ReleaseMinedLightningTrapLocked(Player player, PlacedSkills.Placed mine, LightningTrapPayload trap,
-        double now, WorldRecordBuilder bytes, ref List<PlacedTrapBirth>? births)
+    static bool ReleaseMinedTrapLocked(Player player, PlacedSkills.Placed mine, MinedTrapPayload trap,
+        double now, WorldRecordBuilder bytes, ref List<PlacedTrapBirth>? births, double outerDamageMore = 1)
     {
         if (!GemSourceLifetimeCurrentLocked(player, mine.Skill, mine.Effect, mine.Source)) return false;
         var gem = SupportedSkill(player, mine.Skill) with { Stats = mine.Own };
-        var caster = CharacterPlayerStats(player);
+        var caster = mine.TrapPayload is null ? CharacterPlayerStats(player) : mine.Offense?.Caster ?? CharacterPlayerStats(player);
         int Get(uint key) => GolemStat(mine.Own, key) + GolemStat(caster, key);
         var random = AreaRng(player);
         int limit = PlacedSkillLimit(player, gem, mine: false);
@@ -1375,12 +1453,11 @@ public static partial class Game
             var placement = new PlacedSkills.Placed(id, mine.Skill, mine.Effect, point, false, land, until,
                 mine.Damage, mine.Own, 0, 0, false, 0)
             {
-                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
-                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
-                LandAt = land, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
+                TrapProtectedUntil = TrapProtectionDeadline(now, Get),
+                LandAt = land, PlacedAt = now, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
                 Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
                 VaalPreventionSeconds = mine.VaalPreventionSeconds, VaalTemptationPerMinute = mine.VaalTemptationPerMinute,
-                VaalDamageMore = mine.VaalDamageMore,
+                VaalDamageMore = mine.VaalDamageMore, OuterDeviceDamageMore = outerDamageMore,
                 EnemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0,
                 TrapRepeatChance = Get(Stat.TrapPctChanceToTriggerTwice),
             };
@@ -1404,7 +1481,7 @@ public static partial class Game
         {
             // A Vaal mine spends its paid copy when it throws the trap(s); the trap keeps its factor and prevention.
             if (vaal && original.VaalPayloadUsed) return;
-            if (ReleaseMinedLightningTrapLocked(player, original, trap, now, bytes, ref nestedBirths) && vaal)
+            if (ReleaseMinedTrapLocked(player, original, trap, now, bytes, ref nestedBirths) && vaal)
                 original.VaalPayloadUsed = true;
             return;
         }
@@ -1440,8 +1517,15 @@ public static partial class Game
         bool searingBond = IsSearingBond(player, placed.Effect);
         if (IsSiphoningTrap(effect))
         {
+            if (placed.Mine)
+            {
+                if (placed.TrapPayload is not { } proxy) return;
+                PlacedDistillers.TryGetValue(placed, out var distiller);
+                ReleaseMinedTrapLocked(player, placed, new(proxy, distiller), now, bytes, ref nestedBirths, releaseMore);
+                return;
+            }
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
-            ProjectilesFor(player).StartSiphoningTrap(placed, releaseMore);
+            ProjectilesFor(player).StartSiphoningTrap(placed, now, releaseMore * placed.OuterDeviceDamageMore);
             return;
         }
         if (SeismicTraps.TryGetValue(original, out var seismic))
@@ -1458,6 +1542,14 @@ public static partial class Game
         }
         if (FlamethrowerTraps.TryGetValue(original, out var flames))
         {
+            if (inventionArea != 0)
+            {
+                var area = WithInventionArea(flames.AreaStats, inventionArea);
+                int radiusPct = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);
+                flames = flames with { Reach = FlamethrowerReach(radiusPct) };
+                bytes.World(placed.Id, InstanceEntities.StatsUpdate(placed.Id,
+                    [(Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radiusPct)]));
+            }
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, 0xffff, player.MonsterOrderFlags);
             StartFlamethrower(player, placed, flames, currentSkill, spellDamage, releaseMore);
             return;
@@ -2168,7 +2260,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         bool spatialSpell = false, IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, double? ailmentDamageMore = null,
         int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0,
-        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0, int targetSizeInset = 0)
     {
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
@@ -2177,6 +2269,8 @@ public static partial class Game
         if (offenseSnapshot is not null && placed.Mine && RecentMineAreaProfiles.TryGetValue(offenseSnapshot, out var active)
             && player.RecentEvents.Happened(StatConditions.DetonatedMine, now))
             offenseSnapshot = active;
+        if (offenseSnapshot is not null)
+            offenseSnapshot = WithCurrentDeviceDamage(player, placed.Skill, offenseSnapshot, owner);
         var playerStats = offenseSnapshot?.Caster ?? owner;
         int weaponWither = offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
 
@@ -2202,10 +2296,11 @@ public static partial class Game
         int killingBlowImpale = placed.Own.GetValueOrDefault(Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance);
         var secondaryImpale = killingBlowImpale > 0
             ? WithRingImpaleDuration(ImpaleStats.FromSecondaryHit(playerStats, placed.Own), playerStats) : default;
-        var spellImpaleNormal = spellImpale
-            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own), playerStats) : default;
-        var spellImpaleCritical = spellImpale
-            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own, critical: true), playerStats) : default;
+        bool skillImpale = attack || spellImpale;
+        var skillImpaleNormal = skillImpale
+            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack, placed.Own, offenseSnapshot?.WeaponLocal), playerStats) : default;
+        var skillImpaleCritical = skillImpale
+            ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack, placed.Own, offenseSnapshot?.WeaponLocal, critical: true), playerStats) : default;
         (int Chance, int? VsBlinded, GroundCritical? VsGround) CriticalChances(int extra) => (
             SupportedCriticalChanceFor(player, placed.Skill, release: true, extra),
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
@@ -2243,7 +2338,7 @@ public static partial class Game
             ? GolemStat(placed.Own, Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
         int flameSurgeNewIgnite = effect == "FlameSurgeAltX"
             ? GolemStat(placed.Own, Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
-        bool targetedSpell = spatialSpell || fireTrap || hexblast || arcSplit is not null || shockNova is not null
+        bool targetedSpell = spatialSpell || fireTrap || effect is "IceTrap" or "IceTrapAltX" || hexblast || arcSplit is not null || shockNova is not null
             || cascade is not null || ruinSession is not null;
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
             || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
@@ -2273,7 +2368,7 @@ public static partial class Game
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
                 || bearTarget is uint bear && bear != id || MonsterAsleep(player, id)
-                || Dist(m.Walk.Position(now), centre) > radius + (includeTargetSize ? LivingCollision.Size(m) : 0)
+                || Dist(m.Walk.Position(now), centre) > radius + (includeTargetSize ? LivingCollision.Size(m) - targetSizeInset : 0)
                 || hexblast && (m.WorldHidden || !hexblastSplash && id != hexblastTarget!.Value.Key)
                 || arcSplit is not null && !arcSplit.Targets.Contains(id)
                 || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now)))
@@ -2393,9 +2488,9 @@ public static partial class Game
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, critical, rules: takenRules);
             int directDamage = damage;
-            if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
+            var impale = skillImpale ? (critical ? skillImpaleCritical : skillImpaleNormal) : secondaryImpale;
+            if (impale.Chance > 0 || m.Impale.Stacks > 0)
             {
-                var impale = spellImpale ? (critical ? spellImpaleCritical : spellImpaleNormal) : secondaryImpale;
                 int physicalMultiplier = spellImpale ? criticalDamageMultiplier : critical ? multiplier : 100;
                 double physical = rolled[DamageType.Physical].Min * Math.Max(0, physicalMultiplier) / 100d;
                 damage = ApplyPlayerImpaleContact(player, m, damage, physical, now, now, impale, AreaRng(player)).Damage;
@@ -2484,7 +2579,8 @@ public static partial class Game
             double increased = new[] { Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.FireDamagePlusPct, Stat.ElementalDamagePlusPct, Stat.DamageOverTimePlusPct,
                 Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.AreaDamagePlusPct }.Sum(Get);
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
-            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+            bool spellDamageApplies = Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
+            if (spellDamageApplies) increased += DamageStats.SpellIncrease(Get);
             double groundMore = new[] { "damage_+%_final", "fire_damage_+%_final", "elemental_damage_+%_final",
                 "damage_over_time_+%_final", "trap_damage_+%_final", "area_damage_+%_final" }
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
@@ -2493,6 +2589,12 @@ public static partial class Game
             foreach (uint stat in FireGroundMore)
                 groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, stat) / 100d);
             groundMore *= Math.Max(0, 1 + Get(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
+            if (spellDamageApplies)
+            {
+                int SpellStat(uint key) => effect == "FireTrap" && !placed.Mine && key == Stat.RighteousFireSpellDamagePlusPctFinal
+                    ? owner.GetValueOrDefault(key) : Get(key);
+                groundMore *= PlayerHitDamage.SpellDamageMore(SpellStat, DamageTypeHistory.Fire);
+            }
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
@@ -2709,7 +2811,8 @@ public static partial class Game
                     // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
                     // A chance to detonate twice adds nothing to a mine that always detonates an additional time (poewiki, Tremor Rod:
                     // Efficient Explosives' chance "has no effect with Tremor Rod").
-                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
+                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed
+                        && GolemStat(placed.Own, Stat.MineCannotRearm) == 0 && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
@@ -2732,7 +2835,7 @@ public static partial class Game
                     }
                     bool extraUse = chainDetonation && placed.ExtraUsesTaken < placed.ExtraUses;
                     // Tremor Rod: the mine uses its skill to the end (its cast time) and only then arms again.
-                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
+                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse || skitter && placed.Mine ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
                     bool rearmMine = (skitter && placed.Mine || extraUse) && !releasePlaced.VaalPayloadUsed
                         && (warpDelay == 0 || now + rearmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
@@ -2744,7 +2847,6 @@ public static partial class Game
                     Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearmMine || rearmTrap}");
                     if (rearmMine)
                     {
-                        RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
                             Armed = now + rearmSeconds,
@@ -2758,7 +2860,7 @@ public static partial class Game
                         if (!placed.Landed && MineFlights.TryGetValue(placed, out var flight))
                             MineFlights.AddOrUpdate(rearming, flight);
                         player.Placed.All[placed.Id] = rearming;
-                        KeepEnemyMineAura(player, rearming, pyroclast: false);
+                        RearmEnemyMineAura(player.Area, rearming);
                     }
                     else if (rearmTrap)
                     {
@@ -2776,7 +2878,7 @@ public static partial class Game
                     bytes.Remove(leaving.Object);
                     player.Placed.Leaving.Remove(leaving);
                 }
-                if (player.Placed.Dirty) PlacedResourcesLocked(player, bytes);
+                if (player.Placed.Dirty) PlacedResourcesLocked(player);
                 bool detonation = CanDetonateMines(player);
                 if (detonation != player.Placed.DetonationPublished)
                 {
