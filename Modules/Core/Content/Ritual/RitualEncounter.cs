@@ -125,7 +125,11 @@ public sealed class RitualEncounter
     }
 
     internal sealed record GoldenShower(uint Id, (int X, int Y) Cell, double StartsAt, double EndsAt,
-        IReadOnlyDictionary<uint, int> Stats);
+        IReadOnlyDictionary<uint, int> Stats)
+    {
+        public readonly object Holder = new();
+        public readonly HashSet<Player> Affected = [];
+    }
 
     internal sealed record ColdBeam(uint Id, (int X, int Y) Origin, double StartsAt, int Count, double Rotation,
         double DebuffSeconds, IReadOnlyDictionary<uint, int> Damage)
@@ -218,6 +222,13 @@ public sealed class RitualEncounter
                 Interlocked.CompareExchange(ref monster.CaptureRitualTribute, null, capture);
             _tributeSources.Clear();
         }
+        foreach (var (_, state) in _states)
+            if (state.Run?.Coins is { } shower)
+                lock (shower.Affected)
+                {
+                    foreach (var peer in shower.Affected) RetireHeldDebuff(peer, shower.Holder);
+                    shower.Affected.Clear();
+                }
         _states.Clear();
     }
 
@@ -596,11 +607,11 @@ public sealed class RitualEncounter
         if (Of(player) is not { } state) return;
         lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
         lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
-        if (state.Run?.Coins is { } shower) _ = ReleasePlayerDebuff(player, shower);
         if (state.Run is null) return;
         await state.Gate.WaitAsync();
         try
         {
+            if (state.Run?.Coins is { } shower) await ReleaseShower(player, shower);
             if (state.Run is { } run && !HasLivingParticipant(player, state.Altars[run.Altar], player))
                 await Finish(player, state, run, failed: true);
         }
@@ -699,8 +710,10 @@ public sealed class RitualEncounter
             run.Daemons.Clear();
             if (run.Coins is { } coins)
             {
-                foreach (var peer in InstanceClients(player)) await ReleasePlayerDebuff(peer, coins);
+                await ReleaseShower(coins);
                 run.Coins = null;
+                run.DaemonsDue = 0;
+                run.NextHazardAt = 0;
             }
             if (run.Beam is not null)
             {
@@ -1309,8 +1322,7 @@ public sealed class RitualEncounter
             bool isGolden = daemon.Id == "Golden";
             if (run.Coins is { } expired && t >= expired.EndsAt)
             {
-                foreach (var peer in InstanceClients(player)) await ReleasePlayerDebuff(peer, expired);
-                await SendWorldRemoval(player, expired.Id, $"0x2bd Ritual coin shower 0x{expired.Id:x}");
+                await EndShower(player, expired);
                 run.Coins = null;
             }
             while (run.DaemonsDue < Math.Max(1, daemon.Max) && t >= run.DaemonsDue * daemon.EveryMs / 1000.0)
@@ -1467,15 +1479,54 @@ public sealed class RitualEncounter
             now + period, native.Stats);
     }
 
+    static async Task ReleaseShower(Player peer, GoldenShower shower)
+    {
+        lock (shower.Affected)
+            if (!shower.Affected.Remove(peer)) return;
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = peer;
+        try { await ReleasePlayerDebuff(peer, shower.Holder); }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    static async Task ReleaseShower(GoldenShower shower)
+    {
+        Player[] affected;
+        lock (shower.Affected) affected = [.. shower.Affected];
+        foreach (var peer in affected) await ReleaseShower(peer, shower);
+    }
+
+    static async Task EndShower(Player player, GoldenShower shower)
+    {
+        await ReleaseShower(shower);
+        if (player.Area.Objects.Has(shower.Id))
+            await SendWorldRemoval(player, shower.Id, $"0x2bd Ritual coin shower 0x{shower.Id:x}");
+    }
+
     async Task StepGoldenShower(Player player, GoldenShower shower)
     {
         foreach (var peer in InstanceClients(player))
         {
-            if (peer.PlayerLife > 0 && !peer.Immune && !InGracePeriod(peer)
-                && Distance(peer.Walk.Position(AreaTime(peer)), shower.Cell) <= DaemonHazardRadius)
-                await HoldPlayerDebuff(peer, shower, GamblersGreedBuffRow, shower.Id, shower.Stats);
-            else
-                await ReleasePlayerDebuff(peer, shower);
+            if (!Current(peer) || peer.PlayerLife == 0 || peer.Immune || InGracePeriod(peer)
+                || Distance(peer.Walk.Position(AreaTime(peer)), shower.Cell) > DaemonHazardRadius)
+            {
+                await ReleaseShower(peer, shower);
+                continue;
+            }
+            var previous = Program.ViewOf.Value;
+            Program.ViewOf.Value = peer;
+            try
+            {
+                Task hold;
+                lock (shower.Affected)
+                {
+                    if (_unloaded || peer.LeavingArea) continue;
+                    shower.Affected.Add(peer);
+                    hold = HoldPlayerDebuff(peer, shower.Holder, GamblersGreedBuffRow, shower.Id, shower.Stats);
+                }
+                await hold;
+            }
+            finally { Program.ViewOf.Value = previous; }
         }
     }
 
@@ -1591,8 +1642,7 @@ public sealed class RitualEncounter
         ClearWispBlessings(player, run);
         if (run.Coins is { } shower)
         {
-            foreach (var peer in InstanceClients(player)) await ReleasePlayerDebuff(peer, shower);
-            await SendWorldRemoval(player, shower.Id, $"0x2bd Ritual coin shower 0x{shower.Id:x}");
+            await EndShower(player, shower);
         }
 
         // Reveal newly unlocked Favour items before broadcasting 0x0166!
