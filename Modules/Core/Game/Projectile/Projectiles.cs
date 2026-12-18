@@ -1646,7 +1646,7 @@ public static partial class Game
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage,
-                partOrigin: RoundCell(contact.Projectile.Use.Origin));
+                partOrigin: RoundCell(contact.Projectile.Use.Origin), byTotem: shot.FromTotem);
             if (hit is null) return ProjectileHitResult.Miss;
             if (ownHit && !immune && target.Hostile && contact is { IsArea: true, Stage: "volcanic-fissure" })
                 shot.CrystalfallContact?.Invoke(target, at);

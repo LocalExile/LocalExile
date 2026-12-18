@@ -164,7 +164,7 @@ static class IzaroIdols
                 var here = player.Walk.Position(now);
                 var nearest = spots.MinBy(s => Distance(s, here));
                 if (Distance(nearest, here) > IzaroChronos.CircleRadius) return null;
-                outcome = CommitMonsterHitLocked(player, id, idol, burst, now, here, nearest, checkRange: false, sequence: player.NextActionSequence());
+                outcome = CommitMonsterHitLocked(player, id, idol, burst, now, here, nearest, checkRange: false, sequence: player.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(player, id, outcome);

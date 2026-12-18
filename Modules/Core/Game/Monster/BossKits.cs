@@ -980,7 +980,7 @@ public static class BossKits
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
                 {
-                    double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
+                    double comboCd = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? cooldown
                         : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
                         c => modifiers is null ? ApplyNativeConversion(c, level) : ScaleAttack(c));
@@ -2366,6 +2366,7 @@ public static class BossKits
                 Range = 55, AreaRadius = 55, Spell = true, Ranged = true, StationaryAttack = true, Projectile = null,
                 CannotBeStunnedDuringAction = Get(Stat.SkillCannotBeStunned) != 0,
                 CannotBeKnockedBackDuringAction = Get(Stat.SkillCannotBeKnockedBack) != 0,
+                CannotDieDuringAction = Get(Stat.LeapSlamCannotDieDuringAction) != 0,
             };
         }
         if (effect == MonsterDirectedAttacks.ArchitectSawblades)
@@ -3023,11 +3024,6 @@ public static class BossKits
             VulnerabilityOnHitPct = Raw(Stat.CurseOnHitPctVulnerability),
             WeaponBaseCriticalChance = attackWeapon?.BaseCritPermyriad,
             Debuffs = NativeHitDebuffs(catalog, effect, Raw),
-            Ground = effect == 841 && Raw(Stat.LeapSlamBaseCausticCloudDamageToDealPerMinute) is > 0 and var caustic
-                && Raw(Stat.BaseSkillEffectDuration) is > 0 and var cloudMs
-                ? new("CausticCloud", 0, new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = caustic },
-                    SkillArea.Radius(15, Raw, spell), cloudMs / 1000d)
-                : null,
             SkillPhysicalToFire = Raw(Stat.SkillPhysicalDamagePctToConvertToFire),
             SkillPhysicalToCold = Raw(Stat.SkillPhysicalDamagePctToConvertToCold),
             SkillPhysicalToLightning = Raw(Stat.SkillPhysicalDamagePctToConvertToLightning),
@@ -3047,6 +3043,7 @@ public static class BossKits
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
             CannotStun = Raw(Stat.CannotStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
+            CannotDieDuringAction = Raw(Stat.LeapSlamCannotDieDuringAction) != 0,
             GuaranteedAccuracy = Raw(Stat.GlobalAlwaysHit) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             StationaryAttack = stationarySummon,

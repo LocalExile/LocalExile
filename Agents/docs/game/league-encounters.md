@@ -717,6 +717,8 @@ which drops still need to appear. Play resumes there before Jun arrives, without
 The map owner still makes the board decision.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
+In 3.29.3d Hillock and Vagan's leaps carry `leap_slam_cannot_die_during_action` (stat 14437, set 2627/2626): the monster is held
+at 1 life and does not kneel while the leap runs, from the swing until `BusyUntil` (or until an interrupt ends the action).
 Tora's flip, snipe and butterfly animations carry 8, 1 and 33 contacts. Rin and Tora use
 their paired geometry spells on impact. Their slowing arrows still use straight flight.
 Janus releases 16 geysers with 666 ms to dodge each one. Following the target at each

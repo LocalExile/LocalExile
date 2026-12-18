@@ -48,6 +48,8 @@ public static partial class Game
     const int SpectreColdFlameDash = 4977;
     const int SpectreIceShield = 2339;
     static readonly object SpectreIceShieldSource = new();
+    const int SpectreEmpoweringHowl = 6262;
+    static readonly object SpectreEmpoweringHowlSource = new();
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -1179,6 +1181,17 @@ public static partial class Game
         if (action.Ability.Effect == SpectreLightningWarp)
         {
             SpectreWarpLocked(player, g, action, now);
+            return;
+        }
+        // The spectre role fallback consumes utility skills without a spell branch.
+        if (action.Ability.Effect == SpectreEmpoweringHowl && g.Definition.Kind == "Spectre")
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+            int fire = Own(Stat.EmpoweringCryPhysicalDamageAddedAsFireDamagePct);
+            if (fire > 0 && seconds > 0)
+                ApplySpectreAllyBuffLocked(player, g, SpectreEmpoweringHowlSource, BuffRows.Find("empowering_howl"),
+                    new Dictionary<uint, int> { [Stat.PhysicalDamagePctToAddAsFire] = fire }, [(uint)fire], seconds, now);
             return;
         }
         if (g.Definition.Kind == "Spectre")

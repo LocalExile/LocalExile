@@ -547,7 +547,7 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
-                    if (effect != MonsterCandidateCues.SewerCascade)
+                    if (effect != MonsterCandidateCues.SewerCascade && !MonsterCandidateCues.IsSentinelCascade(effect))
                         comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
                     continue;

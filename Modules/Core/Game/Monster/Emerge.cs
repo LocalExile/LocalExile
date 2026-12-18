@@ -88,7 +88,7 @@ public static partial class Game
         if (m.Variety is not { } v) return;
         try
         {
-            if (DropBearAmbush.IsUrsa(v) && m.Kit.FirstOrDefault(entry => entry.Effect == DropBearAmbush.Effect) is { } fall)
+            if (m.Kit.FirstOrDefault(entry => DropBearAmbush.Handles(v, entry.Effect)) is { } fall)
             {
                 await DropBearAmbush.Fall(player, id, m, fall.Attack, at, seconds);
                 return;
