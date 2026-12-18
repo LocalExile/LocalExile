@@ -178,6 +178,9 @@ static class AtlasBosses
     internal const string ShaperPortalArt = ShaperArt + "shaper_portal/rig.ao";
     // stands about as wide as he is tall, so a few cells round it is walking into it.
     internal const double ReturnPortalRadius = 4;
+    // MonsterVarieties 2108 / 2109 (client.db); the passage tileset is random, its phase boss is not.
+    internal const string ShaperUncreated = "Metadata/Monsters/Undying/CityStalkerFemaleShaperBoss1";
+    internal const string ShaperUnshaped = "Metadata/Monsters/Undying/CityStalkerFemaleShaperBoss2";
     /// <summary>The dome over the middle of the arena the barrage leaves a safe spot in: Zana's super shield, 215.986 units out (immunityshield.sm), in cells.</summary>
     internal const double SafeBubbleRadius = 215.986 / (250.0 / 23.0);
     internal static readonly string[] BanishAreas =

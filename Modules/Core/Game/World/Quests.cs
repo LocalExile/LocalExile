@@ -463,6 +463,7 @@ public static partial class Game
     // they do not, so a league without them has the layout as generated.
     public static bool TransitionShown(Player player, uint id, AreaTransitionObject transition)
     {
+        if (ShaperBanish.HideTransition(player, transition)) return false;
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;
         if (transition.SourceType is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)

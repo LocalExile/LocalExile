@@ -206,7 +206,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Shaper (5281) runs its own effect list instead of the solo one (no 6089/6092/3429, but 6802/6115) and its own `1028`
   immunity shield, where the solo fight uses `764`, and it does not repeat the shield-off art. The fight drives
   `TheShaper.ot`'s 1..13 `Transitionable` states in order, marks the half-health `NoHood` stance and spawns the death
-  performance entities. The Elder's melee (406), siphon (9058, a physical degen
+  performance entities. The first two status-2/state-3 banishments now place their phase-specific memory bosses at the
+  authored passage endpoint, hide the unused Arena shortcut, and open the return portal from the canonical kill event;
+  Beam rotation stays locked through the full effect duration; the orb carrier is removed when its ground Vortex forms.
+  The Elder's melee (406), siphon (9058, a physical degen
   that heals him a quarter of what it takes), slamming tentacles (9062, five portals around the player), expanding nova
   (9066), doom projectile (9351) and three-shot spellcast (9330) behind `eldershield` at the same thresholds; Sirus'
   beam blast (7008, his record's own skill — he never swings a weapon), corridor "Die" beam (10948, a five-unit corridor

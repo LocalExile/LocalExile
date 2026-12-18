@@ -14,9 +14,12 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
     internal const int ExplosionEffect = 2684, VortexEffect = 5824;
     const ushort ExplosionSkill = 0x4000, VortexSkill = 0x4001, VortexArtRow = 167;
     const string VortexArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/TheShaper/super_blackhole/rig.ao";
-    // Development defaults, not recovered server timings. Speed is SpawnMonster's native variety estimate,
-    // including its speed roll; anomaly.act movement_speed 224 is not a measured server pursuit speed.
+    // The Wiki gives only relative Vortex frequency by phase. P2/P3 values are development estimates,
+    // not recovered timings. P1 stays at 12 seconds; P2 is 1.5x and P3 3x as frequent.
+    // Speed is SpawnMonster's native variety estimate, including its speed roll; anomaly.act movement_speed 224
+    // is not a measured server pursuit speed.
     internal const double SpawnSeconds = 12, OrbSeconds = 45, ContactRadius = 5, ArmSeconds = .6;
+    const double Phase2SpawnSeconds = 8, Phase3SpawnSeconds = 4;
     const double MoveSeconds = .35, SpawnRadius = 30, CorpseSeconds = 1.5;
     const int MaxOrbs = 6;
     // 5824 is infinite_skill_effect_duration: server patches last until Clear/Stop. A finite one-day art clock
@@ -43,7 +46,7 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
     GameArea? area;
     Action<uint>? forgetOrigin;
     volatile bool stopped;
-    int epoch, spawnSerial;
+    int epoch, spawnSerial, spawnPhase = -1;
     double nextSpawn = double.NaN;
 
     /// <summary>active=false clears hazards; allowSpawns=false only suppresses automatic creation. current must mean
@@ -89,10 +92,17 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
         if (!Still()) return;
         await Ground(peers, now, Still);
         if (!Still()) return;
-        if (double.IsNaN(nextSpawn) || !allowSpawns) nextSpawn = now + SpawnSeconds;
+        int phase = Math.Clamp(boss.LifePhases?.Completed ?? 0, 0, 2);
+        double spawnSeconds = SpawnSecondsForPhase(phase);
+        if (spawnPhase != phase)
+        {
+            spawnPhase = phase;
+            nextSpawn = now + spawnSeconds;
+        }
+        if (double.IsNaN(nextSpawn) || !allowSpawns) nextSpawn = now + spawnSeconds;
         if (allowSpawns && now >= nextSpawn)
         {
-            nextSpawn = now + SpawnSeconds; // No catch-up burst after a paused/unwatched encounter.
+            nextSpawn = now + spawnSeconds; // No catch-up burst after a paused/unwatched encounter.
             await Spawn(actor, now, peers, current);
         }
     }
@@ -185,6 +195,13 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
         && p.PlayerLife > 0 && ReferenceEquals(p.Area, area)).Distinct()];
     bool Current(int generation, Func<bool> current) => !stopped && generation == Volatile.Read(ref epoch)
         && CurrentGameWork && !boss.Dead && boss.Life > 0 && current();
+
+    static double SpawnSecondsForPhase(int phase) => phase switch
+    {
+        0 => SpawnSeconds,
+        1 => Phase2SpawnSeconds,
+        _ => Phase3SpawnSeconds,
+    };
 
     (int X, int Y) SpawnAt(Player player, double now)
     {
@@ -282,6 +299,9 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
             lock (gate) patches.Remove(patch);
             RetireObjects([ground]);
         }
+        // The ground patch has its own lifetime. The white orb body is only the carrier for the cast and must vanish
+        // as soon as that patch is admitted, rather than remaining as a corpse for CorpseSeconds afterwards.
+        Remove(orb);
     }
     async Task Ground(Player[] peers, double now, Func<bool> current)
     {
@@ -324,7 +344,7 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
         {
             Interlocked.Increment(ref epoch);
             bodies = [.. orbs]; ground = [.. patches.Select(p => p.Id)];
-            orbs.Clear(); patches.Clear(); exposures.Clear(); nextSpawn = double.NaN;
+            orbs.Clear(); patches.Clear(); exposures.Clear(); nextSpawn = double.NaN; spawnPhase = -1;
         }
         foreach (var orb in bodies) RetireBody(orb);
         RetireObjects([.. bodies.Select(o => o.Id), .. ground]);
@@ -341,7 +361,7 @@ sealed class ShaperAnomaly(uint bossId, SpawnedMonster boss)
         {
             Interlocked.Increment(ref epoch);
             bodies = [.. orbs]; ground = [.. patches.Select(p => p.Id)];
-            orbs.Clear(); patches.Clear(); exposures.Clear(); nextSpawn = double.NaN;
+            orbs.Clear(); patches.Clear(); exposures.Clear(); nextSpawn = double.NaN; spawnPhase = -1;
         }
         foreach (var orb in bodies) RetireBody(orb);
         RetireObjects([.. bodies.Select(o => o.Id), .. ground]);

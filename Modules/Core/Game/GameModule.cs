@@ -205,8 +205,10 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::ShaperBanish.CleanupOnUnload());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => global::ShaperBanish.Tick(player)));
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::ShaperBanish.Killed);
+        GameEvents.Kill.Add(module.Manifest.Id, global::ShaperBanish.OnKill);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.EncounterLeaving(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::MonsterAiTrace.Clear(player); return Task.CompletedTask; });
+        GameEvents.TransientClosing.Add(module.Manifest.Id, global::ShaperBanish.Closing);
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::Game.ForgetUniqueFlaskEffects);

@@ -31,23 +31,38 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
     double nextMelee, nextBeam, nextVolley, nextFlicker, nextBlink, nextPortal, nextBulletHell, nextChase;
+    const int ZanaBubbleRadius = 12;
     // A beam's body action, its contact, and its three-second degeneration are distinct clocks.
     double beamContactAt, beamUntil, beamNextTick, beamHalfWidth;
     (int X, int Y) beamStart, beamEnd;
     DamagePacket beamDamage = DamagePacket.Empty;
     readonly Dictionary<Player, ArenaHazards.Exposure> beamExposure = [];
-    // A threshold's intermission: 50% and 25% banish the player to a passageway (falling back to the centre bullet-hell
-    // waves when banishment cannot run or in the Uber Elder arena), then play the three bullet-hell rings on return.
+    // A threshold's intermission sends solo Shaper's player to the passageway; when they return, the successful
+    // banishment ends the transition directly. Only an unavailable banish (or Uber Elder) uses the centre waves.
     bool intermission, banished;
     int intermissionPhase;
-    double banishStartedAt, banishHealNextAt;
     readonly List<Player> banishedPlayers = [];
     int waves;
     double waveAt;
-    // Portal Warp (6090): 25 s duration, spawning candidate Shaped* minions (5295-5309, inferred-from-caller).
-    double portalUntil, portalNextSpawnAt, bubbleOffAt;
+    // Portal Warp (6090): 25 s lifetime; Bullet Hell immunity lasts for its accepted action duration.
+    double portalUntil, portalNextSpawnAt, bubbleOffAt, bulletHellShieldUntil;
     (int X, int Y) portalAt;
+    (int X, int Y)? previousPortalLanding;
     int activePortals;
+    // Relocation is serialized across ticks: end the old action, move, then start the new cast.
+    string? relocationSkill;
+    int relocationStep, relocationEffect, bulletHellRemaining;
+    bool relocationCalibration;
+    double relocationAt;
+    (int X, int Y) relocationTo;
+    // One ordinary-Shaper phase-three clone. Its accepted skill swing and BusyUntil define its retirement point.
+    uint phaseThreeCloneId;
+    SpawnedMonster? phaseThreeClone;
+    int phaseThreeCloneAction;
+    double phaseThreeCloneSpawnedAt, phaseThreeCloneActionEndsAt;
+    GameArea? phaseThreeCloneArea;
+    InstanceWorld? phaseThreeCloneWorld;
+    bool phaseThreeCloneAttempted;
     // TheShaper.ot 13-state Transitionable progression and half-health NoHood stance.
     byte transitionState;
     byte transitionTarget;
@@ -68,6 +83,174 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     bool AnomalyCurrent() => !anomaliesStopped && CurrentGameWork && !boss.Dead && boss.Life > 0;
 
+    async Task RefreshFightShield(Player player, double now) =>
+        await Shield(player, intermission || portalUntil > now || bulletHellShieldUntil > now);
+
+    async Task PublishBanishLife(GameArea arena, uint life)
+    {
+        bool Current(Player peer) => CurrentGameWork && !boss.Dead && boss.Life > 0 && boss.Life == life
+            && !peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0 && ReferenceEquals(peer.Area, arena)
+            && arena.Monsters.TryGetValue(id, out var current) && ReferenceEquals(current, boss);
+        foreach (var peer in Watchers().Where(p => ReferenceEquals(p.Area, arena)))
+            await Send(peer, [.. InstanceProtocol.LifeUpdate(id, life, 0)], null, still: () => Current(peer));
+    }
+
+    async Task SpawnPhaseThreeClone(Player player, double now)
+    {
+        if (phaseThreeCloneAttempted || !AtlasBosses.IsShaperSolo(Variety)
+            || (Phases?.Completed ?? 0) < 2 || transitionState < 13 || intermission || banished
+            || Watchers().Length == 0) return;
+        phaseThreeCloneAttempted = true;
+
+        (int Row, string VarietyId, int Effect)[] candidates =
+        [
+            (5283, "Metadata/Monsters/AtlasBosses/TheShaperBossBeamOnly", 6094),
+            (5284, "Metadata/Monsters/AtlasBosses/TheShaperBossProjectilesOnly", 6107),
+        ];
+        int start = Random.Shared.Next(candidates.Length);
+        for (int offset = 0; offset < candidates.Length; offset++)
+        {
+            var candidate = candidates[(start + offset) % candidates.Length];
+            if (Monsters.Find(candidate.VarietyId) is not { Supported: true } cloneVariety
+                || cloneVariety.Row != candidate.Row)
+                continue;
+            int[] ownedEffects = cloneVariety.GrantedEffects?.Where(effect => effect == candidate.Effect).ToArray() ?? [];
+            if (ownedEffects.Length != 1) continue;
+            var ownedKit = BossKits.KitFromEffects(player, cloneVariety, boss.Level, ownedEffects);
+            if (ownedKit.Count != 1 || ownedKit[0].Effect != candidate.Effect) continue;
+
+            double spawnAt = AreaTime(player);
+            var shaperAt = boss.Walk.Position(spawnAt);
+            double angle = Random.Shared.NextDouble() * Math.Tau;
+            int radius = Random.Shared.Next(8, 13);
+            var at = player.Layout.Near((shaperAt.X + (int)Math.Round(Math.Cos(angle) * radius),
+                shaperAt.Y + (int)Math.Round(Math.Sin(angle) * radius)));
+            phaseThreeCloneSpawnedAt = spawnAt;
+            uint cloneId = await SpawnMonster(player, cloneVariety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+                ownedCurrent: () => CurrentGameWork && !boss.Dead && boss.Life > 0
+                    && AtlasBosses.IsShaperSolo(Variety) && (Phases?.Completed ?? 0) >= 2
+                    && transitionState >= 13 && !intermission && !banished,
+                owned: (createdId, clone) =>
+                {
+                    clone.Aggro = true;
+                    clone.DamageImmune = true;
+                    clone.NoRewards = true;
+                    clone.ExcludedFromRemaining = true;
+                    phaseThreeCloneId = createdId;
+                    phaseThreeClone = clone;
+                    phaseThreeCloneArea = player.Area;
+                    phaseThreeCloneWorld = player.Instance.World;
+                },
+                ownedKit: ownedKit);
+            if (cloneId == 0)
+            {
+                RetirePhaseThreeCloneImmediately();
+                continue;
+            }
+            phaseThreeCloneId = cloneId;
+            if (phaseThreeClone is not { } spawnedClone || spawnedClone.Kit.Count != 1
+                || spawnedClone.Kit[0].Effect != candidate.Effect)
+            {
+                Console.WriteLine($"[gateway] [Shaper] 0x{id:x} retired P3 clone 0x{cloneId:x}: spawned kit did not match its own effect {candidate.Effect}");
+                await RetirePhaseThreeClone(player);
+                continue;
+            }
+            Console.WriteLine($"[gateway] [Shaper] 0x{id:x} spawned one P3 clone 0x{cloneId:x} ({candidate.Row}, effect {candidate.Effect}) at ({at.X},{at.Y})");
+            return;
+        }
+        Console.WriteLine($"[gateway] [Shaper] 0x{id:x} could not spawn a P3 clone: no supported 5283/5284 variety with its own skill kit");
+    }
+
+    async Task TickPhaseThreeClone(Player player, double now)
+    {
+        uint cloneId = phaseThreeCloneId;
+        var clone = phaseThreeClone;
+        var area = phaseThreeCloneArea;
+        if (cloneId == 0 || clone is null || area is null) return;
+        if (!area.Monsters.TryGetValue(cloneId, out var current) || !ReferenceEquals(current, clone))
+        {
+            ClearPhaseThreeCloneTracking();
+            return;
+        }
+        if (clone.Dead || clone.Life == 0)
+        {
+            await RetirePhaseThreeClone(player);
+            return;
+        }
+
+        bool acceptedSwing = clone.SwingGeneration == clone.ActionGeneration
+            && clone.SwingOrderedAt >= phaseThreeCloneSpawnedAt
+            && clone.BusyUntil > phaseThreeCloneSpawnedAt;
+        if (phaseThreeCloneAction == 0)
+        {
+            if (!acceptedSwing) return;
+            phaseThreeCloneAction = clone.ActionGeneration;
+            phaseThreeCloneActionEndsAt = clone.BusyUntil;
+        }
+        else if (clone.ActionGeneration != phaseThreeCloneAction || clone.SwingGeneration != phaseThreeCloneAction)
+        {
+            // A walk, interruption or later order superseded the recorded swing. Wait for a new accepted action.
+            phaseThreeCloneAction = 0;
+            phaseThreeCloneActionEndsAt = 0;
+            return;
+        }
+        else
+        {
+            phaseThreeCloneActionEndsAt = Math.Max(phaseThreeCloneActionEndsAt, clone.BusyUntil);
+        }
+
+        if (clone.ActionGeneration == phaseThreeCloneAction && clone.SwingGeneration == phaseThreeCloneAction
+            && now >= clone.BusyUntil && now >= phaseThreeCloneActionEndsAt)
+            await RetirePhaseThreeClone(player);
+    }
+
+    void ClearPhaseThreeCloneTracking()
+    {
+        phaseThreeCloneId = 0;
+        phaseThreeClone = null;
+        phaseThreeCloneArea = null;
+        phaseThreeCloneWorld = null;
+        phaseThreeCloneSpawnedAt = 0;
+        phaseThreeCloneAction = 0;
+        phaseThreeCloneActionEndsAt = 0;
+    }
+
+    async Task RetirePhaseThreeClone(Player? runner)
+    {
+        uint cloneId = phaseThreeCloneId;
+        var area = phaseThreeCloneArea;
+        var world = phaseThreeCloneWorld;
+        if (cloneId == 0 || area is null || world is null)
+        {
+            ClearPhaseThreeCloneTracking();
+            return;
+        }
+
+        try
+        {
+            var viewer = runner is not null && ReferenceEquals(runner.Area, area)
+                ? runner : Present().FirstOrDefault(peer => ReferenceEquals(peer.Area, area));
+            if (viewer is not null) await CampaignBossHelpers.RetireMonsters(viewer, [cloneId]);
+            else CampaignBossHelpers.RetireMonsters(area, world, [cloneId]);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[gateway] [Shaper] 0x{id:x} clone 0x{cloneId:x} retirement send failed: {ex}");
+            CampaignBossHelpers.RetireMonsters(area, world, [cloneId]);
+        }
+        finally { ClearPhaseThreeCloneTracking(); }
+    }
+
+    void RetirePhaseThreeCloneImmediately()
+    {
+        uint cloneId = phaseThreeCloneId;
+        var area = phaseThreeCloneArea;
+        var world = phaseThreeCloneWorld;
+        ClearPhaseThreeCloneTracking();
+        if (cloneId != 0 && area is not null && world is not null)
+            CampaignBossHelpers.RetireMonsters(area, world, [cloneId]);
+    }
+
     static bool HasZanaArena(Player player) => player.Layout.Id is "MapWorldsShapersRealm" or "MapAtlasShapersRealm" or "MapWorldsElderArenaUber";
 
     async Task AdvanceTransitionTo(Player player, byte targetState, double now)
@@ -81,7 +264,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         transitionSentAt = now;
         transitionReadyAt = now + (next switch
         {
-            2 => 7.0,  // ShaperIntro's client-only timer plays phase2_dialogue_hood after seven seconds.
+            2 => 12.0, // The client timer waits 7 s, then plays the 5 s phase2_dialogue_hood clip; combat waits for both.
             5 => 5.0,  // ShaperHalfHealthA/removehood.
             7 => 5.0,  // ShaperHalfHealthB/phase2_dialogue.
             10 => 4.0, // ShaperQuarterHealthA/phase3_dialogue1.
@@ -129,7 +312,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
                 zana.Walk.Teleport(zanaBubbleAt.X, zanaBubbleAt.Y, now);
                 await All(InstanceProtocol.Teleport(zanaId, zanaBubbleAt.X, zanaBubbleAt.Y));
             }
-            zanaBubbleFx = await Effect(player, zanaBubbleAt, AtlasBosses.ZanaBubbleArt, 12.0, 1.5f);
+            zanaBubbleFx = await Effect(player, zanaBubbleAt, AtlasBosses.ZanaBubbleArt, 30.0, 1.5f);
             await Voice(1899, 323); // "To me, exile! Quickly!"
             await Announce("Zana raises her protective bubble — stand inside to survive the Bullet Hell!");
         }
@@ -152,8 +335,13 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override async Task Ticks(Player player, double now)
     {
+        banishedPlayers.RemoveAll(ShaperBanish.Returned);
         await EnsureZana(player);
+        await SpawnPhaseThreeClone(player, now);
+        await TickPhaseThreeClone(player, now);
         var debug = BossSkillTuning.ShaperDebug;
+        await AdvanceRelocation(player, now);
+        if (bulletHellShieldUntil > 0 && now >= bulletHellShieldUntil) bulletHellShieldUntil = 0;
         await anomalies.Step(player, now, Watchers(), AnomalyCurrent,
             active: !intermission && !banished,
             allowSpawns: player.AiEnabled && !debug.PauseRotation && debug.PinnedSkill is null);
@@ -169,7 +357,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         {
             foreach (var peer in Watchers())
             {
-                bool inside = Distance(peer.Walk.Position(now), zanaBubbleAt) <= 12;
+                bool inside = Distance(peer.Walk.Position(now), zanaBubbleAt) <= ZanaBubbleRadius;
                 var st = AtlasBosses.EffectsOf(peer);
                 if (inside != st.ZanaBubble)
                 {
@@ -186,6 +374,8 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
             if (now >= portalUntil)
             {
                 activePortals = 0;
+                portalUntil = 0;
+                portalNextSpawnAt = 0;
             }
             else if (now >= portalNextSpawnAt)
             {
@@ -203,6 +393,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
                 }
             }
         }
+        await RefreshFightShield(player, now);
         if (!beamDamage.IsZero && beamUntil > 0)
         {
             if (now >= beamUntil)
@@ -250,6 +441,14 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     {
         var watchers = Watchers();
         if (watchers.Length == 0 || transitionState < 3) return;
+        // Portal Warp's 2 s cast remains the action clock; its independent 25 s portal_hold pauses this rotation.
+        if (portalUntil > now || relocationSkill is not null) return;
+        if (bulletHellRemaining > 0)
+        {
+            bulletHellRemaining--;
+            await StartBulletHellAction(player, relocationEffect, relocationCalibration);
+            return;
+        }
         var pos = boss.Walk.Position(now);
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
@@ -438,15 +637,12 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         beamEnd = ((int)Math.Round(beamStart.X + Math.Cos(angle) * distance),
             (int)Math.Round(beamStart.Y + Math.Sin(angle) * distance));
         beamHalfWidth = tune.HitWidthCells;
-        beamDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.CelestialBeamEffect, boss.Level);
-        beamExposure.Clear();
+        var damagePerSecond = AtlasBosses.DamageOverTime(player, AtlasBosses.CelestialBeamEffect, boss.Level);
+        beamDamage = DamagePacket.Empty;
         int durationMs = Game.SkillsFor(player).EffectStats(AtlasBosses.CelestialBeamEffect, boss.Level)
             .FirstOrDefault(s => s.Item1 == Stat.BaseSkillEffectDuration).Item2;
         if (durationMs <= 0) durationMs = 3000;
         double effectSeconds = tune.EffectSeconds ?? durationMs / 1000d;
-        beamContactAt = now + actionSeconds * contactFraction;
-        beamUntil = beamContactAt + effectSeconds;
-        beamNextTick = beamContactAt;
 
         int animationEffect = BossSkillTuning.AnimationEffect(boss, AtlasBosses.CelestialBeamEffect, tune.AnimationEffect);
         var attack = Attack(player, AtlasBosses.CelestialBeamEffect);
@@ -460,7 +656,18 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         };
         // Update the action clock in the existing skill record before 0x1ab so beam_start is not stretched to the old
         // 1000 ms table CastTime. The 3000 ms base_skill_effect_duration remains in the referenced stat set.
-        SwingWith(player, attack, AtlasBosses.CelestialBeamEffect, updateSkillRecord: true, traceTuning: calibrationTest);
+        SwingWith(player, attack, AtlasBosses.CelestialBeamEffect, updateSkillRecord: true, traceTuning: calibrationTest,
+            actionStarted: (startedAt, acceptedSeconds, _, _) =>
+            {
+                beamExposure.Clear();
+                beamDamage = damagePerSecond;
+                 beamContactAt = startedAt + acceptedSeconds * contactFraction;
+                 beamUntil = beamContactAt + effectSeconds;
+                 beamNextTick = beamContactAt;
+                 // Rotation must stay blocked through the visible/effect lifetime, not only through the 2.5 s body
+                 // action. Otherwise Flicker Slam starts at the action's +0.2 s settle point while the beam is still up.
+                 busyUntil = Math.Max(busyUntil, beamUntil + 0.2);
+             });
         BossSkillTuning.LogShaperAudit(id, "beam", AtlasBosses.CelestialBeamEffect, attack.SkillId,
             actionSeconds, durationMs, contactFraction,
             $"fixedAim=({beamEnd.X},{beamEnd.Y}) laneHalfWidth={beamHalfWidth:0.##} cells; no duplicate server AO", calibrationTest);
@@ -625,69 +832,121 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     /// <summary>Monster Portal (6090 <c>AtlasBossPortalWarp</c>): <c>CastTime</c> 2000 ms, <c>base_skill_effect_duration</c>
     /// 25,000 ms, <c>portal_open</c> (1500 ms, contact@833) into <c>portal_hold</c> (533 ms loop). Spawns a server-side
     /// portal visual and feeds the 25 s add timer in <see cref="Ticks"/>.</summary>
+    async Task BeginRelocation(Player player, string skill, (int X, int Y) to, double now,
+        int effect, bool calibration)
+    {
+        ExecutorFor(player.Area).CancelOwned(boss);
+        boss.ActionGeneration++;
+        await All(InstanceProtocol.ActionEnded(id));
+        await Effect(player, boss.Walk.Position(now), AtlasBosses.ShaperTeleportArt, 1.2);
+        relocationSkill = skill;
+        relocationTo = to;
+        relocationEffect = effect;
+        relocationCalibration = calibration;
+        relocationStep = 0;
+        relocationAt = now + 0.2;
+        busyUntil = Math.Max(busyUntil, now + 1);
+    }
+
+    async Task AdvanceRelocation(Player player, double now)
+    {
+        if (relocationSkill is null || now < relocationAt) return;
+        if (banished || banishReturnPending || Watchers().Length == 0)
+        {
+            relocationSkill = null;
+            bulletHellRemaining = 0;
+            return;
+        }
+        if (relocationStep == 0)
+        {
+            await Teleport(player, relocationTo, now);
+            await Effect(player, relocationTo, AtlasBosses.ShaperTeleportArt, 1.2);
+            relocationStep = 1;
+            relocationAt = now + 0.2;
+            return;
+        }
+        string skill = relocationSkill;
+        relocationSkill = null;
+        // Reinforce the settled cell before the new action snapshot; never move a running nova.
+        await All(InstanceProtocol.MoveTo(id, relocationTo.X, relocationTo.Y, 0.1f, InstanceProtocol.FollowTerrain));
+        if (skill == "portal") await OpenMonsterPortal(player, now, relocationCalibration);
+        else await CastBulletHellAction(player, relocationEffect, relocationCalibration, skill);
+    }
+
     async Task PortalWarp(Player player, (int X, int Y) playerAt, double now, bool calibrationTest = false)
     {
         var from = boss.Walk.Position(now);
-        if (PortalLanding(player, from, playerAt) is not { } placement) return;
+        if (PortalLanding(player, from, playerAt, previousPortalLanding) is not { } placement) return;
         var (landing, gate) = placement;
+        previousPortalLanding = landing;
         lastSkill = "portal";
-        await Effect(player, from, AtlasBosses.ShaperTeleportArt, 1.2);
-        await Teleport(player, landing, now);
-        await Effect(player, landing, AtlasBosses.ShaperTeleportArt, 1.2);
         portalAt = gate;
-        var portalCast = Attack(player, AtlasBosses.PortalWarpEffect) with { NoContact = true, Seconds = 2.0 };
-        SwingWith(player, portalCast, AtlasBosses.PortalWarpEffect, traceTuning: calibrationTest);
-        await Effect(player, portalAt, AtlasBosses.ShaperPortalArt, 25.0, 1.4f);
-        portalUntil = now + 25.0;
-        portalNextSpawnAt = now + 2.0;
+        // Immunity starts before the blink, and is extended from the accepted portal cast below.
+        portalUntil = now + 26;
+        await RefreshFightShield(player, now);
+        await BeginRelocation(player, "portal", landing, now, AtlasBosses.PortalWarpEffect, calibrationTest);
+    }
+
+    async Task OpenMonsterPortal(Player player, double now, bool calibrationTest)
+    {
+        var landing = boss.Walk.Position(now);
+        double portalStarted = AreaTime(player);
+        portalUntil = portalStarted + 25.0;
+        portalNextSpawnAt = portalStarted + 2.0;
         activePortals = 1;
+        await RefreshFightShield(player, portalStarted);
+        var portalCast = Attack(player, AtlasBosses.PortalWarpEffect) with { NoContact = true, Seconds = 2.0 };
+        SwingWith(player, portalCast, AtlasBosses.PortalWarpEffect, traceTuning: calibrationTest,
+            actionStarted: (startedAt, _, _, _) =>
+            {
+                portalUntil = startedAt + 25.0;
+                portalNextSpawnAt = startedAt + 2.0;
+            });
+        await Effect(player, portalAt, AtlasBosses.ShaperPortalArt, 25.0, 1.4f);
         BossSkillTuning.LogShaperAudit(id, "portal", AtlasBosses.PortalWarpEffect, portalCast.SkillId, portalCast.Seconds,
             25000, 833.0 / 1500.0, $"portalAt=({portalAt.X},{portalAt.Y}) shaperAt=({landing.X},{landing.Y})", calibrationTest);
     }
 
     // Near starts six cells away even on open ground. Prefer the exact cell and bound any fallback snap.
-    static (int X, int Y)? WalkableNear(Player player, int x, int y)
+    static (int X, int Y)? WalkableNear(Player player, int x, int y, int clearance = 0)
     {
-        if (player.Layout.WalkableFor(x, y, 0)) return (x, y);
+        if (player.Layout.WalkableFor(x, y, clearance)) return (x, y);
         var at = player.Layout.Near((x, y));
-        if (Distance(at, (x, y)) > 3 || !player.Layout.WalkableFor(at.X, at.Y, 0)) return null;
+        if (Distance(at, (x, y)) > 3 || !player.Layout.WalkableFor(at.X, at.Y, clearance)) return null;
         return at;
     }
 
-    // Only blink past the player if the landing also leaves room for a gate on the way back.
-    static ((int X, int Y) Landing, (int X, int Y) Gate)? PortalLanding(
-        Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
+    // The encounter opens the monster gate at the arena side, not beyond the player's current cell.
+    // Trace continuous walkable rays from the fixed centre and stop at the first boundary, so a nearby
+    // disconnected platform can never become the landing. The eight-cell inset and ten-cell gate gap
+    // are development geometry until an authored portal marker is available.
+    ((int X, int Y) Landing, (int X, int Y) Gate)? PortalLanding(
+        Player player, (int X, int Y) bossAt, (int X, int Y) playerAt, (int X, int Y)? previousLanding)
     {
-        double dx = playerAt.X - bossAt.X, dy = playerAt.Y - bossAt.Y;
-        double distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance < 1) return null;
-        for (int offset = 24; offset >= 12; offset--)
+        var centre = Stage(player);
+        int start = Random.Shared.Next(16);
+        for (int attempt = 0; attempt < 16; attempt++)
         {
-            int x = playerAt.X + (int)Math.Round(dx / distance * offset);
-            int y = playerAt.Y + (int)Math.Round(dy / distance * offset);
-            if (WalkableNear(player, x, y) is not { } at) continue;
-            if (Distance(at, playerAt) < 10) continue;
-            if (Math.Abs((at.X - playerAt.X) * dy - (at.Y - playerAt.Y) * dx) > 2 * distance) continue;
-            if (PortalCell(player, at, playerAt) is { } gate) return (at, gate);
-        }
-        return null;
-    }
-
-    static (int X, int Y)? PortalCell(Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
-    {
-        double dx = playerAt.X - bossAt.X, dy = playerAt.Y - bossAt.Y;
-        double distanceSquared = dx * dx + dy * dy;
-        double distance = Math.Sqrt(distanceSquared);
-        for (int radius = 12; radius >= 10; radius--)
-        {
-            int x = bossAt.X + (int)Math.Round(dx / distance * radius);
-            int y = bossAt.Y + (int)Math.Round(dy / distance * radius);
-            if (WalkableNear(player, x, y) is not { } at) continue;
-            double fromBossX = at.X - bossAt.X, fromBossY = at.Y - bossAt.Y;
-            double projection = fromBossX * dx + fromBossY * dy;
-            if (projection <= 0 || projection >= distanceSquared) continue;
-            if (LineDistance(at, bossAt, playerAt) > 2 || Distance(at, bossAt) < 10) continue;
-            return at;
+            double angle = Math.Tau * ((start + attempt) % 16) / 16;
+            double dx = Math.Cos(angle), dy = Math.Sin(angle);
+            int edge = 0;
+            for (int radius = 1; radius <= 80; radius++)
+            {
+                int x = centre.X + (int)Math.Round(dx * radius);
+                int y = centre.Y + (int)Math.Round(dy * radius);
+                if (!player.Layout.WalkableFor(x, y, 0)) break;
+                edge = radius;
+            }
+            int landingRadius = edge - 8;
+            if (landingRadius < 28) continue;
+            var landing = WalkableNear(player, centre.X + (int)Math.Round(dx * landingRadius),
+                centre.Y + (int)Math.Round(dy * landingRadius));
+            var gate = WalkableNear(player, centre.X + (int)Math.Round(dx * (landingRadius - 10)),
+                centre.Y + (int)Math.Round(dy * (landingRadius - 10)));
+            if (landing is not { } at || gate is not { } portal) continue;
+            if (Distance(at, portal) < 8) continue;
+            if (previousLanding is { } previous && Distance(at, previous) < 12 && attempt < 15) continue;
+            return (at, portal);
         }
         return null;
     }
@@ -709,19 +968,29 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         // no client table and no native field carries it.
         var from = boss.Walk.Position(AreaTime(player));
         var to = BarrageMoveCell(player, from);
-        if (to != from)
-        {
-            double blinkAt = AreaTime(player);
-            await Effect(player, from, AtlasBosses.ShaperTeleportArt, 1.2);
-            await Teleport(player, to, blinkAt);
-            await Effect(player, to, AtlasBosses.ShaperTeleportArt, 1.2);
-        }
+        bulletHellShieldUntil = Math.Max(bulletHellShieldUntil, AreaTime(player) + 7);
+        await RefreshFightShield(player, AreaTime(player));
+        await BeginRelocation(player, skillName, to, AreaTime(player), effect, calibrationTest);
+        BossSkillTuning.LogShaperAudit(id, skillName + "-blink", effect, 0, 0, 0, 0,
+            $"blink from ({from.X},{from.Y}) to ({to.X},{to.Y})", calibrationTest);
+    }
+
+    async Task CastBulletHellAction(Player player, int effect, bool calibrationTest, string skillName)
+    {
+        var to = boss.Walk.Position(AreaTime(player));
         var ring = Attack(player, effect);
         if (BossSkillTuning.ShaperDebug.PlayerGod) ring = ring with { Damage = DamagePacket.Empty };
         var cast = ring with { Projectile = null, ReleaseEffect = null, NoContact = true };
+        double shieldStarted = AreaTime(player);
+        bulletHellShieldUntil = Math.Max(bulletHellShieldUntil, shieldStarted + ring.Seconds);
+        await RefreshFightShield(player, shieldStarted);
         SwingWith(player, cast, effect, updateSkillRecord: true, traceTuning: calibrationTest,
             actionStarted: (startedAt, acceptedSeconds, sequence, action) =>
             {
+                bulletHellShieldUntil = startedAt + acceptedSeconds + (bulletHellRemaining > 0 ? 1 : 0);
+                busyUntil = startedAt + acceptedSeconds + 0.2;
+                if (intermission) waveAt = busyUntil;
+                if (bulletHellRemaining == 0 && !intermission) bubbleOffAt = startedAt + acceptedSeconds + 1.5;
                 double delay = acceptedSeconds * BulletHellContactFraction;
                 var release = ring with
                 {
@@ -743,28 +1012,77 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
             });
         BossSkillTuning.LogShaperAudit(id, skillName, effect, cast.SkillId, ring.Seconds, 0,
             BulletHellContactFraction,
-            $"native 5s BarrageStart; one simultaneous nova; no duplicate cast AO; blink from ({from.X},{from.Y}) to ({to.X},{to.Y})",
+            $"native 5s BarrageStart; one simultaneous nova at ({to.X},{to.Y}); remaining={bulletHellRemaining}",
             calibrationTest);
     }
 
-    /// <summary>Where the Shaper blinks before a barrage: a random direction at the configured distance from the
-    /// player, so each barrage leaves from a different cell around the fight. The distance is a development value.</summary>
+    /// <summary>Where the Shaper blinks before a barrage: choose a walkable cell in the configured ring around the
+    /// nearest watcher, sufficiently far from both the watcher and the Shaper's previous cell. The radial band
+    /// [reach, 1.5 × reach] is a development value; Bilibili footage confirms the Bullet Hell / Zana bubble pairing,
+    /// not its native landing geometry.</summary>
     (int X, int Y) BarrageMoveCell(Player player, (int X, int Y) from)
     {
-        int reach = Math.Max(0, BossSkillTuning.ShaperDebug.BulletHellMoveCells);
-        if (reach == 0) return from;
-        var playerAt = player.Walk.Position(AreaTime(player));
-        for (int attempt = 0; attempt < 24; attempt++)
+        int configuredReach = BossSkillTuning.ShaperDebug.BulletHellMoveCells;
+        if (configuredReach <= 0) return from;
+        int reach = Math.Clamp(configuredReach, 10, 40);
+        double now = AreaTime(player);
+        var target = Watchers()
+            .MinBy(peer => Distance(from, peer.Walk.Position(now)));
+        if (target is null) return from;
+
+        // BulletHellMoveCells is documented as a distance from the player. The old implementation sampled around
+        // Stage(player) instead, so players who were off-centre could get a blink beside them or at an unrelated
+        // part of the arena. Enumerate the ring and retain valid cells before choosing one; if the geometry still
+        // leaves no candidate, the fallback is logged rather than silently returning the Shaper's old cell.
+        var centre = target.Walk.Position(now);
+        int minTravel = reach;
+        int maxRadius = reach + Math.Max(1, reach / 2);
+        int firstDirection = Random.Shared.Next(16);
+
+        HashSet<(int X, int Y)> FindCandidates(double bubbleKeepout, int travelDistance)
         {
-            double angle = Random.Shared.NextDouble() * Math.Tau;
-            int cells = reach / 2 + Random.Shared.Next(Math.Max(1, reach - reach / 2));
-            var at = WalkableNear(player, playerAt.X + (int)Math.Round(Math.Cos(angle) * cells),
-                playerAt.Y + (int)Math.Round(Math.Sin(angle) * cells));
-            if (at is not { } cell) continue;
-            if (cell == from) continue;
-            return cell;
+            var found = new HashSet<(int X, int Y)>();
+            for (int radius = reach; radius <= maxRadius; radius++)
+            {
+                for (int direction = 0; direction < 16; direction++)
+                {
+                    double angle = Math.Tau * ((firstDirection + direction) % 16) / 16;
+                    int x = centre.X + (int)Math.Round(Math.Cos(angle) * radius);
+                    int y = centre.Y + (int)Math.Round(Math.Sin(angle) * radius);
+                    if (WalkableNear(player, x, y, clearance: 1) is not { } cell
+                        || Distance(cell, centre) < reach
+                        || Distance(cell, centre) > maxRadius + 3
+                        || Distance(cell, from) < travelDistance
+                        || (zanaBubbleActive && Distance(cell, zanaBubbleAt) <= bubbleKeepout))
+                        continue;
+                    found.Add(cell);
+                }
+            }
+            return found;
         }
-        return from;
+
+        bool relaxedBubble = false;
+        bool relaxedTravel = false;
+        var candidates = FindCandidates(bubbleKeepout: ZanaBubbleRadius + 1, travelDistance: minTravel);
+        if (candidates.Count == 0 && zanaBubbleActive)
+        {
+            // Relax only the safety margin: never place the nova centre inside the actual 12-cell immunity zone.
+            candidates = FindCandidates(bubbleKeepout: ZanaBubbleRadius, travelDistance: minTravel);
+            relaxedBubble = candidates.Count > 0;
+        }
+        if (candidates.Count == 0 && minTravel > 10)
+        {
+            candidates = FindCandidates(bubbleKeepout: ZanaBubbleRadius, travelDistance: 10);
+            relaxedTravel = candidates.Count > 0;
+        }
+        if (candidates.Count == 0)
+        {
+            Console.WriteLine($"[gateway] [Shaper] 0x{id:x} has no safe Bullet Hell landing around watcher ({centre.X},{centre.Y}); staying at ({from.X},{from.Y})");
+            return from;
+        }
+        if (relaxedBubble || relaxedTravel)
+            Console.WriteLine($"[gateway] [Shaper] 0x{id:x} relaxed Bullet Hell landing constraints: bubble={relaxedBubble}, travel={relaxedTravel}");
+        return candidates.ElementAt(Random.Shared.Next(candidates.Count));
     }
 
     /// <summary>Runs the native ShaperBulletHell action. Its BarrageStart clip is stretched to the skill's 5 s duration;
@@ -775,8 +1093,11 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         if (HasZanaArena(player))
         {
             await SetZanaBubble(player, true, now);
-            bubbleOffAt = now + 6.0;
+            bubbleOffAt = 0;
         }
+        // The table describes one nova; the encounter repeats it from new positions. Three rounds are a
+        // development cadence, separate from the native per-action projectile count and contact clock.
+        bulletHellRemaining = 2;
         await StartBulletHellAction(player, effect, calibrationTest,
             effect == AtlasBosses.BulletHellEffect ? "bulletHell" : "uberBulletHell");
     }
@@ -789,8 +1110,10 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         SwingWith(player, banishCast, AtlasBosses.BanishPlayerEffect, traceTuning: calibrationTest);
         BossSkillTuning.LogShaperAudit(id, "banish", AtlasBosses.BanishPlayerEffect, banishCast.SkillId, banishCast.Seconds,
             0, 533.0 / 1333.0, "one-shot-banish", calibrationTest);
+        var arena = player.Area;
+        int phase = Math.Clamp(Phases?.Completed ?? 0, 0, 1);
         foreach (var peer in Watchers())
-            await ShaperBanish.Send(peer, now, boss.Level);
+            await ShaperBanish.Send(peer, now, boss.Level, phase, boss, life => PublishBanishLife(arena, life));
     }
 
     // Keep the existing landing recipe when no tuning override is set.
@@ -840,15 +1163,17 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     {
         if (!intermission)
         {
+            relocationSkill = null;
+            bulletHellRemaining = 0;
+            bulletHellShieldUntil = 0;
             await anomalies.Clear(player);
             intermission = true;
             intermissionPhase = Phases?.Completed ?? 0;
             waves = 0;
-            await Shield(player, true);
+            await RefreshFightShield(player, now);
             await Teleport(player, Stage(player), now);
             // Solo Shaper (5276) dispatches by Phases.Completed (0 -> 50% banish, 1 -> 25% banish).
-            // When ShaperBanish cannot resolve a passageway area (or in the Uber Elder arena 5281),
-            // the centre bullet-hell barrage runs directly as the fallback intermission.
+            // When no passageway can run (or in Uber Elder arena 5281), centre Bullet Hell is the fallback.
             if (AtlasBosses.IsShaperSolo(Variety))
             {
                 await AdvanceTransitionTo(player, intermissionPhase == 0 ? (byte)4 : (byte)9, now);
@@ -857,15 +1182,15 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
                 lastSkill = "banish";
                 BossSkillTuning.LogShaperAudit(id, "banish", AtlasBosses.BanishPlayerEffect, banishCast.SkillId,
                     banishCast.Seconds, 0, 533.0 / 1333.0, $"phase={intermissionPhase + 1}");
+                var arena = player.Area;
                 banishedPlayers.Clear();
                 foreach (var peer in Watchers())
-                    if (await ShaperBanish.Send(peer, now, boss.Level))
+                    if (await ShaperBanish.Send(peer, now, boss.Level, intermissionPhase, boss,
+                        life => PublishBanishLife(arena, life)))
                         banishedPlayers.Add(peer);
                 if (banishedPlayers.Count > 0)
                 {
                     banished = true;
-                    banishStartedAt = now;
-                    banishHealNextAt = now + 1.0;
                     busyUntil = now + 1.4;
                     return;
                 }
@@ -875,20 +1200,8 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         }
         if (banished)
         {
-            // While the player walks the passageway, the Shaper regenerates life (Wiki: returns to 60-100% / 50-100%).
-            if (now >= banishHealNextAt && boss.Life < boss.MaxLife)
-            {
-                banishHealNextAt = now + 1.0;
-                uint heal = Math.Max(1u, boss.MaxLife / 200);
-                boss.Life = (uint)Math.Min((ulong)boss.MaxLife, (ulong)boss.Life + heal);
-                await All(InstanceProtocol.LifeUpdate(id, boss.Life, 0));
-            }
-            bool returned = false;
-            foreach (var peer in banishedPlayers.ToArray())
-                if (ShaperBanish.Returned(peer))
-                    returned = true;
-            if (!returned && now < banishStartedAt + AtlasBosses.BanishTimeoutSeconds)
-                return;
+            // ShaperBanish owns the passage trip tick, its shared one-second heal and the defeated-boss latch.
+            if (banishedPlayers.Count > 0) return;
             banished = false;
             banishedPlayers.Clear();
             banishReturnPending = true;
@@ -899,7 +1212,13 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
             await AdvanceTransitionTo(player, returnState, now);
             if (transitionState < returnState) return;
             banishReturnPending = false;
-            await StartBulletHellWaves(player, now);
+            intermission = false;
+            if (zanaBubbleActive) await SetZanaBubble(player, false, now);
+            await RefreshFightShield(player, now);
+            EndIntermission();
+            nextVolley = now + 2;
+            nextBulletHell = now + 25;
+            busyUntil = now + 1;
             return;
         }
         if (now < waveAt) return;
@@ -907,7 +1226,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         {
             intermission = false;
             if (zanaBubbleActive) await SetZanaBubble(player, false, now);
-            await Shield(player, false);
+            await RefreshFightShield(player, now);
             if (AtlasBosses.IsShaperSolo(Variety))
                 await AdvanceTransitionTo(player, intermissionPhase == 0 ? (byte)8 : (byte)13, now);
             EndIntermission();
@@ -925,6 +1244,8 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override async Task OnIntermissionAborted(Player player)
     {
+        relocationSkill = null;
+        bulletHellRemaining = 0;
         intermission = false;
         banished = false;
         banishedPlayers.Clear();
@@ -937,24 +1258,47 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override void OnStop()
     {
+        relocationSkill = null;
+        bulletHellRemaining = 0;
         anomaliesStopped = true;
         anomalies.Stop();
+        RetirePhaseThreeCloneImmediately();
     }
 
     protected override async Task OnCleanup(Player player)
     {
+        relocationSkill = null;
+        bulletHellRemaining = 0;
         anomaliesStopped = true;
+        await RetirePhaseThreeClone(player);
         await anomalies.Clear(player);
         double now = AreaTime(player);
         if (zanaBubbleActive) await SetZanaBubble(player, false, now);
         if (boss.Dead || boss.Life == 0)
         {
             var corpseAt = boss.Walk.Position(now);
-            string deathType = AtlasBosses.IsShaperUberElder(Variety)
-                ? AtlasBosses.ShaperDeathEscapeEffectType
-                : AtlasBosses.ShaperDeathEffectType;
-            await Effect(player, corpseAt, AtlasBosses.ShaperTeleportArt, 5.5);
-            Console.WriteLine($"[gateway] {player.Connection.Remote} [Shaper] 0x{id:x} spawned death performance ({deathType}) at ({corpseAt.X}, {corpseAt.Y})");
+            if (AtlasBosses.IsShaperUberElder(Variety))
+            {
+                // The Uber Elder ACT already owns death_uber and its deathUber.ao. Its Zana type has no solo enable state.
+                Console.WriteLine($"[gateway] {player.Connection.Remote} [Shaper] 0x{id:x} keeps native Uber Elder death_uber");
+            }
+            else if (zanaId != 0 && HasZanaArena(player)
+                && player.Area.Monsters.TryGetValue(zanaId, out var zana)
+                && zana.Variety?.Id == AtlasBosses.ZanaShaperVariety)
+            {
+                // ShaperDefeat is a native LimitedLifespan object. EffectObject writes its Positioned/Animated data;
+                // BaseEvents and LimitedLifespan read no payload. The client plays death_ambushed and enables Zana on end.
+                uint deathEffect = player.NextObjectId++;
+                var deathObject = new EffectObject(corpseAt.X, corpseAt.Y,
+                    "Metadata/Monsters/AtlasBosses/TheShaper/TheShaperDeathEffect.ao") { Awake = true };
+                await All(InstanceEntities.CreateObject(deathEffect,
+                    InstanceEntities.ObjectTypeHash(AtlasBosses.ShaperDeathEffectType), deathObject.Blob()));
+                Console.WriteLine($"[gateway] {player.Connection.Remote} [Shaper] 0x{id:x} spawned solo death performance ({AtlasBosses.ShaperDeathEffectType}) at ({corpseAt.X}, {corpseAt.Y})");
+            }
+            else
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} [Shaper] 0x{id:x} skipped solo death performance: no compatible Zana in the arena");
+            }
         }
         if (zanaId != 0 && HasZanaArena(player)) await Voice(671, 323); // "I'm so sorry father..."
     }
