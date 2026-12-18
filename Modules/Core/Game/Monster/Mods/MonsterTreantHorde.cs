@@ -16,7 +16,9 @@ public static partial class Game
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? TreantHordeMods(Player player, List<AreaPopulation.Spawn> population,
         byte level, Func<AreaPopulation.Spawn, MonsterModSet?> given)
     {
-        if (Monsters.Find(TreantSaplingRow) is null) return null;
+        // Below the mod's minimum level, leave distant rares unrolled until their first spawn.
+        if (MonsterModRolls.Mods.ById("MonsterModTreantHorde") is not { } horde || level < horde.Level
+            || Monsters.Find(TreantSaplingRow) is null) return null;
         Dictionary<AreaPopulation.Spawn, MonsterModSet>? rolled = null;
         HashSet<int>? packs = null;
         foreach (var spawn in population)
