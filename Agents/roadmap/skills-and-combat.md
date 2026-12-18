@@ -107,7 +107,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Cyclone's area:** check the `/set_aoe` radius live.
 - **Lockstep combat audit:** live-verify Cyclone cursor tiers/100 ms repath, Multistrike Flicker chains and Vaal
   Cyclone pulls in the real client. Check Static Strike beam refresh/chain order with a second observer.
-  Post-kill frame times and Automation self-buff cooldowns still need a Lockstep client trace.
+  Profile the remaining 35–44 ms post-kill peaks in the Lockstep benchmark against the 33 ms frame budget.
 - **Cyclone of Tumult in predictive:** the client gets the stage count (stat and buff) but does not slow down per stage.
   Done when: the client slows down like the walker does, and predictive applies the per-stage movement speed again.
 

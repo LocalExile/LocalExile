@@ -700,7 +700,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automation and Autoexertion trigger eligible instant spells (including Arcane Cloak, Withering Step, Berserk,
   Corrupting Fever, Plague Bearer, Frostblink, Banners without auto-cancel or double cost, Signal Prey, and Bladefall
   of Trarthus) with linked counts, toggle buffs, reservations, and area carry.
-  Lockstep Automation self-buffs send [cooldown progress](../docs/dev/performance.md#post-kill-lockstep-latency).
+  Lockstep triggers preserve [action and cooldown feedback](../docs/dev/performance.md#post-kill-lockstep-latency).
 - Strike targeting: spirit strikes and the previous location. Frost Blades and Lightning Strike resolve their extra
   melee contacts and projectile volleys. Docs: [11](../docs/protocol/11-skills.md) Â§10d.
 - Passive enemy auras. Docs: [11](../docs/protocol/11-skills.md) Â§10e.
