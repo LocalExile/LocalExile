@@ -958,7 +958,10 @@ public static partial class Game
                 slash?.TryAdvance();
                 shieldCrush?.TryAdvance();
             }
-            var weapon = slash is not null ? HandWeapon(player, slash.Hand) : HandWeapon(player, w.Hand);
+            var shieldWeapon = ShieldWeapon(player, skillId);
+            if (shieldWeapon is null && SkillsFor(player).EffectId(gem.Effect) is "ShieldCrush" or "ShieldCharge")
+                return;
+            var weapon = shieldWeapon ?? (slash is not null ? HandWeapon(player, slash.Hand) : HandWeapon(player, w.Hand));
             var local = weapon.LocalSources;
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
                 ? HandWeaponCritical(player, AttackHand.Off) : null;
@@ -1133,7 +1136,7 @@ public static partial class Game
                 && SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
-                var off = w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
+                var off = shieldWeapon is null && w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                 var offInputs = off is null ? null
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
