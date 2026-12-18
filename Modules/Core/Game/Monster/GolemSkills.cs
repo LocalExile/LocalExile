@@ -289,9 +289,12 @@ public static partial class Game
         }
         if (MinionSoulEaterStacksLocked(golem, now) is > 0 and int souls)
         {
-            AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
-            AddStat(Stat.CastSpeedPlusPct, 5 * souls);
-            AddStat(Stat.CappedActorScalePlusPct, Math.Min(souls, 50));
+            int inherited = InheritedSoulEaterStacks(golem, now);
+            int other = souls - inherited;
+            var inheritance = golem.InheritedMods.Effects;
+            AddStat(Stat.AttackSpeedPlusPct, 5 * other + inherited * inheritance[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath]);
+            AddStat(Stat.CastSpeedPlusPct, 5 * other + inherited * inheritance[Stat.GrantCastSpeedPlusPctToAuraOwnerOnDeath]);
+            AddStat(Stat.CappedActorScalePlusPct, Math.Min(other + inherited * inheritance[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath], 50));
         }
         if (link.MainHandCrit is int linkedCrit)
         {
