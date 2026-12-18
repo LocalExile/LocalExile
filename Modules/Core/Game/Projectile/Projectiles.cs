@@ -610,13 +610,47 @@ public static partial class Game
             return later.TryDequeue(out next) ? next.Work() : Task.CompletedTask;
         }
 
-        public void PresentCharges() => Packet(() =>
+        readonly Lock chargePresentationGate = new();
+        bool chargePresentationQueued;
+        // One pending presentation snapshot per drain: a dense projectile burst refreshes charges on many hits in one
+        // frame, and each refresh used to fill an output slot (and a frame send gate) of its own.
+        public void PresentCharges()
         {
-            _ = CharacterPlayerStats(Player);
-            var (packet, changed) = CurrentChargePresentationLocked(Player, Player.Connection.Remote);
-            if (changed) Player.Minions.StatRevision++;
-            return packet;
-        });
+            if (!Active) return;
+            lock (chargePresentationGate)
+            {
+                if (chargePresentationQueued) return;
+                chargePresentationQueued = true;
+            }
+            Write(PresentChargesNow, keepsWorldGroup: true);
+        }
+
+        async Task PresentChargesNow()
+        {
+            try
+            {
+                while (Active)
+                {
+                    bool completed = false;
+                    await Send(Player, [], null, atGate: () =>
+                    {
+                        if (!Active || Player.Paused) return null;
+                        lock (chargePresentationGate) chargePresentationQueued = false;
+                        _ = CharacterPlayerStats(Player);
+                        var (packet, changed) = CurrentChargePresentationLocked(Player, Player.Connection.Remote);
+                        if (changed) Player.Minions.StatRevision++;
+                        completed = true;
+                        return packet;
+                    });
+                    if (completed) return;
+                    await AreaDelay(Player, 0.016);
+                }
+            }
+            finally
+            {
+                lock (chargePresentationGate) chargePresentationQueued = false;
+            }
+        }
         public void Packet(byte[] bytes, string? log = null) => Packet(() => bytes, log);
         public void Packet(Func<byte[]?> snapshot, string? log = null) => Write(async () =>
         {
@@ -1880,12 +1914,15 @@ public static partial class Game
                     }
                 };
             }
-            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
+            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun,
+                shot.ActualCaster is null ? player : null);
             if (hit.Value.Life == 0 && target.Hostile && (shot.FromTrapOrMine || shot.FromTotem) && shot.SkillStats is not null)
                 ReleasePlacedAnnihilationLocked(Player, contact.Target.Id, target, shot.Effect, shot.SkillStats, player, at);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
-            if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            if (ownHit && critical && player.GetValueOrDefault(FlaskGrounds.ProfaneChanceStat) > 0
+                && FlaskGrounds.ProfaneChance(key => player.GetValueOrDefault(key)) > 0)
+                Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }
 
