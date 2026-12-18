@@ -465,10 +465,12 @@ public static class DeliriumVolatiles
         }
     }
 
-    /// <summary>Spawns a chasing <c>AfflictionVolatile</c> core at <paramref name="x"/>, <paramref name="y"/>. A
-    /// <paramref name="summoner"/> other than 0 is named as its parent (the daemon of Vengeful Chase).</summary>
-    public static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
-        int x, int y, byte level, double now, uint summoner = 0)
+    /// <summary>Spawns a chasing <c>AfflictionVolatile</c> core at <paramref name="x"/>, <paramref name="y"/>.</summary>
+    public static Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
+        int x, int y, byte level, double now) => SpawnVolatileCoreAt(player, state, x, y, level, now, summoner: 0);
+
+    internal static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
+        int x, int y, byte level, double now, uint summoner)
     {
         if (!Current(player) || !player.Layout.WalkableFor(x, y, 0)
             || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
