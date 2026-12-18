@@ -889,30 +889,22 @@ public sealed class RitualEncounter
         if (state.Now >= state.ScanAt && HasShownInactiveAltar(state.Altars))
         {
             state.ScanAt = state.Now + ScanSeconds;
-            double now = AreaTime(player);
-            for (int a = 0; a < state.Altars.Count; a++)
+            foreach (var (id, m) in player.Area.Monsters)
             {
-                var srcAltar = state.Altars[a];
-                if (srcAltar.State != Inactive || !srcAltar.Shown) continue;
-                foreach (var (id, m) in player.Area.MonstersNear(srcAltar.Cell, radius))
+                if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Life == 0) continue;
+                if (!m.Hostile || m.OwnerId is not null || m.SummonerId is not null || m.Variety is null) continue;
+                if (HarbingerCatalog.IsManagedVariety(m.Variety.Id)) continue;
+                int best = -1;
+                double bestDistance = double.MaxValue;
+                for (int k = 0; k < state.Altars.Count; k++)
                 {
-                    if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Life == 0) continue;
-                    if (!m.Hostile || m.OwnerId is not null || m.SummonerId is not null || m.Variety is null) continue;
-                    // These actors depend on the Harbinger encounter to lose life. A Ritual copy stays invulnerable.
-                    if (HarbingerCatalog.IsManagedVariety(m.Variety.Id)) continue;
-                    var cell = m.Walk.Position(now);
-                    int best = -1;
-                    double bestDistance = double.MaxValue;
-                    for (int k = 0; k < state.Altars.Count; k++)
-                    {
-                        if (state.Altars[k].State != Inactive || !state.Altars[k].Shown) continue;
-                        double d = Distance(cell, state.Altars[k].Cell);
-                        if (d <= radius && d < bestDistance) (best, bestDistance) = (k, d);
-                    }
-                    if (best < 0) continue;
-                    state.Tie[id] = (best, m.Variety.Id, m.Rarity);
-                    state.Altars[best].Tied.Add(id);
+                    if (state.Altars[k].State != Inactive || !state.Altars[k].Shown) continue;
+                    double d = Distance(m.SpawnAnchor, state.Altars[k].Cell);
+                    if (d <= radius && d < bestDistance) (best, bestDistance) = (k, d);
                 }
+                if (best < 0) continue;
+                state.Tie[id] = (best, m.Variety.Id, m.Rarity);
+                state.Altars[best].Tied.Add(id);
             }
         }
         List<(int Altar, string Path, MonsterRarity Rarity)>? died = null;
