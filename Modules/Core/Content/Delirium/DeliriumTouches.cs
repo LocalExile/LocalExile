@@ -24,15 +24,15 @@ namespace GameServer.Modules.Delirium;
 /// (again two not seen). Vengeful Chase in 1 of 6 recordings, there on 10 of 320 Normal and 3 of 74 Magic monsters; the
 /// two of them whose light the recording holds wear visual 1309.</para>
 /// <para>Own choice: Crushing Terror, Cascading Storm, Vengeful Skyfire and Vengeful Soul are in none of the recordings. One
-/// encounter in five has each, there with the share of Banishing Flame. Skyfire wears the light of the other fire death,
-/// Vengeful Blast (visual 1306), Soul the cold one of its half-cold mortar (visual 1308).</para>
+/// encounter in five has each, there with the share of Banishing Flame. Their lights are the client's BuffTemplates rows for
+/// their modifiers: Skyfire visual 1309, Soul visual 1308.</para>
 /// </summary>
 static class DeliriumTouches
 {
     sealed record Kind(ModCatalog.Mod Mod, ushort Debuff, ushort Light);
 
     const double DebuffSeconds = 3;
-    const ushort TouchLight = 1310, BlastLight = 1306, GripLight = 1305, BonesLight = 1309, StalkerLight = 1307, DistortionLight = 1313, FlameLight = 1311, TerrorLight = 1314, StormLight = 1313, ChaseLight = 1309, SkyfireLight = 1306, SoulLight = 1308, LightTag = 1496;
+    const ushort TouchLight = 1310, BlastLight = 1306, GripLight = 1305, BonesLight = 1309, StalkerLight = 1307, DistortionLight = 1313, FlameLight = 1311, TerrorLight = 1314, StormLight = 1313, ChaseLight = 1309, SkyfireLight = 1309, SoulLight = 1308, LightTag = 1496;
 
     static readonly (string Mod, string Debuff)[] Names =
     [
