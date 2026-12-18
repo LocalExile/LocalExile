@@ -1002,6 +1002,11 @@ public static partial class Game
         if (effectId == TrarthusBlastRain)
             stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         bool gatheringLightning = IsGatheringLightning(effect);
+        // StaticStrikeNew::Tick (0x141b17220) reads only virtual_static_strike_base_zap_frequency_ms (0x32a5); with 0
+        // it logs an error and falls back to 400 ms instead of the gem level's frequency (360 ms L10, 320 ms L20).
+        if (SkillsFor(player).EffectId(effect) is "StaticStrike" or "StaticStrikeAltX"
+            && Stat.VirtualStaticStrikeBaseZapFrequencyMs is var zapFrequencyKey)
+            stats[zapFrequencyKey] = StaticStrikeIntervalMs(supported.Stats.GetValueOrDefault);
         // These melee and projectile actions select their native behaviour through this stat.
         if (IsLeapSlam(player, effect) || gatheringLightning || skills.ActionHash(effect) is HolyHammersAction or EarthshatterFissures.Action
             || IsDirectedFissure(effectId) || effectId is "SparkAltY" or "BallLightningAltX"

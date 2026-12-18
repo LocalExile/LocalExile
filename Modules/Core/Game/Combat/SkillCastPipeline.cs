@@ -759,12 +759,29 @@ public static partial class Game
                 state.PaidMomentum = null;
             }
             bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
+            double at = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+                ? frame.Start : AreaTime(player);
             player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
-            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
-            if (walkChanges) player.ApplyMovementSpeed();
+            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, at);
+            if (player.ChannelMovement.Skill != 0) SyncCycloneMovementStats(player, at);
+            else if (walkChanges) player.ApplyMovementSpeedAt(at);
+            if (IsMovingChannel(player, gem.Effect))
+            {
+                // Cyclone starts moving on Frame 0 at the action's frame start (no Walk.Cancel stall): apply its initial
+                // cursor aim now; the lockstep aim bookkeeping below remembers it so the first 0x192 does not duplicate.
+                ChannelAimedAt(player, state.To.X, state.To.Y, at);
+            }
         }
         player.LastLockstepChannelAim = null;
+        player.LastLockstepChannelSentAim = null;
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
+        if (IsMovingChannel(player, gem.Effect) && player.Connection.LockstepClient)
+        {
+            double at = player.Connection.LockstepFrame?.Start ?? AreaTime(player);
+            player.LastLockstepChannelAim = (state.To, at);
+            player.LastLockstepChannelSentAim = state.To;
+            player.LockstepChannelAimPending = false;
+        }
         if (bladeFlurry || chargedDash
             || GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
             BeginChannelTriggers(player, ProjectilesFor(player), skillId,

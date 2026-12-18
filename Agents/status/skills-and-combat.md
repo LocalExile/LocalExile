@@ -217,6 +217,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Warcry admission restriction (#297). Docs: [11](../docs/protocol/11-skills.md) Â§10b.
 - A lockstep player is held for a warcry's cast time over warcry speed, as long as the cry takes.
 - A lockstep player's held channel starts again once a stun, freeze or position correction that ended it is over.
+- Lockstep Cyclone publishes movement/channel stats, uses the 4-tier cursor deadzone and 100 ms repath, and clears on end.
+- Lockstep Flicker/Vaal Flicker/Whirling/Leap/Vaal Cyclone hold full timing; Flame Dash delay is frame-quantized.
+- Static Strike publishes its virtual zap frequency (12965), refreshes its buff in place and chains beams with LOS/stagger.
+- Vaal Cyclone pulls at 100 cells, hits at 24 cells and slides targets smoothly; Cyclone/Vaal Cyclone are knockback immune.
 - Own-aura restriction (#304). Docs: [11](../docs/protocol/11-skills.md) Â§10c.
 - Spell skills deal no damage (#293). Docs: [20](../docs/protocol/20-damage.md) Â§2g.
 - Spells are released at the cast animation's contact keyframe. Docs: [11](../docs/protocol/11-skills.md) Â§9.

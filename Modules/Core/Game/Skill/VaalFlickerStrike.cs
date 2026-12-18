@@ -6,6 +6,24 @@ public static partial class Game
     const string VaalFlickerStrikeEffect = "VaalFlickerStrike";
     const ushort VaalFlickerCutBuff = 2140;
 
+    sealed record VaalFlickerRun(int Action, int Epoch, int Interruption, double End);
+    static readonly RuleTable<Player, VaalFlickerRun> VaalFlickerRuns = new();
+
+    // 3.29 FlickerStrike::CanCancel (0x141a605f0) refuses Move cancellation for the whole multi-strike sequence
+    // (*(action+0x128) == 0). LockstepPlayerFree and LockstepActionHold hold the action for its full duration.
+    static bool VaalFlickerHolds(Player player, double at) =>
+        VaalFlickerRuns.TryGetValue(player, out var run)
+        && at < run.End && run.Epoch == player.ProjectileEpoch && player.PlayerLife > 0
+        && run.Action == player.ActionCount && run.Interruption == player.ActionInterruptionGeneration
+        && !player.Closed && !player.LeavingArea;
+
+    internal static double VaalFlickerDuration(Player player, ushort skill, ushort sequence)
+    {
+        double attack = SupportedAttackSeconds(player, skill, sequence);
+        int repeats = Math.Clamp(SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
+        return Math.Max(TickSeconds, attack * (repeats + 1));
+    }
+
     sealed class VaalFlickerCuts(Player player, ushort skill, int action)
     {
         readonly ushort tag = unchecked((ushort)action);
@@ -53,6 +71,9 @@ public static partial class Game
         var source = SupportedSkill(player, gem.Id);
         int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
         if (!current() || repeats <= 0) return false;
+        double hold = VaalFlickerDuration(player, gem.Id, sequence);
+        VaalFlickerRuns.AddOrUpdate(player, new VaalFlickerRun(paid.Action, player.ProjectileEpoch,
+            player.ActionInterruptionGeneration, firstAt + hold));
         _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats);
         return true;
     }

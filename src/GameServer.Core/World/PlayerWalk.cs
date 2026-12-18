@@ -20,6 +20,7 @@ public sealed class PlayerWalk
     private readonly int _w, _h, _size;
     private readonly ClientPathfinder.SearchLimit _limit;
     private double _speed;
+    private double _orderSpeedScale = 1.0;
     private double _movementBlockedUntil = double.NegativeInfinity;
     private static readonly List<Segment> EmptySegments = [];
     private List<Segment> _segments_ = EmptySegments;
@@ -99,6 +100,10 @@ public sealed class PlayerWalk
     }
 
     public double Speed => _speed;
+
+    /// <summary>The speed multiplier of the current order (1 for an ordinary order). Segment step times use
+    /// <see cref="Speed"/> times this scale without changing <see cref="Speed"/>.</summary>
+    public double OrderSpeedScale => _orderSpeedScale;
 
     /// <summary>Refuses new walk orders until the given simulation time: an order leaves the walker where it stands. The
     /// walk under way goes on until the caller stops it (with an order). Teleports remain possible.</summary>
@@ -282,6 +287,7 @@ public sealed class PlayerWalk
     public (int X, int Y) Cancel(double now)
     {
         ChargesThrough = false;
+        _orderSpeedScale = 1.0;
         if (FrameOf?.Invoke(now) is { } frame)
         {
             // A walker already standing has no step time for the stop to act on (0x141e38420 does nothing then): the
@@ -301,7 +307,7 @@ public sealed class PlayerWalk
     public bool OnFrames(double now) => FrameOf?.Invoke(now) is not null;
 
     /// <summary>Paths again to the current order's target from where the walk ended, at <paramref name="at"/>.</summary>
-    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision, _onGround);
+    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision, _onGround, speedScale: _orderSpeedScale);
 
     /// <summary>Whether a cell meets the current order's goal for a target (0x141e81950, what the client's action tests
     /// before it swings): within <paramref name="reach"/> of it, the target's size (<paramref name="tolerance"/>, −1 for
@@ -329,6 +335,9 @@ public sealed class PlayerWalk
         if (Slides) return;
         // On frames the message takes effect at the frame's start, on the cell the walker stands on then.
         now = Frame(now);
+        // A frame stop pending (Cancel: StopAfter until the frame end) leaves the client's steps in this frame and
+        // does not re-lay the active MoveTo for a movement stat; changing only Speed keeps the same stop-frame steps.
+        if (Reached && _restSince > now && _segments.Count > 0) return;
         var here = At(now, out double fraction);
         int i = _segments.FindIndex(s => now < s.End);
         if (i < 0) return;
@@ -457,6 +466,7 @@ public sealed class PlayerWalk
         readonly (double At, double Moving, int Teleports)? _travel;
         readonly (double At, double Cells) _distance;
         readonly double _skillTravelCells;
+        readonly double _orderSpeedScale;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
         readonly bool _explicitFacing, _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
@@ -466,6 +476,7 @@ public sealed class PlayerWalk
             _travel = w._travel;
             _distance = w._distance;
             _skillTravelCells = w._skillTravelCells;
+            _orderSpeedScale = w._orderSpeedScale;
             _facing = w._facing;
             _explicitFacing = w._explicitFacing;
             _onGround = w._onGround;
@@ -482,6 +493,7 @@ public sealed class PlayerWalk
             w._travel = _travel;
             w._distance = _distance;
             w._skillTravelCells = _skillTravelCells;
+            w._orderSpeedScale = _orderSpeedScale;
             w._facing = _facing;
             w._explicitFacing = _explicitFacing;
         }
@@ -521,6 +533,11 @@ public sealed class PlayerWalk
     /// (what the echo must report).</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now) => Walk((targetX, targetY), 0, -1, now);
 
+    /// <summary>A walk order whose segments advance at <paramref name="speedScale"/> times the walker's speed. An
+    /// ordinary <see cref="Order(int,int,double)"/> or <see cref="Cancel"/> resets the scale to 1.</summary>
+    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale) =>
+        Walk((targetX, targetY), 0, -1, now, speedScale: speedScale);
+
     public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
         Walk((targetX, targetY), 0, -1, now, snapshot: bodies);
 
@@ -559,6 +576,7 @@ public sealed class PlayerWalk
         }
         else SettleDistance(now);
         Slides = false;
+        _orderSpeedScale = 1.0;
         _segments = EmptySegments;
         _rest = (x, y);
         _restSince = now;
@@ -781,9 +799,10 @@ public sealed class PlayerWalk
     }
 
     private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
-        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null)
+        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null, double speedScale = 1.0)
     {
         now = Frame(now);
+        _orderSpeedScale = speedScale;
         var here = At(now, out double fraction);
         if (MovementBlocked(now))
         {
@@ -899,6 +918,7 @@ public sealed class PlayerWalk
     private void StartSlide((int X, int Y) here, (int X, int Y) to, double now, List<Segment> segments)
     {
         _explicitFacing = false;
+        _orderSpeedScale = 1.0;
         (_target, _maxRange, _tolerance) = (to, 0, -1);
         _kept = default;
         _rest = here;
@@ -1008,7 +1028,8 @@ public sealed class PlayerWalk
     private float StepTime((int X, int Y) a, (int X, int Y) b)
     {
         int dx = b.X - a.X, dy = b.Y - a.Y;
-        float total = MathF.Sqrt(dx * dx + dy * dy) / (float)_speed;
+        double speed = _speed * _orderSpeedScale;
+        float total = MathF.Sqrt(dx * dx + dy * dy) / (float)Math.Max(1e-9, speed);
         return total / Math.Max(Math.Abs(dx), Math.Abs(dy));
     }
 }

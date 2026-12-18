@@ -519,7 +519,12 @@ public sealed class AreaBuffs(GameArea area)
                     // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
                     // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.
                     bool valuesChanged = had && !(was.Entry.Snapshot.Values ?? []).SequenceEqual(buff.Values ?? []);
-                    bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged) && !buff.KeepInstance;
+                    // KeepInstance normally leaves bit 6 clear so the client keeps its running countdown clock (Winter Orb,
+                    // Cyclone, Rampage). A refresh that updates SourceSkill (Static Strike's new sequence) still rebuilds
+                    // the existing instance in place with replace=true, as retail does, instead of duplicating or clearing.
+                    bool sourceSkillChanged = had && was.Entry.Snapshot.SourceSkill != buff.SourceSkill;
+                    bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged)
+                        && (!buff.KeepInstance || sourceSkillChanged);
                     ushort instance = had ? was.Instance : Take(entity);
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;

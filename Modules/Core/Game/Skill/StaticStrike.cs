@@ -1,4 +1,5 @@
 using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 
 static partial class Game
 {
@@ -15,8 +16,8 @@ static partial class Game
         public int IntervalMs;
         public ushort SkillId;
         public ushort Sequence;
+        public int BeamCounter;
         public (int Base, int Multiplier)? Ambush;
-        public ushort BuffTag;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem;
         public SupportedGem Source = null!;
         public RuthlessUse Ruthless;
@@ -112,7 +113,8 @@ static partial class Game
     static void ClearStaticStrike(Player player, StaticStrikeState state)
     {
         state.Running = false;
-        (state.Area ?? player.Area).Buffs.Clear(player.Id, StaticStrikeBuffRow, player.Id, tag: state.BuffTag);
+        // The buff is keyed source 0 / tag 0 with KeepInstance: its refreshes replace the same instance in place.
+        (state.Area ?? player.Area).Buffs.Clear(player.Id, StaticStrikeBuffRow, 0);
         state.Area = null;
     }
 
@@ -129,8 +131,8 @@ static partial class Game
         var state = StaticStrikeStates.GetOrCreateValue(player);
         bool sameArea = ReferenceEquals(state.Area, player.Area);
         bool keepPulse = state.Running && sameArea && now < state.Until && state.IntervalMs == interval;
-        if (state.Running && (!sameArea || state.BuffTag != sequence))
-            (state.Area ?? player.Area).Buffs.Clear(player.Id, StaticStrikeBuffRow, player.Id, tag: state.BuffTag);
+        if (state.Running && !sameArea)
+            state.Area?.Buffs.Clear(player.Id, StaticStrikeBuffRow, 0);
         long expiryGeneration = ++state.ExpiryGeneration;
         state.Area = player.Area;
         state.Until = now + seconds;
@@ -138,7 +140,6 @@ static partial class Game
         state.SkillId = skillId;
         state.Sequence = sequence;
         state.Ambush = contactCritical.AmbushExerted ? (contactCritical.AmbushBaseCrit, contactCritical.AmbushCritMultiplier) : null;
-        state.BuffTag = sequence;
         state.Gem = gem;
         state.Source = source;
         state.Ruthless = ruthless;
@@ -147,11 +148,11 @@ static partial class Game
         state.Running = true;
         // Client StaticStrikeNew (3.29.3c FUN_141b17220 / FUN_141b17570 / FUN_141b175d0) activates and stops its
         // native periodic beam engine only when static_strike_buff carries SourceSkill == action sequence (+0x42)
-        // and ActiveSkill.Id == skillId (+0x48). Using sequence as Tag forces a fresh wire instance on refresh so
-        // the client restarts its countdown clock and binds to the newly cloned StaticStrikeNew instance.
+        // and ActiveSkill.Id == skillId (+0x48). Retail keeps the EXACT same instance and emits 0x01c1 with
+        // replace=true (flags 0x4a), src=0, SourceSkill=newSeq, zero BuffRem; OnHit copies the zap timer (+0x444).
         ushort actionHash = SkillsFor(player).ActionHash(gem.Effect) ?? StaticStrikeActionHash;
-        player.Area.Buffs.Set(player.Id, new(StaticStrikeBuffRow, player.Id, sequence,
-            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), Tag: sequence));
+        player.Area.Buffs.Set(player.Id, new(StaticStrikeBuffRow, Source: 0, SourceSkill: sequence,
+            U68: Buff.Seconds(seconds), ActiveSkill: (skillId, actionHash), KeepInstance: true));
         if (!keepPulse)
         {
             long pulseGeneration = ++state.PulseGeneration;
@@ -210,7 +211,8 @@ static partial class Game
             critical.SetAmbush(ambush.Base, ambush.Multiplier);
         }
         StaticStrikeBeams(player, session, state.Gem, SupportedSkill(player, state.SkillId),
-            player.Walk.Position(ProjectileWorldTime(player)), state.Sequence, critical, null, state);
+            player.Walk.Position(ProjectileWorldTime(player)), state.Sequence, critical, null, state,
+            current: () => StaticStrikeCurrent(player, state, pulseGeneration));
         return Task.CompletedTask;
     }
 
@@ -231,21 +233,30 @@ static partial class Game
             if (when >= expires) return;
             session.ScheduleContact(when, () => session.Active && player.PlayerLife > 0 && current(), () =>
             {
-                StaticStrikeBeams(player, session, gem, source, at, 0xffff, null, attack);
+                StaticStrikeBeams(player, session, gem, source, at, 0xffff, null, attack, current: current);
                 Schedule(when + interval);
             });
         }
     }
 
+    internal readonly record struct StaticStrikeBeamTarget(uint Id, (int X, int Y) Position, int ChainIndex);
+
+    static int AdvanceStaticStrikeBeamCounter(StaticStrikeState state)
+    {
+        state.BeamCounter = state.BeamCounter >= 250 ? 1 : state.BeamCounter + 1;
+        return state.BeamCounter;
+    }
+
     static void StaticStrikeBeams(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) from, ushort sequence, SkillCriticalRoll? critical, RetainedAreaAttack? attack,
-        StaticStrikeState? state = null)
+        StaticStrikeState? state = null, Func<bool>? current = null, int beamBase = 0)
     {
         double now = ProjectileWorldTime(player);
-        // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE.
+        // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE for the beam hit;
+        // its chaining search uses 35 cells (FUN_141b16ad0 L74-80) scaled by chaining_range_+%.
         int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
-        int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
+        int chainRadius = Math.Max(1, (int)Math.Round(35 * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
         int baseChains = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.NumberOfChains)
@@ -253,7 +264,10 @@ static partial class Game
         int chains = FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
         var sphere = attack is null ? session.ReadyHydrosphere() : null;
-        var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now,
+        var beamBaseCounter = beamBase != 0 ? beamBase : state is null ? 0 : AdvanceStaticStrikeBeamCounter(state);
+        bool Live() => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+            && (current?.Invoke() ?? true);
+        var targets = StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now,
             sphere is { } ready ? (ready.Id, ready.At) : null);
         uint sphereId = 0;
         if (sphere is { } selected && targets.Any(t => t.Id == selected.Id))
@@ -264,27 +278,42 @@ static partial class Game
                     weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, more: more))
                 sphereId = selected.Id;
             else
-                targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+                targets = StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
         }
-        foreach (var target in targets)
+        void Fire(StaticStrikeBeamTarget target)
         {
-            if (target.Id == sphereId) continue;
+            if (!Live() || target.Id == sphereId) return;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
+            byte stage = (byte)Math.Clamp(target.ChainIndex, 0, 255);
+            byte derived = (byte)((beamBaseCounter + target.ChainIndex) & 0xff);
+            if (derived == 0) derived = 1;
             var task = AreaSkillHitForUse(state?.Ruthless ?? RuthlessUse.None, player, gem.Id, gem,
                 from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
                 damageMore: more, radiusOverride: reach, targetId: target.Id, singleStrikeTarget: target.Id,
                 scheduledSession: session, cryExerted: state?.CryExerted ?? false,
-                rallyingDamage: state?.RallyingDamage, allowMeleeSplash: false, retainedAttack: attack);
+                rallyingDamage: state?.RallyingDamage, allowMeleeSplash: false, retainedAttack: attack,
+                channelActionByte: stage, feedbackDerived: derived);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
+        }
+        foreach (var target in targets)
+            if (target.ChainIndex == 0) Fire(target);
+        foreach (var target in targets)
+        {
+            if (target.ChainIndex <= 0) continue;
+            var hopTarget = target;
+            // Chain hops are staggered by one server tick (~33 ms) each, as in retail Z08 seq 47296..48163.
+            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(TickSeconds * hopTarget.ChainIndex),
+                Live, () => Fire(hopTarget));
         }
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
         (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now) =>
-        StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+        StaticStrikeBeamTargets(player, from, radius, chainRadius, count, chains, now, sphere: null)
+            .Select(t => (t.Id, t.Position)).ToList();
 
-    static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
+    internal static IReadOnlyList<StaticStrikeBeamTarget> StaticStrikeBeamTargets(Player player,
         (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now,
         (uint Id, (int X, int Y) Position)? sphere)
     {
@@ -292,38 +321,54 @@ static partial class Game
             player.Area.MonstersNear(at, reach)
                 .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null && MonsterFlight.IsMeleeReachable(p.Value))
                 .Select(p => (p.Key, p.Value.Walk.Position(now)));
+        bool Sight((int X, int Y) a, (int X, int Y) b) =>
+            player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(a, b, sight, 1);
+        bool CannotChainFrom(uint id) =>
+            player.Area.Monsters.TryGetValue(id, out var monster) && monster.Effects[Stat.CannotBeChainedFrom] != 0;
         var primary = Nearby(from, radius);
         if (sphere is { } ready && MeleeArcSight(player, from, ready.Position))
             primary = primary.Append(ready);
-        return SelectStaticStrikeBeamTargets(from, radius, chainRadius, count, chains, primary, Nearby);
+        return SelectStaticStrikeBeams(from, radius, chainRadius, count, chains, primary, Nearby, Sight, CannotChainFrom);
     }
 
-    internal static IReadOnlyList<(uint Id, (int X, int Y) Position)> SelectStaticStrikeBeamTargets(
+    internal static IReadOnlyList<StaticStrikeBeamTarget> SelectStaticStrikeBeams(
         (int X, int Y) from, double radius, double chainRadius, int count, int chains,
         IEnumerable<(uint Id, (int X, int Y) Position)> primary,
-        Func<(int X, int Y), double, IEnumerable<(uint Id, (int X, int Y) Position)>> nearby)
+        Func<(int X, int Y), double, IEnumerable<(uint Id, (int X, int Y) Position)>> nearby,
+        Func<(int X, int Y), (int X, int Y), bool>? lineOfSight = null,
+        Func<uint, bool>? cannotChainFrom = null)
     {
-        var starts = primary.Where(p => Dist(from, p.Position) <= radius)
-            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id);
-        var result = new List<(uint Id, (int X, int Y) Position)>();
-        var used = new HashSet<uint>();
-        foreach (var first in starts.Take(count))
+        bool Sight((int X, int Y) a, (int X, int Y) b) => lineOfSight?.Invoke(a, b) ?? true;
+        var primaries = primary.Where(p => Dist(from, p.Position) <= radius && Sight(from, p.Position))
+            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id)
+            .DistinctBy(p => p.Id).Take(count).ToList();
+        var primaryIds = primaries.Select(p => p.Id).ToHashSet();
+        var result = new List<StaticStrikeBeamTarget>();
+        foreach (var first in primaries)
         {
-            var visited = used;
-            if (!visited.Add(first.Id)) continue;
-            result.Add(first);
+            result.Add(new(first.Id, first.Position, 0));
+            if (cannotChainFrom?.Invoke(first.Id) == true) continue;
+            var visited = new HashSet<uint>(primaryIds);
             var origin = first.Position;
-            for (int chain = 0; chain < chains; chain++)
+            for (int hop = 1; hop <= chains; hop++)
             {
                 var next = nearby(origin, chainRadius)
-                    .Where(p => !visited.Contains(p.Id) && Dist(origin, p.Position) <= chainRadius)
+                    .Where(p => !visited.Contains(p.Id) && Dist(origin, p.Position) <= chainRadius && Sight(origin, p.Position))
                     .OrderBy(p => Dist(origin, p.Position)).ThenBy(p => p.Id)
                     .FirstOrDefault();
                 if (next.Id == 0 || !visited.Add(next.Id)) break;
-                result.Add(next);
+                result.Add(new(next.Id, next.Position, hop));
+                if (cannotChainFrom?.Invoke(next.Id) == true) break;
                 origin = next.Position;
             }
         }
         return result;
     }
+
+    internal static IReadOnlyList<(uint Id, (int X, int Y) Position)> SelectStaticStrikeBeamTargets(
+        (int X, int Y) from, double radius, double chainRadius, int count, int chains,
+        IEnumerable<(uint Id, (int X, int Y) Position)> primary,
+        Func<(int X, int Y), double, IEnumerable<(uint Id, (int X, int Y) Position)>> nearby) =>
+        SelectStaticStrikeBeams(from, radius, chainRadius, count, chains, primary, nearby)
+            .Select(t => (t.Id, t.Position)).ToList();
 }

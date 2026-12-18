@@ -6,7 +6,74 @@ using GameServer.Core.Protocol.Login;
 // Lockstep.Differences.cs, not here.
 public static partial class Game
 {
-    const double MovingChannelAimInterval = .05;
+    // CycloneChannelled::Tick repaths every 0.1 s (100 ms); 0x01ad target updates remain responsive.
+    const double MovingChannelAimInterval = .10;
+
+    sealed class LockstepPreFrameWork
+    {
+        public readonly List<(double Due, Func<double, Task> Run)> Pending = [];
+    }
+    static readonly RuleTable<Player, LockstepPreFrameWork> LockstepPreFrames = new();
+
+    // Runs a continuation inside the lockstep pre-frame pass of the frame at/after `due`. Used by Multistrike Flicker
+    // Strike repeats so their 0x01b7 lands on the repeat's exact frame before Move cut-ins are considered.
+    internal static void ScheduleLockstepPreFrame(Player player, double due, Func<double, Task> run)
+    {
+        var work = LockstepPreFrames.GetValue(player, static _ => new());
+        lock (work.Pending) work.Pending.Add((due, run));
+    }
+
+    static async Task RunLockstepPreFrames(Player player, double frameStart)
+    {
+        if (!LockstepPreFrames.TryGetValue(player, out var work)) return;
+        while (true)
+        {
+            Func<double, Task>? run = null;
+            lock (work.Pending)
+            {
+                int best = -1;
+                for (int i = 0; i < work.Pending.Count; i++)
+                    if (work.Pending[i].Due <= frameStart + 1e-6
+                        && (best < 0 || work.Pending[i].Due < work.Pending[best].Due)) best = i;
+                if (best >= 0)
+                {
+                    run = work.Pending[best].Run;
+                    work.Pending.RemoveAt(best);
+                }
+            }
+            if (run is null) return;
+            await run(frameStart);
+        }
+    }
+
+    static void ClearLockstepPreFrames(Player player) => LockstepPreFrames.Remove(player);
+
+    internal static double LockstepFrameStartOr(Player player, double fallback) =>
+        player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : fallback;
+
+    // Skills whose action start emits an immediate 0x01b7 Teleport (or a pre-queued travel slide) must not be
+    // pre-queued in Actor+0x1c0: the queued 0x01ab records Actor+0x264=oldStand, then the teleport moves the client
+    // and StartQueuedAction reverts it. They also wait out the client's 30 ms action throttle so CanStartAction
+    // accepts the 0x01ab synchronously before 0x01b7.
+    static bool LockstepSkillCannotPreQueue(Player player, ushort skill)
+    {
+        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        if (gem.Name is null) return false;
+        var skills = SkillsFor(player);
+        string? effect = skills.EffectId(gem.Effect);
+        if (effect is null) return false;
+        if (skills.ActionHash(gem.Effect) == FlickerStrike.Action) return true;
+        if (effect is "FlickerStrike" or "VaalFlickerStrike" or "Ambush" or "Bodyswap" or "BodyswapAltX"
+            or "BodyswapTriggered" or "ConsecratedPath" or "ConsecratedPathAltX"
+            or "LightningWarp" or "LightningWarpHardMode" or "LightningWarpRoyale" or "VaalLightningWarpInstant"
+            or "ChargedDash" or "ChargedDashAltX" or "FlameDash" or "FlameDashAltX" or "FlameDashAltY"
+            or "FlameDashHardMode" or "FlameDashRoyale" or "ChainHook" or "SmokeMine"
+            || effect.StartsWith("WhirlingBlades", StringComparison.Ordinal)
+            || effect.StartsWith("Frostblink", StringComparison.Ordinal)
+            || IsLeapSlam(player, gem.Effect)
+            || SocketedFlameDashTriggerEquipped(player)) return true;
+        return false;
+    }
 
     static bool HeldLockstepAimedChannel(Player player) =>
         player.Connection.LockstepClient && player.LockstepSkill.Held
@@ -232,7 +299,7 @@ public static partial class Game
     // does not take the frame the Move claims.
     public static bool LockstepPlayerFree(Player player, double at, bool forMove = false)
     {
-        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at)) return false;
+        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at) || VaalFlickerHolds(player, at)) return false;
         if (player.Walk.Slides && at < player.Walk.ArrivesAt) return false;
         if (!MeleeRepeatAllowsMove(player, at)) return false;
         if (at >= player.LockstepBusyUntil) return true;
@@ -262,6 +329,7 @@ public static partial class Game
         (int X, int Y) target = default, from = default;
         int action = 0;
         ushort sequence = 0, ended = 0;
+        bool endedMovingChannel = false;
         (ushort Sequence, (int X, int Y) Aim)? channelAim = null;
         (int X, int Y)? channelLanding = null;
         bool skill = false, moveFromClient = false;
@@ -276,6 +344,8 @@ public static partial class Game
             if (player.PlayerLife == 0)
             {
                 EndShieldChargeIfInterrupted(player);
+                await RunLockstepPreFrames(player, frameStart);
+                ClearLockstepPreFrames(player);
                 ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 player.LockstepSkill.Clear();
@@ -303,10 +373,13 @@ public static partial class Game
                 sequence = NextLockstepSequence(player);
             }
             StepWalkers(player, frameStart);
+            await RunLockstepPreFrames(player, frameStart);
+            ExpireVaalCyclone(player, frameStart);
             RecordLockstepTrail(player, frameStart);
             var channelAimAtRelease = player.LockstepSkill.Aim;
             if (player.LockstepSkill.ChannelReleased() is { } channel)
             {
+                endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
                 if (player.LockstepChannelAimPending)
                 {
                     AimChargedDash(player, channelAimAtRelease, at);
@@ -324,13 +397,28 @@ public static partial class Game
             {
                 var aim = player.LockstepSkill.Aim;
                 if (player.LastLockstepChannelAim is { } last && aim == last.Aim)
-                    player.LockstepChannelAimPending = false;
-                else if (player.LastLockstepChannelAim is not { } previous || at - previous.At >= MovingChannelAimInterval)
                 {
-                    ChannelAimedAt(player, aim.X, aim.Y, at);
-                    player.LastLockstepChannelAim = (aim, at);
                     player.LockstepChannelAimPending = false;
-                    channelAim = (player.ChannelSkillSequence, aim);
+                    player.LastLockstepChannelSentAim = aim;
+                }
+                else
+                {
+                    bool due = player.LastLockstepChannelAim is not { } previous
+                        || at - previous.At >= MovingChannelAimInterval - 1e-9;
+                    if (due)
+                    {
+                        ChannelAimedAt(player, aim.X, aim.Y, at);
+                        player.LastLockstepChannelAim = (aim, at);
+                        player.LockstepChannelAimPending = false;
+                        channelAim = (player.ChannelSkillSequence, aim);
+                        player.LastLockstepChannelSentAim = aim;
+                    }
+                    else if (player.LastLockstepChannelSentAim != aim)
+                    {
+                        // 0x01ad target updates stay responsive; the server's walk repath waits for the 100 ms cadence.
+                        channelAim = (player.ChannelSkillSequence, aim);
+                        player.LastLockstepChannelSentAim = aim;
+                    }
                 }
             }
             // Readiness belongs to the client's frame. Projectile time may already be ahead of it; using that
@@ -347,13 +435,19 @@ public static partial class Game
             // when a 0x01ab is pre-queued in Actor +0x1c0 before the running clip ends mid-frame, while Actor +0x29c
             // enforces at most one 0x01ab start per 33 ms tick (30.303 actions/s). Only early-queue once the previous
             // action has actually begun (frameStart >= LockstepActionStartedAt) so +0x1c0 is never overwritten.
-            bool canQueueSkill = !ShieldChargeTraveling(player, frameStart)
+            bool cannotPreQueue = player.LockstepSkill.Active
+                && LockstepSkillCannotPreQueue(player, player.LockstepSkill.Skill);
+            bool canQueueSkill = !cannotPreQueue && !ShieldChargeTraveling(player, frameStart)
                 && (!player.Walk.Slides || frameStart >= player.Walk.ArrivesAt)
                 && frameStart >= player.LockstepActionStartedAt - 1e-9
                 && player.LockstepBusyUntil <= queueHorizon
                 && player.LockstepActionBackswingUntil <= queueHorizon;
             bool skillFree = free || canQueueSkill;
-            if (!PlayerActionBlocked(player, frameStart, frameStart) && (skillFree || moveFree))
+            if (cannotPreQueue)
+                // Require the previous action to have started at least 30 ms ago too, or the client's own throttle
+                // (Actor+0x29c = 0.03f) would still queue the 0x01ab and record oldStand before 0x01b7 teleports.
+                skillFree = free && frameStart - player.LockstepActionStartedAt >= 0.030 - 1e-9;
+            if (!endedMovingChannel && !PlayerActionBlocked(player, frameStart, frameStart) && (skillFree || moveFree))
             {
                 // Only the skill's own readiness reaches the target and pending-request clean-up below: a Move taken
                 // inside a totem placement's hold does not touch the held skill's request.
@@ -1102,8 +1196,14 @@ public static partial class Game
             // LockstepAttackCutIn already reads the clip's lock_cancelling keyframe (or contact) from client.db;
             // hold directly to it (clamped to duration) without an extra +frameLen frame that makes Move-cancels sluggish.
             player.LockstepTotemHoldUntil = 0;
-            double duration = LockstepAttackSeconds(player, requested, sequence);
-            player.LockstepBusyUntil = Math.Min(actualStart + duration, actualStart + hold);
+            string? effectId = gem.Name is null ? null : SkillsFor(player).EffectId(gem.Effect);
+            if (effectId is VaalCycloneEffect or VaalFlickerStrikeEffect)
+                player.LockstepBusyUntil = actualStart + hold;
+            else
+            {
+                double duration = LockstepAttackSeconds(player, requested, sequence);
+                player.LockstepBusyUntil = Math.Min(actualStart + duration, actualStart + hold);
+            }
         }
         else
         {
@@ -1164,6 +1264,25 @@ public static partial class Game
             }
             if (IsTotemSkill(player, skill))
                 return Math.Max(TickSeconds, TotemPlacementSeconds(player, skill, gem.Effect));
+            string? effectId = SkillsFor(player).EffectId(gem.Effect);
+            if (effectId == VaalCycloneEffect)
+            {
+                double duration = SkillDurationModifiers.Seconds(supported.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    n => CharacterPlayerStats(player).GetValueOrDefault(n), n => supported.Stats.GetValueOrDefault(n),
+                    SkillDurationModifiers.Kinds.Vaal);
+                return Math.Max(TickSeconds, duration);
+            }
+            if (effectId == VaalFlickerStrikeEffect)
+                return VaalFlickerDuration(player, skill, sequence);
+            if (IsWhirlingBlades(effectId))
+            {
+                // 3.29 Whirling Blades flurry (0x141b5d9a0): attackSeconds * length / 55 * (433 / 1100) to hit_ground.
+                double frameAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } wbFrame
+                    ? wbFrame.Start : AreaTime(player);
+                double length = Dist(player.Walk.Position(frameAt), player.LockstepSkill.Aim);
+                double attack = SupportedAttackSeconds(player, skill, sequence);
+                return Math.Max(TickSeconds, attack * length / 55 * (433d / 1100));
+            }
             if (SkillsFor(player).IsChannelled(gem.Effect)) return 0;
             if (IsDashEffect(SkillsFor(player).EffectId(gem.Effect)))
                 return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);

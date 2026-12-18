@@ -2,6 +2,13 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    internal static bool SocketedFlameDashTriggerEquipped(Player player)
+    {
+        foreach (var row in PlayerSkillSourcesLocked(player))
+            if (row.Active && row.WornGrant is { } worn && IsSocketedFlameDashGrant(worn)) return true;
+        return false;
+    }
+
     static bool IsSocketedFlameDashGrant(WornGrantedSkills.Grant grant) =>
         grant.EffectId is "FlameDash" or "FlameDashHardMode" && grant.ModId is "TriggerFlameDashOnSocketedSkillUseImplicitE1"
             or "TriggerFlameDashOnSocketedSkillUseImplicitE2" or "TriggerFlameDashOnSocketedSkillUseImplicitE3_";

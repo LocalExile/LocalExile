@@ -2360,8 +2360,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             ushort was = _channelSkill;
             _channelSkill = value;
             if (was == value || ChannelMovement.Skill == 0 || was != ChannelMovement.Skill) return;
+            // The speed change is applied by SetChannelSkill with the caller's frame time, not wall-clock here.
             ChannelMovement = default;
-            ApplyMovementSpeed();
         }
     }
     ushort _channelSkill;
@@ -2378,6 +2378,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LockstepChannelAimPending;
     /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
+    /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
+    public (int X, int Y)? LastLockstepChannelSentAim;
     /// <summary>The instance this connection is in (its number), for a portal back to it.</summary>
     public ulong InstanceNumber { get; init; }
     /// <summary>When Auth created that instance (Unix ms). A reused number has another time.</summary>
