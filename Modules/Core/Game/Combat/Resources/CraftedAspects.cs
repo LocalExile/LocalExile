@@ -159,7 +159,9 @@ public static partial class Game
         {
             foreach (var (effectId, slot) in bundle.Active.ToArray())
             {
-                if (!slot.Active || !CraftedAspectSourceAvailable(player, effectId, slot)
+                // Suspended slots reserve nothing. Reconciliation restores them or removes a lost grant.
+                if (!slot.Active) continue;
+                if (!CraftedAspectSourceAvailable(player, effectId, slot)
                     || SupportedReservationCost(player, slot.SkillId) is not { } cost)
                 {
                     DeactivateCraftedAspectLocked(player, effectId, slot);
