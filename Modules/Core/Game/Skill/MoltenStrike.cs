@@ -327,7 +327,7 @@ public static partial class Game
 
         double repeatMore = (repeat > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1) * (paidVaal?.PactDamageMore ?? 1);
         var results = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, bool Critical, string? Resistance,
-            List<byte[]>? Ignited, string IgniteLog, List<byte[]>? Bled, string BleedLog, StunHit Stun)>();
+            List<byte[]>? Ignited, string IgniteLog, List<byte[]>? Bled, string BleedLog, StunHit Stun, FlaskIgniteLeech? IgniteLeech)>();
         var deaths = new List<(uint Id, SpawnedMonster M)>();
         var reflected = new List<MonsterElementalAilments.Effect>();
         Dictionary<uint, int>? playerStats = null;
@@ -644,7 +644,9 @@ public static partial class Game
                 int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
                 if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
                     KillIgnitedLocked(player, m, hitIgnite, critical, now, playerStats: playerStats, skillStats: skillStats);
-                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
+                FlaskIgniteLeech? igniteLeech = null;
+                if (m.Life > 0 && hitIgnite.CanIgnite(rolled)
+                    && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackAilmentGains, out _, out igniteLeech) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
                 var targetBleed = unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0)
@@ -694,7 +696,7 @@ public static partial class Game
                 ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(taken, arctic),
                     MonsterArcticInt(directDamage, arctic), critical, now, playerStats, skillStats);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
-                results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
+                results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun, igniteLeech));
             }
 
             hitTargets = hitOrigins.Count;
@@ -721,8 +723,8 @@ public static partial class Game
                 melee: true, sequence: sequence, deaths: deaths, stun: r.Stun);
             await SendDotBuff(player, r.Ignited, r.IgniteLog);
             await SendDotBuff(player, r.Bled, r.BleedLog);
-            ChargesOnHit(player, r.Monster, r.Critical, spell: false, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
-                skillStats: supportedStats);
+            ChargesOnHit(player, r.Monster, r.Critical, spell: false, criticalUse: null, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
+                skillStats: supportedStats, igniteLeech: r.IgniteLeech);
         }
         if (reflected.Count > 0 && playerStats is not null)
             using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));

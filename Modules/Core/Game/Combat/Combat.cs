@@ -802,6 +802,7 @@ public static partial class Game
             byte hitCode = 0;
             bool impaled = false, critical = false, evaded = false, blockedHit = false;
             string? resistance = null;
+            FlaskIgniteLeech? igniteLeech = null;
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";
             StunHit stun = default;
@@ -1193,7 +1194,7 @@ public static partial class Game
                         skillStats: ownPenetration, cursedBeforeHit: preCursed);
                 if (life > 0 && hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
-                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
+                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _, out igniteLeech,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
@@ -1258,7 +1259,7 @@ public static partial class Game
                     $"0x01af player hit on monster 0x{targetId:x} blocked (sequence 0x{use.Sequence:x4})");
                 return true;
             }
-            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
+            ChargesOnHit(player, m, critical, spell: false, criticalUse: null, primary: !primaryCharged, igniteLeech: igniteLeech);
             primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);

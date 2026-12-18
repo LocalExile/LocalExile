@@ -2468,7 +2468,6 @@ public static partial class Game
             ApplyMonsterReflectToPlayerLocked(player, monsterId, m, MonsterArcticPacket(brandTaken!, arctic),
                 MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, spell: true);
             player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
-            ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic),
                 m.Life + (uint)MonsterArcticInt(damage, arctic), m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
@@ -2477,6 +2476,7 @@ public static partial class Game
         else if (totem is not null) TotemKillLocked(m, applied.Life);
         else OwnedKillLocked(m, applied.Life);
 
+        FlaskIgniteLeech? igniteLeech = null;
         if (!m.Dead)
         {
             var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
@@ -2493,10 +2493,14 @@ public static partial class Game
             {
                 if (ailmentMore != 1.0)
                     ignite = ignite.ScaleDamage(ailmentMore);
-                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
+                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now,
+                    default, out _, out igniteLeech, playerIgnite: playerHit, ownIgnite: playerHit) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
             }
         }
+        if (playerHit)
+            ChargesOnHit(player, m, critical, spell: true, criticalUse: null, gem.Effect, gem.Level, gem.Quality, melee: false,
+                primary: true, skillStats: gem.Stats, igniteLeech: igniteLeech);
         if (playerHit && applied.Life == 0)
         {
             uint previousLife = player.PlayerLife, previousMana = player.PlayerMana;
