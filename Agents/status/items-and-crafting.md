@@ -53,6 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
   as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Drops only from Forbidden Sanctum deferred rewards (third floor on) or Beyond bosses spawned in a Mirage.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
