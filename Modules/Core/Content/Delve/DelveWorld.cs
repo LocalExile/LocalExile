@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
@@ -57,6 +58,72 @@ public sealed partial class DelveModule
         var pos = at ?? player.Walk.Position(AreaTime(player));
         return DelveHubRegionOf(player.Layout).Contains(pos.X, pos.Y);
     }
+
+    // Private scene objects survive a rules reload on the client. Preserve their handles only
+    // for this connection, never for another visit or a different player in the instance.
+    static string SceneKey(Player player) => $"delve.scene:{player.VitalsSessionId:N}";
+    static readonly JsonSerializerOptions SceneJson = new() { IncludeFields = true };
+
+    sealed record Scene(uint Crawler, byte? Minimap, uint Light, (int X, int Y) Cell, uint[] Parts, uint[] Blockers,
+        uint Generator, (int X, int Y) GeneratorCell, uint Viewer, (int X, int Y) ViewerCell, uint Exclamation,
+        uint HubNpc, uint MineNpc, Dictionary<uint, (int X, int Y, bool IsNode)> Nodes,
+        uint Controller, (int X, int Y) ControllerCell, int ControllerState, uint Node, uint[] Spawners, uint[] Veins,
+        (uint Id, int X, int Y, uint Value, bool IsIntro)[] Shards, bool ResetNeeded,
+        uint[] DiscardMonsters, uint[] DiscardObjects);
+
+    void KeepScenes()
+    {
+        foreach (var (modPlayer, state) in _states)
+        {
+            var player = PlayerOf(modPlayer);
+            if (player.Layout.Id is not (HubId or MineId) || !Current(player) || state.Crawler == 0) continue;
+            (uint, int, int, uint, bool)[] shards;
+            lock (state.AzuriteShards) shards = [.. state.AzuriteShards];
+            // The trip itself is cancelled on unload. The next area tick owns the world mutations.
+            uint[] monsters = state.DiscardMonsters;
+            uint[] objects = state.DiscardObjects;
+            if (state.Journey is { Completed: false } trip)
+            {
+                lock (trip.EncounterMonsters) monsters = [.. trip.EncounterMonsters];
+                objects = [.. state.Trail, state.StartTrigger, state.Vault?.Id ?? 0];
+            }
+            var scene = new Scene(state.Crawler, state.CrawlerMinimapIndex, state.CrawlerLight, state.CrawlerCell,
+                [.. state.Attachments], [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
+                state.HubViewerCell, state.Exclamation, state.MinerHubNpc, state.MinerMineNpc, state.MineNodes,
+                state.AzuriteController, state.AzuriteControllerCell, state.AzuriteState, state.AzuriteNode,
+                [.. state.AzuriteSpawners], [.. state.AzuriteVeins], shards,
+                state.ResetNeeded || state.Journey is { Completed: false }, monsters, objects);
+            player.Instance.ContentState[SceneKey(player)] = JsonSerializer.Serialize(scene, SceneJson);
+        }
+    }
+
+    State StateFor(IPlayer modPlayer) => _states.GetValue(modPlayer, static owner =>
+    {
+        var player = PlayerOf(owner);
+        if (player.Layout.Id is not (HubId or MineId)
+            || !player.Instance.ContentState.TryGetValue(SceneKey(player), out var text)) return new();
+        Scene? scene;
+        try { scene = JsonSerializer.Deserialize<Scene>(text, SceneJson); }
+        catch (JsonException) { return new(); }
+        if (scene is null) return new();
+        var state = new State
+        {
+            Crawler = scene.Crawler, CrawlerCell = scene.Cell, CrawlerLight = scene.Light,
+            CrawlerMinimapIndex = scene.Minimap, Generator = scene.Generator, GeneratorCell = scene.GeneratorCell,
+            HubViewer = scene.Viewer, HubViewerCell = scene.ViewerCell, Exclamation = scene.Exclamation,
+            MinerHubNpc = scene.HubNpc, MinerMineNpc = scene.MineNpc, AzuriteController = scene.Controller,
+            AzuriteControllerCell = scene.ControllerCell, AzuriteState = scene.ControllerState, AzuriteNode = scene.Node,
+            GeneratorOpen = player.ModuleWindow == GeneratorWindowOwner,
+            ResetNeeded = scene.ResetNeeded, DiscardMonsters = scene.DiscardMonsters, DiscardObjects = scene.DiscardObjects
+        };
+        state.Attachments.AddRange(scene.Parts);
+        state.Blockers.AddRange(scene.Blockers);
+        foreach (var (id, node) in scene.Nodes) state.MineNodes[id] = node;
+        state.AzuriteSpawners.AddRange(scene.Spawners);
+        state.AzuriteVeins.AddRange(scene.Veins);
+        state.AzuriteShards.AddRange(scene.Shards);
+        return state;
+    });
 
     static void ResetSceneRefs(State state)
     {

@@ -152,8 +152,9 @@ public sealed partial class DelveModule
             foreach (var attempt in _attempts.Values.Where(a => ReferenceEquals(a.Player, PlayerOf(player))))
                 await AbortTrip(module, PlayerOf(player), attempt, "instance transfer failed");
         }));
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (Func<Player, string, Task>)(async (leaving, _) =>
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (Func<Player, string, Task>)(async (leaving, reason) =>
         {
+            if (leaving.Layout.Id is HubId or MineId) leaving.Instance.ContentState.TryRemove(SceneKey(leaving), out _);
             ReleaseCharacterPendingIntroCache(leaving);
             var player = PlayerOf(leaving);
             if (_states.TryGetValue(player, out var leavingState))
@@ -196,6 +197,17 @@ public sealed partial class DelveModule
             if (modPlayer.AreaId != "Delve_Main") return;
             if (_states.TryGetValue(modPlayer, out var areaState))
             {
+                if (areaState.DiscardMonsters.Length != 0 || areaState.DiscardObjects.Length != 0)
+                {
+                    var monsters = areaState.DiscardMonsters;
+                    var objects = areaState.DiscardObjects;
+                    areaState.DiscardMonsters = [];
+                    areaState.DiscardObjects = [];
+                    foreach (uint id in monsters) RetireEncounterMonster(player.Area, player.Instance, id);
+                    if (Current(player))
+                        foreach (uint id in monsters.Concat(objects).Where(id => id != 0))
+                            await RemoveSceneObject(modPlayer, id);
+                }
                 bool publishingOrLiveShards;
                 lock (areaState.AzuriteShards)
                     publishingOrLiveShards = areaState.PublishingIntroAzurite

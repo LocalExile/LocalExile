@@ -124,6 +124,7 @@ public sealed partial class DelveModule : IModule
         public uint DestinationLight;
         public uint CompletionEffect;
         public bool ResetNeeded;
+        public uint[] DiscardMonsters = [], DiscardObjects = [];
         public readonly List<uint> Trail = [];
 
         public bool PublishingIntroAzurite;
@@ -408,6 +409,7 @@ public sealed partial class DelveModule : IModule
         });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
+        module.Lifetime.Own(module.Lifetime.Stopping.Register(KeepScenes));
         module.Lifetime.Own(AreaTransitionCatalog.RegisterLayoutTransitionHook(module.Manifest.Id, HandleDelveAreaTransitions));
         module.Lifetime.Own(new DarknessCleanup(() => _charactersWithoutPendingIntro.Clear()));
         RegisterSulphite(module);
@@ -525,7 +527,7 @@ public sealed partial class DelveModule : IModule
         {
             if (!player.Connection.PlayerSent || player.LeavingArea || player.Closed) return;
             var modPlayer = PlayerOf(player);
-            var state = _states.GetOrCreateValue(modPlayer);
+            var state = StateFor(modPlayer);
             if (!state.GaugePending) return;
             state.GaugePending = false;
             try { await RefreshGauge(modPlayer, WorldOf(modPlayer)); }
@@ -548,7 +550,7 @@ public sealed partial class DelveModule : IModule
             }
             if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
                 await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
-            var state = _states.GetOrCreateValue(modPlayer);
+            var state = StateFor(modPlayer);
             state.GaugePending = true;
             Program.ViewOf.Value = player;
             try
@@ -714,7 +716,7 @@ public sealed partial class DelveModule : IModule
         {
             if (bytes.Length != 2) return false;
             var mine = Mine(module, PlayerOf(player));
-            var probe = _states.GetOrCreateValue(PlayerOf(player)).ChartProbe;
+            var probe = StateFor(PlayerOf(player)).ChartProbe;
             uint a = probe?.A ?? mine.Seed; ushort b = probe?.B ?? (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
             IReadOnlyList<InstanceDelve.Cell> cells = probe is { } value ? value.Cells : mine.Chart();
             await PlayerOf(player).Send(InstanceDelve.Chart(a, b, cells), $"0x0240 Delve chart: {a}, {b}, {cells.Count} cell(s) {string.Join(" ", cells)}");
@@ -742,7 +744,7 @@ public sealed partial class DelveModule : IModule
                 var n = args.Select(a => a.StartsWith("0x") ? Convert.ToUInt64(a[2..], 16) : ulong.Parse(a)).ToArray();
                 var cells = new List<InstanceDelve.Cell>();
                 for (int i = 2; i + 4 < n.Length; i += 5) cells.Add(new((ushort)n[i], (ushort)n[i + 1], n[i + 2], (byte)n[i + 3], (uint)n[i + 4]));
-                var state = _states.GetOrCreateValue(PlayerOf(player));
+                var state = StateFor(PlayerOf(player));
                 state.ChartProbe = (n.Length > 0 ? (uint)n[0] : 0, n.Length > 1 ? (ushort)n[1] : (ushort)0, cells);
                 await PlayerOf(player).Tell($"Next Delve chart: {state.ChartProbe.Value.A}, {state.ChartProbe.Value.B}, {cells.Count} cell(s). Open it from Niko.");
             }
@@ -754,7 +756,7 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         if (world.AreaHash is not (Hub or InstanceDelve.MineArea)) { await player.Tell("Only in the Azurite Mine Encampment or mine"); return; }
-        var state = _states.GetOrCreateValue(player);
+        var state = StateFor(player);
         if (args.Length == 3 && int.TryParse(args[0], out int x) && int.TryParse(args[1], out int y) && float.TryParse(args[2],
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float degrees))
         {
@@ -778,7 +780,7 @@ public sealed partial class DelveModule : IModule
     async Task SpawnGenerator(IModuleContext module, IPlayer player)
     {
         var world = WorldOf(player);
-        var state = _states.GetOrCreateValue(player);
+        var state = StateFor(player);
         if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Generator != 0) return;
         var objects = ServerLevels.For(PlayerOf(player).Layout.Id, PlayerOf(player).Seed)?.RoomObjects;
         var bench = objects?.FirstOrDefault(o => o.Type == DelveGeneratorObject.MetadataPath);
@@ -874,7 +876,7 @@ public sealed partial class DelveModule : IModule
     async Task SpawnCrawler(IModuleContext module, IPlayer player)
     {
         var world = WorldOf(player);
-        var state = _states.GetOrCreateValue(player);
+        var state = StateFor(player);
         if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0 || state.RailUnavailable) return;
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
@@ -957,7 +959,7 @@ public sealed partial class DelveModule : IModule
                 $"0x022f Delve flare remaining: {remaining}");
         await modPlayer.Send(DelveData(modPlayer, flag: 2), $"0x0228 Delve mid-instance resync (flag=2, {(isFlare ? "flares" : "dynamite")}={remaining})");
 
-        var state = _states.GetOrCreateValue(modPlayer);
+        var state = StateFor(modPlayer);
         var stats = DelveEquipment.Stats(Equipment(world.AccountData)).GroupBy(s => s.Key)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
         int epoch = player.ProjectileEpoch;
@@ -1042,7 +1044,10 @@ public sealed partial class DelveModule : IModule
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
-    static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot)
+    static Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot) =>
+        global::Game.Private(PlayerOf(player), () => SendCrawlerBody(player, state, x, y, rotation, robot));
+
+    static async Task SendCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot)
     {
         var world = WorldOf(player);
         var crawlerPlayer = PlayerOf(player);

@@ -120,7 +120,7 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         var world = WorldOf(modPlayer);
-        var state = _states.GetOrCreateValue(modPlayer);
+        var state = StateFor(modPlayer);
         var rail = segmentRail ?? (state.Rail ??= DelveRailRoute.Load(player.Layout.Id, player.Seed));
         if (state.Journey is not null || state.Crawler == 0 || player.Layout.Walkable is null || rail is null)
         {
