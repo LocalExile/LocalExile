@@ -97,7 +97,10 @@ public static partial class Game
         return grants;
     }
 
-    static GolemState.Golem? LiveAnimatedGuardianWithGarbLocked(Player player)
+    static GolemState.Golem? LiveAnimatedGuardianWithGarbLocked(Player player) =>
+        LiveGuardianWithAuraLocked(player, ReadGarbActionSpeedFloor);
+
+    static GolemState.Golem? LiveGuardianWithAuraLocked(Player player, Func<Item, ModCatalog, bool> grants)
     {
         if (player.Summons.GuardianEquipment.Count == 0) return null;
         GolemState.Golem? ag = null;
@@ -110,19 +113,22 @@ public static partial class Game
         if (ag is null) return null;
         var mods = ItemsFor(player).Mods;
         foreach (var item in player.Summons.GuardianEquipment.Values)
-            if (ReadGarbActionSpeedFloor(item, mods))
+            if (grants(item, mods))
                 return ag;
         return null;
     }
 
-    static bool OwnEquippedGarbActionSpeedFloorLocked(Player player)
+    static bool OwnEquippedGarbActionSpeedFloorLocked(Player player) =>
+        EquippedAllyAuraLocked(player, OwnGarbCache, ReadGarbActionSpeedFloor);
+
+    static bool EquippedAllyAuraLocked(Player player, RuleTable<Player, CachedOwnGarb> cache, Func<Item, ModCatalog, bool> read)
     {
         var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         int inactiveCount = inactive?.Count ?? 0;
         long changes = items.Changes;
-        var entry = OwnGarbCache.GetOrCreateValue(player);
+        var entry = cache.GetOrCreateValue(player);
         if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
             && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
             && ReferenceEquals(entry.Mods, mods))
@@ -132,7 +138,7 @@ public static partial class Game
         foreach (byte row in ItemModStats.EquipmentRows)
         {
             foreach (var placed in items.Items(row))
-                if ((inactive is null || !inactive.Contains(placed.Id)) && ReadGarbActionSpeedFloor(placed.Item, mods))
+                if ((inactive is null || !inactive.Contains(placed.Id)) && read(placed.Item, mods))
                 {
                     grants = true;
                     break;
@@ -293,57 +299,11 @@ public static partial class Game
         return grants;
     }
 
-    static GolemState.Golem? LiveAnimatedGuardianWithPerquilsToeLocked(Player player)
-    {
-        if (player.Summons.GuardianEquipment.Count == 0) return null;
-        GolemState.Golem? ag = null;
-        foreach (var g in player.Summons.Fighters.Values)
-            if (g.Definition.Kind == "AnimatedGuardian" && !g.Monster.Dead && g.Monster.Life > 0)
-            {
-                ag = g;
-                break;
-            }
-        if (ag is null) return null;
-        var mods = ItemsFor(player).Mods;
-        foreach (var item in player.Summons.GuardianEquipment.Values)
-            if (ReadPerquilsToe(item, mods))
-                return ag;
-        return null;
-    }
+    static GolemState.Golem? LiveAnimatedGuardianWithPerquilsToeLocked(Player player) =>
+        LiveGuardianWithAuraLocked(player, ReadPerquilsToe);
 
-    static bool OwnEquippedPerquilsToeLocked(Player player)
-    {
-        var items = ItemsOf(player);
-        var mods = ItemsFor(player).Mods;
-        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int inactiveCount = inactive?.Count ?? 0;
-        long changes = items.Changes;
-        var entry = OwnPerquilsToeCache.GetOrCreateValue(player);
-        if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
-            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
-            && ReferenceEquals(entry.Mods, mods))
-            return entry.Grants;
-
-        bool grants = false;
-        foreach (byte row in ItemModStats.EquipmentRows)
-        {
-            foreach (var placed in items.Items(row))
-                if ((inactive is null || !inactive.Contains(placed.Id)) && ReadPerquilsToe(placed.Item, mods))
-                {
-                    grants = true;
-                    break;
-                }
-            if (grants) break;
-        }
-
-        entry.Items = items;
-        entry.Changes = changes;
-        entry.Inactive = inactive;
-        entry.InactiveCount = inactiveCount;
-        entry.Mods = mods;
-        entry.Grants = grants;
-        return grants;
-    }
+    static bool OwnEquippedPerquilsToeLocked(Player player) =>
+        EquippedAllyAuraLocked(player, OwnPerquilsToeCache, ReadPerquilsToe);
 
     static ActiveCompanion? LiveCompanionWithPerquilsToeLocked(Player player) =>
         player.Companion is { PerquilsToeAura: true } c && !c.Monster.Dead && c.Monster.Life > 0 ? c : null;
@@ -373,9 +333,6 @@ public static partial class Game
                 PresentNearby(peer);
     }
 
-    static ActionSpeedFloorShare? PeerPerquilsToeShareLocked(Player peer, double now) =>
-        PerquilsToeShares.TryGetValue(peer, out var cached) ? cached : OwnPerquilsToeShareLocked(peer, now);
-
     public static uint? SelfAllyPerquilsToeSourceLocked(Player player, double now)
     {
         if (player.PlayerLife == 0 || InTown(player)) return null;
@@ -392,7 +349,7 @@ public static partial class Game
             for (int i = 0; i < peers.Length; i++)
             {
                 var peer = peers[i];
-                if (peer.PlayerLife == 0 || PeerPerquilsToeShareLocked(peer, now) is not { } share) continue;
+                if (peer.PlayerLife == 0 || !PerquilsToeShares.TryGetValue(peer, out var share)) continue;
                 if (share.OwnAura && Dist(here, peer.Walk.Position(now)) <= share.Radius)
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.Radius)
@@ -419,7 +376,7 @@ public static partial class Game
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
             {
-                if (peer.PlayerLife == 0 || PeerPerquilsToeShareLocked(peer, now) is not { } share) continue;
+                if (peer.PlayerLife == 0 || !PerquilsToeShares.TryGetValue(peer, out var share)) continue;
                 if (share.OwnAura && Dist(allyAt, peer.Walk.Position(now)) <= share.Radius)
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(allyAt, peerAg) <= share.Radius)
@@ -428,6 +385,36 @@ public static partial class Game
                     return peer.Id;
             }
         return null;
+    }
+
+    // A companion can cross an aura boundary without changing its owner's equipment or Fortification count.
+    static Task SendNearbyKingmaker(Player player)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        double now = AreaTime(player);
+        var share = player.Fortification;
+        var (comp, _) = LiveCompanionKingmakerLocked(player);
+        var peers = player.Instance.PlayersExcept(player.Id);
+        if (share?.CompanionAt != comp?.Monster.Walk.Position(now))
+            PublishFortificationShareLocked(player, now);
+
+        var presented = PresentingOf.GetOrCreateValue(player);
+        if (comp is null && player.Summons.GuardianEquipment.Count == 0 && peers.Length == 0
+            && presented.AllyFortification == default) return Task.CompletedTask;
+        var ally = SelfAllyFortificationBonusLocked(player, now);
+        if (presented.AllyFortification == ally) return Task.CompletedTask;
+        presented.AllyFortification = ally;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        MarkPlayerStats(player, PlayerStatStep.TailCritical);
+        return SendFortification(player);
+    }
+
+    static void PublishFortificationShareLocked(Player player, double now)
+    {
+        var next = OwnFortificationShareLocked(player, now);
+        if (player.Fortification == next) return;
+        player.Fortification = next;
+        foreach (var peer in player.Instance.PlayersExcept(player.Id)) PresentNearby(peer);
     }
 
     static Task SendPerquilsToe(Player player)
@@ -440,7 +427,7 @@ public static partial class Game
         bool hadPresented = PresentedPerquilsToe.TryGetValue(player, out var presented) && presented.Source is not null;
         var peers = player.Instance?.PlayersExcept(player.Id);
         if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null
-            && (peers is null || peers.Length == 0 || !peers.Any(p => p.PlayerLife > 0 && PeerPerquilsToeShareLocked(p, now) is not null)))
+            && (peers is null || peers.Length == 0))
             return Task.CompletedTask;
 
         uint? source = !CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired

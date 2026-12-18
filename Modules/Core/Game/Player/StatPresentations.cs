@@ -45,7 +45,7 @@ public static partial class Game
     // movement), a blocker was added, and with the stat presentations (a stat change moves radii and grants).
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
-        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, SendPerquilsToe, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
+        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, SendPerquilsToe, SendNearbyKingmaker, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
         SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 
@@ -152,6 +152,7 @@ public static partial class Game
 
     sealed class Presenting
     {
+        public AllyFortificationBonus AllyFortification;
         public volatile bool Pending, NearbyPending;
         public (int X, int Y)? GoldCheckedAt;
         // The items the quest items were last synced from (SendQuestItems).
