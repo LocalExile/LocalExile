@@ -1313,7 +1313,8 @@ public static partial class Game
                     }
                     else if (!effectiveAccuracy.CannotBeEvaded
                         && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
-                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;
+                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats,
+                        playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local) ? MonsterBlockedDamagePct(m) : -1;
                     if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
