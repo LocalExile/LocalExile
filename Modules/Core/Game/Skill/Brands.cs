@@ -1644,9 +1644,7 @@ public static partial class Game
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), meteor.At) > meteor.Radius) continue;
             bool isBranded = id == meteor.BrandedTargetId;
-            double hitMore = bypassPenalty ? 1.0
-                : isBranded ? Math.Max(0, 1 + attachedMorePct / 100.0)
-                : meteor.EffectId == "ArmageddonBrandAltY" ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
+            double hitMore = isBranded && !bypassPenalty ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
             DealBrandSpellHitLocked(player, meteor.SkillId, meteor.Gem, playerStats, multipliers, id, m,
                 now, hitMore, ailmentMore: 1.0,
                 extraPenetrationType: isBranded && extraFirePen > 0 ? (DamageType.Fire, extraFirePen) : null,
