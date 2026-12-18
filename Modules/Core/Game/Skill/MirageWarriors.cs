@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
@@ -65,6 +66,8 @@ public static partial class Game
         public BladeFlurryChannel? Flurry;
         public ChargedDashChannel? Dash;
         public LacerateUse? Lacerate;
+        public ShieldCrushUse? ShieldCrush;
+        public double ShieldFallbackFraction;
         public bool Repeating;
         public object? Cry;
         public bool VaalDouble;
@@ -607,7 +610,16 @@ public static partial class Game
                                     ? StartLacerate(player, skill, w.LinkedSkillId, here, picked.At,
                                         SelectAttackHand(player, w.LinkedSkillId, 0), now, radiusMore: 1)
                                     : null;
-                                if (w.Lacerate is { } slash)
+                                w.ShieldCrush = effect == "ShieldCrush"
+                                    ? StartMirageShieldCrush(player, skill, here, picked.At, now, attackSeconds)
+                                    : null;
+                                if (w.ShieldCrush is { } shield)
+                                {
+                                    w.ContactsRemaining = 3;
+                                    w.ShieldFallbackFraction = contact / attackSeconds;
+                                    contact = shield.DueAtFor(0, w.ShieldFallbackFraction) - now;
+                                }
+                                else if (w.Lacerate is { } slash)
                                 {
                                     w.ContactsRemaining = 2;
                                     contact = slash.DueAt - now;
@@ -623,7 +635,9 @@ public static partial class Game
                                 }
                                 w.AttackCritical = CaptureSkillCriticalRoll(player, w.LinkedSkillId);
                                 w.ContactAt = now + contact;
-                                double lastContact = contact + (w.ContactsRemaining - 1) * w.ContactGap;
+                                double lastContact = w.ShieldCrush is { } waves
+                                    ? waves.DueAtFor(2, w.ShieldFallbackFraction) - now
+                                    : contact + (w.ContactsRemaining - 1) * w.ContactGap;
                                 w.FinishAt = Math.Min(w.ExpiresAt, now + Math.Max(attackSeconds, lastContact + 0.05));
                             }
                             actions.Add((w.Id, InstanceProtocol.ActionStarted(w.Id, here.X, here.Y,
@@ -678,7 +692,9 @@ public static partial class Game
                                 toStrike.Add((w, w.ContactStarted));
                                 w.ContactStarted = true;
                                 w.ContactsRemaining--;
-                                w.ContactAt += w.ContactGap;
+                                if (w.ShieldCrush is { } waves && w.ContactsRemaining > 0)
+                                    w.ContactAt = waves.DueAtFor(3 - w.ContactsRemaining, w.ShieldFallbackFraction);
+                                else w.ContactAt += w.ContactGap;
                             }
                             if (w.ContactsRemaining == 0 && now >= w.FinishAt)
                             {
@@ -716,6 +732,17 @@ public static partial class Game
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage warrior 0x{id:x} vanishes");
+    }
+
+    static ShieldCrushUse StartMirageShieldCrush(Player player, SupportedGem gem, (int X, int Y) from,
+        (int X, int Y) aim, double now, double attackSeconds)
+    {
+        var stats = SkillAreaStats(player, gem.Stats, gem.Effect);
+        var waves = ShieldCrushWaves.At(from, aim, stats.GetValueOrDefault, radiusMore: 1);
+        var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+        var animation = Animations.ActAnimationEvents(ao, AnimationWeaponProfileFor(player), "ShieldBash", "wave");
+        return new(waves, reversed: actor.IntegerId == (int)CharacterClass.Templar, now, attackSeconds, animation);
     }
 
     static ConsecratedPathUse MirageConsecratedPath(Player player, MirageWarrior warrior, SupportedGem gem,
@@ -918,7 +945,12 @@ public static partial class Game
                 CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
             }
             var slash = w.Lacerate;
-            if (followUp) slash?.TryAdvance();
+            var shieldCrush = w.ShieldCrush;
+            if (followUp)
+            {
+                slash?.TryAdvance();
+                shieldCrush?.TryAdvance();
+            }
             var weapon = slash is not null ? HandWeapon(player, slash.Hand) : HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
@@ -1132,7 +1164,7 @@ public static partial class Game
                     ? ReaveArea(warriorPos, aim, SkillArea.Radius(22,
                         SkillAreaStats(player, skillStats, gem.Effect).GetValueOrDefault, spell: false), rotation: 0, repeat: 0)
                     : null;
-                var centre = slash?.Waves.Origin ?? cleave?.Origin ?? reave?.Origin ?? holyPath?.Impact ?? (isArea
+                var centre = slash?.Waves.Origin ?? shieldCrush?.Waves.Origin ?? cleave?.Origin ?? reave?.Origin ?? holyPath?.Impact ?? (isArea
                     ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), warriorPos, aim, radius + weapon.Range)
                     : aim);
                 if (skillStats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0)
@@ -1155,6 +1187,15 @@ public static partial class Game
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                         .Where(e => slash.Waves.Covers(slash.Phase, e.At, LivingCollision.Size(e.Value))
                             && MeleeArcSight(player, warriorPos, e.At))];
+                }
+                else if (shieldCrush is not null)
+                {
+                    int reach = shieldCrush.Phase == 1 ? shieldCrush.Waves.CentreRadius : shieldCrush.Waves.SideRadius;
+                    victims = [.. player.Area.MonstersNear(centre, reach)
+                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                        .Where(e => MeleeArcSight(player, warriorPos, e.At)
+                            && shieldCrush.Includes(e.Key, e.At, LivingCollision.Size(e.Value)))];
                 }
                 else if (cleave is not null || reave is not null)
                 {
