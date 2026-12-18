@@ -1024,7 +1024,12 @@ public static class RitualFavours
 
             int discount = RitualTables.DeferDiscount(offer.OriginalCost);
             int committedNextBuy = Math.Max(1, offer.BuyCost - discount);
-            int baseCooldown = offer.OriginalCost >= 5000 ? 3 : offer.OriginalCost >= 2000 ? 2 : 1;
+            int baseCooldown = offer.OriginalCost switch
+            {
+                >= 5000 => Random.Shared.Next(3, 13),
+                >= 2000 => Random.Shared.Next(2, 7),
+                _ => Random.Shared.Next(1, 4),
+            };
             int cooldown = Math.Max(1, (int)Math.Round(baseCooldown * 100.0 / Math.Max(100, 100 + state.DeferSoonerPct)));
 
             Guid key = offer.DeferredKey ?? Guid.NewGuid();
