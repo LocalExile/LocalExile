@@ -720,7 +720,9 @@ public static partial class Game
                             }
                         }
                     }
-                    else if (w.Phase == MirageWarriorPhase.Releasing && now >= w.FinishAt)
+                    else if (w.Phase == MirageWarriorPhase.Releasing
+                        && (now >= w.FinishAt || IsTrarthusChainHook(SkillsFor(player).EffectId(w.LinkedGem.Effect))
+                            && !ProjectilesFor(player).HasTrarthusLinks(w.Id)))
                     {
                         w.Flurry = null;
                         w.Dash = null;
