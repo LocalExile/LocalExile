@@ -607,6 +607,14 @@ public static partial class Game
                     }
                     if (!m.Invulnerable)
                     {
+                        if (i == 0 && effect == "InfernalBlow")
+                        {
+                            var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                                factor, factor, "charge explosion") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                            var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, 0xffff, RuthlessUse.None, 0,
+                                Exerted: false, MirageAttack: attack);
+                            ApplyInfernalBlowContact(player, id, m, use, immolation: false, splash: false, playerStats, now);
+                        }
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
@@ -646,8 +654,8 @@ public static partial class Game
                         double distance = Dist(nearAt, targetAt);
                         if (distance > reach) continue;
                         victims.Add((nearId, nearby, nearAt));
-                        if ((burstRadius <= 0 || distance > burstRadius) && splash is { } splashSettings)
-                            splashMore[nearId] = splashSettings.More;
+                        if ((burstRadius <= 0 || distance > burstRadius) && splash is { } burstSplash)
+                            splashMore[nearId] = burstSplash.More;
                     }
                 }
             }
