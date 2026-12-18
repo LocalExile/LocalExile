@@ -9,10 +9,10 @@ using GameServer.Core;
 public static partial class Game
 {
     sealed record SpectralTrapHand(AttackHand Hand);
-    sealed record LightningTrapPayload(GrantedSkill Proxy, MasterDistillerCast? Distiller);
+    sealed record MinedTrapPayload(GrantedSkill Proxy, MasterDistillerCast? Distiller);
     sealed record PlacedTrapBirth(uint Id, (int X, int Y) From, (int X, int Y) At, double Land, byte[] Create);
     // Skitterbot rearming replaces the placement record but retains this immutable skill snapshot.
-    static readonly RuleTable<IReadOnlyDictionary<uint, int>, LightningTrapPayload> MinedLightningTraps = new();
+    static readonly RuleTable<IReadOnlyDictionary<uint, int>, MinedTrapPayload> MinedLightningTraps = new();
     sealed record MineFlight((int X, int Y) From, double ThrownAt);
     const string TriggeredTrapEvent = StatConditions.TriggeredTrap;
     static readonly RuleTable<PlacedSkills.Placed, SpectralTrapHand> SpectralTrapHands = new();
@@ -798,7 +798,7 @@ public static partial class Game
                     if (proxy is null) return null;
                     proxy = proxy with { Parent = (player.Id, admission.Skill) };
                     var distiller = CastingMasterDistiller(player, admission.Skill);
-                    LightningTrapPayload? nestedTrap = null;
+                    MinedTrapPayload? nestedTrap = null;
                     if (admission is { Mine: true, Trap: true } && LightningTrapEffect(effectId))
                     {
                         nestedTrap = new(proxy, distiller);
@@ -1405,12 +1405,12 @@ public static partial class Game
         return true;
     }
 
-    static bool ReleaseMinedLightningTrapLocked(Player player, PlacedSkills.Placed mine, LightningTrapPayload trap,
-        double now, WorldRecordBuilder bytes, ref List<PlacedTrapBirth>? births)
+    static bool ReleaseMinedTrapLocked(Player player, PlacedSkills.Placed mine, MinedTrapPayload trap,
+        double now, WorldRecordBuilder bytes, ref List<PlacedTrapBirth>? births, double outerDamageMore = 1)
     {
         if (!GemSourceLifetimeCurrentLocked(player, mine.Skill, mine.Effect, mine.Source)) return false;
         var gem = SupportedSkill(player, mine.Skill) with { Stats = mine.Own };
-        var caster = CharacterPlayerStats(player);
+        var caster = mine.TrapPayload is null ? CharacterPlayerStats(player) : mine.Offense?.Caster ?? CharacterPlayerStats(player);
         int Get(uint key) => GolemStat(mine.Own, key) + GolemStat(caster, key);
         var random = AreaRng(player);
         int limit = PlacedSkillLimit(player, gem, mine: false);
@@ -1454,7 +1454,7 @@ public static partial class Game
                 LandAt = land, PlacedAt = now, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
                 Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
                 VaalPreventionSeconds = mine.VaalPreventionSeconds, VaalTemptationPerMinute = mine.VaalTemptationPerMinute,
-                VaalDamageMore = mine.VaalDamageMore,
+                VaalDamageMore = mine.VaalDamageMore, OuterDeviceDamageMore = outerDamageMore,
                 EnemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0,
                 TrapRepeatChance = Get(Stat.TrapPctChanceToTriggerTwice),
             };
@@ -1478,7 +1478,7 @@ public static partial class Game
         {
             // A Vaal mine spends its paid copy when it throws the trap(s); the trap keeps its factor and prevention.
             if (vaal && original.VaalPayloadUsed) return;
-            if (ReleaseMinedLightningTrapLocked(player, original, trap, now, bytes, ref nestedBirths) && vaal)
+            if (ReleaseMinedTrapLocked(player, original, trap, now, bytes, ref nestedBirths) && vaal)
                 original.VaalPayloadUsed = true;
             return;
         }
@@ -1514,11 +1514,15 @@ public static partial class Game
         bool searingBond = IsSearingBond(player, placed.Effect);
         if (IsSiphoningTrap(effect))
         {
-            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
             if (placed.Mine)
-                ThrowSiphoningTrapFromMine(player, placed, now, releaseMore, bytes);
-            else
-                ProjectilesFor(player).StartSiphoningTrap(placed, now, releaseMore * placed.OuterDeviceDamageMore);
+            {
+                if (placed.TrapPayload is not { } proxy) return;
+                PlacedDistillers.TryGetValue(placed, out var distiller);
+                ReleaseMinedTrapLocked(player, placed, new(proxy, distiller), now, bytes, ref nestedBirths, releaseMore);
+                return;
+            }
+            PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
+            ProjectilesFor(player).StartSiphoningTrap(placed, now, releaseMore * placed.OuterDeviceDamageMore);
             return;
         }
         if (SeismicTraps.TryGetValue(original, out var seismic))
