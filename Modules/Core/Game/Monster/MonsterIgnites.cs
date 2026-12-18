@@ -359,6 +359,23 @@ public static partial class Game
 
     // The hit's ignite against this target: its chilled ranges, the chance against cursed enemies, and the target's own
     // ignite duration and chance to be ignited.
+    static bool TryIgniteContribution(SpawnedMonster target, DamagePacket hit, MonsterIgnites.Settings settings,
+        bool critical, bool chilled, double now, bool playerIgnite, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? skill, Random random, out double min, out double max, out bool igniteCrit)
+    {
+        min = max = 0;
+        igniteCrit = critical && !settings.NeverFromCrit;
+        if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), now)
+            || settings.OnlyFromCrit && !igniteCrit || !settings.CanIgnite(hit)) return false;
+        var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
+        min = igniteCrit ? ranges.CriticalMin : ranges.Min;
+        max = igniteCrit ? ranges.CriticalMax : ranges.Max;
+        if (max <= 0) return false;
+        if (igniteCrit && !settings.CriticalNeedsIgniteChance
+            && target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] == 0) return true;
+        return RandomRolls.Chance(IgniteChanceOnTarget(target, now, settings.Chance, playerIgnite, stats, skill), 100, random);
+    }
+
     static double TargetIgniteDuration(SpawnedMonster target, double seconds) =>
         seconds * MonsterIgnites.SelfDuration(name => target.Effects[name]);
 

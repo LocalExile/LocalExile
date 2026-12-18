@@ -182,19 +182,11 @@ public static partial class Game
                 hit = hit.Add(fuseHit.Scale(hitMore));
 
                 var settings = fuse.Damage.Ignite;
-                bool ailmentCrit = fuseCrit && !settings.NeverFromCrit;
-                if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), at)
-                    || settings.OnlyFromCrit && !ailmentCrit || !settings.CanIgnite(fuseHit))
-                    continue;
-                var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
-                double maximum = ailmentCrit ? ranges.CriticalMax : ranges.Max;
-                if (maximum <= 0 || (!ailmentCrit || settings.CriticalNeedsIgniteChance
-                    || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0)
-                    && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, shot.ActualCaster is null,
-                        stats, shot.SkillStats), 100, random))
+                if (!TryIgniteContribution(target, fuseHit, settings, fuseCrit, chilled, at, shot.ActualCaster is null,
+                    stats, shot.SkillStats, random, out double minimum, out double maximum, out bool ailmentCrit))
                     continue;
                 if (ignite.Seconds <= 0) ignite = settings;
-                igniteMin += (ailmentCrit ? ranges.CriticalMin : ranges.Min) * shot.AilmentProfileMore;
+                igniteMin += minimum * shot.AilmentProfileMore;
                 igniteMax += maximum * shot.AilmentProfileMore;
                 igniteCritical |= ailmentCrit;
             }

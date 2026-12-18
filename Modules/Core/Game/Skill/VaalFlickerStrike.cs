@@ -33,20 +33,13 @@ public static partial class Game
             public void AddIgnite(Player player, SpawnedMonster target, DamagePacket rolled, MonsterIgnites.Settings settings,
                 bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
             {
-                critical &= !settings.NeverFromCrit;
-                if (!ValidIgniteDuration(target, TargetIgniteDuration(target, settings.Seconds), at)
-                    || settings.OnlyFromCrit && !critical || !settings.CanIgnite(rolled)) return;
-                var ranges = settings.ChilledTarget is { } chilled
-                    && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0 ? chilled : settings.Ranges;
-                double min = critical ? ranges.CriticalMin : ranges.Min;
-                double max = critical ? ranges.CriticalMax : ranges.Max;
-                if (max <= 0 || (!critical || settings.CriticalNeedsIgniteChance
-                    || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0)
-                    && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, true, stats, skill),
-                        100, player.IgniteRandom)) return;
+                bool chilled = settings.ChilledTarget is not null
+                    && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0;
+                if (!TryIgniteContribution(target, rolled, settings, critical, chilled, at, true, stats, skill,
+                    player.IgniteRandom, out double min, out double max, out bool igniteCrit)) return;
                 if (IgniteDps <= 0) Ignite = settings;
                 IgniteDps += min + (Math.Max(min, max) - min) * player.IgniteRandom.NextDouble();
-                IgniteCritical |= critical;
+                IgniteCritical |= igniteCrit;
             }
         }
 
