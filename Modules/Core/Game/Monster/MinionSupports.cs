@@ -286,8 +286,8 @@ public static partial class Game
         if (a.Attack.Spell ? MinionNativeSpellRepeats(a) <= 0 && !MinionEchoCurrent(player, fighter, repeat)
             : MinionMeleeRepeats(player, fighter, a, Own) <= 0) return false;
         var at = fighter.Monster.Walk.Position(now);
-        var targets = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
-            && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key)
+        var targets = player.Area.MonstersNear(at, a.Attack.Range).Where(p => ValidMinionCombatTarget(player, p.Value)
+            && !MonsterAsleep(player, p.Key)
             && MinionAbilityCanReach(player, p.Value, a)
             && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value));
         int bias = Own(Stat.RepeatTargetSelectionDistanceFromInitialTargetBias);
