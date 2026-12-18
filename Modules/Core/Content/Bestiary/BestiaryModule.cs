@@ -120,6 +120,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.AreaGenerated.Add(id, BestiaryAltar.Place);
         GameEvents.PlayerEntered.Add(id, BestiaryAltar.Entered);
         GameEvents.ObjectUse.Add(id, BestiaryAltar.Use);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(WaypointCatalog.MenagerieHub, BestiaryAltar.CleanupClosedWindowPreviews));
         module.Lifetime.Own(Quests.Register(id, [new BestiaryCove.Gates()]));
         GameEvents.PlayerEntered.Add(id, BestiaryCove.Entered);
         GameEvents.PlayerLeaving.Add(id, BestiaryCove.Leaving);

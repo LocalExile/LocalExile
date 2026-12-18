@@ -53,11 +53,14 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static DelveMine Fresh(uint seed = 0) => new(1, seed, new(2, 0), [new(2, 0)]);
     public static DelveMine Load(ISavedData account) => Parse(account.Get(Key));
     static DelveMine Parse(string? text) => text is null ? Fresh() : JsonSerializer.Deserialize<DelveMine>(text) ?? Fresh();
-    public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change)
+    public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change) =>
+        Change(account, change, accountKey: null);
+
+    public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change, string? accountKey)
     {
         bool changed = account.Change(Key, old =>
             change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
-        if (changed) DelveModule.MarkPendingIntroCheckNeeded(account);
+        if (changed) DelveModule.MarkPendingIntroCheckNeeded(account, accountKey);
         return changed;
     }
 

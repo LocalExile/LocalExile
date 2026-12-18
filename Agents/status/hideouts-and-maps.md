@@ -686,8 +686,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   intro and reward Azurite trips are implemented (live-client verification pending).
   The World panel's special pins are all shown (league quest flags for every character, the Labyrinth's waypoint
   always activated). The Hideout, Menagerie, Mine Encampment, Forbidden Sanctum, Kingsmarch, Rogue Harbour and
-  Monastery of the Keepers pins lead to their hubs, which have a clickable waypoint back, a stash, a guild stash and
-  their NPCs (Einhar, Divinia, the Kingsmarch villagers, the Heist crew, Ailith; Einhar also in every hideout).
+  Monastery of the Keepers pins lead to their hubs, which have a clickable waypoint back, a stash, a guild stash
+  (except the Menagerie, whose room has no guild stash) and their NPCs (Einhar, Divinia, the Kingsmarch villagers,
+  the Heist crew, Ailith; Einhar also in every hideout).
   The hub waypoints stay unlit (client area-type rule).
   The upper hub entrance now reaches an initial Delve_Main mine section and its return gate leads back to the hub.
   Delve_Main emits the 0x1d return-area hash (flag byte 0 bit 0x08) and handles C→S 0x186 (Return to World).

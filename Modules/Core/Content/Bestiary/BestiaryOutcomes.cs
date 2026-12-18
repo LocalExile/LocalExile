@@ -12,10 +12,12 @@ public static class BestiaryOutcomes
 {
     /// <summary>The altar's item after the craft (<see cref="Kept"/> null when the craft consumed it), the new items in
     /// order (the first goes into an empty altar), the area of a portal to open, or a refusal for the player.</summary>
-    public sealed record Result(Item? Kept, IReadOnlyList<Item> Made, string? PortalArea = null, string? Refusal = null,
-        bool WrongBaseType = false)
+    public sealed record Result(Item? Kept, IReadOnlyList<Item> Made, string? PortalArea = null, string? Refusal = null)
     {
-        public static Result Refused(string why, bool wrongBaseType = false) => new(null, [], Refusal: why, WrongBaseType: wrongBaseType);
+        public bool WrongBaseType { get; init; }
+        public static Result Refused(string why) => new(null, [], Refusal: why);
+        public static Result Refused(string why, bool wrongBaseType) =>
+            new(null, [], Refusal: why) { WrongBaseType = wrongBaseType };
     }
 
     /// <summary>The player's data set and the craft's roll.</summary>

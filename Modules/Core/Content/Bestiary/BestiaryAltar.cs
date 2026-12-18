@@ -111,6 +111,7 @@ public static class BestiaryAltar
     const ushort AltarVoiceStart1 = 1967, AltarVoiceStart2 = 1968, AltarVoiceSuccess1 = 1969, AltarVoiceSuccess2 = 1970;
     static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
     static readonly ConditionalWeakTable<Player, ushort[]> ManualBeasts = new();
+    static readonly object PreviewsLock = new();
     static ConditionalWeakTable<Player, List<uint>> Previews = new();
 
     public static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
@@ -196,7 +197,14 @@ public static class BestiaryAltar
                 foreach (var (id, gate) in altar.FixtureIds.Select((id, i) => (id, MenagerieFixtures[i])))
                     if (gate.Blockage) c.RemoveBlocker(id);
         }
-        foreach (var (player, ids) in Previews)
+        List<(Player Player, uint[] Ids)> snapshot = [];
+        lock (PreviewsLock)
+        {
+            foreach (var (player, ids) in Previews)
+                snapshot.Add((player, [.. ids]));
+            Previews = new();
+        }
+        foreach (var (player, ids) in snapshot)
         {
             if (player.Area is not { } area) continue;
             foreach (uint id in ids)
@@ -210,7 +218,6 @@ public static class BestiaryAltar
         }
         Altars.Clear();
         ManualBeasts.Clear();
-        Previews = new();
     }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
@@ -475,21 +482,38 @@ public static class BestiaryAltar
             $"0x0220 Bestiary progress: {recipes.Count} recipes unlocked");
     }
 
+    /// <summary>Clears any Blood Altar preview monsters for <paramref name="player"/> when their altar window is no longer open.</summary>
+    public static Task CleanupClosedWindowPreviews(Player player)
+    {
+        if (!InMenagerie(player) || player.ModuleWindow == Window) return Task.CompletedTask;
+        bool hasPreviews;
+        lock (PreviewsLock) hasPreviews = Previews.TryGetValue(player, out _);
+        return hasPreviews ? ClearPreviews(player) : Task.CompletedTask;
+    }
+
     static async Task ClearPreviews(Player player)
     {
-        if (!Previews.TryGetValue(player, out var ids)) return;
-        Previews.Remove(player);
-        foreach (uint id in ids)
+        uint[] snapshot;
+        lock (PreviewsLock)
+        {
+            if (!Previews.TryGetValue(player, out var ids)) return;
+            Previews.Remove(player);
+            snapshot = [.. ids];
+        }
+        foreach (uint id in snapshot)
             await RemoveMonster(player, id, "Blood Altar preview cleared");
     }
 
     static async Task ShowPreviews(Player player, Altar altar, IReadOnlyList<BestiaryCaptures.Beast> preview)
     {
         var ids = new List<uint>();
-        Previews.AddOrUpdate(player, ids);
+        lock (PreviewsLock) Previews.AddOrUpdate(player, ids);
         var world = WorldOf(PlayerOf(player));
         for (int i = 0; i < preview.Count; i++)
         {
+            bool stillOwned;
+            lock (PreviewsLock) stillOwned = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
+            if (!stillOwned) return;
             if (!Current(player) || SlotClosed(player) is not null)
             {
                 await ClearPreviews(player);
@@ -503,7 +527,28 @@ public static class BestiaryAltar
             if (await world.SpawnMonsterAsync(beast.Variety.ToString(), gate.X, gate.Y,
                     new MonsterSpawnOptions(Level: beast.Level, Rarity: rarity, Rotation: facing, Friendly: true, NonBlocking: true)) is uint id)
             {
-                ids.Add(id);
+                bool tracked;
+                lock (PreviewsLock)
+                {
+                    tracked = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
+                    if (tracked) ids.Add(id);
+                }
+                if (!tracked)
+                {
+                    await RemoveMonster(player, id, "Blood Altar preview superseded during spawn");
+                    return;
+                }
+                if (!Current(player) || SlotClosed(player) is not null)
+                {
+                    await ClearPreviews(player);
+                    return;
+                }
+            }
+            else
+            {
+                bool stillOwnedAfterSpawn;
+                lock (PreviewsLock) stillOwnedAfterSpawn = Previews.TryGetValue(player, out var current) && ReferenceEquals(current, ids);
+                if (!stillOwnedAfterSpawn) return;
                 if (!Current(player) || SlotClosed(player) is not null)
                 {
                     await ClearPreviews(player);
@@ -723,7 +768,14 @@ public static class BestiaryAltar
                 await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
                 return;
             }
-            if (await OpenPortal(player, altar, result.PortalArea!, recipe) is not uint portalId)
+            uint? openedPortal;
+            try { openedPortal = await OpenPortal(player, altar, result.PortalArea!, recipe); }
+            catch
+            {
+                await RefundReservedBeasts(player, account, ritualId);
+                throw;
+            }
+            if (openedPortal is not uint portalId)
             {
                 await RefundReservedBeasts(player, account, ritualId);
                 return;
@@ -732,7 +784,10 @@ public static class BestiaryAltar
             try { cleared = BestiaryCaptures.ClearReservation(account, ritualId); }
             catch
             {
-                await global::Game.RemoveCustomPortal(player, portalId);
+                try { await global::Game.RemoveCustomPortal(player, portalId); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+                try { await RefundReservedBeasts(player, account, ritualId); }
+                catch { }
                 throw;
             }
             if (!cleared)
@@ -1024,12 +1079,13 @@ public static class BestiaryAltar
             }
             // The client hides the crafter's window itself when the craft is sent (0x140b76230). Anyone else's altar window is
             // closed on the server, so no second craft starts from it; the altar is sealed until the beasts die.
+            if (player.ModuleWindow == Window) player.ModuleWindow = null;
             foreach (var peer in Clients(player))
             {
                 if (peer.ModuleWindow == Window) peer.ModuleWindow = null;
                 await ClearPreviews(peer);
             }
-            if (player.ModuleWindow == Window) player.ModuleWindow = null;
+            await ClearPreviews(player);
             await SetSealed(player, altar, true);
             if (!ReferenceEquals(altar.Active, ritual) || !Current(player)) { await AbortSpawn(player, altar, ritual); return; }
             await SetArenaGates(player, altar, closed: true);
@@ -1468,7 +1524,7 @@ public static class BestiaryAltar
         var world = WorldOf(PlayerOf(player));
         var spot = world.FindOpenSpot((altar.X, altar.Y), minRadius: 8, maxRadius: 20) ?? (altar.X, altar.Y + 10);
         // Six uses, as the map device's portals [ESTIMATE: the recipe's own count is not in the client data].
-        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is uint portalId)
+        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is uint portalId && portalId != 0)
             return portalId;
         await PlayerOf(player).Tell($"The portal {recipe.Description} could not be opened.");
         return null;

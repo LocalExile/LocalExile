@@ -427,16 +427,24 @@ public static class AreaTransitionCatalog
         if (hooks.Length > 0)
         {
             var league = GameEvents.CurrentLeague();
-            var ctx = new LayoutTransitionContext(area.Id, area.Hash16, level, seed, level.Exits, prePlaced, handledExits, notes);
             foreach (var entry in hooks)
             {
                 if (entry.Owner.Length > 0 && league is not null && !GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league))
                     continue;
                 if (entry.Owner.Length > 0 && league is null && entry.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
                     continue;
+                // Stage mutations on per-callback copies so a throwing hook leaves prePlaced, handledExits, and notes intact.
+                var stagedPlaced = new List<AreaTransitionObject>(prePlaced);
+                var stagedHandled = new HashSet<PlacedExit>(handledExits);
+                var stagedNotes = new List<string>();
+                var ctx = new LayoutTransitionContext(area.Id, area.Hash16, level, seed, level.Exits, stagedPlaced, stagedHandled, stagedNotes);
                 try
                 {
-                    if (entry.Hook(ctx)) skipStandardExits = true;
+                    bool skip = entry.Hook(ctx);
+                    prePlaced = stagedPlaced;
+                    handledExits = stagedHandled;
+                    if (stagedNotes.Count > 0) notes.AddRange(stagedNotes);
+                    if (skip) skipStandardExits = true;
                 }
                 catch (Exception ex)
                 {
@@ -445,6 +453,7 @@ public static class AreaTransitionCatalog
                 }
             }
         }
+
         IReadOnlyList<PlacedExit> remainingExits = skipStandardExits ? []
             : handledExits.Count == 0 ? level.Exits
             : level.Exits.Where(e => !handledExits.Contains(e)).ToArray();

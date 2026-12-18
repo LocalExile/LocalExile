@@ -21,7 +21,16 @@ public sealed partial class DelveModule
     {
         public readonly DelveMine.Plan Plan = plan;
         public readonly ISavedData Account = account;
-        public IPlayer? Player;
+        IPlayer? _player;
+        public IPlayer? Player
+        {
+            get => _player;
+            set
+            {
+                _player = value;
+                if (value is not null) TrackAccountData(Account, PlayerOf(value));
+            }
+        }
         public string Owner = "";
         public volatile bool Cancelled;
         public bool RouteConfirmed;
@@ -30,13 +39,56 @@ public sealed partial class DelveModule
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
     static Dictionary<int, int> CatchupDepths = [];
-    static readonly ConcurrentDictionary<string, byte> _charactersWithoutPendingIntro = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro = new(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISavedData, string> _savedDataAccountKeys = new();
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
 
-    internal static void MarkPendingIntroCheckNeeded(ISavedData _) => _charactersWithoutPendingIntro.Clear();
+    internal static void MarkPendingIntroCheckNeeded(ISavedData account, string? accountKey = null)
+    {
+        if (string.IsNullOrEmpty(accountKey) && _savedDataAccountKeys.TryGetValue(account, out var mapped))
+            accountKey = mapped;
+        if (!string.IsNullOrEmpty(accountKey))
+        {
+            _charactersWithoutPendingIntro.TryRemove(accountKey, out _);
+            return;
+        }
+        // Fallback when an unkeyed ISavedData handle is mutated directly without an explicit account key.
+        _charactersWithoutPendingIntro.Clear();
+    }
 
-    static string PendingIntroCacheKey(Player player) =>
-        $"{player.Character.Account ?? CharacterName(player)}|{player.Character.League ?? ""}|{CharacterIdentity(player)}";
+    static ISavedData TrackAccountData(ISavedData account, Player player)
+    {
+        _savedDataAccountKeys.AddOrUpdate(account, PendingIntroAccountKey(player));
+        return account;
+    }
+
+    static string PendingIntroAccountKey(Player player) =>
+        $"{player.Character.Account ?? CharacterName(player)}|{player.Character.League ?? ""}";
+
+    static string? PendingIntroAccountKey(IPlayer? modPlayer) =>
+        modPlayer is null ? null : PendingIntroAccountKey(PlayerOf(modPlayer));
+
+    static bool IsCharacterWithoutPendingIntro(Player player) =>
+        _charactersWithoutPendingIntro.TryGetValue(PendingIntroAccountKey(player), out var chars)
+        && chars.ContainsKey(CharacterIdentity(player));
+
+    static void MarkCharacterWithoutPendingIntro(Player player)
+    {
+        var chars = _charactersWithoutPendingIntro.GetOrAdd(PendingIntroAccountKey(player),
+            static _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase));
+        chars.TryAdd(CharacterIdentity(player), 0);
+    }
+
+    static void ReleaseCharacterPendingIntroCache(Player player)
+    {
+        string accountKey = PendingIntroAccountKey(player);
+        if (_charactersWithoutPendingIntro.TryGetValue(accountKey, out var chars))
+        {
+            chars.TryRemove(CharacterIdentity(player), out _);
+            if (chars.IsEmpty)
+                _charactersWithoutPendingIntro.TryRemove(new KeyValuePair<string, ConcurrentDictionary<string, byte>>(accountKey, chars));
+        }
+    }
 
     static string CharacterIdentity(Player player) =>
         player.Character.Id?.ToString("N") ?? CharacterName(player);
@@ -50,7 +102,7 @@ public sealed partial class DelveModule
         int highest = Math.Max(player.Level, world.GetLeagueCharacters().Select(character => character.Level).DefaultIfEmpty(0).Max());
         int depth = CatchupDepths.GetValueOrDefault(highest);
         if (depth > mine.Current.Depth)
-            DelveMine.Change(world.AccountData, current => current.ExtendNikoTunnel(depth));
+            DelveMine.Change(world.AccountData, current => current.ExtendNikoTunnel(depth), PendingIntroAccountKey(player));
     }
 
     // Each native window starts at the current checkpoint; only the initial route contains the camp entrance.
@@ -85,7 +137,8 @@ public sealed partial class DelveModule
         var mine = DelveMine.Load(account);
         if (mine.Pending is { } abandoned && !_attempts.ContainsKey(abandoned.Id))
         {
-            DelveMine.Change(account, m => m.Pending?.Id == abandoned.Id ? m with { Pending = null } : null);
+            DelveMine.Change(account, m => m.Pending?.Id == abandoned.Id ? m with { Pending = null } : null,
+                PendingIntroAccountKey(player));
             mine = DelveMine.Load(account);
         }
         return mine;
@@ -101,6 +154,7 @@ public sealed partial class DelveModule
         }));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (Func<Player, string, Task>)(async (leaving, _) =>
         {
+            ReleaseCharacterPendingIntroCache(leaving);
             var player = PlayerOf(leaving);
             if (_states.TryGetValue(player, out var leavingState))
             {
@@ -122,7 +176,8 @@ public sealed partial class DelveModule
             foreach (var attempt in _attempts.Values)
             {
                 attempt.Cancelled = true;
-                DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m with { Pending = null } : null);
+                DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m with { Pending = null } : null,
+                    PendingIntroAccountKey(attempt.Player));
             }
         }));
         GameEvents.AreaTick.Add(module.Manifest.Id, (Func<Player, Func<Player, double, Task>?>)(start => (Func<Player, double, Task>?)(!start.Layout.Id.StartsWith("Delve", StringComparison.Ordinal) ? null : async (player, _) =>
@@ -148,8 +203,7 @@ public sealed partial class DelveModule
                         || areaState.CollectingAzuriteShards.Count > 0;
                 if (!publishingOrLiveShards)
                 {
-                    string cacheKey = PendingIntroCacheKey(player);
-                    if (!_charactersWithoutPendingIntro.ContainsKey(cacheKey))
+                    if (!IsCharacterWithoutPendingIntro(player))
                     {
                         var mine = MineOf(modPlayer);
                         bool hasPendingProgression = mine.PendingIntroProgressionDepth > 0;
@@ -166,9 +220,10 @@ public sealed partial class DelveModule
                         bool leagueFlagPending = after.PendingIntroProgressionDepth > 0
                             && !player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
                         if (!progressionPendingForThisCharacter && !leagueFlagPending && after.PendingIntroAzurite == 0)
-                            _charactersWithoutPendingIntro.TryAdd(cacheKey, 0);
+                            MarkCharacterWithoutPendingIntro(player);
                     }
                 }
+
                 await SyncMinerMine(player, areaState);
                 await SyncExclamation(modPlayer, areaState);
             }
@@ -216,7 +271,8 @@ public sealed partial class DelveModule
     {
         if (!_attempts.TryRemove(attempt.Plan.Id, out _)) return;
         attempt.Cancelled = true;
-        DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m with { Pending = null } : null);
+        DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m with { Pending = null } : null,
+            PendingIntroAccountKey(modPlayer));
         if (_states.TryGetValue(modPlayer, out var state))
         {
             if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea) await RemoveStartBoundary(modPlayer, state);
@@ -328,7 +384,8 @@ public sealed partial class DelveModule
         foreach (var shard in leftover)
             if (!shard.IsIntro) normalAdded += shard.Value;
         var account = WorldOf(modPlayer).AccountData;
-        var (_, effectiveAdded, finalBalance) = CommitAzuriteCredit(account, normalAdded, maxIntroDebit: null);
+        var (_, effectiveAdded, finalBalance) = CommitAzuriteCredit(account, normalAdded, maxIntroDebit: null,
+            accountKey: PendingIntroAccountKey(modPlayer));
         if (leftover.Length == 0 && inFlight.Length == 0 && effectiveAdded == 0) return;
         var player = PlayerOf(modPlayer);
         if (!player.Closed)
@@ -346,7 +403,7 @@ public sealed partial class DelveModule
     /// and credits <paramref name="normalAdded"/> + the debited intro amount to <c>DelveEquipment.Azurite</c> inside one
     /// <see cref="Saves.Atomically{T}"/> transaction so a failed second write can never lose pending Azurite.</summary>
     static (uint IntroClaimed, uint TotalAdded, uint FinalBalance) CommitAzuriteCredit(
-        ISavedData account, uint normalAdded, uint? maxIntroDebit, bool debitIntro = true)
+        ISavedData account, uint normalAdded, uint? maxIntroDebit, bool debitIntro = true, string? accountKey = null)
     {
         return Saves.Atomically(() =>
         {
@@ -362,7 +419,7 @@ public sealed partial class DelveModule
                     return introClaimed == 0
                         ? null
                         : m with { PendingIntroAzurite = m.PendingIntroAzurite - introClaimed };
-                });
+                }, accountKey);
             }
             uint totalAdded = normalAdded + introClaimed;
             uint finalBalance = Equipment(account).Azurite;
@@ -390,6 +447,7 @@ public sealed partial class DelveModule
         string? pendingCharacter = mine.PendingIntroProgressionCharacter;
         if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
             return;
+        string accountKey = PendingIntroAccountKey(player);
         Saves.Atomically(() =>
         {
             int depthToApply = 0;
@@ -401,7 +459,7 @@ public sealed partial class DelveModule
                     return null;
                 depthToApply = m.PendingIntroProgressionDepth;
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
-            });
+            }, accountKey);
             if (cleared && depthToApply > 0)
                 WorldOf(modPlayer).CharacterData.Change(DepthKey,
                     text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, depthToApply).ToString());
@@ -413,7 +471,9 @@ public sealed partial class DelveModule
     static async Task ReconcilePendingIntroAzurite(IPlayer modPlayer, uint? maxCredit, bool notifyClient)
     {
         var account = WorldOf(modPlayer).AccountData;
-        var (credited, _, finalBalance) = CommitAzuriteCredit(account, normalAdded: 0, maxIntroDebit: maxCredit);
+        var (credited, _, finalBalance) = CommitAzuriteCredit(account, normalAdded: 0, maxIntroDebit: maxCredit,
+            accountKey: PendingIntroAccountKey(modPlayer));
+
         if (credited == 0) return;
         var player = PlayerOf(modPlayer);
         if (notifyClient && !player.Closed && !player.LeavingArea)

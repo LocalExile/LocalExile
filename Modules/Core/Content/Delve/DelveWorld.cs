@@ -202,8 +202,40 @@ public sealed partial class DelveModule
             {
                 uint old = state.MinerMineNpc;
                 state.MinerMineNpc = 0;
-                lock (player.Npcs) player.Npcs.Remove(old);
-                await RemoveSceneObject(PlayerOf(player), old);
+                SpawnedNpc? spawned;
+                lock (player.Npcs) player.Npcs.Remove(old, out spawned);
+                var clients = player.Instance is { } inst
+                    ? inst.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray()
+                    : [player];
+                foreach (var client in clients)
+                {
+                    if (!ReferenceEquals(client, player))
+                        lock (client.Npcs) client.Npcs.Remove(old);
+                    client.RemoveBlocker(old);
+                    if (client.TalkingTo == old)
+                    {
+                        client.TalkingTo = 0;
+                        client.InNpcTalk = false;
+                        if (!client.Closed && !client.LeavingArea)
+                            await Send(client, InstanceNpcs.Talk(0),
+                                $"0x0084 close dialogue for despawning DelveMinerMine 0x{old:x}");
+                    }
+                }
+                if (!player.Closed && !player.LeavingArea)
+                {
+                    byte? miIdx = null;
+                    if (spawned?.Npc.Components is { } comps)
+                    {
+                        for (int i = 0; i < comps.Count; i++)
+                            if (comps[i] == "MinimapIcon") { miIdx = (byte)i; break; }
+                    }
+                    await global::Game.Private(player, async () =>
+                    {
+                        if (miIdx is byte mi)
+                            await global::Game.SendWorldRecord(player, old, InstanceEntities.HideMinimapIcon(old, mi), null);
+                        await global::Game.SendWorldRemoval(player, old, $"0x02bd DelveMinerMine 0x{old:x} leaves entrance");
+                    });
+                }
             }
             return;
         }
@@ -214,6 +246,7 @@ public sealed partial class DelveModule
         var cell = at is { } o ? (o.X, o.Y) : DelveMineEntrance(player);
         state.MinerMineNpc = await global::Game.SpawnNpc(player, npc, cell.Item1, cell.Item2, at?.Rotation ?? 0f);
     }
+
 
     static bool IsNodeCellCompleted(DelveMine mine, byte[]? terrain, int x, int y)
     {
