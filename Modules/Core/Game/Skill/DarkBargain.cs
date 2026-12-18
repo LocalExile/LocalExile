@@ -48,7 +48,9 @@ public static partial class Game
         double now, uint life, uint maxLife, int extraChains = 0)
     {
         int percent = Math.Max(0, skillStats.GetValueOrDefault(global::Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage));
-        int chains = FinalChainCount((long)skillStats.GetValueOrDefault(global::Stat.NumberOfChains) + extraChains,
+        var stats = CharacterPlayerStats(player);
+        int chains = FinalChainCount((long)skillStats.GetValueOrDefault(global::Stat.NumberOfChains) + extraChains
+            + stats.GetValueOrDefault(global::Stat.NumberOfChains),
             skillStats.GetValueOrDefault(global::Stat.SupportChainCountPlusPctFinal));
         var skeletons = player.Summons.Fighters.Values
             .Where(g => g.Definition.Kind is ("Skeleton" or "VaalSkeleton") && GolemCurrent(player, g)
