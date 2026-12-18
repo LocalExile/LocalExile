@@ -40,11 +40,18 @@ public static partial class Game
         {
             while (kills.TryDequeue(out var kill))
             {
-                var player = kill.Player;
-                if (!ReferenceEquals(player.Area, area) || !MonsterSummonerCurrentLocked(player, id, source)) continue;
-                if (kill.Overkill > 0) await MercenaryHeraldAsh(area, id, source, kill);
-                if (kill.Shattered) await MercenaryHeraldIce(area, id, source, kill);
-                if (kill.Purity) await MercenaryHeraldPurity(area, id, source, kill);
+                try
+                {
+                    var player = kill.Player;
+                    if (!ReferenceEquals(player.Area, area) || !MonsterSummonerCurrentLocked(player, id, source)) continue;
+                    if (kill.Overkill > 0) await MercenaryHeraldAsh(area, id, source, kill);
+                    if (kill.Shattered) await MercenaryHeraldIce(area, id, source, kill);
+                    if (kill.Purity) await MercenaryHeraldPurity(area, id, source, kill);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[mercenary] Herald kill {kill.Target} failed: {ex}");
+                }
             }
         }
         finally { MercenaryHeraldKills.Remove(source); }
@@ -83,6 +90,7 @@ public static partial class Game
         if (radius <= 0 || damage.IsZero) return;
         if (Art.Animated("herald_of_ice_impact", 0) is { } art)
             await SpawnMonsterAreaEffect(player, area, id, source, kill.At, art, radius, 2);
+        if (!ReferenceEquals(player.Area, area) || !MonsterSummonerCurrentLocked(player, id, source)) return;
         var burst = new MonsterAttack(0, 0, radius, damage)
         {
             Effect = MercenaryHeraldOfIce, AreaRadius = radius, Secondary = true,
