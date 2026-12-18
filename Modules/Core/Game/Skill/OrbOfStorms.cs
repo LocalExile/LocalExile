@@ -349,18 +349,19 @@ public static partial class Game
             if (stormOrbs.GetValueOrDefault(orb.Caster) != orb) return;
             if (Player.PlayerLife == 0 || !orb.Current()) { RemoveStormOrb(orb); return; }
             double now = ProjectileWorldTime(Player);
-            IEnumerable<(uint Id, (int X, int Y) At)> Targets((int X, int Y) at, int radius) =>
+            IEnumerable<(uint Id, (int X, int Y) At)> Targets((int X, int Y) at, int radius, (int X, int Y)? sight = null) =>
                 Player.Area.MonstersNear(at, radius)
                     .Where(entry => entry.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false,
                         Asleep: false, OwnerId: null, WorldHidden: false } && !MonsterAsleep(Player, entry.Key))
                     .Select(entry => (Id: entry.Key, At: entry.Value.Walk.Position(now)))
-                    .Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, at, target.At))
+                    .Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, sight ?? at, target.At))
                     .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id);
 
-            var primary = Targets(orb.At, orb.Radius).FirstOrDefault();
+            var primarySight = orb.HitHydrosphere is not null ? Player.Walk.Position(now) : orb.At;
+            var primary = Targets(orb.At, orb.Radius, primarySight).FirstOrDefault();
             bool waterSphere = false;
             if (orb.HitHydrosphere is { } hitHydrosphere && ReadyHydrosphere() is { } sphere
-                && Dist(orb.At, sphere.At) <= orb.Radius && MeleeArcSight(Player, orb.At, sphere.At)
+                && Dist(orb.At, sphere.At) <= orb.Radius && MeleeArcSight(Player, primarySight, sphere.At)
                 && (primary.Id == 0 || Dist(orb.At, sphere.At) < Dist(orb.At, primary.At))
                 && hitHydrosphere(sphere.Id))
             {
