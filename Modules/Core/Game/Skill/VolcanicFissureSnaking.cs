@@ -204,7 +204,7 @@ public static partial class Game
         // Detached legs and their path hits belong to this cast even after a later Vaal use replaces player.VaalUse.
         bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed
             && (payment is null || RetainedVaalPaymentCurrent(player, payment, skillId, gem.Effect));
-        ScheduleSnakingFissureContacts(player, session, player.Id, skillId, actionHash, sequence, from, aim, now,
+        ScheduleSnakingFissureContacts(player, session, source.ProxyActor?.Id ?? player.Id, skillId, actionHash, sequence, from, aim, now,
             stats.GetValueOrDefault, radiusMore, Current, Hit, triggerOwnerSpikes: true, Erupt);
 
         void Hit((int X, int Y) at, int radius, List<uint> targets, Action<uint>? onHit, string phase)
@@ -301,7 +301,7 @@ public static partial class Game
             var vertices = points.Select(ProjectileSession.Vector).ToArray();
             double length = 0;
             for (int i = 1; i < vertices.Length; i++) length += (vertices[i] - vertices[i - 1]).Length;
-            if (!first) Update(points, length);
+            if (!first || source != player.Id && player.Area.Monsters.ContainsKey(source)) Update(points, length);
 
             var contacted = new HashSet<uint>();
             var hitOnPath = new HashSet<uint>();

@@ -546,7 +546,7 @@ public static partial class Game
 
                         double reach = MirageWarriorReach(player, w, weapon, picked.Monster);
                         double dist = Dist(here, picked.At);
-                        bool canWarp = dist > reach && w.LinkedEffect.Name == "ConsecratedPath"
+                        bool canWarp = dist > reach && SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ConsecratedPath"
                             && MirageConsecratedPath(player, w, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
                         if (dist <= reach || canWarp)
                         {
@@ -798,6 +798,16 @@ public static partial class Game
                 return;
             }
             var action = SkillsFor(player).ActionHash(gem.Effect);
+            if (SkillsFor(player).EffectId(gem.Effect) == "VolcanicFissureAltX" && action is ushort fissureAction)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "fissure")
+                    with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                ScheduleSnakingFissureLocked(player, skillId, gem, attack, null, false, warriorPos, aim, now, fissureAction,
+                    sequence: 0xffff, repeat: 0, radiusMore: 1, criticalRoll, RuthlessUse.None,
+                    cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
+                return;
+            }
             if (action == SunderWave.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
