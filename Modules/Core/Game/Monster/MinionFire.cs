@@ -317,6 +317,7 @@ public static partial class Game
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
             if (damage <= 0 || !CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
                 impale: impale, critical: critical, breakdown: mitigated)) continue;
+            FeedingFrenzyOnHitLocked(player, minion, now);
             if (target.Life == 0 || target.Dead) continue;
             WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
             if (ignite.Max > 0
