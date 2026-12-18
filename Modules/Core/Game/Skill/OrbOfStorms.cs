@@ -53,7 +53,7 @@ public static partial class Game
 
         sealed class StormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, int radius, int splitRadius,
             int splits, int chains, int chainRadius, int remaining, long channelInterval, bool squalls, Func<bool> current,
-            Action<(int X, int Y), int, uint[], Action<uint>> hit)
+            Action<(int X, int Y), int, uint[], Action<uint>> hit, Func<uint, bool>? hitHydrosphere)
         {
             public readonly uint Caster = caster, Id = id, AreaId = areaId;
             public (int X, int Y) At = at;
@@ -63,6 +63,7 @@ public static partial class Game
             public readonly bool Squalls = squalls;
             public readonly Func<bool> Current = current;
             public readonly Action<(int X, int Y), int, uint[], Action<uint>> Hit = hit;
+            public readonly Func<uint, bool>? HitHydrosphere = hitHydrosphere;
         }
 
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
@@ -270,7 +271,7 @@ public static partial class Game
 
         public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
-            SpawnedMonster? companion = null)
+            SpawnedMonster? companion = null, Func<uint, bool>? hitHydrosphere = null)
         {
             int Own(uint key) => own.GetValueOrDefault(key);
             int budget = Own(Stat.OrbOfStormsMaximumNumberOfHits);
@@ -293,7 +294,7 @@ public static partial class Game
             uint id = Player.TakeObjectId();
             uint areaId = Player.TakeObjectId();
             var orb = new StormOrb(caster, id, areaId, at, radius, splitRadius, splits, chains, chainRadius, budget, channelInterval,
-                squalls, current, hit);
+                squalls, current, hit, hitHydrosphere);
             stormOrbs[caster] = orb;
             ShowStormOrbObjects(id, areaId, at, radius);
 
@@ -357,6 +358,15 @@ public static partial class Game
                     .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id);
 
             var primary = Targets(orb.At, orb.Radius).FirstOrDefault();
+            bool waterSphere = false;
+            if (orb.HitHydrosphere is { } hitHydrosphere && ReadyHydrosphere() is { } sphere
+                && Dist(orb.At, sphere.At) <= orb.Radius && MeleeArcSight(Player, orb.At, sphere.At)
+                && (primary.Id == 0 || Dist(orb.At, sphere.At) < Dist(orb.At, primary.At))
+                && hitHydrosphere(sphere.Id))
+            {
+                primary = (sphere.Id, sphere.At);
+                waterSphere = true;
+            }
             if (primary.Id == 0) return;
             var split = Targets(primary.At, orb.SplitRadius).Where(t => t.Id != primary.Id).Take(orb.Splits).ToArray();
             if (ServerTrace.Projectiles)
@@ -391,7 +401,8 @@ public static partial class Game
             }
             else pulseTargets = [primary.Id, .. split.Select(t => t.Id)];
             var struck = new List<uint>();
-            orb.Hit(orb.At, reach, pulseTargets, struck.Add);
+            if (waterSphere) pulseTargets = pulseTargets.Where(id => id != primary.Id).ToArray();
+            if (pulseTargets.Length != 0) orb.Hit(orb.At, reach, pulseTargets, struck.Add);
             if (--orb.Remaining == 0) { RemoveStormOrb(orb); return; }
             if (orb.Squalls && struck.Count != 0 && stormOrbs.GetValueOrDefault(orb.Caster) == orb
                 && Player.Area.Monsters.GetValueOrDefault(struck[AreaRng(Player).Next(struck.Count)]) is { } target)
