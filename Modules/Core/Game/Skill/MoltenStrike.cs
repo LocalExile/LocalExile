@@ -762,7 +762,7 @@ public static partial class Game
         {
             int fifthExtra = Math.Max(0, Merged(Stat.MoltenStrikeEvery5thAttackFireXAdditionalProjectiles));
             int fifthMorePct = Merged(Stat.MoltenStrikeEvery5thAttackProjectilesDamagePlusPctFinal);
-            totalCount += fifthExtra;
+            if (Merged(Stat.MaximumNumberOfProjectilesToFireIs1) == 0) totalCount += fifthExtra;
             if (fifthMorePct != 0) damageScale *= Math.Max(0, 1 + fifthMorePct / 100.0);
         }
         if (damageScale != 1)
