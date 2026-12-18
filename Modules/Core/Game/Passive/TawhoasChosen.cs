@@ -704,7 +704,8 @@ public static partial class Game
                     && wildStrikeContact is { Excluded: { } wildPrimary } strike)
                     ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
                 else
-                    session.ReleaseNow(volley);
+                    session.ReleaseNow(volley with { Emitter = session.ActorKey(chieftain.Id, chieftain.Monster),
+                        ReturnAnchor = session.ActorKey(chieftain.Id, chieftain.Monster), ReturnAnchorFallback = use.Origin });
             }
         }
 
