@@ -99,11 +99,14 @@ internal sealed class ShieldCrushUse(ShieldCrushWaves waves, bool reversed, doub
     internal bool RageGranted;
     readonly HashSet<uint> _firstSideTargets = [];
 
-    internal double Fraction(double fallback) => animation is { Times.Count: 3 } clip
-        ? (double)clip.Times[Phase] / clip.LengthMs
-        : Math.Min(1, fallback + Phase * .1 / Math.Max(.01, attackSeconds));
+    internal double Fraction(double fallback) => FractionFor(Phase, fallback);
 
-    internal double DueAt => start + attackSeconds * Fraction(0);
+    double FractionFor(int phase, double fallback) => animation is { Times.Count: 3 } clip
+        ? (double)clip.Times[phase] / clip.LengthMs
+        : Math.Min(1, fallback + phase * .1 / Math.Max(.01, attackSeconds));
+
+    internal double DueAt => DueAtFor(Phase, 0);
+    internal double DueAtFor(int phase, double fallback) => start + attackSeconds * FractionFor(phase, fallback);
 
     internal bool TryAdvance()
     {

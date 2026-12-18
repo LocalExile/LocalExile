@@ -52,29 +52,13 @@ public static partial class Game
     public static async Task<bool> SpawnDesecratedCorpses(Player player, IReadOnlyList<(int X, int Y)> areas,
         Queue<uint> corpses, int count, int maximum, byte level, int lifePlusPct, Func<bool> current, uint? summoner = null)
     {
-        EnsureSpectreBankLoaded(player);
-        var area = player.Area.Monsters.Values.Where(m => m.Variety is { Supported: true } && m.Variety.LifeData.IsUsableAsCorpse(0)
-            && m.Rarity != MonsterRarity.Unique && m.Hostile)
-            .Select(m => m.Variety!)
-            .Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
-            .DistinctBy(v => v.Row)
-            .ToArray();
-        var areaRows = area.Select(v => v.Row).ToHashSet();
-        bool hasRaiseSpectre = player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "Spectre")
-            || GemSkillEffects(player).Any(g => SkillsFor(player).EffectId(g.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" or "RaiseSpectreAltY");
-        var bank = hasRaiseSpectre
-            ? player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre" && g.Monster.Variety is { Supported: true } v
-                    && v.LifeData.IsUsableAsCorpse(0))
-                .Select(g => g.Monster.Variety!)
-                .Concat(player.Summons.SpectreBank.Select(id => Monsters.Find(id))
-                    .OfType<MonsterCatalog.Variety>()
-                    .Where(v => v.Supported && v.LifeData.IsUsableAsCorpse(0)))
-                .Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
-                .DistinctBy(v => v.Row)
-                .ToArray()
-            : [];
-        var bankOnlyRows = bank.Where(v => !areaRows.Contains(v.Row)).Select(v => v.Row).ToHashSet();
-        MonsterCatalog.Variety[] pool = [.. area.Concat(bank).DistinctBy(v => v.Row)];
+        MonsterCatalog.Variety[] pool = [.. player.Area.Monsters.Values
+            .Where(m => m is { Hostile: true, CreatedAsCorpse: false, Rarity: not MonsterRarity.Unique }
+                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0)
+                && !ItemisedCorpses.Bodies.Contains(v.Row))
+            .Select(m => m.Variety!).DistinctBy(v => v.Row)];
+        var random = AreaRng(player);
+        bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback) pool = [fallback];
         if (pool.Length == 0) return false;
         int total = count * areas.Count;
@@ -84,9 +68,10 @@ public static partial class Game
             double angle = Math.Tau * (i % count) / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            var chosen = pool[AreaRng(player).Next(pool.Length)];
+            var spectral = RecentSpectralCorpse(player, random, hideout);
+            var chosen = spectral ?? pool[random.Next(pool.Length)];
             await SpawnSkillCorpse(player, chosen, level, at, corpses,
-                maximum, current, spectral: bankOnlyRows.Contains(chosen.Row), lifePlusPct: lifePlusPct, summoner: summoner);
+                maximum, current, spectral: spectral is not null, lifePlusPct: lifePlusPct, summoner: summoner);
         }
         return true;
     }
@@ -109,6 +94,8 @@ public static partial class Game
                 increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             if (totem) increased += Get(Stat.TotemDamagePlusPct);
             double more = ghorrMore * Math.Max(0, 1 + Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportBrandDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportSpellCascadeDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)

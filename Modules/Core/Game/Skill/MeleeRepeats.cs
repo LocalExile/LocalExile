@@ -69,6 +69,13 @@ public static partial class Game
 
     readonly record struct MeleeRepeatAim(uint Target, (int X, int Y) At);
 
+    // Native repeat ranking (3.29.3c, 0x141b64ad0): visits and distance from the first aim.
+    static long MeleeRepeatTargetScore(int visits, int bias, (int X, int Y) initial, (int X, int Y) at)
+    {
+        long x = at.X - (long)initial.X, y = at.Y - (long)initial.Y;
+        return 1000L * visits + bias * (x * x + y * y);
+    }
+
     // One paid use keeps the original aim and the targets selected by each swing, whether they were hit or not.
     sealed class MeleeRepeatTargets(Player player, int repeats, MeleeRepeatAim initial, int bias, int reach, ushort sequence)
     {
@@ -99,9 +106,7 @@ public static partial class Game
                     int visits = 0;
                     for (int index = 0; index < step; index++)
                         if (At(index).Target == id) visits++;
-                    long x = at.X - (long)initial.At.X, y = at.Y - (long)initial.At.Y;
-                    // Native repeat ranking (3.29.3c, 0x141b64ad0): visits, distance from the first aim and a seeded tie.
-                    long score = 1000L * visits + bias * (x * x + y * y);
+                    long score = MeleeRepeatTargetScore(visits, bias, initial.At, at);
                     uint tie = id ^ (16807u * sequence);
                     if (score > bestScore || score == bestScore && tie >= bestTie) continue;
                     bestScore = score;

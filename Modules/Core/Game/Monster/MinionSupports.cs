@@ -179,7 +179,7 @@ public static partial class Game
 
     static bool MinionEchoCurrent(Player player, GolemState.Golem fighter, GolemState.Action action)
     {
-        if (action.RepeatCriticalRoll is null) return true;
+        if (action.RepeatCriticalRoll is null || action.Original?.Attack.Spell == false) return true;
         if (action.Original is not { } original || !MinionEchoes.TryGetValue(original, out var echo)) return false;
         int Own(uint n) => GolemStat(fighter.Own, n);
         // Eligibility of the original effect is fixed for this load. The linked supports can change.
@@ -214,6 +214,19 @@ public static partial class Game
         {
             action.Original = original;
             action.RepeatsRemaining = MinionMeleeRepeats(player, fighter, original, Own);
+            if (action.RepeatsRemaining > 0)
+            {
+                var effects = fighter.Monster.Mods.Effects;
+                action.RepeatCriticalRoll = effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0
+                    ? AreaRng(player).Next(10_000) : 0;
+            }
+            if (action.RepeatsRemaining > 0 && Own(Stat.RepeatTargetSelectionDistanceFromInitialTargetBias) > 0)
+            {
+                action.RepeatInitialAim = action.Aim;
+                action.RepeatTargets = new uint[action.RepeatsRemaining + 1];
+                action.RepeatTargets[0] = action.Target;
+                action.RepeatSeed = (uint)AreaRng(player).Next(1, ushort.MaxValue + 1);
+            }
             action.UseDamageMore = MinionSupportMatches(original.Effect, "SupportRuthless")
                 ? RuthlessBlowMore(MinionRuthlessCounts.GetValue(fighter, _ => []), original.Skill, Own) : 1;
             action.UseAilmentMore = action.UseDamageMore == 1 ? 1
@@ -223,7 +236,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats = original.Stats;
         if (action.UseDamageMore != 1 && Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs is var stun)
             stats = new Dictionary<uint, int>(stats) { [stun] = Own(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) };
-        return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats);
+        return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats, action.RepeatCriticalRoll);
     }
 
     // Some spectres cast one effect and hit with another. Carry only the accepted repeat modifiers
@@ -273,16 +286,31 @@ public static partial class Game
         if (a.Attack.Spell ? MinionNativeSpellRepeats(a) <= 0 && !MinionEchoCurrent(player, fighter, repeat)
             : MinionMeleeRepeats(player, fighter, a, Own) <= 0) return false;
         var at = fighter.Monster.Walk.Position(now);
-        var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
-                && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key)
-                && MinionAbilityCanReach(player, p.Value, a)
-                && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value))
-            .OrderBy(p => p.Key == repeat.Target ? 0 : 1).ThenBy(p => Dist(at, p.Value.Walk.Position(now))).FirstOrDefault();
+        var targets = player.Area.MonstersNear(at, a.Attack.Range).Where(p => ValidMinionCombatTarget(player, p.Value)
+            && !MonsterAsleep(player, p.Key)
+            && MinionAbilityCanReach(player, p.Value, a)
+            && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value));
+        int bias = Own(Stat.RepeatTargetSelectionDistanceFromInitialTargetBias);
+        var target = repeat.RepeatTargets is { } visits && bias > 0
+            ? targets.OrderBy(p =>
+            {
+                int count = 0;
+                for (int i = 0; i <= repeat.RepeatIndex; i++)
+                    if (visits[i] == p.Key) count++;
+                long score = MeleeRepeatTargetScore(count, bias, repeat.RepeatInitialAim, p.Value.Walk.Position(now));
+                return (score, p.Key ^ (16807u * repeat.RepeatSeed));
+            }).FirstOrDefault()
+            : targets.OrderBy(p => p.Key == repeat.Target ? 0 : 1).ThenBy(p => Dist(at, p.Value.Walk.Position(now))).FirstOrDefault();
         if (target.Value is null && !a.Attack.Spell) return false;
         GolemReserveLocked(player, fighter, a, target.Value is null ? repeat.Target : target.Key,
             target.Value ?? repeat.Victim, target.Value?.Walk.Position(now) ?? repeat.Aim, now);
         fighter.Pending!.Original = a;
         fighter.Pending.RepeatIndex = repeat.RepeatIndex + 1;
+        fighter.Pending.RepeatInitialAim = repeat.RepeatInitialAim;
+        fighter.Pending.RepeatTargets = repeat.RepeatTargets;
+        fighter.Pending.RepeatSeed = repeat.RepeatSeed;
+        if (fighter.Pending.RepeatTargets is { } history)
+            history[fighter.Pending.RepeatIndex] = target.Key;
         fighter.Pending.RepeatsRemaining = repeat.RepeatsRemaining - 1;
         fighter.Pending.RepeatCriticalRoll = repeat.RepeatCriticalRoll;
         fighter.Pending.UseDamageMore = repeat.UseDamageMore;

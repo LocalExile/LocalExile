@@ -18,6 +18,7 @@ public static partial class Game
     {
         public (int X, int Y)? LastIcePatch;
         public IReadOnlyDictionary<uint, int>? ChillStats;
+        public Queue<(double At, Action<double> Hit)>? ReaperStrikes;
         public GolemState.Action? Blight;
         public int BlightPulse = 1;
         public SpectreChargeRun? Charge;
@@ -69,6 +70,11 @@ public static partial class Game
             or "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/SynthesisGolemMid"
             or "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/SynthesisGolemHigh")
         || ActiveMinionLink(player, g, now) is not null;
+
+    static PlayerWalk NewOwnedMinionWalk(Player player, GolemState.Golem g, (int X, int Y) at, double speed) =>
+        g.Definition.Kind == "RagingSpirit"
+            ? player.NewFlyingMonsterWalk(g.Id, at.X, at.Y, speed, LivingCollision.Size(g.Monster))
+            : player.NewMonsterWalk(g.Id, at.X, at.Y, speed, LivingCollision.Size(g.Monster), false);
 
     // Sample between changes. Two overlapping poisons count as one ailment but grant two stacks of shield regeneration.
     static (double LifeFraction, double Shield) MinionAilmentRegeneration(SpawnedMonster m, double from, double now)
@@ -315,6 +321,7 @@ public static partial class Game
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
+            GolemActionClocks.Remove(g);
             g.Pulses.RemoveAll(pulse => pulse.Follows);
             m.BusyUntil = now;
             var at = m.Walk.Position(now);
@@ -340,6 +347,7 @@ public static partial class Game
             }
             StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
+            GolemActionClocks.Remove(g);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
@@ -388,7 +396,7 @@ public static partial class Game
         {
             ResetMinionStuck(g);
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
-            m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
+            m.Walk = NewOwnedMinionWalk(player, g, at, walkSpeed);
             m.ActionGeneration++; m.LastTarget = null;
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(g.Id, g.Monster, at, "golem follows owner"));
             return;
@@ -467,6 +475,20 @@ public static partial class Game
                 return;
             }
         }
+        if (g.Definition.Kind == "Reaper"
+            && g.Abilities.FirstOrDefault(a => a.Effect == 10583) is { } reaperDash && GolemReady(g, reaperDash, now)
+            && g.Abilities.FirstOrDefault(a => a.Effect == 590) is { } reaperStrike
+            && distance > reaperStrike.Attack.Range + LivingCollision.Size(target.M) && distance <= reaperDash.Attack.Range)
+        {
+            double fraction = Math.Max(0, reaperStrike.Attack.Range - 1) / distance;
+            var landing = ((int)Math.Round(target.At.X + (here.X - target.At.X) * fraction),
+                (int)Math.Round(target.At.Y + (here.Y - target.At.Y) * fraction));
+            if (GolemDashPath(player, m, here, landing))
+            {
+                GolemReserveLocked(player, g, reaperDash, target.Key, target.M, landing, now);
+                return;
+            }
+        }
         bool spectre = g.Definition.Kind == "Spectre";
         bool pairedCannibal = spectre && CannibalEmpowered(player, g, now);
         KeyValuePair<uint, SpawnedMonster> cremationCorpse = default;
@@ -493,8 +515,10 @@ public static partial class Game
         // It still has its basic strike. Do not manufacture physical damage or bypass line of sight.
         var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0
                 || g.Definition.Kind == "AnimatedWeapon" && a.Effect == 406 && clearShot
+                || g.Definition.Kind == "Reaper" && a.Effect == 8231
                 || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
                 && MinionAbilityCanReach(player, target.M, a)
+                && a.Effect is not (9927 or 9928)
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)
@@ -575,7 +599,7 @@ public static partial class Game
             _ => a.Effect == 406,
         } : a.Effect switch
     {
-        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 => false,
+        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10583 or 10584 or >= 7273 and <= 7279 => false,
         3347 => !g.Definition.Special,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
@@ -822,7 +846,19 @@ public static partial class Game
             else
                 TickEldritchEyeChannelLocked(player, g, timing, aim, now);
         }
-        if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
+        if (m.ActionGeneration != timing.Generation)
+        {
+            GolemActionClocks.Remove(g);
+            return;
+        }
+        if (timing.ReaperStrikes is { } strikes)
+            while (strikes.TryPeek(out var strike) && timing.Clock.Elapsed(now) >= strike.At
+                && m.ActionGeneration == timing.Generation && !m.Dead)
+            {
+                strikes.Dequeue();
+                strike.Hit(now);
+            }
+        if (now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
             // Lockstep needs the end of the guardian's Smite before it can play the next movement or attack.
@@ -991,7 +1027,7 @@ public static partial class Game
         if (now - stuck.StuckSince < delay) return;
         int size = Math.Max(0, LivingCollision.Size(g.Monster));
         var at = NextToPlayer(player, size, g.Id);
-        g.Monster.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walk.Speed, size, false);
+        g.Monster.Walk = NewOwnedMinionWalk(player, g, at, walk.Speed);
         g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
         stuck.LastProgressPos = at;
         stuck.StuckSince = double.NaN;
@@ -1043,7 +1079,8 @@ public static partial class Game
         if (now < g.NextMove || g.Monster.LastTarget is { } old && Dist(old, to) < 5 && now < g.Monster.Walk.ArrivesAt) return;
         int size = Math.Max(0, LivingCollision.Size(g.Monster));
         bool CanStand((int X, int Y) cell) => !player.Barrier.Contains(cell)
-            && player.Layout.WalkableFor(cell.X, cell.Y, size);
+            && (g.Definition.Kind == "RagingSpirit" ? g.Monster.Walk.Floor(cell.X, cell.Y)
+                : player.Layout.WalkableFor(cell.X, cell.Y, size));
         if (!CanStand(to))
         {
             var nearTo = player.Layout.Near(to);
@@ -1111,6 +1148,30 @@ public static partial class Game
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags);
     }
 
+    static void QueueReaperStrike(Player player, GolemState.Golem g, GolemState.Action action, int effect,
+        (int X, int Y) centre, double remainingFraction, Func<(int X, int Y), int, bool> covers)
+    {
+        if (!GolemActionClocks.TryGetValue(g, out var timing) || timing.Generation != action.Generation) return;
+        double progress = action.Ability.Contact + (1 - action.Ability.Contact) * remainingFraction;
+        (timing.ReaperStrikes ??= new()).Enqueue((timing.Duration * progress,
+            contact => ReaperStrikeLocked(player, g, effect, centre, contact, covers)));
+    }
+
+    static void ReaperStrikeLocked(Player player, GolemState.Golem g, int effect, (int X, int Y) centre,
+        double now, Func<(int X, int Y), int, bool> covers, double maxRadius = 40)
+    {
+        if (g.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } strike) return;
+        // The longest stationary strike is a 39 by 7 half-strip. The dash supplies its actual length.
+        foreach (var (id, target) in player.Area.MonstersNear(centre, maxRadius))
+        {
+            if (!target.Hostile || target.Dead || target.Life == 0) continue;
+            var at = target.Walk.Position(now);
+            int size = LivingCollision.Size(target);
+            if (covers(at, size) && MinionHasClearShot(player, centre, at, size))
+                GolemHitLocked(player, g, strike, id, target, now);
+        }
+    }
+
     public static void GolemAbilityContactLocked(Player player,
         GolemState.Golem g, GolemState.Action action, double now)
     {
@@ -1166,16 +1227,57 @@ public static partial class Game
             }
             return;
         }
-        if (a.Effect == 10584 && g.Abilities.FirstOrDefault(s => s.Id.Contains("DashImpactSlash", StringComparison.Ordinal)) is { } slash)
+        if (a.Effect == 10583 && g.Definition.Kind == "Reaper")
         {
+            if (!GolemDashPath(player, g.Monster, at, action.Aim)) return;
+            var end = action.Aim;
+            var facing = GroundSlamWave.Direction(at, end);
+            double length = Dist(at, end);
+            bool Path((int X, int Y) target, int size)
+            {
+                double dx = target.X - at.X, dy = target.Y - at.Y;
+                double along = Math.Clamp(dx * facing.X + dy * facing.Y, 0, length);
+                double x = dx - along * facing.X, y = dy - along * facing.Y;
+                double radius = 10.5 + size;
+                return x * x + y * y <= radius * radius;
+            }
+            ReaperStrikeLocked(player, g, 7279, at, now, Path, length + 10.5);
+            g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y), null, g.Id, g.Monster, WorldId: g.Id));
+            QueueReaperStrike(player, g, action, 7278, end, .33,
+                (target, size) => GroundSlamWave.Covers(facing, end, target, 90, 24 + size));
+            return;
+        }
+        if (a.Effect == 8231 && g.Definition.Kind == "Reaper")
+        {
+            var facing = GroundSlamWave.Direction(at, action.Aim);
+            if (facing == default) facing = (1, 0);
+            bool Side((int X, int Y) target, int size, double rotation)
+            {
+                double forwardX = facing.X * Math.Cos(rotation) - facing.Y * Math.Sin(rotation);
+                double forwardY = facing.X * Math.Sin(rotation) + facing.Y * Math.Cos(rotation);
+                double dx = target.X - at.X, dy = target.Y - at.Y;
+                double along = dx * forwardX + dy * forwardY;
+                return along >= -size && along <= 39 + size
+                    && Math.Abs(dx * forwardY - dy * forwardX) <= 7 + size;
+            }
+            ReaperStrikeLocked(player, g, 7275, at, now, (target, size) => Dist(target, at) <= 18 + size);
+            QueueReaperStrike(player, g, action, 7276, at, .33, (target, size) => Side(target, size, Math.PI / 6));
+            QueueReaperStrike(player, g, action, 7277, at, .67, (target, size) => Side(target, size, -Math.PI / 6));
+            return;
+        }
+        if (a.Effect == 10584)
+        {
+            var direction = GroundSlamWave.Direction(at, action.Aim);
             if (player.Layout.WalkableFor(action.Aim.X, action.Aim.Y, LivingCollision.Size(g.Monster)))
             {
+                at = action.Aim;
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, action.Aim.X, action.Aim.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
                 player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(g.Id, g.Monster, action.Aim));
             }
-            // GA is the ultimate's contact payload, not an independently animated GroundSlam action on the reaper rig.
-            GolemAbilityContactLocked(player, g,
-                new(slash, action.Target, action.Victim, action.Aim, now, g.Monster.ActionGeneration), now);
+            bool Covers((int X, int Y) target, int size) => GroundSlamWave.Covers(direction, at, target, 90, 28 + size);
+            ReaperStrikeLocked(player, g, 7273, at, now, Covers);
+            QueueReaperStrike(player, g, action, 7274, at, .5, Covers);
             return;
         }
         if (a.Effect is 12032 or 12033) { ReaperConsumedLocked(player, g, action, now); return; }
@@ -1767,6 +1869,8 @@ public static partial class Game
                 fullLife: fullLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
                 powerCharges: MinionEffectiveCharges(g, currentPlayer, effects.Stats, ChargeType.Power),
                 enduranceCharges: MinionEffectiveCharges(g, currentPlayer, effects.Stats, ChargeType.Endurance));
+        if (MonsterOnLowLife(target))
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal) / 100d);
         if (chilled)
             ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d);
         if (!a.Attack.Spell && !a.Attack.Secondary && fullLife)
@@ -1916,7 +2020,8 @@ public static partial class Game
             key => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)), weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
-            critical: critical, breakdown: mitigated) is not { } hit) return false;
+            critical: critical, breakdown: mitigated,
+            ignoresProximityShield: GolemStat(a.Stats, Stat.IgnoresProximityShield) != 0) is not { } hit) return false;
         if (target.Hostile) RecordMinionItemHit(g, now, critical);
         if (!critical) g.LastNonCriticalHitAt = now;
         else if (!a.Attack.Secondary && effects[Stat.OnslaughtOnCritDurationMs] is > 0 and var onslaught)

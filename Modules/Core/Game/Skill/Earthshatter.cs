@@ -137,7 +137,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeats, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore,
-        RuthlessUse ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt)
+        RuthlessUse ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt, uint? mirage = null)
     {
         var session = ProjectilesFor(player);
         long contact = ProjectileRuntime.Time(contactAt);
@@ -153,7 +153,7 @@ public static partial class Game
 
         int repeatsLeft = Math.Max(0, MeleeAttackRepeats(player, skillId) - repeats);
         float areaScale = (float)((1 + SkillArea.RadiusPercent(AreaStat, spell: false) / 100d) * radiusMore);
-        var fissures = EarthshatterFissures.Plan(from, to, sequence, player.Id, 0, (uint)repeatsLeft, 0,
+        var fissures = EarthshatterFissures.Plan(from, to, sequence, mirage ?? player.Id, 0, (uint)repeatsLeft, 0,
             AreaStat(Stat.SpikeSlamNumSpikes), AreaStat(Stat.SpikeSlamAdditionalSpikePctChance),
             AreaStat(Stat.SpikeSlamFissureLengthPlusPct), areaScale, CanPass);
         if (fissures.Count == 0) return;
@@ -163,6 +163,7 @@ public static partial class Game
         double spikeMore = More(Stat.SpikeSlamExplosionDamagePlusPctFinal) * More(Stat.SpikeSlamSpikeDamagePlusPctFinal) * damageMore;
         var fissureSource = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical, fissureMore, fissureMore, "fissure",
             exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+        if (mirage is uint actor) fissureSource = fissureSource with { ProxyActor = (actor, from), MirageProxy = true };
         var attack = new EarthshatterAttack(session, gem, sequence, critical, ruthless, exerted, seismicExerted, rallyingDamage, fissureSource,
             fissureSource with { HitMore = spikeMore, AilmentMore = spikeMore, Phase = "spike" });
         int capacity = AreaStat(Stat.SpikeSlamMaxSpikes);

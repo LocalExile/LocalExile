@@ -134,6 +134,29 @@ public static partial class Game
         await EndPlayerDebuffs(player, set, gone);
     }
 
+    /// <summary>Release a content module's held debuff in the owning frame, without retaining its code.</summary>
+    public static void RetireHeldDebuff(Player player, object holder)
+    {
+        void Remove(GameArea area)
+        {
+            if (!DebuffsOf.TryGetValue(player, out var set)) return;
+            for (int i = set.Active.Count - 1; i >= 0; i--)
+            {
+                var debuff = set.Active[i];
+                if (!ReferenceEquals(debuff.Holder, holder)) continue;
+                set.Active.RemoveAt(i);
+                if (!player.Closed && ReferenceEquals(area, player.Area))
+                {
+                    ClearPlayerDebuff(player, debuff);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                }
+            }
+        }
+        var area = player.Area;
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
     /// <summary>Clears held buffs from <see cref="GameArea.Buffs"/> synchronously during module unload before
     /// <see cref="DebuffsOf"/> is emptied, without mutating frame-owned debuff lists off-frame.</summary>
     internal static void ClearHeldPlayerDebuffOnUnload(Player player, object holder)
