@@ -9,10 +9,11 @@ mirrored state. This is a concept for now; how players get Mirage items is decid
 
 ## Constraints
 
-- No client-archive writes, and `ClientBuilds.cs` stays strict, so the client cannot gain new art, new shaders or new
-  influence data. We can only reuse visual states the 3.29.3c/d client already draws.
+- No client-archive writes, and `ClientBuilds.cs` stays strict. Without LECE we can only reuse visual states the
+  3.29.3c/d client already draws (the options below). With LECE (LocalExile-ClientExtender, `Client/Mods/`, no edits to
+  `Game.exe` or the archives) a mod's client half can add table rows, files and tooltip lines; see "LECE route".
 - Layer: custom content goes in a **mod** (LocalExile-Mods, `Mods/`). The framework only gets general hooks that name no
-  mod. A replicated league never lists the mod.
+  mod. A replicated league never lists the mod. With LECE it is a dual mod: server half plus LECE client half.
 - Tests are run locally only and never committed.
 - Name clash: the client already has the real Mirage league (Faridun: "Enter Mirage", "Mirage of {0}", Astral Chains,
   Mirage Wishes, Foulborn uniques). Tooltips and ContentData keys must not be confused with that content.
@@ -36,6 +37,27 @@ Tooltip text: the client header says "Foil Unique ({0})" (ClientStrings 6725) or
 name; it cannot say "Mirage". The name line can: `Item.CustomName` (MagicProperties bit 7, identified items) sends any
 string, e.g. "Mirage Vaal Regalia" or a custom rare name.
 
+## LECE route (client half)
+
+LocalExile already speaks LECE: `src/GameServer.Gateway/Modding/LeceHandshake.cs` (host ruleset handshake),
+`src/GameServer.Gateway/Data/ContentRowMap.cs` (appended row keys → row indices), merged cache read at Gateway start
+(`Agents/docs/dev/modding.md`). The foil base stays; LECE adds what the stock client cannot show.
+
+| # | What | How | Verdict |
+|---|---|---|---|
+| L1 | Own shimmer colours | `RelicItemEffectVariations` is not appendable; replace one stock gradient DDS (`Art/2DArt/Lookup/Gradients/*.dds`, `nativeClient.replaces`) with a generated mirage gradient (sand/heat-haze/pale teal) and use that variant | **Good**: cheap; real foils of that variant change too, so pick a rare one (e.g. 12 Celestial Amethyst) |
+| L2 | "Mirage" in the tooltip | (a) appended `Mods` row + dead `Stats` slot + `StatDescriptions` text ("Mirage Item"), server adds the mod (row via `ContentRowMap.Find`); (b) `ITooltipService` (`ui.item_popup_rebuild`) prepends a coloured line or replaces the "Foil (...)" header for items that have the mod | **Good**: (a) is native and saved with the item, (b) styles it |
+| L3 | Own inventory/model art | appended `ItemVisualIdentity` rows with generated DDS; server sets the item's `VisualIdentity` (Base component) | Possible but one row per base type; only for chosen bases/uniques |
+| L4 | Worn shimmer | weapons: appended `ItemVisualEffect` row (cloned stock EPK) in `VisibleItem.EffectVisual`; armour: appended `BuffVisuals` row on a server buff while a Mirage item is worn | Possible; needs a general framework hook, `Equipment.cs:404-424` fills worn effects only from MTX cosmetics |
+| L5 | Ground look | appended `DropEffects` row, or `IWorldService.PlayEffect` on Mirage world items | Possible, low priority |
+| L6 | Hologram shader on item art | `IRawMemory` inline hook on the item-art draw (`0x1415726d0`) forcing `ItemVisualShaderEffect` 0 | Stretch goal: raw access, RE on both builds |
+| - | New influence | influence bits and `InfluenceTags`/`InfluenceExalts` are compiled in / not appendable | Still **rejected** |
+
+Costs: every player needs the LECE package. `LeceHandshake.ContentRefusal` refuses clients without the matching
+gameplay digest only when the merged content has gameplay tables; cosmetic-only content has its own digest. Check which
+of `Mods`/`Stats` (L2a) count as gameplay: if they do, L2b alone keeps vanilla clients able to join. No copyrighted
+assets in git: derived DDS files are generated locally by the client half.
+
 ## Phase 0: live probes (real client, `scripts/dev/live.ps1`, read `logs\`)
 
 - **P1 Foil coverage**: set `RelicStyle` 0-12 on normal, magic, rare and unique items of each class (weapon, armour,
@@ -50,8 +72,12 @@ string, e.g. "Mirage Vaal Regalia" or a custom rare name.
   vendor.
 - **P5 Side effects of `RelicStyle`**: `VaalAspects.cs:66` refuses relic items; check other `RelicStyle` readers
   (`VoidbornReliquary`, `ValdoMaps`, `PrimordialFragments`) and crafting currencies on foil items.
+- **P6 LECE setup**: install LECE into the local client, start through `live.ps1`, confirm the handshake in `logs\`.
+- **P7 Gradient swap (L1)**: replace one gradient DDS with a generated test gradient; confirm the foil animation uses it.
+- **P8 Tooltip (L2)**: appended `Mods` row with a dead stat and text; then an `ITooltipService` header replacement.
+  Record whether vanilla clients are refused.
 
-## Phase 1: prototype (after P1-P5)
+## Phase 1: prototype (after P1-P8)
 
 Mod `mirage-items` in LocalExile-Mods:
 
@@ -61,16 +87,19 @@ Mod `mirage-items` in LocalExile-Mods:
 - Dev toggle for testing: a `mirage` state in the gm-commands mod (or a `foil[:variant]` state in the shared
   `src/GameServer.Gateway/Item/ItemStates.cs`, which has no relic toggle yet).
 - Framework change only if a probe shows a missing general hook (e.g. a wire-time `RelicStyle` override); none is
-  expected for the foil route.
+  expected for the foil route. L4 needs one (worn effect for a non-MTX item).
+- LECE client half (if P6-P8 work): the gradient (L1) and tooltip (L2) first; L3-L6 only on request.
 
 ## Phase 2: decide with the user
 
-1. The look: which foil variant (or Hologram if P3 works); add flipped mirrored art or not.
+1. The look: which foil variant or own LECE gradient (or Hologram if P3/L6 works); add flipped mirrored art or not;
+   worn/ground effects (L4/L5) or not; stock client only or LECE required.
 2. The name: "Mirage" (clashes with the Faridun league) or another word ("Phantasmal", "Illusory", "Spectral").
 3. Mechanics: purely cosmetic, or a bonus mod / implicit; can it still be crafted.
 4. How it is obtained: currency, drop chance, encounter reward, vendor.
 
 ## Phase 3: PR
 
-Mod PR in LocalExile-Mods; a LocalExile PR only for general hooks or protocol docs (§2f notes from P2/P3). Update one
+Mod PR in LocalExile-Mods (server and LECE client halves); a LocalExile PR only for general hooks or protocol docs
+(§2f notes from P2/P3). Update one
 status line, remove this plan file, follow `Agents/docs/dev/review-checklist.md` and `pr-checks.md`.
