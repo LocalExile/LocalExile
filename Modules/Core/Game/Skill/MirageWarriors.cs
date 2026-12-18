@@ -759,6 +759,39 @@ public static partial class Game
         }
     }
 
+    static void ScheduleMirageGroundSlam(Player player, ProjectileSession session, MirageWarrior warrior,
+        SupportedGem gem, SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from,
+        (int X, int Y) aim, double now, double factor)
+    {
+        int radius = SkillRadius(player, gem.Stats, spell: false, gem.Effect);
+        double length = GroundSlamWave.Length(radius, gem.Stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+        double angle = GroundSlamWave.HalfAngle(gem.Stats.GetValueOrDefault);
+        var direction = GroundSlamWave.Direction(from, aim);
+        int closeDamage = gem.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
+        var attack = CaptureAreaAttack(player, warrior.LinkedSkillId, gem, warrior.Hand, weapon, null, factor, factor, "Ground Slam")
+            with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        bool Current() => session.Active && player.PlayerLife > 0 && !player.LeavingArea && !player.Closed;
+
+        foreach (var (id, target) in player.Area.MonstersNear(from, length))
+        {
+            if (target is not { Dead: false, Life: > 0, Hostile: true, OwnerId: null, WorldHidden: false }) continue;
+            var at = target.Walk.Position(now);
+            if (!GroundSlamWave.Covers(direction, from, at, angle, length)) continue;
+            double distance = Dist(from, at);
+            double closeMore = GroundSlamWave.CloseHitMultiplier(distance, length, closeDamage);
+            session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(distance)), Current, () =>
+            {
+                if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)) return;
+                var hit = AreaSkillHitForUse(RuthlessUse.None, player, warrior.LinkedSkillId, warrior.LinkedEffect, from, from,
+                    immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
+                    scheduledSession: session, retainedAttack: attack with { HitMore = factor * closeMore },
+                    allowMeleeSplash: false, contactTargets: [id]);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Ground Slam contact must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        }
+    }
+
     static double MirageWarriorReach(Player player, MirageWarrior w, SkillCatalog.Unarmed weapon, SpawnedMonster target)
     {
         double body = Math.Max(0, LivingCollision.Size(target));
@@ -960,6 +993,12 @@ public static partial class Game
                 ScheduleSnakingFissureLocked(player, skillId, gem, attack, null, false, warriorPos, aim, now, fissureAction,
                     sequence: 0xffff, repeat: 0, radiusMore: 1, criticalRoll, RuthlessUse.None,
                     cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
+                return;
+            }
+            if (action == GroundSlamWave.Action)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleMirageGroundSlam(player, session, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == SunderWave.Action)
