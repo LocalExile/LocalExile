@@ -40,27 +40,30 @@ public static partial class Game
     /// <summary>The share of a hit on <paramref name="rare"/> that its living pack minions take on their life first
     /// (damage_removed_from_pack_minions_before_life_or_es_%). Returns the damage the rare keeps; its chaos part shrinks in
     /// the same measure.</summary>
-    static int ShareHitWithPackMinionsLocked(Player player, SpawnedMonster rare, int damage, ref int chaos, double now)
+    static int ShareHitWithPackMinionsLocked(Player player, SpawnedMonster rare, int damage, ref int chaos, double now,
+        in Cull cull = default, bool byMinion = false, bool byTotem = false)
     {
-        if (damage <= 0 || rare.PackId == 0 || !rare.Hostile) return damage;
+        if (damage <= 0 || rare.Rarity != MonsterRarity.Rare || rare.PackId == 0 || !rare.Hostile) return damage;
         int percent = rare.Effects[Stat.DamageRemovedFromPackMinionsBeforeLifeOrEsPct];
-        if (percent <= 0) return damage;
+        if (percent <= 0 || rare.Invulnerable || rare.Effects.BaseCannotBeDamaged) return damage;
         int share = (int)((long)damage * Math.Min(100, percent) / 100);
         if (share <= 0) return damage;
         List<(uint Id, SpawnedMonster Monster)>? minions = null;
         foreach (var (id, m) in player.Area.Monsters)
             if (!ReferenceEquals(m, rare) && m.PackId == rare.PackId && m.Hostile && m.Rarity == MonsterRarity.Normal
-                && !m.Dead && m.Life > 0 && !m.Invulnerable)
+                && !m.Dead && m.Life > 0 && !m.Invulnerable && !m.Effects.BaseCannotBeDamaged)
                 (minions ??= []).Add((id, m));
         if (minions is null) return damage;
         int each = share / minions.Count, rest = share % minions.Count, taken = 0;
         for (int i = 0; i < minions.Count; i++)
         {
             var (id, minion) = minions[i];
-            int part = (int)Math.Min(each + (i < rest ? 1 : 0), minion.Life);
+            uint before = minion.Life;
+            long available = cull.PreventsKill(minion, now) ? before - 1L : before;
+            int part = (int)Math.Min(each + (i < rest ? 1 : 0), available);
             if (part <= 0) continue;
-            TakePackMinionShareLocked(player, id, minion, part, now);
-            taken += part;
+            TakePackMinionShareLocked(player, id, minion, part, now, byMinion, byTotem);
+            taken += (int)(before - minion.Life);
         }
         if (taken == 0) return damage;
         int kept = damage - taken;
@@ -68,14 +71,15 @@ public static partial class Game
         return kept;
     }
 
-    static void TakePackMinionShareLocked(Player player, uint id, SpawnedMonster minion, int lifeDamage, double now)
+    static void TakePackMinionShareLocked(Player player, uint id, SpawnedMonster minion, int lifeDamage, double now, bool byMinion, bool byTotem)
     {
         uint before = minion.Life;
-        minion.LastHitBy = player;
         (minion.Life, bool stageStarts) = TakeOwnerDamageLocked(player, minion, lifeDamage);
         if (minion.Kit.Count > 0) BossKits.TakeDamage(minion, (long)before - minion.Life);
         if (stageStarts) CommitBossStage(player, id, minion, now);
         if (minion.Life != 0) return;
+        if (byTotem) TotemKillLocked(minion, 0);
+        else if (byMinion) OwnedKillLocked(minion, 0);
         minion.Overkill = 0;
         minion.Aggro = false;
         minion.Dead = true;
@@ -83,6 +87,6 @@ public static partial class Game
         CollectVaalSoulAtDeathLocked(player, minion);
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         EndDot(player, id, ref minion.Poisons.Buff, minion.Poisons.BuffSource);
-        player.KillShares.Enqueue(_ => MonsterKilled(player, id, minion, byMinion: false, byHit: false));
+        player.KillShares.Enqueue(_ => MonsterKilled(player, id, minion, byMinion: byMinion || byTotem, byHit: false));
     }
 }

@@ -1144,7 +1144,8 @@ public static partial class Game
         int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);
         int afterShell = AbsorbSomaticShell(monster, afterMoltenShell, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
-        afterWard = ShareHitWithPackMinionsLocked(player, monster, afterWard, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, monster, afterWard, ref chaosDamage, now,
+            new Cull(0, 0, CannotKill: cannotKill), byMinion, byTotem);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);
         if (lifeDamage <= 0) return;

@@ -1072,7 +1072,9 @@ public static partial class Game
                 }
                 int beforeWard = afterShell;
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
-                afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, contactAt);
+                var attackCull = Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
+                    .WithHand(playerStats, AttackHand.Main);
+                afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, contactAt, attackCull);
                 if (afterWard != beforeWard && beforeWard > 0)
                 {
                     double ratio = AbsorbedHitRatio(beforeWard, afterWard);
@@ -1094,9 +1096,7 @@ public static partial class Game
                     initialChaosDamage = ScaleAbsorbedDamage(initialChaosDamage, ratio, damage);
                 }
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
-                var hitCull = StunCullsLocked(ref stun,
-                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
-                        .WithHand(playerStats, AttackHand.Main),
+                var hitCull = StunCullsLocked(ref stun, attackCull,
                     m, playerStats, ownPenetration, contactAt, AreaRng(player));
                 var partHit = m.Invulnerable || directDamage <= 0 ? null : CaptureMonsterPartHit(player, m);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
@@ -4952,7 +4952,7 @@ public static partial class Game
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
         DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
         DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true,
-        SweepHitCoreFast? fast = null, (int X, int Y)? partOrigin = null)
+        SweepHitCoreFast? fast = null, (int X, int Y)? partOrigin = null, bool byTotem = false)
     {
         if (m.Dead || m.Life == 0 || (m.EntranceGrace && BanditChoices.IsProtectedLeader(player, m))) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -5096,7 +5096,8 @@ public static partial class Game
         int afterWard = dot ? afterShell
             : m.Effects.BaseWardPct > 0 || AnyMonsterWardState
                 ? AbsorbMonsterWardLocked(hitArea, m, afterShell, ref chaosDamage, hitNow) : afterShell;
-        if (!dot) afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, hitNow);
+        if (!dot) afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, hitNow, cull,
+            byMinion: allyAt is not null || ownHit == false, byTotem: byTotem);
         if (!dot && afterWard != beforeWard && beforeWard > 0)
         {
             double ratio = AbsorbedHitRatio(beforeWard, afterWard);
