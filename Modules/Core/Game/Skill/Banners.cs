@@ -103,20 +103,19 @@ public static partial class Game
         int receivedEffect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
         foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
-            double earliest = double.PositiveInfinity;
-            var strongest = new Dictionary<uint, int>();
-            foreach (var (banner, until) in group)
+            uint primaryStat = group.Key switch
             {
-                if (until < earliest) earliest = until;
-                foreach (var (id, value) in banner.Stats)
-                {
-                    if (!strongest.TryGetValue(id, out int current) || Math.Abs(value) > Math.Abs(current)
-                        || Math.Abs(value) == Math.Abs(current) && value > current)
-                        strongest[id] = value;
-                }
-            }
-            if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
-            foreach (var (id, value) in strongest)
+                WarBannerAuraRow => Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills,
+                DreadBannerAuraRow => Stat.AdditionalBlockPct,
+                _ => Stat.BaseSpellSuppressionChancePct,
+            };
+            var (strongest, until) = group
+                .OrderByDescending(entry => entry.Banner.Stats.GetValueOrDefault(primaryStat))
+                .ThenByDescending(entry => entry.Banner.AuraEffect)
+                .ThenByDescending(entry => entry.Until)
+                .First();
+            if (double.IsFinite(until)) StatsChangeIn(until - now);
+            foreach (var (id, value) in strongest.Stats)
                 stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), ScaleReceivedBuff(value, receivedEffect));
         }
     }
