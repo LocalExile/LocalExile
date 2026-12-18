@@ -637,18 +637,10 @@ public static partial class Game
                     state.DamageMore *= slam.HitFactor;
                     if (state.AreaAction == TectonicFissures.Action)
                     {
-                        var area = SkillAreaStats(player, state.AreaStats, gem.Effect);
-                        int GetArea(uint key) => area.GetValueOrDefault(key);
-                        double increased = 1 + SkillArea.Increased(GetArea, spell: false) / 100d;
-                        double ordinaryArea = SkillArea.Modifier(GetArea, spell: false);
-                        double size = state.RadiusMore * slam.RadiusFactor
-                            * Math.Max(0, 1 + GetArea(global::Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
-                        float Scale(int otherIncreased) => increased <= 0 ? 0
-                            : (float)(Math.Floor(100 * Math.Sqrt(ordinaryArea / increased
-                                * Math.Max(0, increased + otherIncreased / 100d))) / 100 * size);
                         uint repeatsLeft = (uint)Math.Max(0, MeleeAttackRepeats(player, skillId) - context.Repeat);
-                        var paths = TectonicFissures.Plan(state.From, state.To, context.Sequence, player.Id, repeatsLeft,
-                            slam.BranchChance, slam.ExtraBranch, Scale);
+                        var paths = PlanTectonicFissures(player, state.AreaStats, gem.Effect, state.From, state.To,
+                            context.Sequence, player.Id, repeatsLeft, slam.BranchChance, slam.ExtraBranch,
+                            state.RadiusMore * slam.RadiusFactor);
                         state.Tectonic = new(player, paths, AreaTime(player), state.Epoch, overlay.ExcludeMonster,
                             overlay.SingleStrikeTarget, overlay.Once, overlay.TargetFilter);
                     }

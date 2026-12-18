@@ -1012,6 +1012,12 @@ public static partial class Game
                     cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
                 return;
             }
+            if (action == TectonicFissures.Action)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleMirageTectonicSlam(player, session, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                return;
+            }
             if (action == GroundSlamWave.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
