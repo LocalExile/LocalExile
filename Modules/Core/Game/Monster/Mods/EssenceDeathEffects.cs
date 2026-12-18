@@ -297,12 +297,34 @@ public static partial class Game
         return (effect, GolemData.Skill(SkillsFor(player), effect, level).Stats);
     }
 
+    // The insects and the bandits carry their explosion damage under the secondary fire pair; the five new suicide
+    // effects carry it under spell_minimum/maximum_base_{fire,cold,lightning} (client.db GrantedEffectStatSetsPerLevel
+    // FloatStats rows 1476-1482). Pick the pair the effect actually has, at its own type, so the blast hurts.
+    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats)
+    {
+        (DamageType Type, uint Min, uint Max)[] pairs =
+        [
+            (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage),
+            (DamageType.Fire, Stat.SpellMinimumBaseFireDamage, Stat.SpellMaximumBaseFireDamage),
+            (DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage),
+            (DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage),
+            (DamageType.Physical, Stat.SecondaryMinimumBasePhysicalDamage, Stat.SecondaryMaximumBasePhysicalDamage),
+        ];
+        foreach (var (type, minKey, maxKey) in pairs)
+        {
+            int min = stats.GetValueOrDefault(minKey), max = stats.GetValueOrDefault(maxKey);
+            if (max > 0) return (type, min, max);
+        }
+        return (DamageType.Fire, 0, 0);
+    }
+
     public static MonsterAttack EssenceInsectAttack(Player player, byte level, ushort skillId, MonsterModEffects mods,
         string effectId = EssenceInsectEffect)
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var damage = DamagePacket.Of(DamageType.Fire, Get(Stat.SecondaryMinimumBaseFireDamage), Get(Stat.SecondaryMaximumBaseFireDamage));
+        var (damageType, dMin, dMax) = SuicideDamage(stats);
+        var damage = DamagePacket.Of(damageType, dMin, dMax);
         int more = Get(Stat.ActiveSkillDamagePlusPctFinal);
         if (more != 0) damage = damage.Scale(Math.Max(0, 1 + more / 100d));
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
@@ -388,8 +410,10 @@ public static partial class Game
         // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
         // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
         int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(varietyId));
-        insect.NoRewards = suicideEffect < 0 || GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats
-            .GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
+        var suicideStats = suicideEffect < 0
+            ? new Dictionary<uint, int>()
+            : GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats;
+        insect.NoRewards = suicideEffect < 0 || suicideStats.GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
         int radius = MapVolatileExplosion(varietyId) is not null
