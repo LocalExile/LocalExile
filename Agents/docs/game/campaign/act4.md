@@ -96,7 +96,7 @@ DiallaAqueduct row 508 "Dominus" also sets it).
 | 11 | Talk to the withered Dialla | `1_4_3_3` | talk `DiallaRapture`, NPCTalk 535 idx 9 "The Rapture" (needs `a4q1-RaptureActivated`) | `a4q1-DiallaOnTransformed` | Script: `DirtyTransition` on `QuestObjects/Act4/RaptureTransition` (the wound into the Belly) |
 | 12 | Enter the Belly | `1_4_6_1` | enter via `RaptureTransition` | `Visited-4_6_1` | |
 | 13 | See Piety | `1_4_6_2` | seen MV `Metadata/Monsters/Axis/PietyBeastBoss` | `a4q1-SeenPiety` | `OnMonsterSeen` |
-| 14 | Kill Piety | `1_4_6_2` | kill MV `Metadata/Monsters/Axis/PietyBeastBoss` (1425) | `a4q1-KilledPiety` | boss not spawnable (NPC component). Piety then becomes `NPC/Act4/PietyBelly` (not created) |
+| 14 | Kill Piety | `1_4_6_2` | kill `PietyBeastBoss` (1425) | `a4q1-KilledPiety` | `BellyPiety`; `PietyBelly` spawns |
 | 15 | Piety's parley | `1_4_6_2` | `PietyBelly` NPCTalk 620 idx 0 "Nightmare", then 621 idx 1 "Malachai" | `a4q5-PietyThanks`, `a4q5-QuestReceived` | see a4q5 |
 | 16 | a4q5 (organs, guardians) | `1_4_6_3` The Harvest | see a4q5 | `a4q1-KillGuardians`, `a4q1-KilledDoedre`, `a4q1-KilledMaligaro`, `a4q1-KilledShavronne`, `a4q5-QuestComplete` | |
 | 17 | Enter the Black Core, see Malachai | `1_4_6_3` | `CoreTransition` (opened by Piety row 627); seen `MalachaiBoss` | `a4q1-SeenMalachai` | `PietyHarvest.ot` has `unblock_quest_flag = a4q1-SeenMalachai` |
@@ -114,8 +114,8 @@ DiallaAqueduct row 508 "Dominus" also sets it).
 | Rapture Device | `QuestObjects/Act4/RaptureDevice` (Positioned, BaseEvents, Animated, Transitionable) | room `rapture_1.arm` (204,314) | created by Act4 quest rule | transitions 1 to 2 on row 534 close / `a4q1-RaptureActivated` |
 | Beast skin wall | `Mines/Objects/BeastSkinDoor`, `BeastSkinDoorFX` (Timer, unread), `BeastSkinDoorExplosion` | tile `mine_beastwall_v01_01.tdt` | created by Act4 quest rules | transitions 1 to 2 on row 534 close / `a4q1-RaptureActivated` |
 | Wound into the Belly | `QuestObjects/Act4/RaptureTransition` (AreaTransition + Transitionable; MinimapIcon `show_flag a4q1-RaptureActivated`) | tile `mine_beastwall_v01_01.tdt` record `crystals_openAnimation_v01_01_area_transition` | scripted transition exists from area entry in closed state 1 | open (state 2) on row 534 close / `a4q1-RaptureActivated`; `FlagToEnter 1_4_3_3 -> 1_4_6_1` = `a4q1-RaptureActivated` (also Belly EndQuestFlags) |
-| Piety, the Abomination | MV `Metadata/Monsters/Axis/PietyBeastBoss` (1425; BossLifeBar, Transitionable intro, NPC) | WorldAreas `1_4_6_2` Bosses, `mapboss` of `boss_piety_1.arm` | NOT spawnable (NPC component) | NPC component serialisation; intro Transitionable; on death spawn `PietyBelly` |
-| Piety (parley) | `NPC/Act4/PietyBelly` (Transitionable, states 1/2) | not in any room: appears where the boss dies (inferred) | not created | create at the boss's death spot, state 1 then 2 |
+| Piety, Abomination | `PietyBeastBoss` (1425) | `boss_piety_1.arm` | `BellyPiety` intro/hatcheries | live check |
+| Piety (parley) | `NPC/Act4/PietyBelly` (1/2) | boss death spot | `QuestNpcs` spawns 1→2 | live check |
 | Malachai and the Black Core | see a4q5 | | | |
 | Tasuni | `NPC/Act4/Tasuni` | `town.arm` (311,407) | placed | generic row 615 |
 | Ascent exit | `QuestObjects/Act4/AscentTransition` (AreaTransition + Transitionable, `create_untransitioned` hides it) | tile `mountian_town_v01_01.tdt` record `..._area_transition4` | scripted transition exists from area entry in closed state 1 | open it (state 2) when `a4q1-QuestComplete` is set (or on row 521); close again if the flag is removed. `FlagToEnter 1_4_town -> 1_4_7` = `a4q1-QuestComplete` (also the client's EndQuestFlags) |
@@ -356,9 +356,9 @@ STEPS = [
 ### Objects, NPCs and bosses
 | What | Type / MV Id / BaseItemTypes Id | Where it comes from | Server today | Needed |
 |---|---|---|---|---|
-| Daresso | MV `Metadata/Monsters/Daresso/DaressoBoss` (4334; `.ot` `Daresso/daresso`: BossLifeBar, NPC, Transitionable, StateMachine) | WorldAreas `1_4_5_2` Bosses; point `mapboss1` (193,218) in `Colosseum/Rooms/Unique/boss_1.arm` (not fitted; only `entrance_1.arm` is) | NOT spawnable (NPC) and no `mapboss` point | NPC component; room fit for `boss_1.arm`; `mapbossN` placement |
-| Arena machinery | `Daresso/ArenaMiddle`, `ColosseumDoubleDoorsDaresso` (tile `daressotier3_wall_door_v01_01.tdt`), `ColosseumDoubleDoorsSpawner*`, `ColosseumTrapDoorSpawner*`, statue spawners, `MerveilGladiator`, `DaressoArenaTalk2` | tile records / rooms | not created | for a `/kill` run only the doors/transitions that block the way matter: `AreaTransitionToggleableReverse` x4 must be usable |
-| Pit arena | `Arena/Pit/Objects/PitGate` x7, `PitGateTransition` x7 (`pit_teleport`), `PitSpawner` x54, `PitSpawnerGate` x18 (no `.ot` in object-types.json) | tile records of `arena_pit_*.tdt` | not created | unknown whether the path through Daresso's Dream needs them; check with the generated layout (`/goto 1_4_5_2` works around it) |
+| Daresso | `DaressoBoss` (4334) | `boss_1.arm` `mapboss1` | `DaressoKaomEncounters` fight | live check |
+| Arena machinery | `ColosseumDoubleDoors*`, props | tile/room | `DaressoKaomEncounters` gates | live check |
+| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves | live check |
 | The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | no drop | kill → drop |
 
 ### Gates

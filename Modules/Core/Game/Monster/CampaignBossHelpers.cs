@@ -472,9 +472,12 @@ internal static class CampaignBossHelpers
     }
 
     /// <summary>Adopts an existing <see cref="InstanceWorld.SceneObjects"/> gate entry if present (preserving its
-    /// object id and avoiding duplicate <c>0x02bb</c> creates across hot-reload), or creates a new gate otherwise.</summary>
+    /// object id and avoiding duplicate <c>0x02bb</c> creates across hot-reload), or creates a new gate otherwise.
+    /// An adopted gate that is already unlocked is never relocked on reload unless <paramref name="relockAdopted"/> is
+    /// set; when <paramref name="startLocked"/> is false, an adopted locked gate is unlocked.</summary>
     public static async Task<ArenaGate?> CreateOrAdoptGate(Player runner, string objectType, GlyphQuest.Placement at,
-        bool startLocked, byte lockedState, byte unlockedState, string? fallbackModel = null, bool oneWay = false)
+        bool startLocked, byte lockedState, byte unlockedState, string? fallbackModel = null, bool oneWay = false,
+        bool relockAdopted = false)
     {
         string key = GateSceneKey(objectType, at.X, at.Y);
         if (runner.Instance.World.SceneObjects.TryGetValue(key, out var existing) && existing.Id != 0
@@ -483,7 +486,8 @@ internal static class CampaignBossHelpers
             bool existingLocked = existing.Object.TransitionState == lockedState || existing.Object.Blocked;
             if (RestoreGate(runner.Instance, existing.Id, objectType, at, existingLocked, lockedState, unlockedState, fallbackModel) is { } restored)
             {
-                if (restored.Locked != startLocked)
+                bool shouldSync = !startLocked ? restored.Locked : (relockAdopted && !restored.Locked);
+                if (shouldSync)
                     restored = oneWay
                         ? await SetOneWayGateLocked(runner, restored, startLocked)
                         : await SetGateLockedAndReturn(runner, restored, startLocked);
@@ -542,17 +546,30 @@ internal static class CampaignBossHelpers
             await PresentGateForPlayer(player, gate);
     }
 
-    public static async Task SetGateLocked(Player runner, ArenaGate gate, bool locked)
+    public static Task SetGateLocked(Player runner, ArenaGate gate, bool locked) =>
+        TrySetGateLocked(runner, gate, locked);
+
+    /// <summary>Updates a gate's lock state and returns <c>true</c> only when every required world update was admitted
+    /// by output; if output rejects, <see cref="ArenaGate.Locked"/> remains unchanged so callers can reconcile on the
+    /// next tick.</summary>
+    public static async Task<bool> TrySetGateLocked(Player runner, ArenaGate gate, bool locked)
     {
-        if (gate.Locked == locked) return;
+        if (gate.Locked == locked) return true;
+        byte state = locked ? gate.LockedState : gate.UnlockedState;
+        var transitionBytes = InstanceEntities.TransitionableUpdate(gate.Id, (byte)gate.TransitionableIndex, state);
+        if (!await SendWorldRecord(runner, gate.Id, () => transitionBytes, null))
+            return false;
+        if (gate.HasBlockage)
+        {
+            var blockageBytes = InstanceEntities.BlockageUpdate(gate.Id, locked);
+            if (!await SendWorldRecord(runner, gate.Id, () => blockageBytes, null))
+                return false;
+        }
         gate.Locked = locked;
         SaveGateSceneObject(runner.Instance, gate);
-        byte state = locked ? gate.LockedState : gate.UnlockedState;
-        await SendWorldRecord(runner, gate.Id, InstanceEntities.TransitionableUpdate(gate.Id, (byte)gate.TransitionableIndex, state), null);
-        if (gate.HasBlockage)
-            await SendWorldRecord(runner, gate.Id, InstanceEntities.BlockageUpdate(gate.Id, locked), null);
         foreach (var p in ActivePlayers(runner))
             SyncGateForPlayer(p, gate);
+        return true;
     }
 
     /// <summary>Locks or unlocks a one-way door whose <c>.ot</c> defines <c>on_transition</c> (open) without

@@ -627,18 +627,68 @@ public static class AreaTransitionCatalog
         return -1;
     }
 
+    sealed class TransitionablePolicy(Func<string?, bool> keepsTransitionable, Func<string?, bool> allowsCustomComponentOrder)
+    {
+        public Func<string?, bool> KeepsTransitionable { get; } = keepsTransitionable;
+        public Func<string?, bool> AllowsCustomComponentOrder { get; } = allowsCustomComponentOrder;
+    }
+    static TransitionablePolicy? _transitionablePolicy;
+
     /// <summary>Optional game-module policy deciding whether a transition type keeps its own <c>Transitionable</c>
     /// subtype instead of collapsing to a plain <c>AreaTransition</c>, and whether it uses a custom wire component
     /// order. Installed by the Core game rules (<c>CampaignTransitions</c>) so campaign-specific type lists live outside
-    /// the Gateway catalog.</summary>
-    public static Func<string?, bool>? KeepsTransitionableHook;
-    public static Func<string?, bool>? AllowsCustomComponentOrderHook;
+    /// the Gateway catalog; prefer <see cref="HandOverTransitionablePolicy"/> so overlapping registrations release by
+    /// unique token.</summary>
+    public static Func<string?, bool>? KeepsTransitionableHook
+    {
+        get => Volatile.Read(ref _transitionablePolicy)?.KeepsTransitionable;
+        set
+        {
+            if (value is null)
+            {
+                Volatile.Write(ref _transitionablePolicy, null);
+                return;
+            }
+            var current = Volatile.Read(ref _transitionablePolicy);
+            Volatile.Write(ref _transitionablePolicy, new TransitionablePolicy(value, current?.AllowsCustomComponentOrder ?? (static _ => false)));
+        }
+    }
+
+    public static Func<string?, bool>? AllowsCustomComponentOrderHook
+    {
+        get => Volatile.Read(ref _transitionablePolicy)?.AllowsCustomComponentOrder;
+        set
+        {
+            var current = Volatile.Read(ref _transitionablePolicy);
+            if (value is null && current is null) return;
+            Volatile.Write(ref _transitionablePolicy, new TransitionablePolicy(current?.KeepsTransitionable ?? (static _ => false), value ?? (static _ => false)));
+        }
+    }
+
+    /// <summary>Registers a transitionable-policy hand-over with an isolated unique token so overlapping registrations
+    /// in the same load only clear the active policy when the disposing handle still owns it.</summary>
+    public static IDisposable HandOverTransitionablePolicy(Func<string?, bool> keepsTransitionable, Func<string?, bool> allowsCustomComponentOrder)
+    {
+        var policy = new TransitionablePolicy(keepsTransitionable, allowsCustomComponentOrder);
+        Volatile.Write(ref _transitionablePolicy, policy);
+        return new TransitionablePolicyHandOver(policy);
+    }
+
+    sealed class TransitionablePolicyHandOver(TransitionablePolicy policy) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            Interlocked.CompareExchange(ref _transitionablePolicy, null, policy);
+        }
+    }
 
     /// <summary>Transition types that game rules script with an explicit Transitionable state. Every other standard
     /// AreaTransition type stays a plain AreaTransition (its own Transitionable defaults to state 1, which disables
     /// many exits in the client), preserving the pre-existing usable exit behavior.</summary>
     public static bool KeepsTransitionableType(string? type) =>
-        type is not null && (KeepsTransitionableHook?.Invoke(type) ?? false);
+        type is not null && (Volatile.Read(ref _transitionablePolicy)?.KeepsTransitionable(type) ?? false);
 
     /// <summary>Whether the type's wire read order carries a Transitionable component the client deserializes.</summary>
     public static bool HasTransitionable(string? type) =>
@@ -663,7 +713,7 @@ public static class AreaTransitionCatalog
         }
         bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
             && KeepsTransitionableType(type) && info.Components.Contains("Transitionable");
-        bool allowCustomOrder = allowTransitionable && (AllowsCustomComponentOrderHook?.Invoke(type) ?? false);
+        bool allowCustomOrder = allowTransitionable && (Volatile.Read(ref _transitionablePolicy)?.AllowsCustomComponentOrder(type) ?? false);
         if (!AreaTransitionObject.CanSerialize(info.Components, allowTransitionable, allowCustomOrder))
         {
             var extra = info.Components.Where(c => c != "BaseEvents").Except(AreaTransitionObject.ComponentOrder).ToList();

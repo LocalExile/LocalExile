@@ -501,7 +501,8 @@ public static partial class Game
     // they do not, so a league without them has the layout as generated.
     public static bool TransitionShown(Player player, uint id, AreaTransitionObject transition)
     {
-        if (player.Layout.Id == "1_5_1" && transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true
+        if (LeagueFor(player).Modules.Contains("QuestObjects")
+            && player.Layout.Id == "1_5_1" && transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true
             && !Game.SlavePensTowerExitReady(player)) return false;
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;

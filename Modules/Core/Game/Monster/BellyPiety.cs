@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using static CampaignBossHelpers;
 using static Game;
@@ -16,6 +17,9 @@ public static class BellyPiety
     const string EyeSpawner = "Metadata/Monsters/EyeSpawner/EyeSpawnerEmergePiety";
     const string SubArea = "Metadata/Monsters/Malachai/BeastHeartSubArea";
     const string TasterHeart = "Metadata/Monsters/Taster/TasterBeastHeart";
+    const string SubAreaStateKey = "BellyPiety/State";
+
+    sealed record PersistedSubAreaState(bool TasterDefeated);
 
     sealed class State
     {
@@ -32,10 +36,33 @@ public static class BellyPiety
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly HashSet<uint> Woken = [];
+        public readonly HashSet<uint> WokenTransitionSent = [];
+        public readonly HashSet<uint> ClearedTransitionSent = [];
         public GameArea? Area;
         public SpawnedMonster? Taster;
         public uint TasterId;
+        public bool Spawning;
         public volatile bool Done;
+        bool stateLoaded;
+
+        public void EnsureLoaded(InstanceState instance)
+        {
+            if (stateLoaded) return;
+            stateLoaded = true;
+            if (!instance.ContentState.TryGetValue(SubAreaStateKey, out string? raw)) return;
+            try
+            {
+                if (JsonSerializer.Deserialize<PersistedSubAreaState>(raw) is { TasterDefeated: true })
+                    Done = true;
+            }
+            catch { }
+        }
+
+        public void MarkDone(InstanceState instance)
+        {
+            Done = true;
+            instance.ContentState[SubAreaStateKey] = JsonSerializer.Serialize(new PersistedSubAreaState(true));
+        }
 
         public void StopAndClear(InstanceState instance)
         {
@@ -106,17 +133,21 @@ public static class BellyPiety
 
         foreach (var (id, m) in wakeHatcheries)
         {
-            await SetMonsterTransition(player, id, m, 2, "[Belly] EyeSpawnerEmergePiety wakes");
-            await state.Gate.WaitAsync();
-            try { state.Hatcheries.Add(id); }
-            finally { state.Gate.Release(); }
+            if (await SetMonsterTransition(player, id, m, 2, "[Belly] EyeSpawnerEmergePiety wakes"))
+            {
+                await state.Gate.WaitAsync();
+                try { state.Hatcheries.Add(id); }
+                finally { state.Gate.Release(); }
+            }
         }
         if (introPiety is { } p)
         {
-            await SetMonsterTransition(player, p.Id, p.Monster, 2, "[Belly] PietyBeastBoss intro (PietyCorruptIntro1)");
-            await state.Gate.WaitAsync();
-            try { state.PietyIntro = true; }
-            finally { state.Gate.Release(); }
+            if (await SetMonsterTransition(player, p.Id, p.Monster, 2, "[Belly] PietyBeastBoss intro (PietyCorruptIntro1)"))
+            {
+                await state.Gate.WaitAsync();
+                try { state.PietyIntro = true; }
+                finally { state.Gate.Release(); }
+            }
         }
         if (retireHatcheries is { Count: > 0 })
         {
@@ -145,11 +176,13 @@ public static class BellyPiety
         var state = SubAreaStates.GetOrCreateValue(instance);
         List<(uint Id, SpawnedMonster Monster)> wokenNow = [];
         List<(uint Id, SpawnedMonster Monster)> clearedNow = [];
+        (uint SubId, byte Level, (int X, int Y) Spot)? spawnPlan = null;
         bool completedNow = false;
 
         await state.Gate.WaitAsync();
         try
         {
+            state.EnsureLoaded(instance);
             state.Area = player.Area;
             // Rebind a surviving TasterBeastHeart after hot-reload instead of spawning a duplicate.
             if (state.TasterId == 0 && !state.Done)
@@ -166,28 +199,25 @@ public static class BellyPiety
             }
             double now = AreaTime(player);
             var at = player.Walk.Position(now);
-            List<(uint Id, SpawnedMonster Monster)> candidates = [];
-            foreach (var (id, m) in player.Area.Monsters)
+            if (!state.Done)
             {
-                if (m.Variety?.Id != SubArea || !Alive(m) || state.Woken.Contains(id)) continue;
-                if (Distance(at, m.Walk.Position(now)) <= 30) candidates.Add((id, m));
-            }
-            foreach (var (id, m) in candidates)
-            {
-                if (state.TasterId == 0)
+                foreach (var (id, m) in player.Area.Monsters)
                 {
-                    var spot = WalkableNear(player, m.Walk.Position(now));
-                    uint tasterId = await SpawnAdd(player, TasterHeart, m.Level, spot, id, null,
-                        rarity: MonsterRarity.Unique, ownedCurrent: () => !state.Done);
-                    if (tasterId == 0) break;
-                    state.TasterId = tasterId;
-                    if (player.Area.Monsters.TryGetValue(tasterId, out var spawnedTaster))
-                        state.Taster = spawnedTaster;
-                    if (TraceEnabled)
-                        Console.WriteLine($"[gateway] BeastHeartSubArea 0x{id:x} woke; TasterBeastHeart 0x{tasterId:x} spawned at ({spot.X}, {spot.Y})");
+                    if (m.Variety?.Id != SubArea || !Alive(m)) continue;
+                    if (!state.Woken.Contains(id) && Distance(at, m.Walk.Position(now)) > 30) continue;
+                    if (state.TasterId == 0 && !state.Spawning && spawnPlan is null)
+                    {
+                        state.Spawning = true;
+                        spawnPlan = (id, m.Level, WalkableNear(player, m.Walk.Position(now)));
+                        break;
+                    }
+                    if (state.TasterId != 0)
+                    {
+                        state.Woken.Add(id);
+                        if (!state.WokenTransitionSent.Contains(id))
+                            wokenNow.Add((id, m));
+                    }
                 }
-                state.Woken.Add(id);
-                wokenNow.Add((id, m));
             }
             if (state.TasterId != 0 && !state.Done)
             {
@@ -197,29 +227,77 @@ public static class BellyPiety
                 // before the next poll still confirms death via Dead/Life == 0, while a live reference is never treated as dead.
                 if (ConfirmedDead(state.Taster))
                 {
-                    state.Done = true;
+                    state.MarkDone(instance);
                     completedNow = true;
-                    foreach (var id in state.Woken)
-                        if (player.Area.Monsters.TryGetValue(id, out var sub) && Alive(sub))
-                            clearedNow.Add((id, sub));
                 }
+            }
+            if (state.Done)
+            {
+                foreach (var (id, sub) in player.Area.Monsters)
+                    if (sub.Variety?.Id == SubArea && Alive(sub) && !state.ClearedTransitionSent.Contains(id))
+                        clearedNow.Add((id, sub));
             }
         }
         finally { state.Gate.Release(); }
 
+        if (spawnPlan is { } plan)
+        {
+            uint tasterId = 0;
+            try
+            {
+                tasterId = await SpawnAdd(player, TasterHeart, plan.Level, plan.Spot, plan.SubId, null,
+                    rarity: MonsterRarity.Unique, ownedCurrent: () => !state.Done);
+            }
+            finally
+            {
+                await state.Gate.WaitAsync();
+                try
+                {
+                    state.Spawning = false;
+                    if (tasterId != 0 && !state.Done)
+                    {
+                        state.TasterId = tasterId;
+                        if (player.Area.Monsters.TryGetValue(tasterId, out var spawnedTaster))
+                            state.Taster = spawnedTaster;
+                        state.Woken.Add(plan.SubId);
+                        if (player.Area.Monsters.TryGetValue(plan.SubId, out var sub) && Alive(sub)
+                            && !state.WokenTransitionSent.Contains(plan.SubId))
+                            wokenNow.Add((plan.SubId, sub));
+                    }
+                }
+                finally { state.Gate.Release(); }
+            }
+            if (tasterId != 0 && TraceEnabled)
+                Console.WriteLine($"[gateway] BeastHeartSubArea 0x{plan.SubId:x} woke; TasterBeastHeart 0x{tasterId:x} spawned at ({plan.Spot.X}, {plan.Spot.Y})");
+        }
+
         foreach (var (id, m) in wokenNow)
-            await SetMonsterTransition(player, id, m, 2, "[Belly1] BeastHeartSubArea wakes");
+        {
+            if (await SetMonsterTransition(player, id, m, 2, "[Belly1] BeastHeartSubArea wakes"))
+            {
+                await state.Gate.WaitAsync();
+                try { state.WokenTransitionSent.Add(id); }
+                finally { state.Gate.Release(); }
+            }
+        }
         foreach (var (id, sub) in clearedNow)
-            await SetMonsterTransition(player, id, sub, 3, "[Belly1] BeastHeartSubArea clears");
+        {
+            if (await SetMonsterTransition(player, id, sub, 3, "[Belly1] BeastHeartSubArea clears"))
+            {
+                await state.Gate.WaitAsync();
+                try { state.ClearedTransitionSent.Add(id); }
+                finally { state.Gate.Release(); }
+            }
+        }
         if (completedNow)
         {
             foreach (var p in ActivePlayers(player))
-                if (!ClientHasQuestFlag(p, "BeastHeartSubAreaSlain"))
+                if (CanReceiveQuestProgress(p) && !ClientHasQuestFlag(p, "BeastHeartSubAreaSlain"))
                     await SetQuestFlags(p, ["BeastHeartSubAreaSlain"]);
             if (TraceEnabled)
                 Console.WriteLine("[gateway] BeastHeartSubArea: TasterBeastHeart defeated; BeastHeartSubAreaSlain set");
         }
-        else if (state.Done && !ClientHasQuestFlag(player, "BeastHeartSubAreaSlain"))
+        else if (state.Done && CanReceiveQuestProgress(player) && !ClientHasQuestFlag(player, "BeastHeartSubAreaSlain"))
         {
             await SetQuestFlags(player, ["BeastHeartSubAreaSlain"]);
         }

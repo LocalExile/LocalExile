@@ -101,7 +101,8 @@ public static class DoedreCurseZones
         public readonly HashSet<uint> Desecrates = [];
         public GameArea? Area;
         public double NextSpawn;
-        public bool MaligaroIntro, ShavronneIntro, Engaged, Ended;
+        public bool MaligaroIntro, ShavronneIntro, Engaged, SpawningDesecrate;
+        public volatile bool Ended;
 
         public void StopAndClear(InstanceState instance)
         {
@@ -121,6 +122,11 @@ public static class DoedreCurseZones
     {
         if (player.Instance is not { } instance) return;
         var state = MaligaroStates.GetOrCreateValue(instance);
+        (uint Id, SpawnedMonster Monster)? shavIntro = null;
+        (uint Id, SpawnedMonster Monster, double Now)? maligaroIntro = null;
+        (uint BossId, SpawnedMonster Boss, (int X, int Y) Spot)? spawnPlan = null;
+        uint[]? retireDesecrates = null;
+
         await state.Gate.WaitAsync();
         try
         {
@@ -136,10 +142,7 @@ public static class DoedreCurseZones
                 {
                     var shavPos = shavBoss.Walk.Position(now);
                     if (shavBoss.Aggro || players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), shavPos) <= 125))
-                    {
-                        state.ShavronneIntro = true;
-                        await SetMonsterTransition(player, shav.Key, shavBoss, 2, "[Shavronne] Transitionable → 2 (intro)");
-                    }
+                        shavIntro = (shav.Key, shavBoss);
                 }
             }
 
@@ -149,33 +152,85 @@ public static class DoedreCurseZones
                 if (!state.Ended && state.Desecrates.Count > 0)
                 {
                     state.Ended = true;
-                    await RetireMonsters(player, state.Desecrates);
+                    retireDesecrates = [.. state.Desecrates];
                     state.Desecrates.Clear();
                 }
-                return;
             }
-            var pos = boss.Walk.Position(now);
-            bool nearMaligaro = boss.Aggro || players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), pos) <= 125);
-            if (!state.MaligaroIntro && nearMaligaro)
+            else
             {
-                state.MaligaroIntro = true;
-                state.Engaged = true;
-                state.NextSpawn = now + 2.5;
-                await SetMonsterTransition(player, bossEntry.Key, boss, 2, "[Maligaro] Transitionable → 2 (intro)");
+                var pos = boss.Walk.Position(now);
+                bool nearMaligaro = boss.Aggro || players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), pos) <= 125);
+                if (!state.MaligaroIntro && nearMaligaro)
+                    maligaroIntro = (bossEntry.Key, boss, now);
+                else if (state.MaligaroIntro && state.Engaged && !state.SpawningDesecrate && now >= state.NextSpawn)
+                {
+                    state.NextSpawn = now + 6.0;
+                    int living = state.Desecrates.Count(id => player.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+                    if (living < 3)
+                    {
+                        var rng = AreaRng(player);
+                        var spot = RingSpot(player, pos, rng.NextDouble() * Math.Tau, 12 + rng.NextDouble() * 8);
+                        state.SpawningDesecrate = true;
+                        spawnPlan = (bossEntry.Key, boss, spot);
+                    }
+                }
             }
-            if (!state.MaligaroIntro || !state.Engaged) return;
-            if (now < state.NextSpawn) return;
-            state.NextSpawn = now + 6.0;
-            int living = state.Desecrates.Count(id => player.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
-            if (living >= 3) return;
-            var rng = AreaRng(player);
-            var spot = RingSpot(player, pos, rng.NextDouble() * Math.Tau, 12 + rng.NextDouble() * 8);
-            await SpawnAdd(player, MaligaroDesecrate, boss.Level, spot, bossEntry.Key, state.Desecrates,
-                rarity: MonsterRarity.Normal, ownedCurrent: () => !state.Ended && Alive(boss));
-            if (Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1")
-                Console.WriteLine($"[gateway] MaligaroDesecrate spawned near Maligaro at ({spot.X}, {spot.Y})");
         }
         finally { state.Gate.Release(); }
+
+        if (shavIntro is { } shavTarget)
+        {
+            if (await SetMonsterTransition(player, shavTarget.Id, shavTarget.Monster, 2, "[Shavronne] Transitionable → 2 (intro)"))
+            {
+                await state.Gate.WaitAsync();
+                try { state.ShavronneIntro = true; }
+                finally { state.Gate.Release(); }
+            }
+        }
+
+        if (retireDesecrates is { Length: > 0 })
+        {
+            await RetireMonsters(player, retireDesecrates);
+            return;
+        }
+
+        if (maligaroIntro is { } malTarget)
+        {
+            if (await SetMonsterTransition(player, malTarget.Id, malTarget.Monster, 2, "[Maligaro] Transitionable → 2 (intro)"))
+            {
+                await state.Gate.WaitAsync();
+                try
+                {
+                    state.MaligaroIntro = true;
+                    state.Engaged = true;
+                    state.NextSpawn = malTarget.Now + 2.5;
+                }
+                finally { state.Gate.Release(); }
+            }
+        }
+
+        if (spawnPlan is { } plan)
+        {
+            uint spawnedId = 0;
+            try
+            {
+                spawnedId = await SpawnAdd(player, MaligaroDesecrate, plan.Boss.Level, plan.Spot, plan.BossId, null,
+                    rarity: MonsterRarity.Normal, ownedCurrent: () => !state.Ended && Alive(plan.Boss));
+            }
+            finally
+            {
+                await state.Gate.WaitAsync();
+                try
+                {
+                    state.SpawningDesecrate = false;
+                    if (spawnedId != 0 && !state.Ended)
+                        state.Desecrates.Add(spawnedId);
+                }
+                finally { state.Gate.Release(); }
+            }
+            if (spawnedId != 0 && Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1")
+                Console.WriteLine($"[gateway] MaligaroDesecrate spawned near Maligaro at ({plan.Spot.X}, {plan.Spot.Y})");
+        }
     }
 
     static readonly RuleTable<InstanceState, State> States = new();
@@ -255,11 +310,9 @@ public static class DoedreCurseZones
                 var players = ActivePlayers(runner);
                 var middle = AreaPlacements(runner).Of(ArenaMiddle).FirstOrDefault() is { } p ? (p.X, p.Y) : boss.Walk.Position(now);
                 if (!players.Any(pl => pl.PlayerLife > 0 && Distance(pl.Walk.Position(now), middle) <= ShowRange)) return;
-                if (!bossIntroTransitioned)
-                {
+                if (!bossIntroTransitioned
+                    && await SetMonsterTransition(runner, entry.Key, boss, 2, "[Doedre] Transitionable → 2 (intro)"))
                     bossIntroTransitioned = true;
-                    await SetMonsterTransition(runner, entry.Key, boss, 2, "[Doedre] Transitionable → 2 (intro)");
-                }
                 centres = new (int X, int Y)[Zones.Count];
                 for (int i = 0; i < Zones.Count; i++)
                 {
@@ -272,6 +325,10 @@ public static class DoedreCurseZones
                 }
                 Console.WriteLine($"[gateway] Erythrophagia curse zones at {middle}: {string.Join(", ", centres)}");
             }
+
+            if (!bossIntroTransitioned
+                && await SetMonsterTransition(runner, entry.Key, boss, 2, "[Doedre] Transitionable → 2 (intro)"))
+                bossIntroTransitioned = true;
 
             if (now < nextCheck) return;
             nextCheck = now + CheckInterval;

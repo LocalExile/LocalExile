@@ -82,9 +82,13 @@ public static partial class Game
         public readonly HashSet<Player> InFlightBloodWingUpdate = new(ReferenceEqualityComparer.Instance);
         public readonly Dictionary<(Player Viewer, uint DoorId), byte> DoorStateDelivered = new(ViewerObjectKeyComparer.Instance);
         public readonly HashSet<(Player Viewer, uint DoorId)> InFlightDoorUpdate = new(ViewerObjectKeyComparer.Instance);
+        public readonly Dictionary<(Player Viewer, uint EffectId), byte> CraterStateDelivered = new(ViewerObjectKeyComparer.Instance);
+        public readonly HashSet<(Player Viewer, uint EffectId)> InFlightCraterUpdate = new(ViewerObjectKeyComparer.Instance);
         public readonly HashSet<Player> TowerExitDelivered = new(ReferenceEqualityComparer.Instance);
         public readonly HashSet<Player> InFlightTowerExit = new(ReferenceEqualityComparer.Instance);
     }
+
+    enum SlavePensPropKind : byte { BloodWing, Door, Crater }
 
     readonly record struct SlavePensCreateOp(
         uint Id,
@@ -96,11 +100,9 @@ public static partial class Game
         bool IsBloodWing,
         bool IsDoor);
 
-    readonly record struct SlavePensWorldUpdateOp(uint Id, byte Component, byte State, string Log);
-
     readonly record struct SlavePensLadderSyncOp(Player Member, uint LadderId, byte TargetState, bool NeedsLadderUpdate, bool NeedsTowerExit);
 
-    readonly record struct SlavePensPropSyncOp(Player Member, uint ObjectId, byte Component, byte TargetState, bool IsBloodWing, string Log);
+    readonly record struct SlavePensPropSyncOp(Player Member, uint ObjectId, byte Component, byte TargetState, SlavePensPropKind Kind, string Log);
 
     static readonly RuleTable<InstanceState, SlavePensRuntime> SlavePensRuntimes = new();
 
@@ -309,7 +311,6 @@ public static partial class Game
     static void HydrateSlavePensRuntimeLocked(Player player, InstanceState instance, SlavePensRuntime runtime)
     {
         if (runtime.Hydrated) return;
-        runtime.Hydrated = true;
 
         var ladderPlacement = FindSlavePensObject(player, SpearLadderType);
         var bwPlacement = FindSlavePensObject(player, BloodWingIntroType);
@@ -317,7 +318,7 @@ public static partial class Game
 
         if (instance.ContentState.TryGetValue("slave_pens_intro_state", out var introText)
             && byte.TryParse(introText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte introState))
-            runtime.IntroSent = Math.Max(runtime.IntroSent, introState);
+            runtime.IntroSent = Math.Max(runtime.IntroSent, Math.Clamp((int)introState, 1, 3));
 
         if (instance.ContentState.TryGetValue(LadderStateKey, out var ladderText)
             && byte.TryParse(ladderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte savedLadderState))
@@ -333,7 +334,7 @@ public static partial class Game
         if (saved is not null)
         {
             runtime.LadderState = Math.Max(runtime.LadderState, Math.Clamp(saved.LadderState, (byte)1, (byte)4));
-            runtime.FallEndsAt = saved.FallEndsAt;
+            runtime.FallEndsAt = double.IsFinite(saved.FallEndsAt) ? saved.FallEndsAt : 0;
             runtime.LadderId = saved.LadderId;
             runtime.LadderSpawned = saved.LadderSpawned && saved.LadderId != 0;
             runtime.BloodWingId = saved.BloodWingId;
@@ -345,10 +346,11 @@ public static partial class Game
             {
                 foreach (var sd in saved.Doors)
                 {
-                    if (sd.Id == 0) continue;
+                    if (sd is null || sd.Id == 0) continue;
+                    double closeAt = double.IsFinite(sd.CloseAt) ? sd.CloseAt : 0;
                     var placement = doorPlacements.FirstOrDefault(p => p.X == sd.X && p.Y == sd.Y)
                         ?? new GlyphQuest.Placement(SlavePensDoorsType, "", sd.X, sd.Y, 0, null, 0);
-                    runtime.Doors.Add(new SlavePensDoorState(sd.Id, placement, sd.State, sd.Triggered, sd.CloseAt));
+                    runtime.Doors.Add(new SlavePensDoorState(sd.Id, placement, sd.State, sd.Triggered, closeAt));
                 }
             }
         }
@@ -430,6 +432,7 @@ public static partial class Game
             }
         }
 
+        runtime.Hydrated = true;
         SaveSlavePensStateLocked(instance, runtime);
     }
 
@@ -438,6 +441,7 @@ public static partial class Game
         if (runtime.AdmittedCreates.Count == 0 && runtime.LadderStateDelivered.Count == 0
             && runtime.BloodWingStateDelivered.Count == 0 && runtime.InFlightBloodWingUpdate.Count == 0
             && runtime.DoorStateDelivered.Count == 0 && runtime.InFlightDoorUpdate.Count == 0
+            && runtime.CraterStateDelivered.Count == 0 && runtime.InFlightCraterUpdate.Count == 0
             && runtime.TowerExitDelivered.Count == 0 && runtime.InFlightTowerExit.Count == 0
             && runtime.InFlightLadderUpdate.Count == 0)
             return;
@@ -453,6 +457,9 @@ public static partial class Game
         foreach (var key in runtime.DoorStateDelivered.Keys.Where(k => !IsLive(k.Viewer)).ToArray())
             runtime.DoorStateDelivered.Remove(key);
         runtime.InFlightDoorUpdate.RemoveWhere(entry => !IsLive(entry.Viewer));
+        foreach (var key in runtime.CraterStateDelivered.Keys.Where(k => !IsLive(k.Viewer)).ToArray())
+            runtime.CraterStateDelivered.Remove(key);
+        runtime.InFlightCraterUpdate.RemoveWhere(entry => !IsLive(entry.Viewer));
         runtime.TowerExitDelivered.RemoveWhere(p => !IsLive(p));
         runtime.InFlightTowerExit.RemoveWhere(p => !IsLive(p));
     }
@@ -481,7 +488,8 @@ public static partial class Game
 
             bool killedBoss = ClientHasQuestFlag(player, "a5q1-KilledBoss");
             bool stateDirty = false;
-            if (killedBoss && runtime.LadderState < 4)
+            double now = AreaTime(player);
+            if (killedBoss && runtime.LadderState < 4 && !(runtime.LadderState == 3 && now < runtime.FallEndsAt))
             {
                 runtime.LadderState = 4;
                 runtime.FallEndsAt = 0;
@@ -491,7 +499,7 @@ public static partial class Game
 
             stateDirty |= PlanCreateOpsForViewerLocked(player, instance, runtime, createsToSend);
             shouldReconcileLadder = runtime.LadderState >= 2;
-            shouldReconcileProps = runtime.BloodWingTriggered || runtime.Doors.Any(d => d.State != 1);
+            shouldReconcileProps = runtime.IntroSent > 1 || runtime.BloodWingTriggered || runtime.Doors.Any(d => d.State != 1);
             if (stateDirty) SaveSlavePensStateLocked(instance, runtime);
         }
         finally { runtime.Gate.Release(); }
@@ -629,7 +637,6 @@ public static partial class Game
 
         // Rebuild runtime inside the tick if cleared by a module reload so state 3 -> 4 and exit delivery never stall.
         var runtime = SlavePensRuntimes.GetOrCreateValue(instance);
-        List<SlavePensWorldUpdateOp>? worldUpdates = null;
         List<(Player Viewer, List<SlavePensCreateOp> Ops)>? retryCreates = null;
         bool shouldReconcileLadder = false;
         bool shouldReconcileProps = false;
@@ -645,7 +652,7 @@ public static partial class Game
             var players = ActivePlayers(player);
             bool stateDirty = false;
 
-            // Crater effects: 1 → 2 at +0.75 s, 2 → 3 at +4.7 s, shared per instance and scoped to the placed crater pair.
+            // Crater effects: 1 → 2 at +0.75 s, 2 → 3 at +4.7 s, reconciled per viewer so failed updates or runner departures never stall.
             if (runtime.IntroSent < 3
                 && instance.ContentState.TryGetValue("slave_pens_intro_started", out var startedText)
                 && double.TryParse(startedText, NumberStyles.Float, CultureInfo.InvariantCulture, out double startedAt))
@@ -656,11 +663,6 @@ public static partial class Game
                 {
                     runtime.IntroSent = wanted;
                     stateDirty = true;
-                    var craterIds = SlavePensCraterEffectIds(player);
-                    foreach (var (id, _) in player.Layout.Effects)
-                        if (craterIds.Contains(id))
-                            (worldUpdates ??= []).Add(new(id, 3, wanted,
-                                $"0x02bc Slave Pens crater effect 0x{id:x} Transitionable → {wanted}"));
                 }
             }
 
@@ -756,7 +758,7 @@ public static partial class Game
                 }
             }
 
-            shouldReconcileProps = runtime.BloodWingTriggered || runtime.Doors.Any(d => d.State != 1);
+            shouldReconcileProps = runtime.IntroSent > 1 || runtime.BloodWingTriggered || runtime.Doors.Any(d => d.State != 1);
 
             if (stateDirty) SaveSlavePensStateLocked(instance, runtime);
         }
@@ -766,23 +768,6 @@ public static partial class Game
         {
             foreach (var (viewer, ops) in retryCreates)
                 await SendSlavePensCreatesAsync(viewer, instance, runtime, ops);
-        }
-
-        if (worldUpdates is not null)
-        {
-            foreach (var update in worldUpdates)
-            {
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) break;
-                try
-                {
-                    await SendWorldRecord(player, update.Id, InstanceEntities.TransitionableUpdate(update.Id, update.Component, update.State), update.Log);
-                }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
-                {
-                    if (GameServer.Core.Diagnostics.ServerTrace.Packets)
-                        Console.WriteLine($"[gateway] Slave Pens update 0x{update.Id:x} for {player.Connection.Remote}: {ex.Message}");
-                }
-            }
         }
 
         if (shouldReconcileProps)
@@ -798,6 +783,7 @@ public static partial class Game
         await runtime.Gate.WaitAsync();
         try
         {
+            byte targetCraterState = (byte)Math.Clamp(runtime.IntroSent, 1, 3);
             byte targetBwState = runtime.BloodWingTriggered ? (byte)2 : (byte)1;
             uint bwId = runtime.BloodWingId;
             bool bwSpawned = runtime.BloodWingSpawned && bwId != 0;
@@ -807,6 +793,21 @@ public static partial class Game
                 if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent || member.Layout.Id != SlavePens)
                     continue;
 
+                if (targetCraterState > 1)
+                {
+                    var craterIds = SlavePensCraterEffectIds(member);
+                    foreach (var (effectId, _) in member.Layout.Effects)
+                    {
+                        if (!craterIds.Contains(effectId)) continue;
+                        if ((!runtime.CraterStateDelivered.TryGetValue((member, effectId), out byte delCrater) || delCrater < targetCraterState)
+                            && runtime.InFlightCraterUpdate.Add((member, effectId)))
+                        {
+                            (pending ??= []).Add(new(member, effectId, 3, targetCraterState, SlavePensPropKind.Crater,
+                                $"0x02bc Slave Pens crater effect 0x{effectId:x} Transitionable → {targetCraterState}"));
+                        }
+                    }
+                }
+
                 if (bwSpawned && targetBwState > 1)
                 {
                     bool bwAdmitted = runtime.AdmittedCreates.Contains((member, bwId)) || HasExistingOrPendingCreate(member, bwId);
@@ -815,7 +816,7 @@ public static partial class Game
                         && (!runtime.BloodWingStateDelivered.TryGetValue(member, out byte delBw) || delBw < targetBwState)
                         && runtime.InFlightBloodWingUpdate.Add(member))
                     {
-                        (pending ??= []).Add(new(member, bwId, 3, targetBwState, IsBloodWing: true,
+                        (pending ??= []).Add(new(member, bwId, 3, targetBwState, SlavePensPropKind.BloodWing,
                             $"0x02bc BloodWingIntro 0x{bwId:x} Transitionable → {targetBwState} (approach)"));
                     }
                 }
@@ -830,7 +831,7 @@ public static partial class Game
                         && runtime.InFlightDoorUpdate.Add((member, door.Id)))
                     {
                         string reason = door.State == 5 ? "ambush packs awake" : "closing";
-                        (pending ??= []).Add(new(member, door.Id, 2, door.State, IsBloodWing: false,
+                        (pending ??= []).Add(new(member, door.Id, 2, door.State, SlavePensPropKind.Door,
                             $"0x02bc SlavePensDoubleDoors 0x{door.Id:x} Transitionable → {door.State} ({reason})"));
                     }
                 }
@@ -876,10 +877,18 @@ public static partial class Game
                 for (int i = 0; i < pending.Count; i++)
                 {
                     var op = pending[i];
-                    if (op.IsBloodWing)
-                        runtime.InFlightBloodWingUpdate.Remove(op.Member);
-                    else
-                        runtime.InFlightDoorUpdate.Remove((op.Member, op.ObjectId));
+                    switch (op.Kind)
+                    {
+                        case SlavePensPropKind.BloodWing:
+                            runtime.InFlightBloodWingUpdate.Remove(op.Member);
+                            break;
+                        case SlavePensPropKind.Door:
+                            runtime.InFlightDoorUpdate.Remove((op.Member, op.ObjectId));
+                            break;
+                        case SlavePensPropKind.Crater:
+                            runtime.InFlightCraterUpdate.Remove((op.Member, op.ObjectId));
+                            break;
+                    }
                 }
 
                 if (outcomes is not null)
@@ -887,14 +896,19 @@ public static partial class Game
                     foreach (var (op, delivered) in outcomes)
                     {
                         if (!delivered) continue;
-                        if (op.IsBloodWing)
+                        switch (op.Kind)
                         {
-                            if (!runtime.BloodWingStateDelivered.TryGetValue(op.Member, out byte prev) || prev < op.TargetState)
-                                runtime.BloodWingStateDelivered[op.Member] = op.TargetState;
-                        }
-                        else
-                        {
-                            runtime.DoorStateDelivered[(op.Member, op.ObjectId)] = op.TargetState;
+                            case SlavePensPropKind.BloodWing:
+                                if (!runtime.BloodWingStateDelivered.TryGetValue(op.Member, out byte prevBw) || prevBw < op.TargetState)
+                                    runtime.BloodWingStateDelivered[op.Member] = op.TargetState;
+                                break;
+                            case SlavePensPropKind.Door:
+                                runtime.DoorStateDelivered[(op.Member, op.ObjectId)] = op.TargetState;
+                                break;
+                            case SlavePensPropKind.Crater:
+                                if (!runtime.CraterStateDelivered.TryGetValue((op.Member, op.ObjectId), out byte prevCrater) || prevCrater < op.TargetState)
+                                    runtime.CraterStateDelivered[(op.Member, op.ObjectId)] = op.TargetState;
+                                break;
                         }
                     }
                 }
@@ -1013,27 +1027,30 @@ public static partial class Game
         }
     }
 
-    static async Task<(bool Delivered, uint ExitId)> EnsureSlavePensTowerExitDelivered(Player player, InstanceState instance, SlavePensRuntime runtime)
+    static bool TryCheckSlavePensTowerExitEligibility(Player player, out (bool Delivered, uint ExitId) result)
     {
-        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss")) return (false, 0);
+        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss"))
+        {
+            result = (false, 0);
+            return false;
+        }
         var existing = player.Layout.AreaTransitions.FirstOrDefault(e => e.Transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true);
         if (existing.Transition is not null)
         {
             lock (player.Connection.ShownTransitions)
-                return (player.Connection.ShownTransitions.Contains(existing.Id), existing.Id);
+                result = (player.Connection.ShownTransitions.Contains(existing.Id), existing.Id);
+            return false;
         }
-        return await SpawnSlavePensTowerExit(player, instance, runtime);
+        result = default;
+        return true;
     }
+
+    static Task<(bool Delivered, uint ExitId)> EnsureSlavePensTowerExitDelivered(Player player, InstanceState instance, SlavePensRuntime runtime) =>
+        SpawnSlavePensTowerExit(player, instance, runtime);
 
     static async Task<(bool Delivered, uint ExitId)> SpawnSlavePensTowerExit(Player player, InstanceState instance, SlavePensRuntime runtime)
     {
-        if (!SlavePensTowerExitReady(player) || !ClientHasQuestFlag(player, "a5q1-KilledBoss")) return (false, 0);
-        var existing = player.Layout.AreaTransitions.FirstOrDefault(e => e.Transition.Model?.EndsWith(TowerTransitionModel, StringComparison.OrdinalIgnoreCase) == true);
-        if (existing.Transition is not null)
-        {
-            lock (player.Connection.ShownTransitions)
-                return (player.Connection.ShownTransitions.Contains(existing.Id), existing.Id);
-        }
+        if (!TryCheckSlavePensTowerExitEligibility(player, out var existingResult)) return existingResult;
         if (player.Layout.Level is not { } level
             || AreaTransitionCatalog.HashOf("1_5_town") is not ushort destination) return (false, 0);
         PlacedTileObject? record = null;

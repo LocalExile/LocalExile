@@ -37,9 +37,9 @@ public static partial class VaalSideAreas
         public float Rotation;
         public float? Z;
         public bool Placed;
-        public bool Shown;
-        public bool Unlocked;
-        public TaskCompletionSource<bool>? CreateCompletion;
+        public volatile bool Shown;
+        public volatile bool Unlocked;
+        public volatile TaskCompletionSource<bool>? CreateCompletion;
         public readonly HashSet<uint> UnlockedDelivered = [];
         public readonly HashSet<uint> UnlockInFlight = [];
     }
@@ -288,39 +288,71 @@ public static partial class VaalSideAreas
         finally { state.Gate.Release(); }
 
         bool createdUnlockedForPlayer = false;
-        if (create)
+        while (true)
         {
-            bool ok = false;
-            try
+            if (create)
             {
-                var blob = new QuestObject(x, y, def.Components, rotation, z, def.Model,
-                    TransitionState: (byte)(opened ? def.States : 1), Opened: opened)
-                    { InteractionFlags = !opened && unlocked ? (byte)1 : (byte)0 }.Blob();
-                ok = await SendWorldCreate(player, id,
-                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Id), blob),
-                    $"0x02bb Vaal Vessel 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
-            }
-            finally
-            {
-                await state.Gate.WaitAsync();
+                bool ok = false;
+                TaskCompletionSource<bool>? completion = null;
                 try
                 {
-                    if (ok)
-                    {
-                        state.Shown = true;
-                        if (unlocked) state.UnlockedDelivered.Add(player.Id);
-                    }
-                    state.CreateCompletion?.TrySetResult(ok);
-                    state.CreateCompletion = null;
+                    var blob = new QuestObject(x, y, def.Components, rotation, z, def.Model,
+                        TransitionState: (byte)(opened ? def.States : 1), Opened: opened)
+                        { InteractionFlags = !opened && unlocked ? (byte)1 : (byte)0 }.Blob();
+                    ok = await SendWorldCreate(player, id,
+                        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Id), blob),
+                        $"0x02bb Vaal Vessel 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
                 }
-                finally { state.Gate.Release(); }
+                finally
+                {
+                    await state.Gate.WaitAsync();
+                    try
+                    {
+                        if (ok)
+                        {
+                            state.Shown = true;
+                            if (unlocked) state.UnlockedDelivered.Add(player.Id);
+                        }
+                        completion = state.CreateCompletion;
+                        state.CreateCompletion = null;
+                    }
+                    finally { state.Gate.Release(); }
+                    completion?.TrySetResult(ok);
+                }
+                createdUnlockedForPlayer = ok && unlocked;
+                if (!ok) return;
+                break;
             }
-            createdUnlockedForPlayer = ok && unlocked;
-            if (!ok) return;
-        }
-        else if (waitCreate && createTask is not null)
-        {
-            if (!await createTask) return;
+            if (!waitCreate || createTask is null) break;
+            if (await createTask) break;
+            // The winning creator's SendWorldCreate was rejected (e.g. closing/unready connection); if this entrant is
+            // still eligible, take over creation immediately instead of stranding until a later tick.
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || !ReferenceEquals(player.Instance, instance))
+                return;
+            create = false;
+            waitCreate = false;
+            createTask = null;
+            await state.Gate.WaitAsync();
+            try
+            {
+                opened = instance.ChestOpened(x, y);
+                bool bossDefeated = DesignatedBossDefeated(instance, player.Area, player.Layout.Id, MapModsOf(player));
+                if (opened || bossDefeated) state.Unlocked = true;
+                unlocked = state.Unlocked;
+                if (state.Shown) break;
+                if (state.CreateCompletion is null)
+                {
+                    state.CreateCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    create = true;
+                }
+                else
+                {
+                    waitCreate = true;
+                    createTask = state.CreateCompletion.Task;
+                }
+            }
+            finally { state.Gate.Release(); }
         }
         if (opened) await EndPortal(player, state);
         bool shouldUnlock;
@@ -391,7 +423,7 @@ public static partial class VaalSideAreas
         foreach (var member in instance.PlayersSnapshot)
         {
             if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
-            if (!ClientHasQuestFlag(member, "DefeatedBoss")) return true;
+            if (!HardcoreProgressBlocked(member) && !ClientHasQuestFlag(member, "DefeatedBoss")) return true;
             if (!state.UnlockedDelivered.Contains(member.Id) && !state.UnlockInFlight.Contains(member.Id)) return true;
         }
         return false;
@@ -413,7 +445,7 @@ public static partial class VaalSideAreas
             foreach (var member in instance.PlayersSnapshot)
             {
                 if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
-                bool grant = !ClientHasQuestFlag(member, "DefeatedBoss");
+                bool grant = !HardcoreProgressBlocked(member) && !ClientHasQuestFlag(member, "DefeatedBoss");
                 bool notify = member.Id != skipUpdatesForId
                     && !state.UnlockedDelivered.Contains(member.Id)
                     && state.UnlockInFlight.Add(member.Id);
@@ -429,7 +461,8 @@ public static partial class VaalSideAreas
             bool delivered = false;
             try
             {
-                if (grant && !member.Closed && !member.LeavingArea && !ClientHasQuestFlag(member, "DefeatedBoss"))
+                if (grant && !member.Closed && !member.LeavingArea && !HardcoreProgressBlocked(member)
+                    && !ClientHasQuestFlag(member, "DefeatedBoss"))
                     await SetQuestFlags(member, ["DefeatedBoss"]);
                 if (!notify || member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
                 bool openedNow = opened || instance.ChestOpened(state.X, state.Y);
@@ -490,7 +523,12 @@ public static partial class VaalSideAreas
         if (!AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) || player.Instance is not { } instance
             || player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
             return;
-        if (!Vessels.TryGetValue(instance, out var state) || !state.Shown) return;
+        if (!Vessels.TryGetValue(instance, out var state) || !state.Shown)
+        {
+            if (state?.CreateCompletion is not null) return;
+            await EnsureVessel(player);
+            if (!Vessels.TryGetValue(instance, out state) || !state.Shown) return;
+        }
         if (state.Unlocked)
         {
             bool hasPending;

@@ -63,6 +63,7 @@ public static class DaressoKaomEncounters
     const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
     const string GladiatorTrioStateKey = "DaressoKaom/GladiatorTrio";
+    const string DaressoDefeatedStateKey = "DaressoKaom/DaressoDefeated";
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";
     const string PitGateTransitionType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGateTransition";
     const string PitSpawnerType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawner";
@@ -185,6 +186,12 @@ public static class DaressoKaomEncounters
     public static void OnKill(KillContext kill)
     {
         if (kill.Player.Layout.Id != GrandArena || kill.Player.Instance is not { } instance) return;
+        if (string.Equals(kill.VarietyId, DaressoBoss, StringComparison.Ordinal))
+        {
+            var daressoFight = ArenaFights.GetValue(instance, _ => new GrandArenaFight(instance, kill.Player.Area, kill.Player.Seed));
+            daressoFight.RecordDaressoKill();
+            return;
+        }
         if (!GladiatorTrio.Contains(kill.VarietyId)) return;
         var fight = ArenaFights.GetValue(instance, _ => new GrandArenaFight(instance, kill.Player.Area, kill.Player.Seed));
         fight.RecordTrioKill(kill.VarietyId, kill.Monster);
@@ -505,10 +512,12 @@ public static class DaressoKaomEncounters
         public readonly List<GlyphQuest.Placement> ScriptPlacements = [];
         public readonly List<(uint Id, string Type)> TransitionObjects = [];
         public readonly List<GlyphQuest.Placement> TransitionPlacements = [];
+        public readonly Dictionary<uint, bool> TransitionObjectLocked = [];
         public readonly HashSet<uint> WaveMonsters = [];
         public bool IsFinal;
         public bool WaveSpawned;
         public bool? GatesLocked;
+        public bool PendingUnlockReconcile;
         public int SpawnRetries;
         public double GateCloseAt, NextSpawnAttemptAt;
         public int Wave; // 0 = idle, 1..PitWaves = active waves, PitWaves + 1 = cleared
@@ -587,19 +596,41 @@ public static class DaressoKaomEncounters
 
         public void Stop() => stopped = true;
 
-        async Task SetPitGates(Player runner, PitEnclosure pit, bool locked)
+        async Task<bool> SetPitGates(Player runner, PitEnclosure pit, bool locked)
         {
-            if (pit.GatesLocked == locked) return;
-            pit.GatesLocked = locked;
+            bool allDelivered = true;
             foreach (var g in pit.Gates)
             {
                 if (g.Locked == locked) continue;
-                await SetGateLocked(runner, g, locked);
+                if (!await TrySetGateLocked(runner, g, locked))
+                    allDelivered = false;
             }
             foreach (var (oid, otype) in pit.TransitionObjects)
-                if (oid != 0)
-                    await SetArenaQuestObject(runner, oid, otype, locked ? (byte)1 : (byte)2,
-                        locked ? "pit gate transition closed" : "pit gate transition open");
+            {
+                if (oid == 0) continue;
+                if (pit.TransitionObjectLocked.TryGetValue(oid, out bool currentLocked) && currentLocked == locked)
+                    continue;
+                if (await SetArenaQuestObject(runner, oid, otype, locked ? (byte)1 : (byte)2,
+                    locked ? "pit gate transition closed" : "pit gate transition open"))
+                    pit.TransitionObjectLocked[oid] = locked;
+                else
+                    allDelivered = false;
+            }
+            if (allDelivered)
+            {
+                pit.GatesLocked = locked;
+                if (!locked) pit.PendingUnlockReconcile = false;
+            }
+            else if (!locked)
+            {
+                pit.GatesLocked = null;
+                pit.PendingUnlockReconcile = true;
+            }
+            else
+            {
+                pit.GatesLocked = null;
+            }
+            return allDelivered;
         }
 
         public async Task Step(Player runner, double now)
@@ -622,13 +653,18 @@ public static class DaressoKaomEncounters
                         uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
                         if (oid != 0) pit.ScriptObjects[i] = (oid, sp.Type);
                     }
+                    bool pitStartsLocked = pit.Gates.Count > 0 ? pit.Gates.Any(g => g.Locked) : pit.IsFinal;
                     for (int i = 0; i < pit.TransitionPlacements.Count; i++)
                     {
                         var tp = pit.TransitionPlacements[i];
-                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, pit.IsFinal ? (byte)1 : (byte)2);
-                        if (oid != 0) pit.TransitionObjects[i] = (oid, PitGateTransitionType);
+                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, pitStartsLocked ? (byte)1 : (byte)2);
+                        if (oid != 0)
+                        {
+                            pit.TransitionObjects[i] = (oid, PitGateTransitionType);
+                            pit.TransitionObjectLocked[oid] = pitStartsLocked;
+                        }
                     }
-                    pit.GatesLocked = pit.IsFinal;
+                    pit.GatesLocked = pitStartsLocked;
                 }
             }
             if (enclosures.Count == 0) return;
@@ -644,7 +680,12 @@ public static class DaressoKaomEncounters
                     foreach (var (oid, otype) in pit.ScriptObjects)
                         if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 1, "pit spawner gate closes");
                 }
-                if (pit.Wave > PitWaves) continue;
+                if (pit.Wave > PitWaves)
+                {
+                    if (pit.PendingUnlockReconcile || pit.Gates.Any(g => g.Locked))
+                        await SetPitGates(runner, pit, false);
+                    continue;
+                }
 
                 bool playerInside = false;
                 foreach (var p in livingPlayers)
@@ -833,7 +874,24 @@ public static class DaressoKaomEncounters
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
-        volatile bool arenaTalk1, arenaTalk2, arenaTalk3, trioCompleted;
+        volatile bool arenaTalk1, arenaTalk2, arenaTalk3, trioCompleted, daressoDefeated;
+
+        public void RecordDaressoKill()
+        {
+            if (daressoDefeated) return;
+            daressoDefeated = true;
+            instance.ContentState[DaressoDefeatedStateKey] = "1";
+        }
+
+        void RestoreDaressoState()
+        {
+            if (instance.ContentState.TryGetValue(DaressoDefeatedStateKey, out string? raw)
+                && string.Equals(raw, "1", StringComparison.Ordinal))
+            {
+                daressoDefeated = true;
+                daressoCleaned = true;
+            }
+        }
 
         public void RecordTrioKill(string varietyId, SpawnedMonster monster)
         {
@@ -910,6 +968,7 @@ public static class DaressoKaomEncounters
             this.instance = instance;
             this.area = area;
             RestoreGladiatorTrioState();
+            RestoreDaressoState();
             var placements = LoadAreaPlacements(GrandArena, seed);
             var allColosseumDoors = placements.Of(ColosseumDoorsType);
             List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
@@ -999,12 +1058,13 @@ public static class DaressoKaomEncounters
 
         async Task SetDaressoLocked(Player runner, bool locked)
         {
-            if (daressoLocked == locked) return;
-            daressoLocked = locked;
+            bool anyMismatch = daressoDoors.Any(g => g.Locked != locked);
+            if (daressoLocked == locked && !anyMismatch) return;
             for (int i = 0; i < daressoDoors.Count; i++)
                 daressoDoors[i] = await SetOneWayGateLocked(runner, daressoDoors[i], locked);
+            daressoLocked = daressoDoors.Count > 0 ? daressoDoors.Any(g => g.Locked) : locked;
             foreach (var p in ActivePlayers(runner))
-                await UpdateShownTransitions(p, locked ? "Daresso arena locked" : "Daresso arena unlocked");
+                await UpdateShownTransitions(p, daressoLocked ? "Daresso arena locked" : "Daresso arena unlocked");
         }
 
         public async Task Step(Player runner, double now)
@@ -1022,11 +1082,19 @@ public static class DaressoKaomEncounters
                 foreach (var p in trioDoorPlacements)
                     if (await CreateOrAdoptGate(runner, ColosseumDoorsType, p, startLocked: startTrioLocked, ColosseumDoorLockedState, ColosseumDoorUnlockedState, oneWay: true) is { } g)
                         trioDoors.Add(g);
+                bool hasDaressoPending = runner.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == DaressoBoss && Alive(m))
+                    || runner.Area.DormantMonsters.Values.Any(m => m.Variety?.Id == DaressoBoss && Alive(m))
+                    || (runner.Instance.World.HeldBackMonsters is { Count: > 0 } heldDaresso
+                        && heldDaresso.Any(h => h.Life > 0 && Monsters.Find(h.Variety.ToString())?.Id == DaressoBoss));
+                bool startDaressoLocked = !daressoDefeated && hasDaressoPending;
                 foreach (var p in daressoDoorPlacements)
-                    if (await CreateOrAdoptGate(runner, ColosseumDaressoDoorType, p, startLocked: true, ColosseumDoorLockedState, ColosseumDoorUnlockedState, oneWay: true) is { } g)
+                    if (await CreateOrAdoptGate(runner, ColosseumDaressoDoorType, p, startLocked: startDaressoLocked, ColosseumDoorLockedState, ColosseumDoorUnlockedState, oneWay: true) is { } g)
                         daressoDoors.Add(g);
-                trioLocked = startTrioLocked;
-                daressoLocked = true;
+                trioLocked = trioDoors.Count > 0 ? trioDoors.Any(g => g.Locked) : startTrioLocked;
+                daressoLocked = daressoDoors.Count > 0 ? daressoDoors.Any(g => g.Locked) : startDaressoLocked;
+                if (daressoDefeated)
+                    foreach (var p in ActivePlayers(runner))
+                        await UpdateShownTransitions(p, "Daresso arena unlocked (restored)");
                 string[] scriptTypes =
                 [
                     "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk1",
@@ -1065,6 +1133,11 @@ public static class DaressoKaomEncounters
                     await StepDaresso(runner, dEntry.Key, daresso, now);
                 else if (!daressoCleaned)
                     await CleanupDaresso(runner, dEntry.Key, daresso);
+            }
+            else if (daressoDefeated)
+            {
+                if (!daressoCleaned || daressoLocked || daressoDoors.Any(g => g.Locked))
+                    await CleanupDaressoWithoutBody(runner);
             }
             else if (daressoInitialized && !daressoCleaned)
             {
@@ -1390,6 +1463,7 @@ public static class DaressoKaomEncounters
 
         async Task CleanupDaressoEntities(Player runner)
         {
+            RecordDaressoKill();
             await SetDaressoLocked(runner, false);
             if (swordTraps.Count > 0)
             {

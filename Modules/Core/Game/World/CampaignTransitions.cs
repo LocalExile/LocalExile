@@ -66,31 +66,12 @@ public static partial class Game
         return false;
     }
 
-    sealed class CampaignTransitionHooksRegistration : IDisposable
-    {
-        readonly Func<string?, bool> keepsDelegate;
-        readonly Func<string?, bool> customOrderDelegate;
-        int disposed;
-
-        public CampaignTransitionHooksRegistration()
-        {
-            keepsDelegate = KeepsCampaignTransitionableType;
-            customOrderDelegate = AllowsCampaignCustomComponentOrder;
-            Volatile.Write(ref AreaTransitionCatalog.KeepsTransitionableHook, keepsDelegate);
-            Volatile.Write(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, customOrderDelegate);
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            Interlocked.CompareExchange(ref AreaTransitionCatalog.KeepsTransitionableHook, null, keepsDelegate);
-            Interlocked.CompareExchange(ref AreaTransitionCatalog.AllowsCustomComponentOrderHook, null, customOrderDelegate);
-        }
-    }
-
     internal static IDisposable InstallCampaignTransitionHooks(string ownerId)
     {
-        var hooks = new CampaignTransitionHooksRegistration();
+        object token = new();
+        var hooks = AreaTransitionCatalog.HandOverTransitionablePolicy(
+            type => { _ = token; return KeepsCampaignTransitionableType(type); },
+            type => { _ = token; return AllowsCampaignCustomComponentOrder(type); });
         var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
             HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
         return new CompositeCampaignTransitionRegistration(hooks, tick);
@@ -107,11 +88,43 @@ public static partial class Game
         }
     }
 
+    static bool HasQuestObjectsModule(Player player) => LeagueFor(player).Modules.Contains("QuestObjects");
+
+    static bool NeedsReloadedTalk534Reconciliation(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        return HasPersistedTalk534NeedingReconcile(player, instance);
+    }
+
+    static bool HasCommittedUnsyncedCampaignTransition(Player player)
+    {
+        if (!HasQuestObjectsModule(player)) return false;
+        foreach (var (id, transition) in player.Layout.AreaTransitions)
+        {
+            var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
+            if (spec?.Flag is not { } flag) continue;
+            if (IsFlagDeferredByTalk534(player, flag)) continue;
+            if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
+                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
+                continue;
+            byte actual = ActualLayoutTransitionState(player, id, transition);
+            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(actual, spec.FlagSyncState) : (byte)1;
+            if (actual == target) continue;
+            bool shown;
+            lock (player.Connection.ShownTransitions) shown = player.Connection.ShownTransitions.Contains(id);
+            if (shown || spec.ScriptedOnEntry) return true;
+        }
+        return false;
+    }
+
     static bool HasPendingCampaignTransitions(Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return false;
-        if (!CampaignTransitionRuntimes.TryGetValue(player, out var runtime)) return false;
-        return runtime.Area == player.Layout.Id && runtime.PendingStates.Count > 0;
+        if (CampaignTransitionRuntimes.TryGetValue(player, out var runtime)
+            && runtime.Area == player.Layout.Id && runtime.PendingStates.Count > 0)
+            return true;
+        if (NeedsReloadedTalk534Reconciliation(player)) return true;
+        return HasCommittedUnsyncedCampaignTransition(player);
     }
 
     sealed class CampaignTransitionRuntime
@@ -178,7 +191,7 @@ public static partial class Game
     {
         var type = CampaignTransitionType(transition);
         if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec) return 2;
-        if (spec.Flag is null) return spec.OpenState;
+        if (spec.Flag is null || !HasQuestObjectsModule(player)) return spec.OpenState;
         if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
             return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
                 && ClientHasQuestFlag(player, spec.Flag) ? spec.OpenState : (byte)1;
@@ -312,6 +325,7 @@ public static partial class Game
     /// server's walk estimate and refusal.</summary>
     static bool CampaignTransitionFlagOpen(Player player, AreaTransitionObject transition)
     {
+        if (!HasQuestObjectsModule(player)) return true;
         var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
         if (spec?.Flag is null) return true;
         return ClientHasQuestFlag(player, spec.Flag);
@@ -319,6 +333,7 @@ public static partial class Game
 
     public static bool CampaignTransitionUsable(Player player, AreaTransitionObject transition)
     {
+        if (!HasQuestObjectsModule(player)) return true;
         var type = CampaignTransitionType(transition);
         if (!IsCampaignScriptedTransition(type)) return true;
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
@@ -335,31 +350,45 @@ public static partial class Game
 
     static bool IsFlagDeferredByTalk534(Player player, string flag)
     {
-        if (!PendingTalk534.TryGetValue(player, out var pending)) return false;
+        var pending = GetOrRestorePendingTalk534(player);
+        if (pending is null) return false;
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, pending.Instance)
             || player.Layout.Id != pending.Area || player.TalkingTo != pending.NpcId)
             return false;
         return pending.DeferrableFlags.Contains(flag);
     }
 
-    /// <summary>Retries genuinely pending transition deliveries recorded in <c>PendingStates</c>, skipping any flag
-    /// currently deferred by an active row 534 talk until dialogue teardown.</summary>
+    /// <summary>Retries pending transition deliveries recorded in <c>PendingStates</c> and reconciles committed quest
+    /// flags whose scripted layout transition is still behind its target state (including after a module reload),
+    /// skipping any flag currently deferred by an active row 534 talk until dialogue teardown.</summary>
     public static async Task RetryPendingCampaignTransitions(Player player, string why = "pending campaign transition retry")
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        await ReconcileStalePendingTalk534(player);
         var runtime = CampaignTransitionRuntimeOf(player);
-        if (runtime.PendingStates.Count == 0) return;
+        bool hasQuestObjects = HasQuestObjectsModule(player);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
-            if (!runtime.PendingStates.TryGetValue(id, out var pending)) continue;
-            if (FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id) is { Flag: { } flag }
-                && IsFlagDeferredByTalk534(player, flag))
+            var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
+            if (spec?.Flag is { } deferredFlag && IsFlagDeferredByTalk534(player, deferredFlag))
                 continue;
-            byte actual = ActualLayoutTransitionState(player, id, transition);
-            if (actual != pending.State)
-                await SetCampaignTransitionState(player, id, pending.State, pending.Why);
-            else
-                runtime.PendingStates.Remove(id);
+            if (runtime.PendingStates.TryGetValue(id, out var pending))
+            {
+                byte actual = ActualLayoutTransitionState(player, id, transition);
+                if (actual != pending.State)
+                    await SetCampaignTransitionState(player, id, pending.State, pending.Why);
+                else
+                    runtime.PendingStates.Remove(id);
+                continue;
+            }
+            if (!hasQuestObjects || spec?.Flag is not { } flag) continue;
+            if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase)
+                && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
+                continue;
+            byte current = ActualLayoutTransitionState(player, id, transition);
+            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(current, spec.FlagSyncState) : (byte)1;
+            if (current != target)
+                await SetCampaignTransitionState(player, id, target, why);
         }
     }
 
@@ -411,6 +440,7 @@ public static partial class Game
     public static async Task SyncCampaignTransitionsForFlags(Player player, IReadOnlyCollection<string> effective)
     {
         if (effective.Count == 0) return;
+        if (!HasQuestObjectsModule(player)) return;
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
             var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
@@ -433,10 +463,27 @@ public static partial class Game
 
     sealed class ResonatorAttemptState
     {
+        public InstanceState? Instance;
         public long Generation;
     }
 
-    static readonly RuleTable<InstanceState, ResonatorAttemptState> ResonatorAttempts = new();
+    static readonly RuleTable<Player, ResonatorAttemptState> ResonatorAttempts = new();
+
+    static long NextResonatorAttempt(Player player, InstanceState instance, out ResonatorAttemptState attemptState)
+    {
+        attemptState = ResonatorAttempts.GetOrCreateValue(player);
+        lock (attemptState)
+        {
+            attemptState.Instance = instance;
+            return ++attemptState.Generation;
+        }
+    }
+
+    static bool IsCurrentResonatorAttempt(ResonatorAttemptState attemptState, InstanceState instance, long token)
+    {
+        lock (attemptState)
+            return ReferenceEquals(attemptState.Instance, instance) && attemptState.Generation == token;
+    }
 
     /// <summary>The Ascent's Resonator lever (3.5): pulling it immediately transitions PortalDeviceLever (comp 3
     /// InteractionAction 0, comp 4 Transitionable 2) and PortalDevice (comp 3 Transitionable 2), then after 2.6 s sets
@@ -480,8 +527,7 @@ public static partial class Game
             int leverIa = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
             int leverTr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
             int deviceTr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
-            var attemptState = ResonatorAttempts.GetOrCreateValue(instance);
-            long attemptToken = Interlocked.Increment(ref attemptState.Generation);
+            long attemptToken = NextResonatorAttempt(player, instance, out var attemptState);
             bool startedSpinUp = false;
             bool committed = false;
             try
@@ -511,7 +557,7 @@ public static partial class Game
                 await AreaDelay(player, 2.6);
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
                     || !PlayerActionCurrent(player, action) || player.Layout.Id != "1_4_7"
-                    || Volatile.Read(ref attemptState.Generation) != attemptToken) return;
+                    || !IsCurrentResonatorAttempt(attemptState, instance, attemptToken)) return;
                 await SetQuestFlags(player, ["a5q1-UsedResonator"]);
                 await SyncCampaignTransitionsForFlags(player, ["a5q1-UsedResonator"]);
                 committed = true;
@@ -520,7 +566,7 @@ public static partial class Game
             {
                 if (startedSpinUp && !committed && !player.Closed && !player.LeavingArea
                     && ReferenceEquals(player.Instance, instance) && player.Layout.Id == "1_4_7"
-                    && Volatile.Read(ref attemptState.Generation) == attemptToken
+                    && IsCurrentResonatorAttempt(attemptState, instance, attemptToken)
                     && !ClientHasQuestFlag(player, "a5q1-UsedResonator"))
                 {
                     if (leverId is uint lever)
