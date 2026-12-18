@@ -1823,8 +1823,9 @@ public static partial class Game
             if (!immune && hit.Value.Life == 0 && (explosiveIgniteCritical is not null ? ignite.Seconds > 0 : ignite.CanIgnite(rolled)))
                 KillIgnitedLocked(Player, target, ignite, explosiveIgniteCritical ?? critical, at, playerIgnite: shot.ActualCaster is null,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
+            FlaskIgniteLeech? igniteLeech = null;
             if (!immune && hit.Value.Life > 0 && (explosiveIgniteCritical is not null ? ignite.Seconds > 0 : ignite.CanIgnite(rolled)))
-                IgniteOnHitLocked(this, contact.Target.Id, target, ignite, explosiveIgniteCritical ?? critical, at,
+                igniteLeech = IgniteOnHitLocked(this, contact.Target.Id, target, ignite, explosiveIgniteCritical ?? critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed,
@@ -1847,7 +1848,7 @@ public static partial class Game
                     target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
             if (ownHit)
                 ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
-                    primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+                    primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats, igniteLeech: igniteLeech);
             else if (shot.FromTotem && critical && !immune && target.Hostile)
                 ChargesOf(Player).Enqueue(new ChargeEvent.TotemCritical());
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine

@@ -549,16 +549,17 @@ public static partial class Game
         bool playerIgnite = true) =>
         IgniteOnHitLocked(session, id, target, settings, critical, now, attackGains, playerIgnite, ownIgnite: true);
 
-    static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
+    static FlaskIgniteLeech? IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         bool playerIgnite, bool ownIgnite,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
-        if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
+        if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _, out var activation,
             playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
+        return activation;
     }
 
     // Queues a projectile hit's ignited or bleeding buff packets on its session, the log on the last.
