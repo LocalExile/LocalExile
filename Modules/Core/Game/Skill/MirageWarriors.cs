@@ -1279,6 +1279,7 @@ public static partial class Game
                 }
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
+                int TargetStat(uint k) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(k) + SkillStat(k));
                 int elementalHitPerAilment = SkillStat(Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment);
                 int elementalRadius = elementalHit ? SkillRadius(player, skillStats, spell: false, gem.Effect) : 0;
                 bool elementalRadiusBonus = SkillStat(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0;
@@ -1320,6 +1321,9 @@ public static partial class Game
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
                     double elementalMore = ElementalHitDamageMore(elementalHitPerAilment, priorAilments);
                     double damageMore = fullLifeStrike.DamageMore * elementalMore;
+                    var targetModifiers = TargetModifiers(TargetStat, MonsterOnLowLife(m));
+                    double ailmentMore = damageMore * targetModifiers.AilmentMore;
+                    damageMore *= targetModifiers.HitMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
                     var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
                     var offHitInputs = offInputs is null ? null : ResolveRandomElementInputs(offInputs, AreaRng(player));
@@ -1492,7 +1496,7 @@ public static partial class Game
                         ExcommunicateOnMeleeHit(player, m, skillStats, now);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                            sourceEffect: gem.Effect, poison: damageMore == 1 ? hitPoisonSettings : RepeatAilment(hitPoisonSettings, damageMore),
+                            sourceEffect: gem.Effect, poison: ailmentMore == 1 ? hitPoisonSettings : RepeatAilment(hitPoisonSettings, ailmentMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
@@ -1505,11 +1509,11 @@ public static partial class Game
                             : ReferenceEquals(hitInputs, capturedInputs) && ReferenceEquals(offHitInputs, offInputs)
                                 ? ignite : Ignite(hitInputs, offHitInputs);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
-                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
+                            && IgniteOnHitLocked(player, id, m, ailmentMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, ailmentMore),
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
-                            && BleedOnHitLocked(player, id, m, damageMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, damageMore),
+                            && BleedOnHitLocked(player, id, m, ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore),
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
                                 attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
