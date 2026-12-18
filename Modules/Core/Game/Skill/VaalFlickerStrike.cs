@@ -39,7 +39,7 @@ public static partial class Game
                     && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0 ? chilled : settings.Ranges;
                 double min = critical ? ranges.CriticalMin : ranges.Min;
                 double max = critical ? ranges.CriticalMax : ranges.Max;
-                if (max <= 0 || (!critical || settings.CriticalNeedsIgniteChance)
+                if (max <= 0 || (!critical || settings.CriticalNeedsIgniteChance || !target.Effects.CritAlwaysAppliesAilments)
                     && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, true, stats, skill),
                         100, player.IgniteRandom)) return;
                 if (IgniteDps <= 0) Ignite = settings;
