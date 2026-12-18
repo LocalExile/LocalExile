@@ -1967,10 +1967,11 @@ public static partial class MonsterSkills
     internal static IReadOnlyDictionary<uint, int>? ActiveSkillBuff(SpawnedMonster monster, int effect, double now)
     {
         if (!AnyMonsterBuffs || !MonsterBuffs.TryGetValue(monster, out var buffs)) return null;
-        for (int i = buffs.Active.Count - 1; i >= 0; i--)
-            if (buffs.Active[i] is var buff && buff.Effect == effect && now < buff.Until)
-                return buff.Stats;
-        return null;
+        IReadOnlyDictionary<uint, int>? best = null;
+        foreach (var buff in buffs.Active)
+            if (buff.Effect == effect && now < buff.Until && (best is null || BuffStrength(buff.Stats) >= BuffStrength(best)))
+                best = buff.Stats;
+        return best;
     }
 
     static void ApplyMercenaryBattlemagesCry(Player player, uint id, SpawnedMonster source, MonsterSkillUse use)
@@ -2045,29 +2046,36 @@ public static partial class MonsterSkills
             player.Area.Buffs.Clear(id, row, entry.Caster != 0 ? entry.Caster : caster, tag: buff);
     }
 
-    static Dictionary<uint, int> Sum(IEnumerable<IReadOnlyDictionary<uint, int>> all)
+    // Compare the whole buff, including reductions, without letting the caster's animation timing decide.
+    static long BuffStrength(IReadOnlyDictionary<uint, int> stats)
     {
-        Dictionary<uint, int> sum = [];
-        foreach (var stats in all)
-            foreach (var (name, value) in stats) sum[name] = sum.GetValueOrDefault(name) + value;
-        return sum;
+        long strength = 0;
+        foreach (var (key, value) in stats)
+            if (key is not (Stat.BaseSpellCastTimeMs or Stat.VirtualBaseSpellCastTimeMs or Stat.HundredTimesCastsPerSecond))
+                strength += Math.Abs((long)value);
+        return strength;
     }
 
-    // Copies of the same buff do not stack (the buff page: only the strongest copy counts as active). Entries with the
-    // same buff row, or with no row but the same skill effect, are one buff: only the one with the largest stat total
-    // counts. Different buffs add up as before, and so does an entry with neither a row nor an effect.
     static Dictionary<uint, int> ActiveBuffStats(Buffs buffs)
     {
-        Dictionary<long, (IReadOnlyDictionary<uint, int> Stats, long Total)> strongest = [];
-        List<IReadOnlyDictionary<uint, int>> own = [];
-        foreach (var b in buffs.Active)
+        if (buffs.Active.Count == 1) return new(buffs.Active[0].Stats);
+        Dictionary<uint, int> sum = [];
+        Dictionary<long, IReadOnlyDictionary<uint, int>> strongest = [];
+        foreach (var buff in buffs.Active)
         {
-            long? key = b.Row != 0 ? b.Row : b.Effect is int effect ? (1L << 32) + effect : null;
-            if (key is not long k) { own.Add(b.Stats); continue; }
-            long total = b.Stats.Values.Sum(v => (long)v);
-            if (!strongest.TryGetValue(k, out var best) || total >= best.Total) strongest[k] = (b.Stats, total);
+            // A definition is shared by its variants. Without one, group only copies of the same skill.
+            long? key = buff.Row != 0 ? buff.Row : buff.Effect is int effect ? (1L << 32) + effect : null;
+            if (key is not long k) { Add(buff.Stats); continue; }
+            if (!strongest.TryGetValue(k, out var best) || BuffStrength(buff.Stats) >= BuffStrength(best))
+                strongest[k] = buff.Stats;
         }
-        return Sum(own.Concat(strongest.Values.Select(s => s.Stats)));
+        foreach (var stats in strongest.Values) Add(stats);
+        return sum;
+
+        void Add(IReadOnlyDictionary<uint, int> stats)
+        {
+            foreach (var (key, value) in stats) sum[key] = sum.GetValueOrDefault(key) + value;
+        }
     }
 
     // ---- Curses on the player -------------------------------------------------------------------------------------------
