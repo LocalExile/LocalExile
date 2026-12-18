@@ -202,7 +202,8 @@ public static partial class Game
                     continue;
                 var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
                 double maximum = ailmentCrit ? ranges.CriticalMax : ranges.Max;
-                if (maximum <= 0 || (!ailmentCrit || settings.CriticalNeedsIgniteChance || !target.Effects.CritAlwaysAppliesAilments)
+                if (maximum <= 0 || (!ailmentCrit || settings.CriticalNeedsIgniteChance
+                    || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0)
                     && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, shot.ActualCaster is null,
                         stats, shot.SkillStats), 100, random))
                     continue;
