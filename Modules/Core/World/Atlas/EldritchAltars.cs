@@ -743,7 +743,6 @@ public static class EldritchAltars
 
         AltarOption chosen;
         SpawnedAltar altar;
-        byte[] hudPacket;
         bool playerStatsChanged = false;
         bool minionCombatChanged = false;
         bool bossCombatChanged = false;
@@ -801,7 +800,6 @@ public static class EldritchAltars
                 }
             }
 
-            hudPacket = BuildHudPacketLocked(ctx);
             if (ctx.ActivePlayerDropStats.Count > 0)
             {
                 ctx.PlayerDropSnapshot = new Dictionary<uint, int>(ctx.ActivePlayerDropStats);
@@ -833,39 +831,59 @@ public static class EldritchAltars
         var sourceArea = player.Area;
         bool Current(Player peer) => peer.HasClient && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
             && ReferenceEquals(peer.Instance, sourceInstance) && ReferenceEquals(peer.Area, sourceArea);
-        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
-        await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
+        try
+        {
+            await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
+        }
+        finally
+        {
+            await ctx.Delivery.WaitAsync();
+            try { await PublishActivation(); }
+            finally { ctx.Delivery.Release(); }
+        }
 
-        byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
-        var livePeers = InGame.Keys.Where(Current).ToList();
-        await global::Game.SendToAreaMembers(livePeers, async peer =>
+        async Task PublishActivation()
         {
-            try
+            var livePeers = InGame.Keys.Where(Current).ToList();
+            if (livePeers.Count == 0) return;
+            byte[] hudPacket;
+            IReadOnlyDictionary<uint, int>? drops;
+            lock (ctx.Gate)
             {
-                if (!Current(peer)) return;
-                await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
-                    $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})");
+                hudPacket = BuildHudPacketLocked(ctx);
+                drops = ctx.PlayerDropSnapshot;
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        });
-        foreach (var peer in livePeers)
-        {
-            if (!Current(peer)) continue;
-            try
+            byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(livePeers[0], drops);
+            byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
+            await global::Game.SendToAreaMembers(livePeers, async peer =>
             {
-                if (areaStatsPacket is not null)
-                    await Send(peer, areaStatsPacket.ToArray(),
-                        $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
-                if (!Current(peer)) continue;
-                await Send(peer, hudPacket.ToArray(),
-                    $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
-                if (playerStatsChanged && Current(peer))
+                try
                 {
-                    global::Game.RecomputePoolsAndSpeed(peer);
-                    await global::Game.SendCharacterStats(peer, PlayerStatChange.Build);
+                    if (!Current(peer)) return;
+                    await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
+                        $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})", still: () => Current(peer));
                 }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            });
+            foreach (var peer in livePeers)
+            {
+                if (!Current(peer)) continue;
+                try
+                {
+                    if (playerStatsChanged) global::Game.RecomputePoolsAndSpeed(peer);
+                    if (areaStatsPacket is not null)
+                        await Send(peer, areaStatsPacket.ToArray(),
+                            $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
+                    if (!Current(peer)) continue;
+                    await Send(peer, hudPacket.ToArray(),
+                        $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
+                    if (playerStatsChanged && Current(peer))
+                    {
+                        await global::Game.SendCharacterStats(peer, PlayerStatChange.Build);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
         Console.WriteLine($"[atlas] {player.Connection.Remote} <= 0x028e Eldritch Altar 0x{altar.EntityId:x} choice {req.Choice} " +

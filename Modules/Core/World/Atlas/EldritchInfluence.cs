@@ -69,6 +69,7 @@ public static class EldritchInfluence
         public int MapTier { get; init; }
         public bool HardMode { get; init; }
         public readonly object Gate = new();
+        internal readonly SemaphoreSlim Delivery = new(1, 1);
         public readonly ConcurrentDictionary<uint, int> EldritchMonsters = new(); // monsterId -> packIndex
         public readonly ConcurrentDictionary<int, int> PackRemaining = new();     // packIndex -> remaining alive
         internal IReadOnlyList<EldritchPack> PackTypes = [];
