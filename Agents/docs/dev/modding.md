@@ -326,6 +326,7 @@ Server-only monster actors expose public framework helpers on the Game module:
 |---|---|
 | `Game.SetMonsterStanceAsync(player, id, monster, stance, actionKey, log)` | Sets the native Actor stance byte (`0x1b5`) and updates `MonsterOrigins`/`MinionOrigins` for late joiners. `actionKey` is metadata (`CustomStanceActionKey`) and is written only when the stance changes. |
 | `SpawnedMonster.CannotDie` (settable) | Life never drops below 1 from hits, DoT, ailments, reflect or culling, so the monster is never marked `Dead` by damage. Damage events still report the full damage; `LifeLost` counts the clamped loss. |
+| `Game.DespawnMonster(player, objectId)` | Removes a monster from the area without death, loot or rewards, and tells clients it is gone. Returns `false` when the area has no such monster. |
 | `Game.SetMonsterElevationAsync(player, id, monster, worldZ, log)` | Sets fixed world-Z elevation (`0x1b7`, negative is above ground; `null` follows terrain). `MonsterPositionCorrection` builds height-preserving teleports. |
 | `Game.SetMonsterAirborneAsync(player, id, monster, airborne, stance, worldZ, meleeUntargetable, actionKey, log)` | Updates `IsAirborne`, `MeleeUntargetable`, stance and elevation together; use `meleeUntargetable` for low hover. |
 | `Game.MonsterStateMachine.TrySet(...)` | Updates shared StateMachine states (`0x2bc`) and keeps replay origins in sync. |
