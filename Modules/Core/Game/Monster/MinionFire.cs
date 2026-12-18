@@ -105,7 +105,7 @@ public static partial class Game
                 double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
                     * MinionTacticsBaseDamage(owner, minion, now, minion.Player)
                     * LoyalFewDamageDealt(owner, minion.Player, now)
-                    * DoedreSewers.MinionDamageFactor(owner);
+                    * DoedreSewers.MinionDamageFactor(owner) * MapMinionDamageFactor(owner);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
                 double radius = MinionFireRadius(minion, 15 + GolemStat(minion.Own, Stat.InfernalLegionMinionsHaveBurningEffectRadiusPlus));
@@ -239,7 +239,7 @@ public static partial class Game
             * SkillArea.RadiusMultiplier(monster.Effects[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
         double basis = monster.MaxLife * (percent / 100d);
         double loyalFewMore = LoyalFewDamageDealt(player, minion.Player, now);
-        double areaMore = loyalFewMore * DoedreSewers.MinionDamageFactor(player);
+        double areaMore = loyalFewMore * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
         var basePacket = DamagePacket.Of(DamageType.Fire, basis, basis);
         foreach (var type in DamageTypes.ConversionOrder)
         {
