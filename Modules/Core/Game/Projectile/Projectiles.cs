@@ -1403,7 +1403,7 @@ public static partial class Game
             bool? explosiveIgniteCritical = null;
             if (contact.IsArea && shot.ExplosiveBlast is { } blast)
             {
-                var explosion = blast.Resolve(target, contact.Target.Id, at, addedPhysical, random, player);
+                var explosion = blast.Resolve(target, contact.Target.Id, at, addedPhysical, random);
                 shot = shot with { AreaHit = explosion.Hit, Ignite = explosion.Ignite };
                 immolateResolved = true;
                 explosiveCritical = explosion.Critical;

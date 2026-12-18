@@ -338,7 +338,7 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, uint? sourceId = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -349,8 +349,8 @@ public static partial class Game
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
-            blinded: Blinded(player, id, now),
+        var state = TargetStateSnapshot.From(target, now, sourceId ?? player.Id,
+            blinded: MonsterBlindValue(player, id, target, now).Less > 0,
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,

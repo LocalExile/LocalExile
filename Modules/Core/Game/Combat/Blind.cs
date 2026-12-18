@@ -679,7 +679,7 @@ public static partial class Game
         bool blinded = false;
         if (vsBlinded is not null || state is { } candidate
             && (candidate.BlindedProfane is not null || candidate.BlindedConsecrated is not null || candidate.BlindedBoth is not null))
-            blinded = Blinded(player, target);
+            blinded = monster is not null && MonsterBlindValue(player, target, monster, now).Less > 0;
         int baseChance = GroundCriticalOn(player, target, vsGround, blinded) ?? (blinded ? vsBlinded : null) ?? chance;
         if (monster is not null && AnyEnemyMineAuraRecipient && baseChance < 10_000
             && IcicleMineCriticalChance(monster, now) is int mineCrit and > 0)

@@ -68,9 +68,7 @@ public static partial class Game
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
         public Func<long, ProjectileVector>? AttachedPosition { get; init; }
-        public DamagePacket Hit { get; private set; } = DamagePacket.Empty;
-        readonly List<(Player Owner, ProjectileOffense Shot, ExplosiveFuseSpec Spec, double HitMore, double AilmentMore)> hitSources = [];
-        public double IgniteMin, IgniteMax, IgniteCritMin, IgniteCritMax;
+        readonly List<(uint OwnerId, IReadOnlyDictionary<uint, int> Stats, ProjectileOffense Shot, ExplosiveFuseSpec Spec)> hitSources = [];
         public double BleedMin, BleedMax, BleedCritMin, BleedCritMax;
         public int Count { get; private set; }
         int detonated;
@@ -81,13 +79,9 @@ public static partial class Game
         {
             Count++;
             var damage = fuse.Damage;
-            Hit = Hit.Add(damage.Hit.Scale(shot.HitProfileMore));
             double more = shot.AilmentProfileMore;
-            hitSources.Add((owner, shot, fuse, shot.HitProfileMore, more));
-            IgniteMin += damage.Ignite.Min * more;
-            IgniteMax += damage.Ignite.Max * more;
-            IgniteCritMin += damage.Ignite.CriticalMin * more;
-            IgniteCritMax += damage.Ignite.CriticalMax * more;
+            var stats = shot.ActualCaster ?? CharacterPlayerStats(owner);
+            hitSources.Add((owner.Id, stats, shot, fuse));
             BleedMin += damage.Bleed.Min * more;
             BleedMax += damage.Bleed.Max * more;
             BleedCritMin += damage.Bleed.CriticalMin * more;
@@ -100,9 +94,9 @@ public static partial class Game
             {
                 MonsterIgnites.DamageRanges regular = default, vines = default;
                 bool hasVines = false;
-                foreach (var (_, _, fuse, _, ailmentMore) in hitSources)
+                foreach (var (_, _, shot, fuse) in hitSources)
                 {
-                    var ranges = fuse.Damage.Poison.RangesFor(condition).Scale(ailmentMore, ailmentMore);
+                    var ranges = fuse.Damage.Poison.RangesFor(condition).Scale(shot.AilmentProfileMore, shot.AilmentProfileMore);
                     regular = Sum(regular, ranges.Regular);
                     vines = Sum(vines, ranges.AgainstVines ?? ranges.Regular);
                     hasVines |= ranges.AgainstVines.HasValue;
@@ -123,23 +117,6 @@ public static partial class Game
 
             static MonsterIgnites.DamageRanges Sum(MonsterIgnites.DamageRanges left, MonsterIgnites.DamageRanges right) =>
                 new(left.Min + right.Min, left.Max + right.Max, left.CriticalMin + right.CriticalMin, left.CriticalMax + right.CriticalMax);
-        }
-
-        // Kept for callers compiled before the target's burning state resolved Immolate.
-        public DamagePacket ExplosionHit(DamageRange addedPhysical) => ExplosionHit(addedPhysical, burning: false);
-
-        public DamagePacket ExplosionHit(DamageRange addedPhysical = default, bool burning = false)
-        {
-            var hit = Hit;
-            if (!addedPhysical.IsZero || burning)
-            {
-                hit = DamagePacket.Empty;
-                foreach (var (_, _, fuse, more, _) in hitSources)
-                {
-                    hit = hit.Add(FuseHit(fuse, addedPhysical, burning).Scale(more));
-                }
-            }
-            return hit.Scale(Math.Max(0, 1 + Count * Spec!.HitPerFuse / 100d));
         }
 
         static DamagePacket FuseHit(ExplosiveFuseSpec fuse, DamageRange addedPhysical, bool burning)
@@ -163,8 +140,7 @@ public static partial class Game
         }
 
         public (DamagePacket Hit, MonsterIgnites.Settings Ignite, bool Critical, bool IgniteCritical) Resolve(
-            SpawnedMonster target, uint targetId, double at, DamageRange addedPhysical, Random random,
-            IReadOnlyDictionary<uint, int> firstOwnerStats)
+            SpawnedMonster target, uint targetId, double at, DamageRange addedPhysical, Random random)
         {
             var hit = DamagePacket.Empty;
             var ignite = MonsterIgnites.Settings.None;
@@ -172,25 +148,25 @@ public static partial class Game
             double igniteMin = 0, igniteMax = 0;
             bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0;
             bool burning = BurningTarget(Session.Player, target, at);
-            foreach (var (owner, shot, fuse, _, _) in hitSources)
+            // The contributor can leave before the first arrow's timer fires.
+            var viewer = Session.Player;
+            foreach (var (ownerId, stats, shot, fuse) in hitSources)
             {
-                var stats = shot.ActualCaster ?? (ReferenceEquals(owner, Session.Player)
-                    ? firstOwnerStats : CharacterPlayerStats(owner));
                 var weapon = shot.WeaponAttack ? shot.WeaponLocal : null;
-                int chance = CriticalChanceOn(owner, targetId, shot.CriticalChance,
-                    shot.VsBlindedCriticalChance, shot.VsGroundCriticalChance, applyTargetStateFactors: false);
-                chance = TargetStateCriticalChance(owner, target, chance, stats, shot.SkillStats, shot.Spell,
-                    includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false);
+                int chance = CriticalChanceOn(viewer, target, targetId, shot.CriticalChance,
+                    shot.VsBlindedCriticalChance, shot.VsGroundCriticalChance, applyTargetStateFactors: false, now: at);
+                chance = TargetStateCriticalChance(viewer, target, chance, stats, shot.SkillStats, shot.Spell,
+                    includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false, sourceId: ownerId);
                 bool twice = false;
                 bool fuseCrit = CanCritTarget(target, stats, at)
-                    && RollCriticalStrike(owner, WeaponCriticalChanceOverride(chance, weapon), out twice,
+                    && RollCriticalStrike(viewer, WeaponCriticalChanceOverride(chance, weapon), out twice,
                         shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: stats);
                 var fuseHit = FuseHit(fuse, addedPhysical, burning);
                 double hitMore = shot.HitProfileMore;
                 if (fuseCrit)
                 {
                     int multiplier = CriticalMultiplierOn(target, CriticalMultiplierWithWeapon(shot.CriticalMultiplier, target, weapon),
-                        shot.TargetCritical, at, shot.NoExtraCriticalDamage, owner);
+                        shot.TargetCritical, at, shot.NoExtraCriticalDamage, viewer);
                     hitMore *= BifurcatedCriticalMultiplier(multiplier, twice) / 100d;
                     critical = true;
                 }
