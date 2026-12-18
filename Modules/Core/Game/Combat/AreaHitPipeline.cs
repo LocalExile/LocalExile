@@ -159,7 +159,6 @@ public static partial class Game
         if (SkillsFor(player).EffectId(gem.Effect) == "VaalHeavyStrike")
             state.SkillStats = new Dictionary<uint, int>(state.SkillStats) { [global::Stat.GlobalKnockback] = 1 };
         state.Retaliation = SkillsFor(player).IsRetaliation(gem.Effect);
-        state.InversionChance = state.SkillStat(global::Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         state.DualStrikeBonuses = DualStrikeBonuses.From(state.SkillStats);
         if (state.SkillStat(global::Stat.BaseDealNoDamage) != 0) return false;
         int perChargeDamage = state.SkillStat(global::Stat.ActiveSkillAttackDamagePlusPctFinalPerEnduranceCharge);

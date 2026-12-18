@@ -943,15 +943,30 @@ public sealed class MonsterElementalAilments
                 attacker(Stat.ShockMinimumDamageTakenIncreasePct)))
                 { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
         // Coursing Current: "inflict the equivalent Shock on inflicting Chill with Hits" and the reverse; the same
-        // magnitude, on the same hit. Take both inputs before adding either derived ailment.
+        // magnitude (clamped to each ailment's cap), on the same hit. Take both inputs before adding either derived ailment.
         var naturalShock = added.LastOrDefault(e => e.Kind == Kind.Shock);
         if (added.LastOrDefault(e => e.Kind == Kind.Chill) is { } chill
             && attacker(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0
             && !CannotInflict("shock", attacker))
-            Add(new(Kind.Shock, now, now + ShockBaseSeconds, chill.Magnitude) { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
-        if (naturalShock is { } shock && chillOnShock is not null)
-            Add(new(Kind.Chill, now, now + ChillBaseSeconds, shock.Magnitude)
-                { ColdTaken = chillIncreasesColdTaken, Spread = chillSpread ?? SpreadRadius(Kind.Chill, attacker, area) });
+        {
+            double shockSeconds = ShockBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillShockDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
+            int shockCap = rules.Shock.MagnitudeLimit > 0 ? rules.Shock.MagnitudeLimit : ShockCap(attacker);
+            Add(new(Kind.Shock, now, now + shockSeconds, Math.Min(chill.Magnitude, shockCap))
+                { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
+        }
+        if (naturalShock is { } shock && chillOnShock is { } derivedChill)
+        {
+            double chillSeconds = ChillBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillChillDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
+            Add(new(Kind.Chill, now, now + chillSeconds, Math.Min(shock.Magnitude, derivedChill.Limit))
+            {
+                MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
+                ColdTaken = derivedChill.ColdTaken,
+                LessDealt = derivedChill.LessDealt,
+                Spread = chillSpread ?? SpreadRadius(Kind.Chill, attacker, area),
+            });
+        }
     }
 
     public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,

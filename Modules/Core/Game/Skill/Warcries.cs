@@ -536,6 +536,8 @@ public static partial class Game
         long nearby = player.Area.Monsters.Values.Where(m => (excludeActor == 0 || m.ObjectId != excludeActor) && !m.Dead && m.Life > 0
             && (m.Hostile || rallying && RallyingCryAlly(m)) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
         if (rallying) nearby += 5L * nearbyAllies + nearbyTotems;
+        if (effectId == "GeneralsCry" || Get(Stat.WarcryGainMpFromCorpses) != 0)
+            nearby += player.Area.Monsters.Values.Count(m => IsCorpse(m) && Dist(m.Walk.Position(now), at) <= radius);
         return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));
     }
 

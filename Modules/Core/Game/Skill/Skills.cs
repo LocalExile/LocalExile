@@ -1581,10 +1581,10 @@ public static partial class Game
             uint display = absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance;
             int basis = GolemStat(own, Stat.Of("base_max_number_of_vaal_" + family));
             if (basis == 0) basis = GolemStat(own, display);
-            Publish(Stat.Of("max_number_of_vaal_" + family), ApplyDarkMonarchLimit(Math.Clamp(basis
+            Publish(Stat.Of("max_number_of_vaal_" + family), SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(basis
                 + GolemStat(playerStats, Stat.Of("base_max_number_of_vaal_" + family))
                 + GolemStat(playerStats, Stat.Of("max_number_of_vaal_" + family)), 0, 200),
-                n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"));
+                n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"), own));
             foreach (uint count in new[] { Stat.NumberOfActiveAbsolutionSentinels, Stat.NumberOfActiveVaalAbsolutionSentinels,
                 Stat.NumberOfDominatedMonsters, Stat.NumberOfDominatedVaalMonsters }) Publish(count, GolemStat(playerStats, count));
         }
@@ -2324,6 +2324,8 @@ public static partial class Game
         var offHand = ActiveOffHand(player);
         bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
         bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.HasType(effect, "DualWieldOnly") && !(mainIsWeapon && offIsWeapon))
+            return "this skill requires dual wielding";
         if (skills.IsAttack(effect))
         {
             // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.

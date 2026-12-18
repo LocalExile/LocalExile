@@ -256,6 +256,16 @@ public sealed class SkillCatalog
         void Put(uint name, int value) { if (name is var k) stats[k] = value; }
     }
 
+    public int QualityStatValue(int effect, int quality, uint stat)
+    {
+        if (quality <= 0 || _tables is not { } tables || !tables.Quality.TryGetValue(effect, out var rows))
+            return 0;
+        int total = 0;
+        foreach (var (row, permille) in rows)
+            if ((uint)row + 1 == stat) total += permille * quality / 1000;
+        return total;
+    }
+
     public double FractionalQualityStat(int effect, int quality, uint stat) =>
         quality > 0 && _tables is { } tables && tables.Quality.TryGetValue(effect, out var rows)
             ? rows.Where(row => (uint)row.Item1 + 1 == stat)
