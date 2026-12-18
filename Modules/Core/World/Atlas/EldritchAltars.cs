@@ -1038,8 +1038,20 @@ public static class EldritchAltars
         if (EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId))
         {
             string source = ctx.Boss == PrimordialBoss.Tangle ? "EaterOfWorlds" : "SearingExarch";
-            if (DropsFor(roll.Player).AtlasInfluenceCurrency(source, roll.Monster.Level, global::Game.AreaRng(roll.Player)) is { } currency)
-                roll.Made.Add(currency.Item);
+            var pool = DropsFor(roll.Player).AtlasCurrencyPool(source);
+            if (pool.Count > 0)
+            {
+                // Weights are permyriad shares of a kill. Unallocated probability drops nothing.
+                double draw = global::Game.AreaRng(roll.Player).NextDouble() * 10_000;
+                foreach (var entry in pool)
+                {
+                    if (roll.Monster.Level < entry.DropLevel) continue;
+                    draw -= entry.Weight;
+                    if (draw >= 0) continue;
+                    roll.Made.Add(ItemCatalog.Create(entry.Type) with { ItemLevel = (byte)Math.Clamp((int)roll.Monster.Level, 1, 100) });
+                    break;
+                }
+            }
         }
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;

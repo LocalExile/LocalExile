@@ -1520,20 +1520,8 @@ public sealed class ItemDrops
         return false;
     }
 
-    /// <summary>Rolls the configured Atlas currency weights as permyriad shares of a normal influence kill.</summary>
-    public Drop? AtlasInfluenceCurrency(string source, int level, Random rng)
-    {
-        if (!CurrentState().Pools.AtlasCurrencyDrops.TryGetValue(source, out var pool)) return null;
-        double roll = rng.NextDouble() * 10_000;
-        foreach (var entry in pool)
-        {
-            if (level < entry.DropLevel) continue;
-            roll -= entry.Weight;
-            if (roll < 0)
-                return new Drop(ItemCatalog.Create(entry.Type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, entry.Type);
-        }
-        return null;
-    }
+    public IReadOnlyList<(ItemCatalog.BaseType Type, double Weight, int DropLevel)> AtlasCurrencyPool(string source) =>
+        CurrentState().Pools.AtlasCurrencyDrops.GetValueOrDefault(source) ?? [];
 
     /// <summary>A weighted currency drop using this instance's resolved, DropDataProvider-backed currency pool
     /// (respecting <c>drop_currency_weights.drop_level</c> and runtime currency overlays).</summary>
