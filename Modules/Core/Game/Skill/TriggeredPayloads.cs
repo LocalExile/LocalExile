@@ -337,11 +337,10 @@ public static partial class Game
 
     static Action? PrepareBannerRoute(TriggerPayloadContext ctx)
     {
-        if (Banners.TryGetValue(ctx.Player, out var existing) && existing.Active is not null) return null;
-        if (!CanUseBanner(ctx.Player, ctx.SkillId)) return null;
+        if (!CanUseBanner(ctx.Player, ctx.SkillId, triggered: true)) return null;
         return () => ctx.Session.Enqueue(async () =>
         {
-            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current, alreadyPaid: true);
+            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current, triggered: true);
         });
     }
 

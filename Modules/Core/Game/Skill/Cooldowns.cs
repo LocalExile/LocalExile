@@ -494,7 +494,7 @@ public static partial class Game
                 attack = (attacking, at, seconds);
             }
             if (skillId is ushort banner && BannerAuraRow(SkillsFor(player).EffectId(effect)) != 0
-                && !CanUseBanner(player, banner)) return false;
+                && !CanUseBanner(player, banner, triggered)) return false;
             var opportunity = RetaliationOpportunity(effectId);
             if (opportunity is { } retaliation && (triggered || skillId is not ushort retaliationSkill
                 || !RetaliationReady(player, retaliationSkill, retaliation.Event, AreaTime(player))))

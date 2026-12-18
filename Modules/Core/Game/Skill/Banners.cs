@@ -71,8 +71,10 @@ public static partial class Game
         return state;
     }
 
-    static bool CanUseBanner(Player player, ushort skill, bool checkCost = true) => Banners.TryGetValue(player, out var state)
-        && (state.Active is { } active ? active.Skill == skill : state.Valour >= 1 && (!checkCost || CanPaySkillCost(player, skill)));
+    static bool CanUseBanner(Player player, ushort skill, bool triggered = false) => Banners.TryGetValue(player, out var state)
+        && (state.Active is { } active ? !triggered && active.Skill == skill
+            : state.Valour >= 1 && (triggered && SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.NoCost) != 0
+                || CanPaySkillCost(player, skill)));
 
     static bool BannerReaches(Player recipient, PlacedBanner banner, double now) =>
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
@@ -119,6 +121,12 @@ public static partial class Game
     {
         if (player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed) || placed.Count == 0)
             return;
+        AddPlacedBannerStats(placed, at, now, values, icons);
+    }
+
+    static void AddPlacedBannerStats(Dictionary<uint, PlacedBanner> placed, (int X, int Y) at, double now,
+        Dictionary<uint, int> values, List<(ushort Row, uint Source, ushort SkillId)>? icons)
+    {
         foreach (var group in placed.Values
             .Where(b => now < b.Until && Dist(at, b.At) <= b.Radius
                 && !b.Owner.Pools.BuffAurasDoNotReachAllies
@@ -367,14 +375,14 @@ public static partial class Game
     }
 
     static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current,
-        bool alreadyPaid = false)
+        bool triggered = false)
     {
         uint mana = 0, life = 0;
         bool activated = false;
         using (ProjectileMutation(player, advance: false))
         {
             if (!current() || player.Paused || player.Instance is null || InTown(player)
-                || !CanUseBanner(player, skill, checkCost: !alreadyPaid)
+                || !CanUseBanner(player, skill, triggered)
                 || !Banners.TryGetValue(player, out var state)) return (false, false);
             if (state.Active is { } previous)
                 EndBannerLocked(player, state, previous);
@@ -392,7 +400,7 @@ public static partial class Game
                 double now = AreaTime(player), valour = Math.Floor(state.Valour);
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                     id => stats.GetValueOrDefault(id), Own, DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Banner);
-                if (duration <= 0 || (!alreadyPaid && !PayMana(player, skill, out mana, out life))) return (false, false);
+                if (duration <= 0 || !PayMana(player, skill, out mana, out life, 100, triggered: triggered)) return (false, false);
                 activated = true;
                 var areaStats = new Dictionary<uint, int>(gem.Stats);
                 areaStats[SkillArea.BaseIncreased] = ActorScale.Add(SkillArea.BaseIncreased,
