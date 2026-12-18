@@ -9,10 +9,12 @@ public static partial class Game
     static double ApplyHostileMercenaryTauntLocked(GameArea area, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, double seconds, double now)
     {
-        double until = now + seconds / target.RecipientDebuffRate;
+        double rate = target.RecipientDebuffRate;
+        double until = now + seconds / rate;
         MercenaryCryTaunts.AddOrUpdate(target, new(source, until));
         area.Buffs.Set(targetId, new(FlaskGrounds.TauntedBuffRow, sourceId,
-            Values: TauntedBuffValues(sourceId), U68: Buff.Seconds(seconds)));
+            Values: TauntedBuffValues(sourceId), U68: Buff.Seconds(seconds), F6c: (float)rate));
+        RecordMercenaryWarcryBuff(area, targetId, FlaskGrounds.TauntedBuffRow, sourceId, until, now);
         return until;
     }
 
