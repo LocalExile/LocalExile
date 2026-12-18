@@ -16,7 +16,7 @@ public static partial class Game
         const int GalvanicBaseRadius = 37;
 
         sealed record GalvanicCharge(SupportedGem Source, int ShockChance, int ShockDuration, Func<bool> Current,
-            Action<(int X, int Y), int, uint, double> Hit);
+            Action<(int X, int Y), int, uint, double> Hit, Func<uint, double, bool> HitHydrosphere);
 
         sealed class GalvanicSphere(GalvanicCharge charge, SpawnedMonster anchor, (int X, int Y) at,
             long until, long interval, long retarget, int radius, int chains, int chainRadius, double damage)
@@ -41,11 +41,11 @@ public static partial class Game
         readonly HashSet<uint> galvanicObjects = [];
 
         internal void ArmGalvanicField(ushort skillId, SupportedGem source, Func<bool> current,
-            Action<(int X, int Y), int, uint, double> hit)
+            Action<(int X, int Y), int, uint, double> hit, Func<uint, double, bool> hitHydrosphere)
         {
             int chance = source.Stats.GetValueOrDefault(Stat.BaseChanceToShockPctFromSkill);
             int duration = source.Stats.GetValueOrDefault(Stat.SkillBuffGrantsShockDurationPlusPct);
-            var charge = new GalvanicCharge(source, chance, duration, current, hit);
+            var charge = new GalvanicCharge(source, chance, duration, current, hit, hitHydrosphere);
             galvanicCharge = charge;
             Player.Area.Buffs.Set(Player.Id, new(GalvanicBuffRow, Player.Id, SourceSkill: skillId));
             if (ServerTrace.Projectiles)
@@ -153,6 +153,17 @@ public static partial class Game
                     target = id;
                     position = cell;
                     best = distance;
+                }
+                if (first && ReadyHydrosphere() is { } sphere)
+                {
+                    double distance = Dist(origin, sphere.At);
+                    if (distance <= reach && distance < best && field.Charge.HitHydrosphere(sphere.Id, field.Damage))
+                    {
+                        GalvanicBeam(origin, from, sphere.At, sphere.Id);
+                        origin = sphere.At;
+                        from = sphere.Id;
+                        continue;
+                    }
                 }
                 if (target == 0) break;
                 visited.Add(target);
