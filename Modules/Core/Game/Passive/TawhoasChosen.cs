@@ -565,7 +565,9 @@ public static partial class Game
                         sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                    var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats,
+                        skillStats, localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                        weaponClass: weapon.ItemClass);
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (!splashMore.ContainsKey(id) && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
@@ -656,7 +658,7 @@ public static partial class Game
             await Send(player, pkt, null);
 
         var deaths = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, _) in hits)
+        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, stun) in hits)
         {
             await SendWorldRecord(player, chieftain.Id,
                 InstanceProtocol.ActionHit(chieftain.Id, 0xffff, id,
@@ -664,7 +666,7 @@ public static partial class Game
                     kind: 0x03, code: hitCode, angle: HitAngle(targetAt.X - origin.X, targetAt.Y - origin.Y)),
                 null);
             await NotifyMonsterHit(player, id, m, hit, damage,
-                $"Tawhoa's Chosen ({gem.Name})", deaths: deaths);
+                $"Tawhoa's Chosen ({gem.Name})", deaths: deaths, stun: stun);
         }
         foreach (var (id, m) in deaths)
             await MonsterKilled(player, id, m);
