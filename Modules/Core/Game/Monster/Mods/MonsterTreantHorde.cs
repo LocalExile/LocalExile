@@ -16,16 +16,16 @@ public static partial class Game
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? TreantHordeMods(Player player, List<AreaPopulation.Spawn> population,
         byte level, Func<AreaPopulation.Spawn, MonsterModSet?> given)
     {
-        if (Monsters.Find(TreantSaplingRow.ToString()) is null) return null;
+        if (Monsters.Find(TreantSaplingRow) is null) return null;
         Dictionary<AreaPopulation.Spawn, MonsterModSet>? rolled = null;
         HashSet<int>? packs = null;
         foreach (var spawn in population)
         {
-            if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0) continue;
+            if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0 || spawn.AdditionalSource == MapStatMonsters.TricksterSource) continue;
             var mods = given(spawn);
             if (mods is null)
             {
-                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety.ToString())!, level, MonsterRarity.Rare, null, alone: false);
+                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!, level, MonsterRarity.Rare, null, alone: false);
                 (rolled ??= [])[spawn] = mods;
             }
             if (mods.Effects[Stat.RarePackMinionsAreReplacedWithSaplings] > 0) (packs ??= []).Add(spawn.PackId);

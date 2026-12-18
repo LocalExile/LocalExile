@@ -474,7 +474,7 @@ public static partial class Game
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
-                dropsAreaCard: saved.DropsAreaCard)
+                dropsAreaCard: saved.DropsAreaCard, planned: true)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
@@ -916,7 +916,7 @@ public static partial class Game
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
-        Action<uint, SpawnedMonster>? onAdmission = null)
+        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -963,7 +963,8 @@ public static partial class Game
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         bool dropBear = DropBearAmbush.IsUrsa(variety) && !friendly;
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
-        bool freshMods = mods is null || revivedFrom is not null;
+        // A planned pack can already have affixes, but its first spawn still needs auras and area grants.
+        bool freshMods = planned || mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
         if (spawnAffixes is not null)
@@ -2017,7 +2018,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(s), extraMods: MapScarabPacks.ExtraPackMods(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
+            mods: ModsOf(s), extraMods: MapScarabPacks.ExtraPackMods(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard, planned: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
