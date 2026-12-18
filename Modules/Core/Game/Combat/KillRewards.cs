@@ -406,6 +406,7 @@ public static partial class Game
             double dropPenalty = loot.CurrencyAndCardPenalty;
             var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
+            int regularStart = drops.Count;
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
                 balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor * synthesised.Quantity,
@@ -419,6 +420,31 @@ public static partial class Game
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
                 areaCardPack: m.DropsAreaCard, rollStrands: modded?.RollStrands));
+            if (drops.Count > regularStart && mapMods is not null && (m.Rarity switch
+                {
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRewardingRareMonsters),
+                    MonsterRarity.Unique => mapMods.Get(Stat.MapRewardingUniqueMonsters),
+                    _ => 0,
+                }) > 0)
+            {
+                // One hidden reward modifier per monster. Relative weights are not published.
+                int conversion = rng.Next(noMaps || mapTier <= 0 ? 2 : 3);
+                var pool = DropsFor(player);
+                for (int index = regularStart; index < drops.Count; index++)
+                {
+                    var original = drops[index];
+                    if (original.Type.Class == ItemDrops.GoldClass) continue;
+                    var converted = conversion switch
+                    {
+                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                        2 => pool.MapAtTier(mapTier, m.Level, m.Rarity, rng, iir, corruptEightMods: false),
+                        _ => null,
+                    };
+                    converted ??= pool.CurrencyDrop(m.Level, rng, excludeScrolls: original.Item.Rarity is ItemRarity.Rare or ItemRarity.Unique,
+                        weights: modded?.Weights, context: killContext);
+                    if (converted is not null) drops[index] = converted;
+                }
+            }
             // A preview must account for the current bank without depositing or spending the map's equity.
             var equity = player.Instance is not { } lootInstance ? null
                 : award ? LootStateOf(lootInstance).Equity
