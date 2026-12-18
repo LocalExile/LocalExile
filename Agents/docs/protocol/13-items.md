@@ -1434,6 +1434,9 @@ destruction.
 
 The Volatile Vaal Orb (`CurrencyHellscapeModValues`, `reroll_mod_values_outside_ranges_hellscape`) is
 `VaalCorruption.VolatileCorrupt`, after poewiki and the 3.28.0 to 3.29.0 patch notes.
+It drops only as a Forbidden Sanctum deferred reward from the third floor on (`SanctumDeferredRewardCategories` row 36,
+`SanctumDeferredRewards` rows 240-242) or from Beyond bosses spawned in a Mirage (a recreated area,
+`map_is_djinn_recreated_area`); ordinary Beyond monsters and bosses and the Court of Chaos troves exclude it.
 An uncorrupted unique weapon, armour, jewellery or quiver is destroyed 50% of the time.
 Otherwise its explicit values are rerolled as a Divine Orb rerolls them, and each explicit mod is then multiplied by its
 own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
