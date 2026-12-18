@@ -380,7 +380,7 @@ public static partial class Game
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
-            if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (player.RecentEvents.NextExpiryUntracked(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
             {
                 var elemental = player.ElementalAilments.Snapshot(now);
@@ -713,7 +713,7 @@ public static partial class Game
             double now = AreaTime(player);
             int block = RecentFireBlock(player, stats, Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax), now);
             if (GetIn(stats, Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0
-                && player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+                && player.RecentEvents.NextExpiryUntracked(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
             if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)

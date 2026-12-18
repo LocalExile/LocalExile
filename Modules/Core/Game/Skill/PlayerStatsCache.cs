@@ -131,7 +131,7 @@ public static partial class Game
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
-        public volatile RecentEvents.ReadScope? RecentReads;
+        public volatile RecentEvents.Dependencies? RecentReads;
         public PlayerStatChange? Publish;
         // A Build publication must rebuild the skill list from its current non-stat inputs even if no stat value changed.
         public bool SkillsDirty;
@@ -616,6 +616,7 @@ public static partial class Game
     static StatGraph PlayerStatGraph(Player player, FrameStats frame)
     {
         var graph = new StatGraph();
+        var reader = new RecentEvents.ReadScope(player.RecentEvents);
         foreach (var step in Enum.GetValues<PlayerStatStep>())
             graph.AddRule(view =>
             {
@@ -630,7 +631,7 @@ public static partial class Game
                     if (step == PlayerStatStep.Sources)
                     {
                         frame.RecentReads = null;
-                        using var reads = player.RecentEvents.TrackReads();
+                        using var reads = reader.Begin();
                         RunPlayerStep(step, player, view, frame.Outputs);
                         frame.RecentReads = reads.IncludingSnapshot(player.StatSourcesCache?.Key.Recent);
                     }

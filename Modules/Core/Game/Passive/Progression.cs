@@ -587,8 +587,8 @@ public static partial class Game
         ReadAmounts recentAmounts;
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId));
         conditionNow = AreaTime(player);
-        recentEvents = player.RecentEvents.Snapshot(conditionNow);
-        recentExpiry = player.RecentEvents.NextExpiry(conditionNow);
+        recentEvents = player.RecentEvents.SnapshotUntracked(conditionNow);
+        recentExpiry = player.RecentEvents.NextExpiryUntracked(conditionNow);
         // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
         // after the cache (charges, fortification, tinctures) or the previous rebuild itself changes them, and that alone
         // must not discard a sum that never read them (#1959). The attributes are not captured: the build derives them
@@ -601,7 +601,7 @@ public static partial class Game
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
             auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
-        var measured = player.RecentEvents.Amounts(conditionNow);
+        var measured = player.RecentEvents.AmountsUntracked(conditionNow);
         measured.TryAdd(StatConditions.KilledEnemy, 0);
         measured.TryAdd(StatConditions.SpentMana, 0);
         measured.TryAdd(StatConditions.SpentLife, 0);

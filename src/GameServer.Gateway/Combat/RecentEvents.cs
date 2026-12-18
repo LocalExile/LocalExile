@@ -122,43 +122,74 @@ public sealed class RecentEvents
     // Direct reads belong to the synchronous calculation on this thread. A cached snapshot keeps its own
     // membership reads, including absent keys, so a cache hit can recover them without rerunning the calculation.
     [ThreadStatic] static ReadScope? reading;
-    public sealed class ReadScope : IDisposable
+    public sealed class Dependencies
     {
-        readonly ReadScope? outer = reading;
-        internal readonly RecentEvents Owner;
-        internal readonly HashSet<string> Keys = new(StringComparer.Ordinal);
-        internal ReadScope(RecentEvents owner) { Owner = owner; reading = this; }
-        internal HashSet<string>? AmountKeys;
-        public bool ReadsHistory { get; internal set; }
-        internal bool Provider;
-        public bool ReadsSkillCrit { get; internal set; }
-        public bool ReadsWindow(string key) => Keys.Contains(key);
-        public bool ReadsAmount(string key) => AmountKeys?.Contains(key) == true;
-        public ReadScope? IncludingSnapshot(IReadOnlySet<string>? snapshot)
+        internal readonly string[] Keys, Amounts;
+        internal readonly ImmutableHashSet<string> Membership;
+        public bool ReadsHistory { get; }
+        public bool ReadsSkillCrit { get; }
+
+        internal Dependencies(ReadScope scope, ImmutableHashSet<string> membership)
         {
-            if (snapshot is not EventSnapshot tracked) return null;
-            Keys.UnionWith(tracked.Reads);
-            return this;
+            Keys = [.. scope.Keys];
+            Amounts = [.. scope.AmountKeys];
+            Membership = membership;
+            ReadsHistory = scope.History;
+            ReadsSkillCrit = scope.SkillCrit;
         }
-        public void Dispose() => reading = outer;
+
+        public bool ReadsWindow(string key) => Membership.Contains(key) || Array.IndexOf(Keys, key) >= 0;
+        public bool ReadsAmount(string key) => Array.IndexOf(Amounts, key) >= 0;
     }
 
-    public ReadScope TrackReads() => new(this);
+    // Reuse the scratch sets on the frame thread. Notifications on other threads see only immutable results.
+    public sealed class ReadScope(RecentEvents owner) : IDisposable
+    {
+        ReadScope? outer;
+        internal readonly RecentEvents Owner = owner;
+        internal readonly HashSet<string> Keys = new(StringComparer.Ordinal), AmountKeys = new(StringComparer.Ordinal);
+        internal bool History, SkillCrit;
+        Dependencies? last;
 
-    internal ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
+        public ReadScope Begin()
+        {
+            Keys.Clear();
+            AmountKeys.Clear();
+            History = SkillCrit = false;
+            outer = reading;
+            return reading = this;
+        }
+
+        public Dependencies? IncludingSnapshot(IReadOnlySet<string>? snapshot)
+        {
+            if (snapshot is not EventSnapshot tracked || !ReferenceEquals(tracked.Owner, Owner)) return null;
+            var membership = Volatile.Read(ref tracked.Reads);
+            if (last is null || !ReferenceEquals(last.Membership, membership)
+                || last.ReadsHistory != History || last.ReadsSkillCrit != SkillCrit
+                || !Keys.SetEquals(last.Keys) || !AmountKeys.SetEquals(last.Amounts))
+                last = new(this, membership);
+            return last;
+        }
+
+        public void Dispose() { reading = outer; outer = null; }
+    }
+
+    ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
     void Read(string key) => Reader?.Keys.Add(key);
 
-    // A provider inspecting raw history (including enumeration or timestamps) can depend on any write.
+    // Raw history (including enumeration or timestamps) can depend on any write.
     public Action? HistoryChanged;
-    void ReadHistory() { if (Reader is { Provider: true } scope) scope.ReadsHistory = true; }
+    void ReadHistory() { if (Reader is { } scope) scope.History = true; }
 
     sealed class EventSnapshot(RecentEvents owner) : HashSet<string>(StringComparer.Ordinal), IReadOnlySet<string>
     {
+        internal readonly RecentEvents Owner = owner;
         internal ImmutableHashSet<string> Reads = ImmutableHashSet<string>.Empty;
         bool IReadOnlySet<string>.Contains(string key)
         {
-            owner.Read(key);
-            ImmutableInterlocked.Update(ref Reads, static (reads, key) => reads.Add(key), key);
+            Owner.Read(key);
+            if (!Volatile.Read(ref Reads).Contains(key))
+                ImmutableInterlocked.Update(ref Reads, static (reads, key) => reads.Add(key), key);
             return Contains(key);
         }
     }
@@ -259,7 +290,7 @@ public sealed class RecentEvents
 
     public long Amount(string key, double now)
     {
-        if (Reader is { } scope) (scope.AmountKeys ??= new(StringComparer.Ordinal)).Add(key);
+        Reader?.AmountKeys.Add(key);
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -275,6 +306,11 @@ public sealed class RecentEvents
     public Dictionary<string, long> Amounts(double now)
     {
         ReadHistory();
+        return AmountsUntracked(now);
+    }
+
+    public Dictionary<string, long> AmountsUntracked(double now)
+    {
         var totals = new Dictionary<string, long>(StringComparer.Ordinal);
         lock (gate)
         {
@@ -291,6 +327,11 @@ public sealed class RecentEvents
     public double? NextExpiry(double now)
     {
         ReadHistory();
+        return NextExpiryUntracked(now);
+    }
+
+    public double? NextExpiryUntracked(double now)
+    {
         double? expiry = null;
         lock (gate)
         {
@@ -437,7 +478,7 @@ public sealed class RecentEvents
 
     public bool SkillCritRecently(string effect, double now)
     {
-        if (Reader is { } scope) scope.ReadsSkillCrit = true;
+        if (Reader is { } scope) scope.SkillCrit = true;
         if (effect.Length == 0) return false;
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
@@ -462,7 +503,7 @@ public sealed class RecentEvents
     /// change of the open window set (not a mere refresh of the same window) changes it, for skill-record caches.</summary>
     public long ActiveSkillCritFingerprint(double now)
     {
-        if (Reader is { } scope) scope.ReadsSkillCrit = true;
+        if (Reader is { } scope) scope.SkillCrit = true;
         lock (gate)
         {
             if (skillCritVersion == skillCritFingerprintVersion && now < skillCritFingerprintValidUntil)
@@ -511,6 +552,11 @@ public sealed class RecentEvents
     public IReadOnlySet<string> Snapshot(double now)
     {
         ReadHistory();
+        return SnapshotUntracked(now);
+    }
+
+    public IReadOnlySet<string> SnapshotUntracked(double now)
+    {
         var set = new EventSnapshot(this);
         lock (gate)
         {
