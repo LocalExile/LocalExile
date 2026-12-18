@@ -1315,11 +1315,17 @@ public sealed partial class MercenaryModule
         return WithAttackFamily(shape, hand?.ItemClass, hand?.LocalStats) with { Wand = wand };
     }
 
-    static int TemporaryStatSum(SpawnedMonster? monster, uint stat)
+    // TemporaryStats publishes a new immutable snapshot on each change. Reuse its layers across stat reads and attacks.
+    static readonly RuleTable<IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>>, IReadOnlyDictionary<uint, int>[]> CompanionLayers = new();
+
+    static IReadOnlyDictionary<uint, int>[] TemporaryLayers(SpawnedMonster? monster) =>
+        monster?.TemporaryStats is { Count: > 0 } snapshot
+            ? CompanionLayers.GetValue(snapshot, static layers => layers.Values.ToArray()) : [];
+
+    static int TemporaryStatSum(IReadOnlyDictionary<uint, int>[] layers, uint stat)
     {
-        if (monster is not { TemporaryStats.Count: > 0 }) return 0;
         long total = 0;
-        foreach (var layer in monster.TemporaryStats.Values)
+        foreach (var layer in layers)
             total += layer.GetValueOrDefault(stat);
         return ActorScale.Saturate(total);
     }
@@ -1367,11 +1373,12 @@ public sealed partial class MercenaryModule
         int frenzyCharges = effect == 367 && companion is not null ? MonsterEffectiveCharges(companion, ChargeType.Frenzy) : 0;
         if (!double.IsFinite(dmgEff) || dmgEff < 0) dmgEff = 1.0;
 
+        var layers = TemporaryLayers(companion);
         int Get(uint stat) => avatar && stat == Stat.DealNoNonFireDamage ? 1 : ActorScale.Saturate(
             (long)computed.StatValues.GetValueOrDefault(stat)
             + (supportStats?.GetValueOrDefault(stat) ?? 0)
             + (selfBuffStats?.GetValueOrDefault(stat) ?? 0)
-            + TemporaryStatSum(companion, stat)
+            + TemporaryStatSum(layers, stat)
             + skillStats.GetValueOrDefault(stat));
 
         // Read skill/support-only stats for skill-local stats that shouldn't double-count
@@ -1700,9 +1707,7 @@ public sealed partial class MercenaryModule
             Include(skillStats);
             Include(supportStats);
             Include(selfBuffStats);
-            if (companion is { TemporaryStats.Count: > 0 })
-                foreach (var layer in companion.TemporaryStats.Values)
-                    Include(layer);
+            foreach (var layer in layers) Include(layer);
         if (iceShotCone) conversionStats[Stat.SkillPhysicalDamagePctToConvertToCold] = 100;
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
             var local = attackHit ? hand?.LocalStats : null;
@@ -2161,7 +2166,7 @@ public sealed partial class MercenaryModule
         {
             long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0)
                 + (selfBuffStats?.GetValueOrDefault(key) ?? 0)
-                + TemporaryStatSum(companion, key);
+                + TemporaryStatSum(layers, key);
             return extra + (key switch
             {
                 Stat.BaseReduceEnemyFireResistancePct => (long)Get(Stat.ReduceEnemyFireResistancePct) + overcapFirePen,
@@ -6173,11 +6178,12 @@ public sealed partial class MercenaryModule
 
         comp.SupportStatsByEffect.TryGetValue(effect, out var supp);
         var skillStats = GolemData.TrySkill(catalog, effect, comp.SkillLevel, out var ns) ? ns.Item2 : null;
+        var layers = TemporaryLayers(comp.Monster);
         int Get(uint stat) => ActorScale.Saturate(
             (long)comp.Computed.StatValues.GetValueOrDefault(stat)
             + (supp?.GetValueOrDefault(stat) ?? 0)
             + (comp.Monster.BuffStats?.GetValueOrDefault(stat) ?? 0)
-            + TemporaryStatSum(comp.Monster, stat)
+            + TemporaryStatSum(layers, stat)
             + (skillStats?.GetValueOrDefault(stat) ?? 0));
 
         var hand = useOffHand && comp.Computed.Weapons.OffHand is not null

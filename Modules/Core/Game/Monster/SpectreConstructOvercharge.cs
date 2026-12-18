@@ -131,9 +131,10 @@ public static partial class Game
 
     static bool TryReserveSpectreUtilityBuffLocked(Player player, GolemState.Golem caster, (int X, int Y) center, double now)
     {
-        foreach (int effect in (ReadOnlySpan<int>)[ArenaMasterEnrage, HulkingPhysAsExtraLightning])
+        for (int i = 0; i < caster.Abilities.Count; i++)
         {
-            if (caster.Abilities.FirstOrDefault(a => a.Effect == effect && GolemReady(caster, a, now)) is not { } ability)
+            var ability = caster.Abilities[i];
+            if (ability.Effect is not (ArenaMasterEnrage or HulkingPhysAsExtraLightning) || !GolemReady(caster, ability, now))
                 continue;
             if (!HasSpectreUtilityBuffRecipient(player, center, now)) continue;
             GolemReserveLocked(player, caster, ability, 0, null, center, now);
