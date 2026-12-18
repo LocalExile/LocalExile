@@ -89,6 +89,9 @@ public sealed class GolemState
         public double At = ContactAt;
         public Ability? Original;
         public int RepeatIndex, RepeatsRemaining;
+        public (int X, int Y) RepeatInitialAim;
+        public uint[]? RepeatTargets;
+        public uint RepeatSeed;
         public int? RepeatCriticalRoll;
         public double UseDamageMore = 1, UseAilmentMore = 1;
     }
