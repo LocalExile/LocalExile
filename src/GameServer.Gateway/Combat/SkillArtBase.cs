@@ -38,10 +38,10 @@ public static class SkillArtBase
 
     static bool IsFirestorm(string? id) => id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
 
-    // Blood lacks Ground Slam's ancestral impact and cluster rows. Sunder names 2–4 UNUSED.
+    // Blood (1) uses spikes instead of clusters. Only Vaal Ground Slam labels slot 8 UNUSED.
     static bool Reserved(string? id, long art) => id switch
     {
-        "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam" => art == 1,
+        "VaalGroundSlam" => art == 8,
         _ when IsSunder(id) => art is >= 2 and <= 4,
         _ => false,
     };
@@ -123,7 +123,7 @@ public static class SkillArtBase
         int graft = GraftBase(id);
         if (graft > 0) return value >= 0 && value <= graft ? value : 0;
         int limit = ShippedArt(id).Count;
-        if ((limit == 0 || IsFireball(id))
+        if ((limit == 0 || IsFireball(id) || id is "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam")
             && (value < 0 || value >= count) && !(KnownCosmetic(id, value) && skills.HasGemArt(effectRow, value))) return 0;
         return Reserved(id, value) || limit > 0 && (value < 0 || value >= limit) ? 0 : value;
     }

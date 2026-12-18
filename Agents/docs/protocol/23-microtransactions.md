@@ -263,12 +263,12 @@ its legacy offset behavior. A skill with a positive base keeps its own art for a
 range (Arc uses its shipped range). On zero-base skills both sources fall back to 0 outside the supported
 values (Fireball accepts 0 through 27 and Spark 0 through 19 even when names are absent).
 Even without names, negative indices require both a known signed cosmetic and a matching gem link.
-Shipped limits and reserved slots still apply. Ground Slam's missing Blood art and Sunder's reserved indices 2–4 fall back
+Shipped limits and reserved slots still apply. Vaal Ground Slam slot 8 and Sunder slots 2–4 are unused and fall back
 to safe art from either source.
 The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
 Valid `GrantedEffect` and `ActiveSkill` links still constrain the range when another member of the array is invalid.
 Positional lists such as `ProjectileArt` are rejected as a whole to preserve slot numbering.
-Ground Slam falls back to its own art for Blood Slam (1), whose ancestral impact and cluster rows are missing.
+Blood Slam (1) has its own spikes. Regular Ground Slam also has DwellerDeep (8).
 The Solartwine and Biting Braid novas keep their intrinsic indices 1 and 2: `simple_nova_spell` names only Default,
 while its animated slot has both rows.
 Arc and Holy Sweep keep
