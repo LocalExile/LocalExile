@@ -2629,9 +2629,9 @@ public static partial class Game
             + player.Pools.Mana * (double)mana) / 6000d;
     }
 
-    static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
+    static double RighteousFireEnemyDps(Player player, double basis,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
-        ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+        ScaleRighteousFireDps(basis, playerStats, own)
             * Slayer.DamageMore(playerStats.GetValueOrDefault, uniqueTarget: false)
             * UnboundAvatarElementalMore(player, playerStats);
 
@@ -2677,7 +2677,7 @@ public static partial class Game
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
             var supported = CurrentRighteousFireSkillLocked(player, rf);
             double perSecond = supported is { } gem
-                ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
+                ? RighteousFireEnemyDps(player, RighteousFireBaseDps(player, rf, gem.Stats, self: false), stats, gem.Stats)
                     * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds, consume)
                 : 0;
             return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
