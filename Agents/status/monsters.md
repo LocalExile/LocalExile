@@ -124,7 +124,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
   Only the 37 mods the server can honour roll; the other 74 are listed in [14](../docs/protocol/14-monster-packs.md)
-  §5. Monster species mods, ES/armour/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
+  §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
+  the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
 - Monster decisions use 50 ms of elapsed game time, with no catch-up burst after pauses or slow steps.

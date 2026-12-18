@@ -185,7 +185,9 @@ public sealed class DeliriumMirrorEncounter
         public int GoalForTile(int index)
         {
             int completed = index < RewardCounts.Length ? RewardCounts[index] : 0;
-            return Math.Max(12, 18 + completed * 8);
+            // Explicit server policy calibrated to a retail-like full-map pace: 2.5x the former 18 + 8n curve, so a
+            // 600-kill full map pays about 20 rewards instead of 60 and fewer bars unlock.
+            return Math.Max(30, 45 + completed * 20);
         }
 
         public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct = 0) =>

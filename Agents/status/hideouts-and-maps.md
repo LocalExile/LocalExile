@@ -316,6 +316,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
+- Delirium reward pacing: Simulacrum pays one reward per active reward type per full wave (4-7, average 5.4 across
+  the fifteen waves, matching the 5-6 tile-progress estimate), and the Mirror's tile goals are `45 + 20n` (about 20
+  items on a 600-kill full map instead of ~60).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
 - In Ruthless, two players kept Mirror fog without reward tiles through reload and re-entry with Unending Nightmare.

@@ -142,6 +142,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,
   puzzle-grid assembly and Harbinger Scroll upgrades);
   `An Audience With The King` opens the Crux; Simulacrum has arena selection and a wave controller.
-  Simulacrum's native reward/fog presentation, specialised boss behaviour and full clear need verification.
+  Simulacrum's native reward/fog presentation, specialised boss behaviour and full clear need verification (reward
+  pacing now uses one reward per active type per full wave).
   Personal template selection and login to the selected home are implemented (see Status).
 - **Done when:** the hideout looks like the real one, can be edited and saved, and maps can be run from its device.
