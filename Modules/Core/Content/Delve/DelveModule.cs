@@ -821,7 +821,7 @@ public sealed partial class DelveModule : IModule
                 var p = PlayerOf(player);
                 bool flare = bytes.Length > 2 && bytes[2] != 0;
                 if (flare)
-                    await player.Send(InstanceDelve.EquipmentCount(p.Id, equipment.Flares), $"0x022f Delve flare remaining: {equipment.Flares}");
+                    await global::Game.SendWorldRecord(p, p.Id, InstanceDelve.EquipmentCount(p.Id, equipment.Flares), $"0x022f Delve flare remaining: {equipment.Flares}");
                 List<int> crafted = [];
                 if (equipment.Dynamite >= 1 && !p.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedDynamite))
                 {
@@ -903,6 +903,7 @@ public sealed partial class DelveModule : IModule
     async Task HandleDelveEquipmentThrow(IModuleContext module, Player player, bool isFlare, (int X, int Y) target)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (InDelveHubSubArea(player)) return;
         var modPlayer = PlayerOf(player);
         var world = WorldOf(modPlayer);
         byte remaining = 0;
@@ -1029,7 +1030,7 @@ public sealed partial class DelveModule : IModule
         state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
-            robot ? new DelveRobotObject(x, y, rotation, state.CrawlerLightRadius).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
+            robot ? (new DelveRobotObject(x, y, rotation) { LightRadius = state.CrawlerLightRadius }).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
             $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Delve Crawler 0x{id:x} enters wake zone");
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.

@@ -593,8 +593,11 @@ public static class BestiaryAltar
         if (result.Refusal is { } why)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: {why}");
-            await modPlayer.Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 1265 + 1),
-                "0x0018 Blood Altar ItemErrorWrongBaseType (ClientStrings row 1265, wire id 1266)");
+            if (slot is not null && why.Contains("item", StringComparison.OrdinalIgnoreCase))
+                await modPlayer.Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 1265 + 1),
+                    "0x0018 Blood Altar ItemErrorWrongBaseType (ClientStrings row 1265, wire id 1266)");
+            else
+                await modPlayer.Tell(why);
             return;
         }
         ManualBeasts.Remove(player);
@@ -919,10 +922,12 @@ public static class BestiaryAltar
                 await Send(client, InstanceNpcs.TextAudio(altar.Id, BloodAltarNpcRow, AltarVoiceSuccess2),
                     $"0x01c7 Blood Altar Einhar success ({AltarVoiceSuccess2})");
             }
+            await RemoveRitualDaemons(carrier, ritual);
             await SetSealed(carrier, altar, false);
             await SetArenaGates(carrier, altar, closed: false);
             await EndRitualPresentation(carrier, altar);
-            // Checked again after those sends: a crafter who has left gets nothing spent or made on an empty floor.
+            // Checked again after those sends: a crafter who has left gets nothing made on an empty floor
+            // (the sacrificed beasts were already consumed when the ritual started).
             if (ReferenceEquals(altar.Active, ritual) && Current(ritual.Owner))
                 await Finish(ritual.Module, ritual.Owner, altar, ritual.Recipe, ritual.Picked, ritual.Spared);
         }
@@ -930,6 +935,13 @@ public static class BestiaryAltar
         {
             if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
         }
+    }
+
+    static async Task RemoveRitualDaemons(Player player, Ritual ritual)
+    {
+        foreach (uint daemonId in ritual.Daemons)
+            await RemoveMonster(player, daemonId, "Blood Altar ritual daemon retired");
+        ritual.Daemons.Clear();
     }
 
     /// <summary>GameEvents.Kill: a released beast's soul bursts and its blood reaches the altar; after the last, the altar works.</summary>
@@ -988,9 +1000,9 @@ public static class BestiaryAltar
         return instance is not null ? LiveAreaPlayer(near, instance) : Clients(near).FirstOrDefault();
     }
 
-    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends without spending the beasts, and the altar opens.
-    /// The leaving client can no longer be sent to, so whoever remains carries the opening; with nobody left, the next
-    /// player to enter opens it (<see cref="Entered"/>).</summary>
+    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends and the altar opens (beasts sacrificed at
+    /// ritual start remain spent). The leaving client can no longer be sent to, so whoever remains carries the opening;
+    /// with nobody left, the next player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
         ManualBeasts.Remove(player);
@@ -1009,10 +1021,12 @@ public static class BestiaryAltar
             altar.Sealed = false;
             altar.GatesActive = false;
             if (player.Instance is not null) Keep(player, altar);
+            await RemoveRitualDaemons(player, ritual);
             await EndRitualPresentation(player, altar, departing: player);
             await ClearHub(player);
             return;
         }
+        await RemoveRitualDaemons(carrier, ritual);
         await SetSealed(carrier, altar, false);
         await SetArenaGates(carrier, altar, closed: false);
         await EndRitualPresentation(carrier, altar, departing: player);
@@ -1091,14 +1105,19 @@ public static class BestiaryAltar
             if (id == 0) continue;
             if (f.Blockage)
             {
-                await Send(player, InstanceEntities.BlockageUpdate(id, closed),
-                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(closed ? "blocks" : "opens")}");
+                var blockage = InstanceEntities.BlockageUpdate(id, closed);
                 foreach (var c in clients)
+                {
+                    await Send(c, blockage,
+                        $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(closed ? "blocks" : "opens")}");
                     if (closed) c.SetBlocker(id, f.X, f.Y, f.Blocker);
                     else c.RemoveBlocker(id);
+                }
             }
-            await Send(player, InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(closed ? 2 : 1)),
-                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(closed ? 2 : 1)}");
+            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(closed ? 2 : 1));
+            foreach (var c in clients)
+                await Send(c, transition,
+                    $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(closed ? 2 : 1)}");
         }
         altar.GatesActive = closed;
         Keep(player, altar);
@@ -1108,7 +1127,8 @@ public static class BestiaryAltar
     static async Task SetSealed(Player player, Altar altar, bool sealedNow)
     {
         if (altar.Sealed == sealedNow) return;
-        foreach (var c in Clients(player))
+        var clients = Clients(player);
+        foreach (var c in clients)
         {
             await Send(c, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex,
                     new[] { (byte)(sealedNow ? 0 : 1) }),
@@ -1119,11 +1139,14 @@ public static class BestiaryAltar
         altar.Sealed = sealedNow;
         if (!sealedNow && altar.Id != 0)
         {
-            foreach (var c in Clients(player)) c.RemoveBlocker(altar.Id);
+            foreach (var c in clients)
+            {
+                c.RemoveBlocker(altar.Id);
+                // Reassert clickability if the Transitionable untransition did not restore it.
+                await Send(c, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex, new byte[] { 1 }),
+                    $"0x02bc Blood Altar 0x{altar.Id:x} targetable again");
+            }
             player.RemoveBlocker(altar.Id);
-            // Reassert clickability if the Transitionable untransition did not restore it.
-            await Send(player, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex, new byte[] { 1 }),
-                $"0x02bc Blood Altar 0x{altar.Id:x} targetable again");
         }
         Keep(player, altar);
     }

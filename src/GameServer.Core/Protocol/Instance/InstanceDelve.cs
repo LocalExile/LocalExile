@@ -308,8 +308,9 @@ public sealed record DelveCrawlerAttachmentObject(int GridX, int GridY, uint Par
 /// MinimapIcon, SectorEvents, StateMachine; Render and Wheels are client-only). DelveLight (0x1415dab80) reads f32 radius, u32 n,
 /// u8, u8, the Crawler's u32 variation, n × u32; SectorEvents reads nothing; StateMachine has the shared states sector and mtx_variation.
 /// </summary>
-    public sealed record DelveRobotObject(int GridX, int GridY, float Rotation, float LightRadius = 60)
+    public sealed record DelveRobotObject(int GridX, int GridY, float Rotation)
     {
+    public float LightRadius { get; init; } = 60;
     public const string MetadataPath = "Metadata/Terrain/Leagues/Delve/Objects/DelveRobot";
     public const string Model = "Metadata/Terrain/Leagues/Delve/Objects/DelveRobot.ao";
 
