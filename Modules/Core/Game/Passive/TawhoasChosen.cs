@@ -566,8 +566,11 @@ public static partial class Game
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
+                    if (!splashMore.ContainsKey(id) && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
+                        cull = cull with { ShatterFrozen = true };
                     if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
-                        cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
+                        cull: cull, cullPlayer: playerStats,
                         chaosDamage: chaosDamage, critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
                     if (applied.StageStarts)
                     {
