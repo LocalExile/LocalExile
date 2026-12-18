@@ -848,6 +848,7 @@ public static partial class Game
             bool hasProjectiles = wildStrikeFollowup is not null
                 || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
             bool frostBlades = IsFrostBlades(gem.Effect);
+            bool fissure = IsVolcanicFissure(gem.Effect);
             bool moltenStrike = SkillsFor(player).EffectId(gem.Effect) == "MoltenStrike";
             List<ProjectileVector> moltenContacts = [];
             ProjectileStrikeContact? frostContact = null;
@@ -856,7 +857,7 @@ public static partial class Game
             uint meleeExcludedId = 0;
 
             // Projectile-only attacks deliver their damage through the projectile runtime.
-            if ((!hasProjectiles || MeleeAttack(player, gem.Effect))
+            if (!fissure && (!hasProjectiles || MeleeAttack(player, gem.Effect))
                 && SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
@@ -1255,11 +1256,29 @@ public static partial class Game
                         fifthAttack: false, cryExerted: false, otherWarcryExertions: 0, rallyingDamage: null,
                         ancestralExerted: false, weaponHand: w.Hand, prepared: volley);
                 }
-                else if (IsVolcanicFissure(gem.Effect))
+                else if (fissure)
                 {
                     int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
                     var end = VolcanicFissureSweep.End(player.Layout, warriorPos, aim, radius);
                     using var mutation = ProjectileMutation(player, advance: false);
+                    var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, factor, factor, "fissure path")
+                        with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                    bool Current() => session.Active && player.PlayerLife > 0 && !player.LeavingArea && !player.Closed;
+                    ScheduleVolcanicFissureSweep(player, session, warriorPos, end, radius, now, Current,
+                        target => target is { Hostile: true, Dead: false, Life: > 0, OwnerId: null },
+                        entry =>
+                        {
+                            var pending = AreaSkillHitStrike(player, skillId, gem, end, end, immediate: true, sequence: 0xffff,
+                                actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, criticalRoll,
+                                channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
+                                radiusMore: 1, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null,
+                                strikeIndex: 0, firstContactAt: null, RuthlessUse.None, priorTargets: null, scaledBlastChaos: 0,
+                                singleStrikeTarget: null, onHit: null, scheduledSession: session,
+                                cryExerted: false, prepaidRawExtra: 0, baseChaos: 0, hammer: null, retainedAttack: attack, allowMeleeSplash: false,
+                                contactTargets: [entry.Key]);
+                            if (!pending.IsCompleted) throw new InvalidOperationException("A scheduled fissure contact must not yield.");
+                            pending.GetAwaiter().GetResult();
+                        });
                     ScheduleFissureEruption(player, session, skillId, gem, warriorPos, end, now, player.ProjectileEpoch,
                         criticalRoll, sequence: 0xffff, repeat: 0, more: 1, cryExerted: false, seismicExerted: false,
                         radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id);
