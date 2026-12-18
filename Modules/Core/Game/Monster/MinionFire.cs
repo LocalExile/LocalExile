@@ -271,14 +271,20 @@ public static partial class Game
                 ? new Penetration.PerType(basePenetration.Fire + cursedPen, basePenetration.Cold + cursedPen,
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
                 : basePenetration;
+            bool critical = monster.Effects[Stat.AlwaysCrit] != 0 && monster.Effects[Stat.Of("cannot_crit")] == 0
+                && !target.Effects.CannotBeCrit;
+            if (critical && !target.Effects.NoExtraCriticalDamage)
+                contact = contact.Scale(1.3 + (monster.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+                    + monster.Effects[Stat.Of("critical_strike_multiplier_+")]
+                    + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d);
             var mitigated = MitigateMonsterHit(target, contact, now, penetration,
                 cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
-                impale: impale, breakdown: physical > 0 || extraChaosPct > 0 ? mitigated : null)
+                impale: impale, critical: critical, breakdown: physical > 0 || extraChaosPct > 0 ? mitigated : null)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now, default, out _,
+                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
                     playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
                     player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
@@ -327,13 +333,13 @@ public static partial class Game
 
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
         (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default,
-        ImpaleContact? impale = null, DamagePacket? breakdown = null)
+        ImpaleContact? impale = null, DamagePacket? breakdown = null, bool critical = false)
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
         int chaosDamage = breakdown is { } b ? MonsterHitChaosDamage(target, b, spell: false, now, damage) : 0;
         if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at, cull: cull,
-            breakdown: breakdown, singleType: breakdown is null ? DamageType.Fire : null, impale: impale) is not { } hit) return false;
+            critical: critical, breakdown: breakdown, singleType: breakdown is null ? DamageType.Fire : null, impale: impale) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, id, target, now);
