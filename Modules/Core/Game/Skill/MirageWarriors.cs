@@ -577,7 +577,10 @@ public static partial class Game
                         double dist = Dist(here, picked.At);
                         bool canWarp = dist > reach && SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ConsecratedPath"
                             && MirageConsecratedPath(player, w, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
-                        if (rangedChannelStart ? visibleChannelTarget : dist <= reach || canWarp)
+                        bool canCharge = SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ShieldCharge"
+                            && ShieldWeapon(player, w.LinkedSkillId) is not null
+                            && MeleeArcSight(player, here, picked.At);
+                        if (rangedChannelStart ? visibleChannelTarget : dist <= reach || canWarp || canCharge)
                         {
                             w.Phase = MirageWarriorPhase.Attacking;
                             w.Monster.Walk.Cancel(now);
@@ -634,6 +637,11 @@ public static partial class Game
                                         immediate: false, channelled: false, spell: false, wave: false);
                                     if (w.ContactsRemaining > 1)
                                         w.ContactGap = GemAttackStrikeGap(player, contactClip).Gap * attackSeconds;
+                                }
+                                if (canCharge)
+                                {
+                                    contact = 0;
+                                    w.ContactsRemaining = 1;
                                 }
                                 w.AttackCritical = CaptureSkillCriticalRoll(player, w.LinkedSkillId);
                                 w.ContactAt = now + contact;
@@ -1062,6 +1070,12 @@ public static partial class Game
                 AttachTrarthusLocked(player, gem, admittedGem, aim, targetId, now, w.Hand, weapon, offCritical: null,
                     criticalRoll, sequence: 0xffff, radiusMore: 1, damageMore: factor, RuthlessUse.None,
                     cryExerted: false, rallyingDamage: null, mirage: (w.Id, warriorPos));
+                return;
+            }
+            if (SkillsFor(player).EffectId(gem.Effect) == "ShieldCharge")
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleMirageShieldCharge(player, session, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
                 return;
             }
             if (action == HolyHammersAction)

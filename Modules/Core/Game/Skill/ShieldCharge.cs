@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -401,6 +402,89 @@ public static partial class Game
     const double ShieldChargeConeCos = 0.573576436351046; // cos(55°)
     public const int ShieldChargePathRadius = 8, ShieldChargeEndRadius = 16;
     const int ShieldChargeWaveRadius = 28;
+
+    static void ScheduleMirageShieldCharge(Player player, ProjectileSession session, MirageWarrior warrior,
+        SupportedGem gem, SkillCatalog.Unarmed shield, SkillCriticalRoll critical, (int X, int Y) from,
+        (int X, int Y) aim, double now, double factor)
+    {
+        ushort skill = warrior.LinkedSkillId;
+        int maximum = Math.Max(1, ShieldChargeMaxDistance(player, skill));
+        int extra = gem.Stats.GetValueOrDefault(Stat.ShieldChargeExtraDistance);
+        int pathRadius = Math.Max(1, SkillRadius(player, ShieldChargePathRadius, gem.Stats, spell: false, gem.Effect));
+        int endRadius = Math.Max(1, SkillRadius(player, ShieldChargeEndRadius, gem.Stats, spell: false, gem.Effect));
+        int waveRadius = Math.Max(1, SkillRadius(player, ShieldChargeWaveRadius, gem.Stats, spell: false, gem.Effect));
+        int maximumMore = gem.Stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum, 100);
+        var walk = warrior.Monster.Walk;
+        double ordinarySpeed = walk.Speed;
+        walk.Charge(aim.X, aim.Y, maximum, now, extra, ShieldChargeMinDistance, out bool traveling);
+        if (traveling)
+        {
+            double bonus = Math.Max(.01, 1 + ShieldChargeBonusPct(player, skill, gem.Effect) / 100d);
+            walk.SetSpeed(ordinarySpeed * bonus * ShieldChargeAttackSpeedMultiplier(player, skill), now);
+            walk.ChargesThrough = true;
+        }
+        var end = traveling ? walk.Destination : from;
+        double arrives = traveling ? walk.ArrivesAt : now;
+        double distance = Dist(from, end);
+        double endSeconds = ShieldChargeEndAttackSeconds(player, skill, noCharge: !traveling);
+        warrior.FinishAt = Math.Min(warrior.ExpiresAt, arrives + endSeconds + TickSeconds);
+        var attack = CaptureAreaAttack(player, skill, gem, warrior.Hand, shield, null, factor, factor, "Shield Charge")
+            with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        bool Current() => session.Active && player.PlayerLife > 0 && !warrior.Replaced && !player.LeavingArea && !player.Closed
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(warrior.Id), warrior.Monster);
+        void Hit((int X, int Y) at, int radius, HashSet<uint> once, double traveled,
+            Func<uint, (int X, int Y), bool>? coverage = null)
+        {
+            double more = 1 + maximumMore / 100d * Math.Clamp(traveled / maximum, 0, 1);
+            var hit = AreaSkillHitForUse(RuthlessUse.None, player, skill, warrior.LinkedEffect, at, at,
+                immediate: true, sequence: 0xffff, criticalRoll: critical, radiusOverride: radius, once: once,
+                triggeredCurrent: Current, scheduledSession: session, allowMeleeSplash: false, nearbyOnly: true,
+                targetFilter: (id, point) => player.Area.Monsters.GetValueOrDefault(id) is { WorldHidden: false }
+                    && (coverage?.Invoke(id, point) ?? true),
+                retainedAttack: attack with { HitMore = factor * more, AilmentMore = factor * more });
+            if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Shield Charge hit must not yield.");
+            hit.GetAwaiter().GetResult();
+        }
+
+        if (traveling && distance > 0)
+        {
+            var pathHit = new HashSet<uint>();
+            for (int offset = 0; offset <= distance; offset += pathRadius)
+            {
+                double fraction = offset / distance;
+                double traveled = offset;
+                var cell = ((int)Math.Round(from.X + (end.X - from.X) * fraction),
+                    (int)Math.Round(from.Y + (end.Y - from.Y) * fraction));
+                session.ScheduleContact(ProjectileRuntime.Time(now + (arrives - now) * fraction), Current,
+                    () => Hit(cell, pathRadius, pathHit, traveled));
+            }
+        }
+        else
+        {
+            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+            arrives += endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
+        }
+        var endHit = new HashSet<uint>();
+        session.ScheduleContact(ProjectileRuntime.Time(arrives), Current, () =>
+        {
+            if (traveling)
+            {
+                walk.ChargesThrough = false;
+                walk.SetSpeed(ordinarySpeed, ProjectileWorldTime(player));
+            }
+            Hit(end, endRadius, endHit, distance);
+        });
+        var forward = GroundSlamWave.Direction(from, traveling ? end : aim);
+        double waveAt = traveling ? arrives + endSeconds : now + endSeconds;
+        if (from != aim)
+            session.ScheduleContact(ProjectileRuntime.Time(waveAt), Current, () =>
+                Hit(end, waveRadius, endHit, distance, (_, point) =>
+                {
+                    double dx = point.X - end.X, dy = point.Y - end.Y;
+                    double length = Math.Sqrt(dx * dx + dy * dy);
+                    return length <= 4 || dx * forward.X + dy * forward.Y >= length * ShieldChargeConeCos;
+                }));
+    }
 
     // After the use's echo: distance-driven path hits while the server's walk runs, the arrival hit + forward cone wave
     // where it arrives, and guaranteed speed cleanup on interruption (a later charge takes over with its own run).
