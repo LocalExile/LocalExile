@@ -1955,7 +1955,7 @@ public static partial class MonsterSkills
         if (source < 0 || buffs is null) return;
         var phase = buffs.Active[source];
         buffs.Active.RemoveAt(source);
-        monster.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
+        monster.BuffStats = ActiveBuffStats(buffs);
         if (BuffRows.GetValueOrDefault("phase_run") is > 0 and var row)
             player.Area.Buffs.Clear(id, row, id, tag: phase.Buff);
     }
@@ -2006,7 +2006,7 @@ public static partial class MonsterSkills
             buffs.TrailUntil = until;
             buffs.TrailSeconds = use.Seconds;
         }
-        m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
+        m.BuffStats = ActiveBuffStats(buffs);
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
@@ -2035,7 +2035,7 @@ public static partial class MonsterSkills
         await AreaDelay(player, use.Seconds);
         var entry = buffs.Active.Find(b => b.Buff == buff);
         buffs.Active.RemoveAll(b => b.Buff == buff);
-        m.BuffStats = buffs.Active.Count == 0 ? null : Sum(buffs.Active.Select(b => b.Stats));
+        m.BuffStats = buffs.Active.Count == 0 ? null : ActiveBuffStats(buffs);
         ushort row = entry.Row != 0 ? entry.Row : use.BuffRow;
         if (row > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
             player.Area.Buffs.Clear(id, row, entry.Caster != 0 ? entry.Caster : caster, tag: buff);
@@ -2047,6 +2047,23 @@ public static partial class MonsterSkills
         foreach (var stats in all)
             foreach (var (name, value) in stats) sum[name] = sum.GetValueOrDefault(name) + value;
         return sum;
+    }
+
+    // Copies of the same buff do not stack (the buff page: only the strongest copy counts as active). Entries with the
+    // same buff row, or with no row but the same skill effect, are one buff: only the one with the largest stat total
+    // counts. Different buffs add up as before, and so does an entry with neither a row nor an effect.
+    static Dictionary<uint, int> ActiveBuffStats(Buffs buffs)
+    {
+        Dictionary<long, (IReadOnlyDictionary<uint, int> Stats, long Total)> strongest = [];
+        List<IReadOnlyDictionary<uint, int>> own = [];
+        foreach (var b in buffs.Active)
+        {
+            long? key = b.Row != 0 ? b.Row : b.Effect is int effect ? (1L << 32) + effect : null;
+            if (key is not long k) { own.Add(b.Stats); continue; }
+            long total = b.Stats.Values.Sum(v => (long)v);
+            if (!strongest.TryGetValue(k, out var best) || total >= best.Total) strongest[k] = (b.Stats, total);
+        }
+        return Sum(own.Concat(strongest.Values.Select(s => s.Stats)));
     }
 
     // ---- Curses on the player -------------------------------------------------------------------------------------------
