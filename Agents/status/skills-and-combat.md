@@ -15,6 +15,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and solo stall auto-pause.
 - Blood and Sand and Flesh and Stone show their own stance buffs, and Flesh and Stone draws its Blood or Sand ring at
   its aura radius. Docs: [11](../docs/protocol/11-skills.md).
+- General's Cry warriors use their own attack positions, delayed contacts and debuff ownership.
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
 - Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.

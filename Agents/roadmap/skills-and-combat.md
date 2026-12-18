@@ -22,6 +22,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ## 3. Gameplay
 
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
+  Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
