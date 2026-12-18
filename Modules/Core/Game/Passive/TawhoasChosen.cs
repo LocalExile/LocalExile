@@ -351,6 +351,17 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
+            var catalog = SkillsFor(player);
+            var action = catalog.ActionHash(gem.Effect);
+            var effect = catalog.EffectId(gem.Effect);
+            if (effect == "Earthshatter")
+            {
+                ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, origin, aim, 0xffff, repeats: 0,
+                    AttackHand.Main, weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor,
+                    RuthlessUse.None, exerted: false, seismicExerted: false, rallyingDamage: null, contactAt: now,
+                    mirage: chieftain.Id);
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
