@@ -217,6 +217,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
+- Ritual guards bind at spawn and snapshot wisp tribute at death. Blood-filled Vessels restore their
+  captured counts and exclude fresh splinters. Valuable offers unlock later and deferral cooldowns
+  depend on cost. The reward weights and price bands remain estimates.
+- Ritual favours have 39–46 offers (cost floor 29, 1 with
+  Variable Costs), and `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Ritual favours sort deferred offers first and then by current Tribute cost (highest first) into the 12×10 grid
   column-major, roll 18-24 base offers scaled by `map_ritual_reward_count_+%` (overflow drops the lowest-cost
   tail), reveal tier-1 at 0/4 and 100% at 3/4, have cost floor 29 (1 with Variable Costs), and send
@@ -399,7 +404,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
   inhabitants, extra packs, extra random mods, rare-mods-on-kill, guarded Smuggler's Caches, Incursion architect
   possession, player instability, Sirus storms, Union of Souls, roaming Hexfields, Creeping Agony and Ruinous Ghosts
-  (seven Ruin fails the reward) act; the daemons, apparitions, Maven, fatal timer, portal decay, solo mode, Void on
+  (seven Ruin fails the reward) act. Meteors, Maddening Tentacles, volatile cores, reviving packs,
+  animated weapon drops, Corrupting Tempest and Lethality are active. Other apparitions, Maven,
+  the fatal timer, portal decay, solo mode, Void on
   death and league-completion requirements do not.
 - Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`

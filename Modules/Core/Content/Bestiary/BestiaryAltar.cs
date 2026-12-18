@@ -732,12 +732,12 @@ public static class BestiaryAltar
             try { cleared = BestiaryCaptures.ClearReservation(account, ritualId); }
             catch
             {
-                await Portals.RemoveCustomPortal(player, portalId);
+                await global::Game.RemoveCustomPortal(player, portalId);
                 throw;
             }
             if (!cleared)
             {
-                await Portals.RemoveCustomPortal(player, portalId);
+                await global::Game.RemoveCustomPortal(player, portalId);
                 await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
                 return;
             }

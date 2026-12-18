@@ -308,7 +308,8 @@ public static partial class Game
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
             : own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
-        return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds),
+            channellingSpellModifiers: own(Stat.SpellDamageModifiersApplyToSkillDot) != 0).DamagePerSecond;
     }
 
     static void PulseSpectreBlight(Player player, GolemState.Golem fighter, GolemState.Action action, double now)

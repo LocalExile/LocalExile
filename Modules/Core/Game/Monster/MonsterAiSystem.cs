@@ -354,6 +354,16 @@ public static partial class Game
             }
             await SendMonsterAiOrders(player, plan);
             await SendMonsterTrails(player, plan);
+            if (plan.TricksterWalls is { } walls)
+                foreach (var (id, monster, from, aim) in walls)
+                {
+                    using var mutation = ProjectileMutation(player);
+                    if (MonsterPresent(player, id, monster))
+                    {
+                        var attack = BossKits.AttackFor(player, monster.Variety!, monster.Level, TricksterFrostWall, 0);
+                        PlaceMonsterFrostWall(player, id, monster, attack, TricksterFrostWall, from, aim, monster.NextSequence());
+                    }
+                }
             swingsDispatched = await MonsterAiActions(player, cadence, plan);
         }
         finally

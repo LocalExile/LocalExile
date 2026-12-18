@@ -2178,9 +2178,16 @@ public static partial class Game
             double brandRate = 0;
             long brandCdMs = 0;
             void StoreBrandReadyAt(double value) => triggerState.ReadyAt[spellGem.Effect] = value;
+            var cascadeFrom = origin;
+            if (brand.Attached && aim == origin)
+            {
+                cascadeFrom = brand.Home != aim ? brand.Home : player.Walk.Position(now);
+                if (cascadeFrom == aim) cascadeFrom = (aim.X - 1, aim.Y);
+            }
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
                 triggerbotsMayReplaceOrigin: true, options: new()
                 {
+                    CascadeOrigin = cascadeFrom,
                     FrostblinkRecovery = bonus =>
                     {
                         if (ticket is { } use)

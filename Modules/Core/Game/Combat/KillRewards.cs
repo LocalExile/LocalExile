@@ -406,6 +406,7 @@ public static partial class Game
             double dropPenalty = loot.CurrencyAndCardPenalty;
             var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
+            int regularStart = drops.Count;
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
                 balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor * synthesised.Quantity,
@@ -419,12 +420,38 @@ public static partial class Game
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
                 areaCardPack: m.DropsAreaCard, rollStrands: modded?.RollStrands));
+            if (drops.Count > regularStart && mapMods is not null && (m.Rarity switch
+                {
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRewardingRareMonsters),
+                    MonsterRarity.Unique => mapMods.Get(Stat.MapRewardingUniqueMonsters),
+                    _ => 0,
+                }) > 0)
+            {
+                // One hidden reward modifier per monster. Relative weights are not published.
+                int conversion = rng.Next(noMaps || mapTier <= 0 ? 2 : 3);
+                var pool = DropsFor(player);
+                for (int index = regularStart; index < drops.Count; index++)
+                {
+                    var original = drops[index];
+                    if (original.Type.Class == ItemDrops.GoldClass) continue;
+                    var converted = conversion switch
+                    {
+                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                        2 => pool.MapAtTier(mapTier, m.Level, m.Rarity, rng, iir, corruptEightMods: false),
+                        _ => null,
+                    };
+                    converted ??= pool.CurrencyDrop(m.Level, rng, excludeScrolls: original.Item.Rarity is ItemRarity.Rare or ItemRarity.Unique,
+                        weights: modded?.Weights, context: killContext);
+                    if (converted is not null) drops[index] = converted;
+                }
+            }
             // A preview must account for the current bank without depositing or spending the map's equity.
             var equity = player.Instance is not { } lootInstance ? null
                 : award ? LootStateOf(lootInstance).Equity
                 : LootStateIfAny(lootInstance)?.Equity.Copy() ?? new MapDropEquity();
+            double monsterMapFactor = Math.Max(0, 1 + m.Effects[Stat.MapItemDropChancePlusPct] / 100d);
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng,
-                (modded?.MapRelated ?? 1) * synthesised.Maps, equity) is { } mapDrop)
+                (modded?.MapRelated ?? 1) * synthesised.Maps * monsterMapFactor, equity) is { } mapDrop)
             {
                 if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
@@ -466,6 +493,23 @@ public static partial class Game
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {
+                if (m.Rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapUniqueMonsterXSpecialRewards) is int rewards and > 0)
+                {
+                    var pool = DropsFor(player);
+                    for (int i = 0; i < rewards; i++)
+                    {
+                        // Estimated mix of special rewards, one roll for each scarab.
+                        var reward = rng.Next(4) switch
+                        {
+                            0 => pool.Scarab(rng, m.Level, mapMods, modded?.Weights, killContext),
+                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                            2 => pool.GemDrop(m.Level, rng, context: killContext),
+                            _ => null,
+                        };
+                        reward ??= pool.CurrencyDrop(m.Level, rng, excludeScrolls: true, weights: modded?.Weights, context: killContext);
+                        if (reward is not null) drops.Add(reward);
+                    }
+                }
                 drops.AddRange(UniqueMapBossDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
                 drops.AddRange(SynthesisedExtraDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
             }
@@ -507,6 +551,8 @@ public static partial class Game
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
         // Returned pilfered cards join the kill's drops before Stacked merges identical cards into stacks.
+        if (award && m.Hostile && modded is not { Cancel: true } && mapMods?.Get(Stat.MapPlayersHaveDecayQuantRarityBuff) > 0)
+            GrantGlitteringKill(player);
         if (award) MapPilfering.ReleaseOnKill(player, m, drops);
         var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
             ? EquipmentSellPriceDrops(player, drops)
@@ -521,6 +567,9 @@ public static partial class Game
         modded.Award();
         return stacked;
     }
+
+    static bool AnimateMapWeaponDrops(Player player, SpawnedMonster source) => source.AnimatedStrongboxWeapon is null
+        && MapModsOf(player)?.Get(Stat.MapWeaponsDropAnimated) > 0;
 
     /// <summary>The Gold that drops in place of a piece of equipment, by the monster's level and the item's rarity.</summary>
     public static ItemDrops.Drop EquipmentGold(ItemCatalog.BaseType goldType, ItemDrops.Drop equipment, int monsterLevel, Random rng)

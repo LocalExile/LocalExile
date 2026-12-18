@@ -116,7 +116,8 @@ public static partial class Game
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
-        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
+        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration),
+            channellingSpellModifiers: Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0).DamagePerSecond;
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;
 
