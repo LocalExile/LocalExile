@@ -279,7 +279,9 @@ public sealed class RitualEncounter
         if (vessels.Count == 0) return;
 
         // Blood-filled Vessels cannot open monsterless / boss-only arenas without natural monsters.
-        if (opening.Area.Id.Contains("Boss", StringComparison.OrdinalIgnoreCase) && !opening.Area.Id.StartsWith("MapWorlds", StringComparison.Ordinal))
+        if (opening.Mods.Get(Stat.DisplayMapNoMonsters) > 0 || opening.Mods.Get(Stat.MapMonstrousTreasureNoMonsters) > 0
+            || (opening.Area.Id.Contains("Boss", StringComparison.OrdinalIgnoreCase)
+                && !opening.Area.Id.StartsWith("MapWorlds", StringComparison.Ordinal)))
         {
             request.Opening = null;
             request.Reason = "Blood-filled Vessels cannot be used on this map.";
