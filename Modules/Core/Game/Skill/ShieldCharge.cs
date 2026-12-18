@@ -449,7 +449,7 @@ public static partial class Game
         double endSeconds = ShieldChargeEndAttackSeconds(player, skill, noCharge: !traveling);
         warrior.FinishAt = Math.Min(warrior.ExpiresAt, arrives + endSeconds + TickSeconds);
         var attack = CaptureAreaAttack(player, skill, gem, warrior.Hand, shield, null, factor, factor, "Shield Charge")
-            with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+            with { MirageProxy = true };
         bool Current() => session.Active && player.PlayerLife > 0 && !warrior.Replaced && !player.LeavingArea && !player.Closed
             && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(warrior.Id), warrior.Monster);
         void Hit((int X, int Y) at, int radius, HashSet<uint> once, double traveled,
@@ -463,7 +463,7 @@ public static partial class Game
                     && (coverage?.Invoke(id, point) ?? true),
                 extraStunThresholdReduction: scale.Threshold, extraStunDurationPct: scale.Duration,
                 extraKnockbackDistancePct: scale.Knockback, removeStunAndKnockback: scaling.Remove,
-                retainedAttack: attack with { HitMore = factor * scale.Hit });
+                retainedAttack: attack with { ProxyActor = (warrior.Id, at), HitMore = factor * scale.Hit });
             if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Shield Charge hit must not yield.");
             hit.GetAwaiter().GetResult();
         }
