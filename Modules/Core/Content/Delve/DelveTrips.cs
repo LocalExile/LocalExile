@@ -12,11 +12,14 @@ public sealed partial class DelveModule
 
     // Two events settle the paused interpolation's previous/target values while leaving its current value for the
     // next UI tick. A third event overwrites current too, suppressing the fill-change event that repositions the label.
+    // Each is a loss-side event (previous one above the balance), as DelveSulphite's HUD refresh sends: an equal
+    // pair is a gain to the client, which showed "+0 Sulphite" on every arrival in the mine hub.
     static async Task RefreshGauge(IPlayer player, IPlayerWorld world)
     {
         ushort amount = Sulphite(PlayerOf(player), world);
+        ushort previous = amount < ushort.MaxValue ? (ushort)(amount + 1) : amount;
         for (int i = 0; i < 2; i++)
-            await player.Send(InstanceDelve.SulphiteChanged(amount, amount), "Synchronize Delve sulphite gauge");
+            await player.Send(InstanceDelve.SulphiteChanged(previous, amount), "Synchronize Delve sulphite gauge");
     }
 
     async Task RequestTrip(IModuleContext module, IPlayer modPlayer, IReadOnlyList<InstanceDelve.RoutePoint> route)
