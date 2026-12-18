@@ -303,10 +303,14 @@ public static partial class Game
 
     internal static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
         IReadOnlyDictionary<uint, int> casterStats, double now) =>
-        Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
-            + LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now)
+        LinkBuffPercent(player, fighter, link, key => casterStats.GetValueOrDefault(key), now);
+
+    static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
+        Func<uint, int> casterStat, double now) =>
+        Math.Max(0, 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(player, link, casterStat, now)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
-            + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
+            + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStat(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 
     static int ScaledLinkStat(LinkSkills.Link link, uint stat, long effect) =>
         ActorScale.Saturate(link.SkillStats.GetValueOrDefault(stat) * effect / 100);

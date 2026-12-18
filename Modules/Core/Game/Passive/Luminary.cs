@@ -1159,8 +1159,11 @@ public static partial class Game
 
     internal static long LinkBuffEffectPercentForLink(Player player, LinkSkills.Link link, Func<uint, int> casterStat)
     {
+        double now = AreaTime(player);
+        if (link.PlayerTarget is null && player.Companion?.EntityId != link.Target && OwnedFighter(player, link.Target) is { } fighter)
+            return LinkBuffPercent(player, fighter, link, casterStat, now);
         long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
-            + LinkTimingEffectIncrease(player, link, casterStat, AreaTime(player));
+            + LinkTimingEffectIncrease(player, link, casterStat, now);
         if (link.PlayerTarget is { } peer)
             effect += PlayerStatValues(peer).GetValueOrDefault(Stat.LinkBuffEffectOnSelfPlusPct);
         else if (player.Companion is { } targetComp && targetComp.EntityId == link.Target)
@@ -1170,8 +1173,6 @@ public static partial class Game
                 && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
                 effect += AdditiveLightRadiusPct(player, casterStat);
         }
-        else if (OwnedFighter(player, link.Target) is { } fighter)
-            effect += fighter.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
         return Math.Max(0, effect);
     }
 
