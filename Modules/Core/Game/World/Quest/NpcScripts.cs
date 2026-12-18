@@ -85,10 +85,40 @@ public static partial class Game
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
     // the objects of the named types transition (Quests.OnScriptTransition), DropQuestItem drops the named quest item
     // at the NPC, and SetMavenRegionFlag dispatches the general "set_maven_region_flag" ruleset event.
-    public static async Task RunTalkWorldScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk)
+    sealed record PendingTalkScript(uint NpcId, NpcCatalog.Talk Talk);
+    static readonly RuleTable<Player, PendingTalkScript> PendingTalk534 = new();
+
+    // NPCTalk 534 (DiallaRapture at the Rapture Device): the row's world transitions run on the dialogue close (C→S
+    // 0x85 / retail 0x8b) rather than at the choice, matching retail seq 674525..674542. The row's quest flag
+    // a4q1-RaptureActivated is set on the choice as usual (TalkStartFlag / ScriptSets); the self transition jumps
+    // DiallaRapture to state 3 (hides/disables her permanently) and the doors/devices step to 2 on close.
+    public static void DeferTalkWorldScript(Player player, uint npcId, NpcCatalog.Talk talk) =>
+        PendingTalk534.AddOrUpdate(player, new PendingTalkScript(npcId, talk));
+
+    public static async Task RunPendingTalk534(Player player)
     {
-        if (talk.TransitionsSelf || talk.IncrementsCounter)
+        if (!PendingTalk534.TryGetValue(player, out var pending)) return;
+        PendingTalk534.Remove(player);
+        uint npcId = pending.NpcId;
+        SpawnedNpc? npc;
+        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(npcId);
+        if (npc is not null) await RunTalkWorldScript(player, npcId, npc, pending.Talk, deferred: true);
+    }
+
+    public static async Task RunTalkWorldScript(Player player, uint npcId,
+        SpawnedNpc npc, NpcCatalog.Talk talk, bool deferred = false)
+    {
+        if (!deferred && talk.Row == 534)
+        {
+            DeferTalkWorldScript(player, npcId, talk);
+            return;
+        }
+        if (talk.Row == 534 && (talk.TransitionsSelf || talk.IncrementsCounter))
+        {
+            await StepNpcTransitionTo(player, npcId, npc, NpcTransitionStates(npc.Npc),
+                $"{talk.Option} (NPCTalk {talk.Row}, close)");
+        }
+        else if (talk.TransitionsSelf || talk.IncrementsCounter)
             await StepNpcTransition(player, npcId, npc, $"{talk.Option} (NPCTalk {talk.Row})");
         if (talk.StartsTimer && npc.Npc.Id == "Metadata/NPC/Act3/Fairgraves" && !ClientHasQuestFlag(player, "AudioEventFairgraves2Dead"))
         {
@@ -124,6 +154,19 @@ public static partial class Game
         npc.State++;
         await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
             $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})"));
+    }
+
+    // An NPC's Transitionable to an explicit state (NPCTalk 534's DiallaRapture 1 → 3).
+    public static async Task StepNpcTransitionTo(Player player, uint npcId, SpawnedNpc npc, byte target, string why)
+    {
+        int component = npc.Npc.Components?.ToList().IndexOf("Transitionable") ?? -1;
+        if (component < 0) return;
+        byte last = NpcTransitionStates(npc.Npc);
+        target = (byte)Math.Clamp((int)target, 1, last);
+        if (npc.State == target) return;
+        npc.State = target;
+        await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, target),
+            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {target} ({why})"));
     }
 
     // The NPC type's Transitionable num_states (object-types.json; 2 when the type does not say).

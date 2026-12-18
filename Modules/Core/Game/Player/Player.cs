@@ -3212,6 +3212,7 @@ public static partial class Game
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
         PrepareMapTrialReturn(player);
+        PrepareCampaignTransitions(player);
         DepravedTrinity.ConfigureRoutes(player);
         var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
         var cls = SkillsFor(player).ClassFor(classRow);
@@ -3337,7 +3338,7 @@ public static partial class Game
         }
         foreach (var (id, effect) in layout.Effects)
             messages.Add(($"0x02bb create transition effect 0x{id:x} {effect}",
-                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(TransitionEffectInitialState(player, effect)), awake: true)));
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",

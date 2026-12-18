@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static CampaignBossHelpers;
 using static Game;
@@ -31,7 +32,16 @@ public static class DoedreCurseZones
         "Metadata/Monsters/Doedre/DoedreMapBoss2",
         "Metadata/Monsters/Doedre/DoedreMapBoss2Standalone",
         "Metadata/Monsters/Doedre/DoedreMapBoss2Elder",
+        "Metadata/Monsters/Doedre/Doedre",
+        "Metadata/Monsters/Doedre/DoedreStandalone",
+        "Metadata/Monsters/Doedre/DoedreGauntlet",
+        "Metadata/Monsters/Doedre/DoedreUniqueMap",
     ];
+    public const string CampaignDoedre = "Metadata/Monsters/Doedre/Doedre";
+    public const string CampaignMaligaro = "Metadata/Monsters/Maligaro/Maligaro";
+    public const string CaneToad = "Metadata/Critters/CaneToad/CaneToadDoedre";
+    public const string MaligaroDesecrate = "Metadata/Monsters/Maligaro/MaligaroDesecrate";
+    public const string HarvestArea = "1_4_6_3";
 
     /// <summary>One zone: the client's daemon, its ring and the curse flag the held debuff carries.</summary>
     static readonly (string Daemon, string Art, uint Flag, double Angle)[] Kinds =
@@ -85,12 +95,58 @@ public static class DoedreCurseZones
             .Select(r => r.Text("Id")!).ToHashSet(StringComparer.Ordinal);
     }
 
+    sealed class MaligaroState
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public readonly HashSet<uint> Desecrates = [];
+        public double NextSpawn;
+        public bool Initialized, Ended;
+    }
+    static readonly RuleTable<InstanceState, MaligaroState> MaligaroStates = new();
+
+    /// <summary>The campaign Maligaro (The Harvest 1_4_6_3): keeps MaligaroDesecrate monsters spawned around him and
+    /// retires them when he falls (3.6.4).</summary>
+    static async Task TickMaligaro(Player player)
+    {
+        if (player.Instance is not { } instance) return;
+        var state = MaligaroStates.GetOrCreateValue(instance);
+        await state.Gate.WaitAsync();
+        try
+        {
+            var bossEntry = player.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == CampaignMaligaro && Alive(p.Value));
+            if (bossEntry.Value is not { } boss)
+            {
+                if (!state.Ended && state.Desecrates.Count > 0)
+                {
+                    state.Ended = true;
+                    await RetireMonsters(player, state.Desecrates);
+                    state.Desecrates.Clear();
+                }
+                return;
+            }
+            double now = AreaTime(player);
+            if (!state.Initialized) { state.Initialized = true; state.NextSpawn = now + 2.5; }
+            if (now < state.NextSpawn) return;
+            state.NextSpawn = now + 6.0;
+            int living = state.Desecrates.Count(id => player.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+            if (living >= 3) return;
+            var rng = AreaRng(player);
+            var pos = boss.Walk.Position(now);
+            var spot = RingSpot(player, pos, rng.NextDouble() * Math.Tau, 12 + rng.NextDouble() * 8);
+            await SpawnAdd(player, MaligaroDesecrate, boss.Level, spot, bossEntry.Key, state.Desecrates,
+                rarity: MonsterRarity.Normal, ownedCurrent: () => !state.Ended && Alive(boss));
+            Console.WriteLine($"[gateway] MaligaroDesecrate spawned near Maligaro at ({spot.X}, {spot.Y})");
+        }
+        finally { state.Gate.Release(); }
+    }
+
     static readonly RuleTable<InstanceState, State> States = new();
 
     public static async Task Tick(Player player)
     {
-        if (!Areas.Contains(player.Layout.Id) || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed
-            || player.LeavingArea || player.Paused || Zones.Count == 0)
+        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused) return;
+        if (player.Layout.Id == HarvestArea) await TickMaligaro(player);
+        if (!Areas.Contains(player.Layout.Id) || Zones.Count == 0)
             return;
         if (!States.TryGetValue(player.Instance, out var state))
         {
@@ -120,6 +176,7 @@ public static class DoedreCurseZones
         public void Dispose()
         {
             foreach (var pair in States) pair.Value.Stop(pair.Key);
+            MaligaroStates.Clear();
         }
     }
 
@@ -130,6 +187,7 @@ public static class DoedreCurseZones
         readonly object[] holders = [new(), new(), new()];
         readonly HashSet<Player> cursed = [];
         (int X, int Y)[]? centres;
+        (int X, int Y) lastBossPos;
         Player? owner;
         InstanceState? stoppedInstance;
         double nextCheck;
@@ -148,6 +206,7 @@ public static class DoedreCurseZones
                 await End(runner);
                 return;
             }
+            lastBossPos = boss.Walk.Position(now);
 
             if (centres is null)
             {
@@ -196,6 +255,16 @@ public static class DoedreCurseZones
             foreach (var p in cursed.ToArray())
                 await Release(p);
             await ClearAllEffects(runner, rings);
+            if (runner.Layout.Id == HarvestArea)
+            {
+                // The campaign Doedre leaves her cane toad behind (CaneToadDoedre) where she fell.
+                var at = lastBossPos;
+                uint id = runner.TakeObjectId();
+                var obj = new EffectObject(at.X, at.Y, "Metadata/Critters/CaneToad/CaneToadDoedre.ao");
+                await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()),
+                    $"0x02bb CaneToadDoedre 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false);
+                Console.WriteLine($"[gateway] Doedre defeated: CaneToadDoedre spawned at ({at.X}, {at.Y})");
+            }
         }
 
         public async Task Release(Player p)

@@ -23,7 +23,8 @@ public static class DaressoKaomEncounters
     public const string KaomBoss = "Metadata/Monsters/Kaom/KaomBoss";
     public const string KaomSkull = "Metadata/Monsters/SummonedSkull/SummonedSkullKaom";
     public const string KaomArcher = "Metadata/Monsters/KaomWarrior/KaomArcher";
-    public const string KaomFireAdd = "Metadata/Monsters/MossMonster/FireMonsterKaom";
+    public const string KaomFireAdd = "Metadata/Monsters/KaomWarrior/KaomArcherEmerge";
+    public const string KaomVolcanoDaemon = "Metadata/Monsters/Daemon/KaomVolcanoMortar";
 
     public const string DaressoBoss = "Metadata/Monsters/Daresso/DaressoBoss";
     public const string DaressoClone = "Metadata/Monsters/Daresso/DaressoClone";
@@ -183,6 +184,8 @@ public static class DaressoKaomEncounters
         readonly List<(int X, int Y)> volcanoes;
         readonly List<(int X, int Y)> archerSpawners;
         readonly List<(int X, int Y)> skullSpawners;
+        readonly HashSet<uint> volcanoDaemons = [];
+        bool introTransitioned;
 
         bool initialized, cleaned, stopped;
         int wavesTriggered;
@@ -193,7 +196,9 @@ public static class DaressoKaomEncounters
             var placements = LoadAreaPlacements(KaomsStronghold, seed);
             volcanoes = [.. placements.Of("Metadata/Monsters/Kaom/Volcano/kaom_volcano").Select(p => (p.X, p.Y))];
             archerSpawners = [.. placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossArcherSpawner").Select(p => (p.X, p.Y))];
-            skullSpawners = [.. placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerMedium").Select(p => (p.X, p.Y))];
+            skullSpawners = [.. placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerLow").Select(p => (p.X, p.Y))
+                .Concat(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerMedium").Select(p => (p.X, p.Y)))
+                .Concat(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerHigh").Select(p => (p.X, p.Y)))];
         }
 
         public void Stop() => stopped = true;
@@ -220,6 +225,11 @@ public static class DaressoKaomEncounters
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
                 Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes)");
+            }
+            if (!introTransitioned && Alive(boss))
+            {
+                introTransitioned = true;
+                await SetMonsterTransition(runner, bossId, boss, 2, "[Kaom] KaomBoss Transitionable → 2 (aggro)");
             }
 
             while (wavesTriggered < WaveThresholds.Length
@@ -281,6 +291,8 @@ public static class DaressoKaomEncounters
                 var rng = AreaRng(runner);
                 var vSpot = volcanoes[rng.Next(volcanoes.Count)];
                 await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
+                await SpawnAdd(runner, KaomVolcanoDaemon, boss.Level, vSpot, bossId, volcanoDaemons,
+                    ownedCurrent: () => !stopped && !cleaned);
                 var aim = target.Walk.Position(now);
                 for (int i = 0; i < 3; i++)
                 {
@@ -325,6 +337,11 @@ public static class DaressoKaomEncounters
             ResetGroundExposures(runner);
             await RetireMonsters(runner, adds);
             adds.Clear();
+            if (volcanoDaemons.Count > 0)
+            {
+                await RetireMonsters(runner, volcanoDaemons);
+                volcanoDaemons.Clear();
+            }
             await ClearAllEffects(runner, effects);
         }
     }
@@ -483,7 +500,15 @@ public static class DaressoKaomEncounters
             for (int i = 0; i < count; i++)
             {
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
-                string variety = (i % 3) switch { 0 => GladiatorSword, 1 => GladiatorShield, _ => GladiatorLion };
+                string[] waveVarieties =
+                [
+                    "Metadata/Monsters/LeagueBestiary/Cockerel/CockerelEmergePitEncounter",
+                    "Metadata/Monsters/LeagueBestiary/Cockerel/CockerelBowEmergePitEncounter",
+                    "Metadata/Monsters/LeagueBestiary/Pitbull/PitbullEmergePitEncounter",
+                    "Metadata/Monsters/LeagueBestiary/ArenaZombie/ArenaZombieEmerge2",
+                    "Metadata/Monsters/LeagueBestiary/ArenaZombie/ArenaZombieEmerge3",
+                ];
+                string variety = waveVarieties[i % waveVarieties.Length];
                 await SpawnAdd(runner, variety, level, spot, 0, pit.WaveMonsters,
                     ownedCurrent: () => !stopped && pit.Wave == wave);
             }
@@ -531,6 +556,7 @@ public static class DaressoKaomEncounters
         uint daressoBossId;
         (int X, int Y)? daressoLastPos;
         bool doorsInitialized, trioLocked, daressoInitialized, daressoCleaned, stopped;
+        bool daressoPart2, daressoPart3;
         volatile bool daressoLocked;
         int enrageCount;
         double enrageEndsAt, nextVortexAt, nextReaveAt;
@@ -720,6 +746,11 @@ public static class DaressoKaomEncounters
                     await SpawnAdd(runner, DaressoClone, boss.Level, cSpot, bossId, clones,
                         ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
                 }
+                if (enrageCount == 2 && !daressoPart2)
+                {
+                    daressoPart2 = true;
+                    await SwapDaressoModel(runner, bossId, Part2);
+                }
                 Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
             }
 
@@ -740,6 +771,7 @@ public static class DaressoKaomEncounters
                 daressoInitialized = true;
                 nextVortexAt = now + 5;
                 nextReaveAt = now + 9;
+                await SetMonsterTransition(runner, bossId, boss, 2, "[Daresso] DaressoBoss Transitionable → 2 (intro)");
                 Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
             }
             await SetDaressoLocked(runner, true);
@@ -797,9 +829,23 @@ public static class DaressoKaomEncounters
             }
         }
 
+
+        async Task SwapDaressoModel(Player runner, uint bossId, string model)
+        {
+            if (runner.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin))
+                runner.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { AnimatedObject = model } };
+            await SendWorldRecord(runner, bossId, InstanceProtocol.AnimatedSwapPath(bossId, model),
+                $"[Daresso] AnimatedSwapPath → {model.Split('/')[^1]}");
+        }
+
         async Task CleanupDaresso(Player runner, uint bossId, SpawnedMonster boss)
         {
             daressoCleaned = true;
+            if (!daressoPart3)
+            {
+                daressoPart3 = true;
+                await SwapDaressoModel(runner, bossId, Part3);
+            }
             boss.RemoveTemporaryStats(EnrageStatsKey);
             boss.RebuildStats();
             runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);

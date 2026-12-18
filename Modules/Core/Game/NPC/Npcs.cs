@@ -193,6 +193,8 @@ public static partial class Game
                 player.NpcFinishLeagueFlag = null;
                 if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
             }
+            // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close.
+            await RunPendingTalk534(player);
             // The row's script decides what follows its talk: the next page, or the end of the dialogue.
             if (player.NpcTalkScript is { } script)
             {

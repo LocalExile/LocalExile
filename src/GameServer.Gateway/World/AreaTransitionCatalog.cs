@@ -65,7 +65,7 @@ public static class AreaTransitionCatalog
         {
             var exits = QuestExitDestinations(id, level, FromLayout(area, level, seed, notes), notes);
             AddQuestPortals(exits, id, seed, notes);
-            return [.. exits.Select((t, i) => (FirstId + (uint)i, t with { InTown = area.IsTown }))];
+            return [.. exits.Select((t, i) => (FirstId + (uint)i, WithWireComponents(t) with { InTown = area.IsTown }))];
         }
         var topologies = area.Topologies ?? [];
         var captured = LoadCapture(id, seed);
@@ -141,7 +141,7 @@ public static class AreaTransitionCatalog
                 notes.Add($"no capture {Folder}/{id}_seed{seed}.transitions.json yet (run live.ps1 -Walkmaps)");
         }
         AddQuestPortals(placed, id, seed, notes);
-        return [.. placed.Select((t, i) => (FirstId + (uint)i, t with { InTown = area.IsTown }))];
+        return [.. placed.Select((t, i) => (FirstId + (uint)i, WithWireComponents(t) with { InTown = area.IsTown }))];
     }
 
     // Quest portals (Quests.PortalRule): an exit where the object that opens them stands, beside it (Maligaro's portals
@@ -607,28 +607,49 @@ public static class AreaTransitionCatalog
     static bool UnregisteredTransitionMarker(string type) =>
         type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal);
 
-    /// <summary>The object type to create a tile object with. Types that extend
-    /// AreaTransition with more components or layout marker subtypes that are not registered in the client's
-    /// GameObjectTypeRegister (such as AreaTransitionMapMarker) are created as a plain AreaTransition (same model,
-    /// place and destination): live 2026-10-18, The Mud Flats' Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition
-    /// (adds Transitionable) is read with only AreaTransition's components, so a Transitionable byte in the blob became
-    /// the task count (Buffer Underflow), and without it the component kept state 0 and its post-create event crashed the
-    /// client (0x141df0e19, as for monsters sent state 0). How the real server sets that state is open (08 §5).</summary>
+    /// <summary>WaterCaveAreaTransition carries a top-level Transitionable with no client { Transitionable { ... } } block:
+    /// live 2026-10-18 the client read only AreaTransition's 8 components, so it must stay a plain AreaTransition (08 §5).</summary>
+    public const string WaterCaveTransition = "Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition";
+
+    /// <summary>The wire components of an area transition type (first <c>read</c> of object_types), or null when unknown.</summary>
+    public static IReadOnlyList<string>? ComponentsOf(string? type) =>
+        type is not null && ObjectTypes?.GetValueOrDefault(type) is { Components: not null } info ? info.Components : null;
+
+    /// <summary>The component index of <paramref name="component"/> in a transition type's read order, or -1.</summary>
+    public static int ComponentIndex(string? type, string component)
+    {
+        var components = ComponentsOf(type);
+        if (components is null) return -1;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == component) return i;
+        return -1;
+    }
+
+    /// <summary>Whether the type's wire read order carries a Transitionable component the client deserializes.</summary>
+    public static bool HasTransitionable(string? type) =>
+        type is not null && !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
+        && ComponentsOf(type)?.Contains("Transitionable") == true;
+
+    /// <summary>The object type to create a tile object with. Standard AreaTransition subtypes keep their own type when
+    /// their wire component order is serializable, including the trailing Transitionable of quest exits whose .ot has a
+    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A marker type
+    /// that is not registered in object_types still falls back to a plain AreaTransition so an unplaced marker renders.</summary>
     static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
     {
         stateMachine = null;
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
-        if (UnregisteredTransitionMarker(type))
-        {
-            notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
-            return AreaTransitionObject.MetadataPath;
-        }
         if (ObjectTypes?.GetValueOrDefault(type) is not { Components: not null } info)
         {
-            notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
+            if (UnregisteredTransitionMarker(type))
+                notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
+            else
+                notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
             return AreaTransitionObject.MetadataPath;
         }
-        if (!AreaTransitionObject.CanSerialize(info.Components))
+        bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
+            && info.Components.Contains("Transitionable");
+        bool allowCustomOrder = allowTransitionable && type.Equals("Metadata/QuestObjects/Act4/MalachaiDeathPortal", StringComparison.OrdinalIgnoreCase);
+        if (!AreaTransitionObject.CanSerialize(info.Components, allowTransitionable, allowCustomOrder))
         {
             var extra = info.Components.Where(c => c != "BaseEvents").Except(AreaTransitionObject.ComponentOrder).ToList();
             notes.Add($"{what}: {type} adds {string.Join(", ", extra)}, created as a plain AreaTransition");
@@ -637,6 +658,15 @@ public static class AreaTransitionCatalog
         if (info.Components.Contains("StateMachine"))
             stateMachine = info.StateMachine ?? new StateMachineData([], 0);
         return type;
+    }
+
+    // Attach the resolved type's wire component order and its one-based Transitionable default to every placed exit.
+    static AreaTransitionObject WithWireComponents(AreaTransitionObject transition)
+    {
+        var components = ComponentsOf(transition.Type);
+        if (components is null) return transition;
+        byte? state = transition.TransitionState ?? (components.Contains("Transitionable") ? (byte)1 : null);
+        return transition with { Components = components, TransitionState = state };
     }
 
     // The object_types table (scripts/re/ot_components.py --all --json): each type's components and StateMachine defaults.
@@ -776,18 +806,19 @@ public static class AreaTransitionCatalog
 /// Transitionable (<c>num_states 3</c>: 1 hidden or paused at the start, 2 plays, 3 at the animation's end).</summary>
 public sealed record TransitionEffect(string Type, string Model, int X, int Y, float Rotation, float? Z)
 {
-    /// <summary>Created at its end state: the crater as it stands after the arrival's animation. Whether the real server
-    /// plays state 2 on the first arrival is not captured.</summary>
-    public const byte State = 3;
+    /// <summary>The type's final state: the crater as it stands after the arrival's animation.</summary>
+    public const byte FinalState = 3;
+    public const byte State = FinalState;
 
     /// <summary>The 0x2bb blob: Positioned (the record's height), Animated (the type's model), Transitionable (u8 state),
-    /// tasks; BaseEvents writes nothing (as the a1q4 waterfall's).</summary>
-    public byte[] Blob()
+    /// tasks; BaseEvents writes nothing (as the a1q4 waterfall's). <paramref name="state"/> defaults to the end state;
+    /// Act 5's Slave Pens starts the first arrival in state 1 (1 → 2 at +0.75 s, 2 → 3 at +4.7 s).</summary>
+    public byte[] Blob(byte state = FinalState)
     {
         var w = new BlobWriter().U8(0).U8(0);
         w.Positioned(X, Y, Rotation, fixedHeight: Z is float h ? BlobWriter.FixedHeight(h) : null);
         w.U8(1).WStr32(Model);
-        return w.U8(State).U8(0).ToArray();
+        return w.U8((byte)Math.Max((byte)1, state)).U8(0).ToArray();
     }
 
     public override string ToString() => $"{Type.Split('/')[^1]} at ({X}, {Y})";

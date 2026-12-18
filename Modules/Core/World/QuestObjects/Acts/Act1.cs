@@ -59,13 +59,13 @@ sealed class Act1 : Act
             new Quest("a1q1")
             {
                 On.Seen(Strand, Act1Monsters.Hillock, "a1q1-SeenHillock"),
-                On.Killed(Strand, Act1Monsters.Hillock, "a1q1-KilledHillock"),
+                On.Killed(Strand, Act1Monsters.Hillock, "a1q1-KilledHillock", "DefeatedBoss"),
                 On.LevelUp(Strand, Act1Monsters.Hillock, 2),
                 On.Exit(Strand, LioneyesWatch, "a1q1-KilledHillock"),
                 On.Wall(Strand, TutorialObjects.Blocker1, TutorialObjects.SkillGemTutorialFlag),
                 On.Wall(Strand, TutorialObjects.Blocker2, TutorialObjects.SupportGemTutorialFlag),
                 On.Wall(Strand, TutorialObjects.Blocker3, "a1q1-KilledHillock"),
-                On.Object(Strand, TutorialObjects.Doorman, "a1q1-KilledHillock"),
+                new ObjectRule(Strand, TutorialObjects.Doorman, "a1q1-KilledHillock") { TransitionedTo = 2 },
             },
             // a1q5 "Mercy Mission" (§7): Hailrake drops the Medicine Chest; its .it holds a1q5-HaveMedicineChest while carried
             // and goes with a1q5-NessaCongratulated, the flag of Nessa's "The Medicine Chest", which takes it (hand-in).

@@ -38,6 +38,7 @@ public static partial class VaalSideAreas
         public float? Z;
         public bool Placed;
         public bool Shown;
+        public bool Unlocked;
     }
 
     sealed class EntranceState
@@ -114,7 +115,8 @@ public static partial class VaalSideAreas
                 map = CachedObjectTypes;
             }
         }
-        if (!map.TryGetValue(rawType, out var info) || !AreaTransitionObject.CanSerialize(info.Components))
+        if (!map.TryGetValue(rawType, out var info)
+            || !AreaTransitionObject.CanSerialize(info.Components, AreaTransitionCatalog.HasTransitionable(rawType), allowCustomOrder: false))
             return (AreaTransitionObject.MetadataPath, null);
         StateMachineData? sm = info.Components.Contains("StateMachine")
             ? info.StateMachine ?? new StateMachineData([], 0)
@@ -163,10 +165,12 @@ public static partial class VaalSideAreas
                 state.Placed = true;
             }
             bool opened = instance.ChestOpened(state.X, state.Y);
+            state.Unlocked = opened || !SideBossAlive(player.Area);
             if (!state.Shown)
             {
                 var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
-                    TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
+                    TransitionState: (byte)(opened ? def.States : 1), Opened: opened)
+                    { InteractionFlags = state.Unlocked ? (byte)1 : (byte)0 }.Blob();
                 if (await SendWorldCreate(player, state.Id,
                     () => InstanceEntities.CreateObject(state.Id, InstanceEntities.ObjectTypeHash(def.Id), blob),
                     $"0x02bb Vaal Vessel 0x{state.Id:x} at ({state.X}, {state.Y})", wake: true, awaitBirth: false))
@@ -194,10 +198,13 @@ public static partial class VaalSideAreas
         (int X, int Y) at = exit is { } placed ? (placed.X, placed.Y) : player.Layout.Near((player.Layout.SpawnX + 6, player.Layout.SpawnY));
         float? height = exit is { } withHeight && !float.IsNaN(withHeight.Z) ? withHeight.Z : null;
         var (resolvedType, sm) = ResolveTransitionType(exit?.Type);
+        var components = AreaTransitionCatalog.ComponentsOf(resolvedType);
         var gate = new AreaTransitionObject(at.X, at.Y, origin.Area, exit?.Model, Rotation: exit?.Rotation ?? 0, Height: height, Type: resolvedType)
         {
             Kind = 3,
             SourceType = exit?.Type,
+            Components = components,
+            TransitionState = components?.Contains("Transitionable") == true ? (byte)1 : null,
             StateMachine = sm,
         };
         await ShowGate(player, gate);
@@ -216,6 +223,48 @@ public static partial class VaalSideAreas
             wake: true, awaitBirth: false));
     }
 
+
+    /// <summary>A side-area unique boss or a map boss still stands: the Vaal Vessel (SideAreaChest) stays sealed until
+    /// it dies (3.6.5; retail unlocks it with an in-place component update, 3.29 0x02bc comp 3).</summary>
+    static bool SideBossAlive(GameArea area)
+    {
+        foreach (var m in area.Monsters.Values)
+            if (m.Hostile && !m.Dead && m.Life > 0
+                && (m.Rarity == MonsterRarity.Unique || m.Variety?.BossHealthBar == true))
+                return true;
+        return false;
+    }
+
+    /// <summary>Area tick for Vaal side areas: when the last hostile Unique dies, unlock the Vaal Vessel in place
+    /// (3.29 0x02bc ComponentUpdate comp 3 and InteractionAction comp 6 = 1) and grant DefeatedBoss once per player.</summary>
+    public static async Task Tick(Player player)
+    {
+        if (!AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) || player.Instance is not { } instance
+            || player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
+            return;
+        if (!Vessels.TryGetValue(instance, out var state) || !state.Shown || state.Unlocked) return;
+        if (SideBossAlive(player.Area)) return;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Unlocked) return;
+            state.Unlocked = true;
+            foreach (var member in instance.PlayersSnapshot)
+            {
+                if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent) continue;
+                // 3.29 0x02bc component 3 (Chest: no-op/synchronises the chest) and component 6 (InteractionAction = 1).
+                await SendWorldRecord(member, state.Id, InstanceEntities.ComponentUpdate(state.Id, 3, [0, 0, 0]),
+                    $"0x02bc Vaal Vessel 0x{state.Id:x} unlocked (side-area boss defeated)");
+                await SendWorldRecord(member, state.Id, InstanceEntities.ComponentUpdate(state.Id, 6, [1]),
+                    $"0x02bc Vaal Vessel 0x{state.Id:x} InteractionAction → 1");
+                if (!ClientHasQuestFlag(member, "DefeatedBoss"))
+                    await SetQuestFlags(member, ["DefeatedBoss"]);
+            }
+            Console.WriteLine($"[gateway] Vaal Vessel 0x{state.Id:x} unlocked: side-area unique boss defeated");
+        }
+        finally { state.Gate.Release(); }
+    }
+
     static async Task<bool> TryUseVessel(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance || !Vessels.TryGetValue(instance, out var state)
@@ -227,6 +276,14 @@ public static partial class VaalSideAreas
             int current = player.ActionCount;
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, current));
+            return true;
+        }
+        if (SideBossAlive(player.Area) && !instance.ChestOpened(state.X, state.Y))
+        {
+            int blocked = player.ActionCount;
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, blocked));
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Vaal Vessel 0x{state.Id:x}: sealed until the side-area boss dies");
             return true;
         }
         if (!TryBeginObjectWalk(player, requestedAt, state.X, state.Y, 1, out var walk)) return true;

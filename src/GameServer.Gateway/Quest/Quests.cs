@@ -143,6 +143,12 @@ public static partial class Quests
         public int? ShownByLeagueFlag { get; init; }
         /// <summary>Keep an already-present NPC in the current instance after <see cref="GoneWith"/> is set (still omitted on later visits).</summary>
         public bool StayInInstance { get; init; }
+        /// <summary>Any-of version of <see cref="ShownBy"/>: the NPC appears when at least one of these flags is set
+        /// (DiallaTownWithered from a4q1-RaptureActivated or a4q1-QuestComplete).</summary>
+        public string[]? ShownByAny { get; init; }
+        /// <summary>Any-of version of <see cref="GoneWith"/>: the NPC goes when at least one of these flags is set
+        /// (DiallaTown once a4q1-GemQuestsReceived, a4q1-RaptureActivated or a4q1-QuestComplete is set).</summary>
+        public string[]? GoneWithAny { get; init; }
     }
     /// <summary>An object type that exists only from <see cref="From"/> and/or until <see cref="Until"/> is set: its .ot
     /// BaseEvents <c>serialisation_start_flag</c> / <c>serialisation_stop_flag</c> (Lilly on the Cathedral Rooftop after
@@ -191,8 +197,12 @@ public static partial class Quests
     public sealed record PortalRule(string Area, string AtObject, string To, string Type) : Rule;
     /// <summary>A model-less exit at a named entrance stands in for this quest portal.</summary>
     public sealed record PointPortalRule(string Area, string To, string Type) : Rule;
-    /// <summary>A door opened individually by use, or by the death of the monster in its named room.</summary>
-    public sealed record PlacedDoorRule(string Area, string Type, string? Room = null, string? Monster = null, string? Entrance = null) : Rule;
+    /// <summary>A door opened individually by use, or by the death of the monster in its named room, or by a quest flag
+    /// (<see cref="Flag"/>: Act 4's BellyArenaDoor on a4q5-QuestReceived).</summary>
+    public sealed record PlacedDoorRule(string Area, string Type, string? Room = null, string? Monster = null, string? Entrance = null) : Rule
+    {
+        public string? Flag { get; init; }
+    }
     /// <summary>A room or tile quest object the engine creates where the area places it (<see cref="QuestObjectTypes"/>): a
     /// seal, a lever, a door, an altar. Its Transitionable shows <see cref="TransitionedBy"/>: state 1 without the flag, its
     /// last state with it (the client plays the transition when the flag comes), and its TriggerableBlockage blocks until
@@ -282,12 +292,13 @@ public static partial class Quests
                 goneWithLeagueFlag, shownByLeagueFlag, stayInInstance: false);
         public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy = null, string? shownBy = null,
             string? freedBy = null, string? atObject = null, byte? transitionedTo = null,
-            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null, bool stayInInstance = false) =>
+            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null, bool stayInInstance = false,
+            string[]? shownByAny = null, string[]? goneWithAny = null) =>
             new NpcRule(area, npcType, goneWith, transitionedBy, shownBy)
             {
                 FreedBy = freedBy, AtObject = atObject, TransitionedTo = transitionedTo,
                 GoneWithLeagueFlag = goneWithLeagueFlag, ShownByLeagueFlag = shownByLeagueFlag,
-                StayInInstance = stayInInstance,
+                StayInInstance = stayInInstance, ShownByAny = shownByAny, GoneWithAny = goneWithAny,
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
@@ -610,7 +621,9 @@ public static partial class Quests
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague, bool alreadyPresent) =>
             Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
                 .All(r => (r.ShownBy is null || has(r.ShownBy))
+                    && (r.ShownByAny is null || r.ShownByAny.Length == 0 || r.ShownByAny.Any(has))
                     && (r.GoneWith is null || !has(r.GoneWith) || alreadyPresent && r.StayInInstance)
+                    && (r.GoneWithAny is null || r.GoneWithAny.Length == 0 || !r.GoneWithAny.Any(has) || alreadyPresent && r.StayInInstance)
                     && (r.ShownByLeagueFlag is not int reqLqf || hasLeague?.Invoke(reqLqf) == true)
                     && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true || alreadyPresent && r.StayInInstance));
 

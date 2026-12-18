@@ -563,11 +563,12 @@ public static partial class Game
                         && (long)(t.Transition.GridX - at.X) * (pad.X - at.X) + (long)(t.Transition.GridY - at.Y) * (pad.Y - at.Y) < 0
                         && player.Layout.WalkableFor(pad.X, pad.Y, 1) && TransitionShown(player, t.Id, t.Transition))) continue;
                 }
-                string flag = rule.Monster is { } monster ? Quests.InstanceFlag("door-kill:" + monster)
+                string flag = rule.Flag is { } questFlag ? questFlag
+                    : rule.Monster is { } monster ? Quests.InstanceFlag("door-kill:" + monster)
                     : Quests.InstanceFlag($"door:{rule.Type}:{at.X},{at.Y}");
                 // A door that opens in place stays, open, after its flag (created transitioned on a later entry).
                 var obj = new Quests.ObjectRule(rule.Area, rule.Type, flag)
-                    { OpensOnUse = rule.Monster is null, GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(rule.Type) };
+                    { OpensOnUse = rule.Monster is null && rule.Flag is null, GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(rule.Type) };
                 doors.Add((obj, new(rule.Area, rule.Type, info.Size, flag), at));
             }
         }
@@ -1061,7 +1062,8 @@ public static partial class Game
     {
         if (talk.ScriptSets is { Count: > 0 } sets) await SetQuestFlags(player, sets);
         if (talk.ScriptClears is { Count: > 0 } clears) await SetQuestFlags(player, clears, on: false);
-        await RunTalkWorldScript(player, npcId, npc, talk);
+        if (talk.Row == 534) DeferTalkWorldScript(player, npcId, talk);
+        else await RunTalkWorldScript(player, npcId, npc, talk);
         foreach (var rule in QuestsOf(player).TurnsInto(player.Layout.Id).Where(r => r.NpcType == npc.Npc.Id && talk.TransitionsVarieties.Contains(r.Variety)))
         {
             bool already;

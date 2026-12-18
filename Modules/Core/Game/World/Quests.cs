@@ -141,6 +141,7 @@ public static partial class Game
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
         if (ChangesStaticRewards(change.Changed))
             await SendPassives(player);
+        await SyncCampaignTransitionsForFlags(player, change.Effective);
         await UpdateShownTransitions(player, $"quest flags {string.Join(", ", change.Effective)}");
         if (change.Effective.Any(Quests.IsInstanceFlag))
         {
@@ -159,10 +160,21 @@ public static partial class Game
         foreach (uint id in change.Removed)
             await Private(player, async () =>
             {
-                if (change.RemovedFlags?.TryGetValue(id, out var flag) == true
-                    && QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) is { } objType
-                    && QuestObjectTypes.Find(objType)?.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                    await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+                string? objType = change.RemovedFlags?.TryGetValue(id, out var flag) == true
+                    ? QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) : null;
+                if (objType is not null && QuestObjectTypes.Find(objType) is { } info)
+                {
+                    if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+                    if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+                    {
+                        // The force walls dissolve on the client from Transitionable 2 (0x02bc comp 4); the server's
+                        // walk cells were already cleared in CommitQuestFlags. No 0x02bd removal is sent.
+                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
+                            $"0x02bc room object 0x{id:x} {(objType ?? "wall").Split('/')[^1]} Transitionable → 2 (quest flag set)");
+                        return;
+                    }
+                }
                 await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
                     player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id));
             });
@@ -510,8 +522,13 @@ public static partial class Game
             && transition.DestinationHash16 == AreaTransitionCatalog.HashOf(MapDevice.CampaignMapArea)) return false;
         var quests = QuestsOf(player);
         if (transition.QuestSource is { } source && quests.Includes(source) == transition.QuestReplaced) return false;
-        return quests.Exists(transition.SourceType, f => ClientHasQuestFlag(player, f))
-            && (player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag));
+        if (!quests.Exists(transition.SourceType, f => ClientHasQuestFlag(player, f))) return false;
+        // The Harvest's MalachaiDeathPortal appears ~18 s after Malachai P2 dies (MalachaiEncounter schedules the
+        // instance state) even though a4q1-QuestComplete was set on the kill.
+        if (transition.SourceType == MalachaiEncounter.MalachaiDeathPortalType && player.Layout.Id == MalachaiEncounter.Area
+            && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true) return false;
+        if (IsCampaignScriptedTransition(transition.SourceType)) return true;
+        return player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag);
     }
 
     // The area transitions whose shown state changed (a quest flag, an NPC script): created on the client or removed.

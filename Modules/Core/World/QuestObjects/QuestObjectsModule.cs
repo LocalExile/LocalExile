@@ -166,6 +166,7 @@ public sealed class QuestObjectsModule : IModule
             {
                 await SpawnQuestRoomObjects(player);
                 await SpawnOpeningTutorial(player);
+                await OnSlavePensEntered(player);
                 await SpawnGlyphQuest(player);
                 await SpawnTrialObjects(player);
                 // Existing saves that spoke to HelenaTown before she was gated have HelenaIntroduced without a2q6-HelenaInTown,
@@ -197,6 +198,8 @@ public sealed class QuestObjectsModule : IModule
             ? QuestobjectsRules.TickLabyrinthSequencePlates : null);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act6Areas.Beacon, TickBeacon));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncTutorialWalls));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncStrandGate));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act4Areas.SlavePens, OnSlavePensTick));
         // The quests after a kill's flags: quest drops (Hailrake's Medicine Chest), second forms (Merveil), NPCs that appear
         // or are freed, a fight of several bosses, a cleared area (a1q8).
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
@@ -220,8 +223,28 @@ public sealed class QuestObjectsModule : IModule
                         await UpdateShownTransitions(peer, "Innocence defeated");
                     });
             }
-            if (kill.CommittedOutput is not null) { CommitAcceptedQuestKill(kill); return; }
-            kill.Later(() => QuestKillEffects(kill.Player, kill.Monster, variety, kill.At));
+            if (kill.Player.Layout.Id == "1_5_1" && variety.Id == Act5Monsters.Krow)
+            {
+                // Slave Pens spear ladder: the area tick observes a5q1-KilledBoss and sends comp 3 -> 2.
+            }
+            bool defeatedBoss = variety.Id is Act1Monsters.Hillock
+                or "Metadata/Monsters/Kaom/KaomBoss"
+                or "Metadata/Monsters/Doedre/Doedre"
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader"
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+            if (kill.CommittedOutput is not null)
+            {
+                CommitAcceptedQuestKill(kill);
+                if (defeatedBoss) kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
+                return;
+            }
+            kill.Later(async () =>
+            {
+                await QuestKillEffects(kill.Player, kill.Monster, variety, kill.At);
+                if (defeatedBoss && !ClientHasQuestFlag(kill.Player, "DefeatedBoss"))
+                    await SetQuestFlags(kill.Player, ["DefeatedBoss"]);
+            });
         });
         // After a read that moved items, the quest items' flags (and the removal of those done with: the Medicine Chest once
         // Nessa has one), on the message path so the inventory revisions stay in order.
@@ -301,6 +324,11 @@ public sealed class QuestObjectsModule : IModule
             if (questObject is var (objectRule, objectAt, objectInfo))
             {
                 if (!CanUseBeacon(player, objectRule.ObjectType)) return true;
+                if (objectRule.ObjectType == Act4Objects.ResonatorLever)
+                {
+                    await UseResonatorLever(player, use, objectRule, objectAt, objectInfo, requestedAt);
+                    return true;
+                }
                 bool sealWasDark = objectRule.ObjectType == Act2Objects.AncientSeal && ClientHasQuestFlag(player, "a2q8-UnleashedDarkness");
                 await UseQuestObject(player, use, objectRule, objectAt, objectInfo, requestedAt,
                     objectRule.ObjectType switch

@@ -196,6 +196,39 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {viewer.Connection.Remote} {rule.NpcType}: unknown or unsupported NPC");
                     continue;
                 }
+                if (rule.NpcType == "Metadata/NPC/Act4/PietyBelly" && variety.Id == "Metadata/Monsters/Axis/Piety/PietyBeastBoss")
+                {
+                    // 3.6.3: Piety reappears 2.1 s after the beast falls in Transitionable state 1 (untransform_defeated),
+                    // stepping 1 -> 2 (PietyCorruptUntransform1) about 5.8 s later.
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await AreaDelay(viewer, 2.1);
+                            if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Instance, instance)) return;
+                            var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
+                            lock (viewer.QuestNpcs)
+                            {
+                                if (viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) return;
+                                viewer.QuestNpcs.Add(AppearingNpc(area, rule, npc with { TransitionState = 1 }, x, y));
+                            }
+                            await UpdateQuestNpcs(viewer, $"{variety.Name} died (Piety Belly)");
+                            await AreaDelay(viewer, 5.8);
+                            if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Instance, instance)) return;
+                            QuestNpc? appearing;
+                            lock (viewer.QuestNpcs) appearing = viewer.QuestNpcs.FirstOrDefault(c => c.Npc.Id == rule.NpcType && c.Id != 0);
+                            if (appearing is { Id: uint pid })
+                            {
+                                SpawnedNpc? spawned;
+                                lock (viewer.Npcs) spawned = viewer.Npcs.GetValueOrDefault(pid);
+                                if (spawned is not null)
+                                    await StepNpcTransition(viewer, pid, spawned, "Piety untransform (PietyCorruptUntransform1)");
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                    });
+                    continue;
+                }
                 lock (viewer.QuestNpcs)
                 {
                     if (viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) continue;

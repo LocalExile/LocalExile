@@ -2721,6 +2721,11 @@ public static class BossKits
         : variety.Id is "Metadata/Monsters/Seawitch/SeaWitchBossSpark"
             or "Metadata/Monsters/Seawitch/SeaWitchBossFirestorm"
             ? (byte)2
+        : variety.Id is "Metadata/Monsters/Axis/Piety/PietyBeastBoss"
+            or "Metadata/Monsters/Doedre/Doedre"
+            or "Metadata/Monsters/Maligaro/Maligaro"
+            or "Metadata/Monsters/Shavronne/Shavronne"
+            ? (byte)1
         : otherwise;
 
     /// <summary>Shared StateMachine overrides for kit bosses at spawn: Brutus's <c>brute.ot</c> gates his chain-hook

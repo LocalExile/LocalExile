@@ -97,13 +97,22 @@ static class QuestObjectsFeature
         if (!hasB1 && !hasB2) return;
         if (ClientHasQuestFlag(player, Quests.CompletedAllTutorials))
         {
-            List<uint> gone = [.. player.QuestRoomObjects
+            List<(uint Id, string Flag)> gone = [.. player.QuestRoomObjects
                 .Where(o => o.Value.Flag is TutorialObjects.SkillGemTutorialFlag or TutorialObjects.SupportGemTutorialFlag)
-                .Select(o => o.Key)];
-            foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
+                .Select(o => (o.Key, o.Value.Flag))];
+            foreach (var (id, _) in gone) player.QuestRoomObjects.Remove(id);
             if (gone.Count > 0) player.UpdateBarrier();
-            foreach (uint id in gone)
+            foreach (var (id, flag) in gone)
+            {
+                if (QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) is { } wall
+                    && QuestObjectTypes.Find(wall) is { } info && QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+                {
+                    await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
+                        $"0x02bc room object 0x{id:x} {wall.Split('/')[^1]} Transitionable → 2 (tutorials skipped)");
+                    continue;
+                }
                 await global::Game.SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (tutorials skipped)");
+            }
             return;
         }
         if (CharacterSaves.TutorialWallProgress(CharacterName(player)) is not { } tutorial) return;
@@ -320,6 +329,49 @@ static class QuestObjectsFeature
         if (_act2DarknessEnvRow != 0)
             await AreaEnvironments.Set(player, "act2_darkness", _act2DarknessEnvRow, 2.5f,
                 $"0x00df Act 2 Ancient Seal darkness (Environments row {_act2DarknessEnvRow})");
+    }
+
+    // The Twilight Strand gate: SouthBeachTownEntrance + Doorman step 1 -> 2 when Hillock dies (quest flag
+    // a1q1-KilledHillock: the flag path in Quests/QuestEngine sends that update), then 2 -> 3 once the player comes
+    // within ~30 cells, opening the gate, clipping the icon and enabling the transition. Re-entering with the flag
+    // present spawns both in state 3 (CampaignTransitions.InitialCampaignTransitionState / ObjectRule fresh state).
+    internal static async Task SyncStrandGate(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || player.Layout.Id != TutorialObjects.Strand
+            || !ClientHasQuestFlag(player, "a1q1-KilledHillock")) return;
+        var entry = player.Layout.AreaTransitions.FirstOrDefault(e =>
+            (e.Transition.SourceType ?? e.Transition.Type) == "Metadata/QuestObjects/SouthBeachTownEntrance");
+        if (entry.Transition is null) return;
+        byte state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
+        if (state != 2) return;
+        (int X, int Y) gate = (entry.Transition.GridX, entry.Transition.GridY);
+        var at = player.Walk.Position(AreaTime(player));
+        (int, int)? doormanAt = null;
+        foreach (var (_, value) in player.QuestObjects)
+            if (value.Rule.ObjectType == TutorialObjects.Doorman)
+            {
+                doormanAt = (value.At.X, value.At.Y);
+                break;
+            }
+        if (Dist(at, gate) > 30 && (doormanAt is not { } d || Dist(at, d) > 30)) return;
+        if (!await SetCampaignTransitionState(player, entry.Id, 3, "player near the Twilight Strand gate")) return;
+        await SendDoormanState(player, 3, "player near the Twilight Strand gate");
+    }
+
+    internal static async Task SendDoormanState(Player player, byte target, string why)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        if (QuestObjectTypes.Find(TutorialObjects.Doorman) is not { } info) return;
+        int index = QuestObject.TransitionableIndex(info.Components);
+        if (index < 0) return;
+        uint? id = null;
+        foreach (var (objectId, value) in player.QuestObjects)
+            if (value.Rule.ObjectType == TutorialObjects.Doorman) { id = objectId; break; }
+        if (id is not uint doorman) return;
+        await global::Game.SendWorldRecord(player, doorman,
+            InstanceEntities.TransitionableUpdate(doorman, (byte)index, target),
+            $"0x02bc Doorman 0x{doorman:x} Transitionable → {target} ({why})");
     }
 
 }

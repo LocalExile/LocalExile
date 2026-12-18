@@ -89,7 +89,6 @@ sealed class Act5 : Act
             // exit. Lani's "Overseer Reward" is offer 34.
             new Quest("a5q1b")
             {
-                On.NearExit(SlavePens, OverseersTower, "a5q1-SeenTown"),
                 On.Seen(SlavePens, Act5Monsters.Krow, "a5q1-SeenBoss"),
                 On.Killed(SlavePens, Act5Monsters.Krow, "a5q1-KilledBoss"),
                 On.Exit(SlavePens, OverseersTower, "a5q1-KilledBoss"),
