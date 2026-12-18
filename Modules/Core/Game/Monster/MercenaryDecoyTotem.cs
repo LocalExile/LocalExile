@@ -3,8 +3,6 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     internal const int MercenaryBattlemagesCry = 11985;
-    sealed record MercenaryCryTaunt(SpawnedMonster Source, double Until);
-    static readonly RuleTable<SpawnedMonster, MercenaryCryTaunt> MercenaryCryTaunts = new();
     internal static int MercenaryWarcryRadius(SpawnedMonster source, Func<uint, int> own) =>
         (int)Math.Ceiling(SkillArea.Radius(WarcryRadius, own, spell: false) * source.Effects.AreaScaleFactor);
 
@@ -17,10 +15,6 @@ public static partial class Game
             Values: TauntedBuffValues(sourceId), U68: Buff.Seconds(seconds)));
         return until;
     }
-
-    public static SpawnedMonster? MercenaryCryTaunter(SpawnedMonster target, double now) =>
-        MercenaryCryTaunts.TryGetValue(target, out var taunt) && taunt.Until > now
-        && taunt.Source is { Hostile: true, Dead: false, Life: > 0 } && taunt.Source.ExpiresAt > now ? taunt.Source : null;
 
     internal static int MercenaryEnemyWarcryPower(Player player, SpawnedMonster source, double now, (int X, int Y) origin, int radius)
     {

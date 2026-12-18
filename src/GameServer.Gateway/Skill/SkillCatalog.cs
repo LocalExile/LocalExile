@@ -1790,7 +1790,6 @@ public sealed class SkillCatalog
     /// units ahead, a 2.17 s cast, 3 s cooldown. Null for any other skill.</summary>
     public sealed record MonsterSummonInfo(int Variety, int Count, double Offset, bool NoRewards, double CastSeconds, double CooldownSeconds)
     {
-        public int DamageMorePct { get; init; }
         /// <summary>Member counts and alternative bodies for a mixed summon. An ordinary summon uses Variety alone.</summary>
         public IReadOnlyList<SummonGroup>? Groups { get; init; }
 
