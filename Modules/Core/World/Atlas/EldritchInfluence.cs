@@ -440,7 +440,7 @@ public static class EldritchInfluence
                 {
                     lock (ctx.Gate)
                         if (ctx.TrackerDelta == 0) ctx.TrackerDelta = rng.Next(100) < chance ? 2 : 1;
-                    if (ctx.TrackerDelta == 2)
+                    if (ctx.TrackerDelta == 2 && !MirageAfterMapBoss(player, run))
                         await TryAdvanceRepeatableTrack(player, ctx, boss, run.Area.Tier,
                             new MonsterInfo("", "Etched by Acid", monsterLevel, MonsterRarity.Normal, center.X, center.Y),
                             EldritchAltars.InstanceClients(player), rng, deferInvitationToBoss: true);
