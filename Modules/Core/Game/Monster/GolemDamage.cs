@@ -1414,6 +1414,7 @@ public static partial class Game
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);
+        ClearMinionPestilentLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         ClearGuardianBootEffectsLocked(g);
         SyncGuardianTyrantResistance(player, g, 0, now);
