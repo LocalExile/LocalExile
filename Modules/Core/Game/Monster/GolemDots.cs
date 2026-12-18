@@ -91,7 +91,7 @@ public static partial class Game
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
-            * GolemMeatShieldDamageFactor(minion);
+            * GolemSupportDamageTaken(player, minion, now);
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage
@@ -272,8 +272,7 @@ public static partial class Game
             double nonChaos = 0;
             foreach (var (type, portion) in poisonTypes.Components)
                 if (type != DamageType.Chaos)
-                    nonChaos += raw * portion.Min * MinionGroundDamageTaken(player, golem, type, to)
-                        * companionshipReduction;
+                    nonChaos += raw * portion.Min * MinionGroundDamageTaken(player, golem, type, to);
             poison = WholePoison(chaos, ref golem.PoisonChaosCarry);
             shiftedPoison = WholePoison(nonChaos, ref golem.PoisonNonChaosCarry);
             if (chaos <= 0 && nonChaos <= 0) poisonAt = null;
