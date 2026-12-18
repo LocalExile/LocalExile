@@ -5,6 +5,10 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static double TinctureBurnInterval(Tinctures.Definition definition, IReadOnlyDictionary<uint, int> local,
+        Func<uint, int> character, int quality) =>
+        Tinctures.DebuffInterval(definition, local, character, rateMultiplier: 1 + quality / 100d);
+
     // Tincture weapon-scoped stats mapped to existing attack/weapon-only stat consumers so active tinctures apply to
     // eligible weapon attacks without leaking into spells or unarmed attacks. Ailment chances/effects/durations, DoT
     // multipliers, stun, crit multiplier, culling, and low-life enemy damage are read directly on weapon-only paths.
@@ -144,8 +148,7 @@ public static partial class Game
             double multiplier = Tinctures.EffectMultiplier(current.Item, local, GetId, emptySlots,
                 highToxicity, usedLifeFlaskRecently, usingFlask: AnyFlaskEffect(player));
             var scaled = Tinctures.ScaledMods(current.Item, catalog.Mods, multiplier);
-            double interval = Math.Max(0.05, Tinctures.DebuffInterval(definition, local, GetId)
-                / (1 + current.Item.Quality / 100d));
+            double interval = TinctureBurnInterval(definition, local, GetId, current.Item.Quality);
             double cooldown = Tinctures.CooldownSeconds(definition, local, GetId);
             var buffs = catalog.TinctureBuffs;
             ushort buffRow = Tinctures.ResolveBuffRow(current.Item, catalog.Mods, definition, buffs);
