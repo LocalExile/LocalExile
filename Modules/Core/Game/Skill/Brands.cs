@@ -1990,7 +1990,7 @@ public static partial class Game
         int radius = BrandEffectiveRadius(player, brand, playerStats);
         SpawnTempEffectLocked(player, state, at, WintertideNovaAo, now + 0.5, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
-        double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement, totem: brand.Totem is not null);
+        double dps = brand.WintertidePrimaryDps;
         if (!(dps > 0)) return;
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;
