@@ -1373,7 +1373,7 @@ public static class DaressoKaomEncounters
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 8);
                     await SpawnTimedEffect(runner, effects, spot, SwordTornadoArt, ends, scale: 1.0f);
                     uint trapId = await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
+                        scripted: true, ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
                     if (trapId != 0) swordTraps.Add(new(trapId, ends));
                     vortexes.Add(new(spot, ends, 9.0));
                 }
