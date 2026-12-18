@@ -196,6 +196,10 @@ public static partial class MonsterSkills
         }
         if (effect == 6193 && stats.Remove(Stat.RestoreSkillLifeRegenerationRatePerMinutePct, out int regen))
             stats[Stat.LifeRegenerationRatePerMinutePct] = regen;
+        // The Empowering Howl's share of physical damage as extra fire is a stat of the use itself, and the hit
+        // reads PhysicalDamagePctToAddAsFire from its buffs, so the two are added here rather than replacing each other.
+        if (stats.TryGetValue(Stat.EmpoweringCryPhysicalDamageAddedAsFireDamagePct, out int howlFire) && howlFire != 0)
+            stats[Stat.PhysicalDamagePctToAddAsFire] = stats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) + howlFire;
         if (RallyChargeOf(skills, effect) is ChargeType rally)
         {
             var raw = GolemData.Skill(skills, effect, level).Stats;
