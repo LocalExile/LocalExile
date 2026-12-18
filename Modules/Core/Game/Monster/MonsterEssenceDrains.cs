@@ -437,6 +437,12 @@ static partial class Game
                     ShowEssenceDrain(player, id, m);
                     continue;
                 }
+                if (m.NonTargetable)
+                {
+                    m.EssenceDrain.Advance(now, 0);
+                    ShowEssenceDrain(player, id, m);
+                    continue;
+                }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
                 double before = m.Life, sum = 0;
                 bool shieldProtects = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0

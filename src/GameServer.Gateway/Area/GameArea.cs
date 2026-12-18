@@ -224,14 +224,22 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     /// <summary>The living monsters whose body may reach within <paramref name="radius"/> of <paramref name="at"/>, in id
     /// order (as the table's): the few grid cells the radius covers (AreaGrid), never a pass over every monster. A query
-    /// for hits, aggro, collision and anything else near a point; the caller keeps its exact distance test.</summary>
-    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius)
+    /// for hits, aggro, collision and anything else near a point; the caller keeps its exact distance test. Monsters marked
+    /// <see cref="SpawnedMonster.NonTargetable"/> are left out unless <paramref name="includeNonTargetable"/> asks for the
+    /// physical bodies too (collision and resync checks).</summary>
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius) =>
+        MonstersNear(at, radius, includeNonTargetable: false);
+
+    /// <summary>As <see cref="MonstersNear((int X, int Y), double)"/>, optionally including monsters that are only bodies
+    /// for collision/resync (<see cref="SpawnedMonster.NonTargetable"/>).</summary>
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, bool includeNonTargetable)
     {
         var near = new List<EntityId>();
         Grid.Near(at, (int)Math.Ceiling(radius) + WalkSlack, near);
         near.Sort();
         foreach (var id in near)
-            if (Monsters.TryGetValue(id.Value, out var m)) yield return new(id.Value, m);
+            if (Monsters.TryGetValue(id.Value, out var m) && (includeNonTargetable || !m.NonTargetable))
+                yield return new(id.Value, m);
     }
 
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((double X, double Y) at, double radius) =>

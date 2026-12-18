@@ -573,6 +573,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed on Eternal Conflict);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army

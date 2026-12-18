@@ -90,7 +90,8 @@ static partial class LegionMonolith
             bool broken;
             lock (hold) { if (hold.Revealed) continue; hold.Revealed = true; broken = hold.Broken; }
             monster.NonBlocking = false;
-            if (!broken) ArmFloor(module, player, hold, monster);
+            if (broken) MarkBrokenShell(player, m.Id, monster);
+            else ArmFloor(module, player, hold, monster);
             var states = (monster.States ?? monster.Variety?.StateMachine)?.Set("present", 1);
             int component = -1;
             if (states is not null)

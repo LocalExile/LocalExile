@@ -74,7 +74,7 @@ public static partial class Game
         var player = state.Player;
         var splashAt = struck.Walk.Position(at);
         foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && !sm.NonTargetable && sm.OwnerId is null && !sm.WorldHidden
                 && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(at) is var smAt
                 && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                 && MeleeArcSight(player, splashAt, smAt))
@@ -616,7 +616,7 @@ public static partial class Game
                         && context.TriggeredCurrent is null && !PlayerActionCurrent(player, state.Action)))
                 return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: true);
 
-            if (m.Dead || m.Life == 0 || !m.Hostile || (state.Melee && !MonsterFlight.IsMeleeReachable(m))
+            if (m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile || (state.Melee && !MonsterFlight.IsMeleeReachable(m))
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                 return default;
             double conduitShock = state.ShockConduit ? m.Ailments.Magnitude(ConduitShock, at) : 0;

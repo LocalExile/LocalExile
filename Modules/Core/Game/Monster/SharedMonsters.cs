@@ -288,7 +288,7 @@ public static partial class Game
     /// is not held by a script. BusyUntil is not asked, so a monster lurking until it rises (hitting it makes it rise) or
     /// winding up a skill is a target; one a script holds forever (ScriptHeld while BusyUntil is infinite) is not.</summary>
     public static bool MinionMayTarget(SpawnedMonster m) =>
-        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
         && m.Effects[Stat.BaseCannotBeDamaged] == 0
         && !(m.ScriptHeld && double.IsPositiveInfinity(m.BusyUntil));
 
