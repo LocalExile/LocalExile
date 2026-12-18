@@ -959,7 +959,8 @@ public static partial class Game
                     w.Monster.Walk.Teleport(warriorPos.X, warriorPos.Y, now);
                     landing = warriorPos;
                 }
-                CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
+                using (ProjectileMutation(player, advance: false))
+                    CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
             }
             var slash = w.Lacerate;
             var shieldCrush = w.ShieldCrush;
