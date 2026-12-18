@@ -4496,24 +4496,25 @@ public static partial class Game
         });
         IReadOnlyList<PlayerSkillSource> sourcesBefore = mayLevel ? CaptureGemSourceRowsLocked(player) : [];
         bool leveled = false;
-        var changed = items.ChangeSocketedGems((itemId, host, socket) =>
+        var changed = items.ChangeGemExperience(catalog, (itemId, host, socket) =>
         {
-            if (NextExperience(itemId, host, socket, out bool levels) is not int nextXp) return null;
-            if (levels) leveled = true;
-            return socket.Gem! with { GemExperience = nextXp };
+            int? xp = NextExperience(itemId, host, socket, out bool levels);
+            leveled |= levels;
+            return xp;
         });
         if (changed.Count == 0) return ([], false);
-        foreach (var (before, after) in changed.SelectMany(c => c.Gems))
-        {
-            int afterLevel = catalog.GemLevel(after);
-            if (afterLevel > catalog.GemLevel(before))
-                Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} levels to {afterLevel}");
-            // A plain gain is logged only with the projectile trace: three lines a kill per gem were written under the
-            // Monsters lock for every monster an explosion killed.
-            else if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
-                Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} gains experience " +
-                    $"+{after.GemExperience - before.GemExperience} ({after.GemExperience}, level {afterLevel})");
-        }
+        if (leveled || GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+            foreach (var (before, after) in changed.SelectMany(c => c.Gems))
+            {
+                int afterLevel = catalog.GemLevel(after);
+                if (afterLevel > catalog.GemLevel(before))
+                    Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} levels to {afterLevel}");
+                // A plain gain is logged only with the projectile trace: three lines a kill per gem were written under the
+                // Monsters lock for every monster an explosion killed.
+                else if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+                    Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} gains experience " +
+                        $"+{after.GemExperience - before.GemExperience} ({after.GemExperience}, level {afterLevel})");
+            }
         if (leveled)
         {
             using (new PlayerStatScope(player, fresh: true))
