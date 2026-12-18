@@ -314,7 +314,7 @@ public static partial class Game
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
-            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.NonTargetable || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
@@ -515,7 +515,7 @@ public static partial class Game
         uint best = uint.MaxValue;
         foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius))
         {
-            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden) continue;
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden || enemy.NonTargetable) continue;
             var at = enemy.Walk.Position(now);
             double distance = Dist(origin, at);
             if (distance < nearest || distance == nearest && id < best)
@@ -694,7 +694,7 @@ public static partial class Game
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
             if (distance > radius) continue;
             for (int i = 0; i < explosions.Count; i++)
@@ -952,7 +952,7 @@ public static partial class Game
             var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
             foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
             {
-                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
+                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
                     || Dist(target.Walk.Position(now), at) > radius) continue;
                 var added = PoachersAddedPhysical(target, now);
                 int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill) * loyalFewMore).Roll(rng);
@@ -1010,7 +1010,7 @@ public static partial class Game
         int cannotPenetrate = source.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);

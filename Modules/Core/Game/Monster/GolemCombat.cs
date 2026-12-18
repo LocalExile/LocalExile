@@ -1380,7 +1380,7 @@ public static partial class Game
             int count = Math.Clamp(1 + GolemStat(a.Stats, Stat.NumberOfAdditionalArrows)
                 + GolemStat(g.Own, Stat.NumberOfAdditionalArrows) + GolemStat(g.Own, Stat.NumberOfAdditionalProjectiles)
                 + GolemStat(g.Gear, Stat.NumberOfAdditionalArrows), 1, 256);
-            var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0)
+            var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0 && !m.NonTargetable)
                 .Select(m => ProjectileSession.Vector(m.Walk.Position(now))).ToArray();
             double spread = 24 * a.Radius / 10;
             var landings = RainLandings("RainOfArrows", ProjectileSession.Vector(action.Aim), count, spread, enemies, AreaRng(player));
@@ -1507,7 +1507,7 @@ public static partial class Game
         List<(uint Id, (int X, int Y) At)>? sunderHits = a.Effect == 5634 && g.Definition.Kind == "Spectre" ? [] : null;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             var hitAt = m.Walk.Position(now);
@@ -3067,7 +3067,7 @@ public static partial class Game
             var centre = hazard.Follows ? g.Monster.Walk.Position(now) : hazard.At;
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
-                if (!m.Hostile || m.Dead || m.Invulnerable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
+                if (!m.Hostile || m.Dead || m.Invulnerable || m.NonTargetable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
                 if (hazard.Effect == 5908)
                 {
                     if (now < hazard.Until && now >= hazard.NextDischarge

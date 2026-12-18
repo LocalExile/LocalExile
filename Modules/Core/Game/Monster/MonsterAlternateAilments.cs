@@ -264,7 +264,7 @@ public static partial class Game
         DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack, uint source = 0,
         Func<uint, int>? targetLookup = null)
     {
-        if (m.EntranceGrace) return [];
+        if (m.EntranceGrace || m.NonTargetable) return [];
         var target = targetLookup;
         if (target is null) target = name => m.Effects[name];
         return AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,

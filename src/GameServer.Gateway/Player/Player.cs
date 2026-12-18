@@ -564,6 +564,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    /// <summary>Kept in the area (a broken-out Legion stasis shell waiting for release) but not a valid target: the client
+    /// draws its model without a life bar or hover, and server target selectors skip it.</summary>
+    public bool NonTargetable;
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
     /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ

@@ -48,7 +48,7 @@ public static partial class Game
         var monsters = new List<(uint Id, (int X, int Y) At, int Size, bool Hostile)>();
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || m.WorldHidden || MonsterAsleep(player, id)
+            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || m.WorldHidden || m.NonTargetable || MonsterAsleep(player, id)
                 || player.Instance is not null && !MonsterShown(player, id)) continue;
             var effects = m.Effects;
             if (effects[Stat.BaseCannotBeDamaged] > 0

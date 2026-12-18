@@ -130,7 +130,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
         foreach (var (mid, m) in player.Area.Monsters)
         {
-            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
+            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
             if (Dist(m.Walk.Position(now), at) > reach) continue;
             if (CannotBePoisoned(m.Effects)) continue;

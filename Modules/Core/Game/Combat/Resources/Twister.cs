@@ -69,7 +69,7 @@ public static partial class Game
         var state = CooldownStateLocked(player, key, cooldown, now);
         if (!state.Ready) return null;
         var at = player.Walk.Position(now);
-        var target = player.Area.Monsters.Values.Where(m => m is { Hostile: true, Dead: false, Life: > 0, Asleep: false }
+        var target = player.Area.Monsters.Values.Where(m => m is { Hostile: true, Dead: false, Life: > 0, Asleep: false, NonTargetable: false }
                 && Dist(at, m.Walk.Position(now)) <= 150)
             .MinBy(m => Dist(at, m.Walk.Position(now)));
         var aim = target?.Walk.Position(now) ?? (at.X + 1, at.Y);

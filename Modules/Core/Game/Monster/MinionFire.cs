@@ -170,7 +170,7 @@ public static partial class Game
         fields.Sort((a, b) => a.Dps == b.Dps ? a.Owner.CompareTo(b.Owner) : b.Dps.CompareTo(a.Dps));
         foreach (var (id, target) in player.Area.Monsters.ToArray())
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep) continue;
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep) continue;
             var at = target.Walk.Position(now);
             var field = fields.FirstOrDefault(f => Dist(f.At, at) <= f.Radius + LivingCollision.Size(target));
             if (field.Dps <= 0 || field.Owner != player.Id) continue;
@@ -288,7 +288,7 @@ public static partial class Game
             QueueExplosionEffect(player, at, MinionInstabilityAo, "Minion Instability explosion");
         foreach (var (id, target) in player.Area.Monsters.ToArray())
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var added = PoachersAddedPhysical(target, now);
             int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own) * loyalFewMore).Roll(rng);

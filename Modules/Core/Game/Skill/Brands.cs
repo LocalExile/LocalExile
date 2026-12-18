@@ -1068,7 +1068,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 foreach (var (id, m) in player.Area.Monsters.ToArray())
                 {
-                    if (ReferenceEquals(m, kill.Monster) || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+                    if (ReferenceEquals(m, kill.Monster) || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, NonTargetable: false })
                         continue;
                     if (Dist(m.Walk.Position(now), kill.At) > 22) continue;
                     var packet = m.Effects.IsImmuneTo(DamageType.Chaos) ? DamagePacket.Empty : DamagePacket.Of(DamageType.Chaos, chaosDmg, chaosDmg);
@@ -1655,7 +1655,7 @@ public static partial class Game
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+            if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), meteor.At) > meteor.Radius) continue;
             bool isBranded = id == meteor.BrandedTargetId;
@@ -1758,7 +1758,7 @@ public static partial class Game
 
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
-                if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+                if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                     || m.OwnerId is not null || MonsterAsleep(player, id)
                     || Dist(m.Walk.Position(now), at) > radius) continue;
                 double brandedMore = id == targetId ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
@@ -2261,7 +2261,7 @@ public static partial class Game
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+            if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), at) > radius) continue;
             DealBrandSpellHitLocked(player, brand.OverchargeSkillId, surgeGem, playerStats, multipliers, id, m,
