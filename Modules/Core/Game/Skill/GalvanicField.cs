@@ -133,16 +133,18 @@ public static partial class Game
 
             var origin = field.At;
             uint from = field.Visual;
+            var visited = new HashSet<uint>();
             for (int remaining = field.Chains; remaining >= 0; remaining--)
             {
-                int reach = remaining == field.Chains ? field.Radius : field.ChainRadius;
+                bool first = remaining == field.Chains;
+                int reach = first ? field.Radius : field.ChainRadius;
                 if (reach <= 0) break;
                 uint target = 0;
                 (int X, int Y) position = default;
                 double best = double.PositiveInfinity;
                 foreach (var (id, monster) in Player.Area.MonstersNear(origin, reach))
                 {
-                    if (at < field.TargetReady.GetValueOrDefault(id)
+                    if (visited.Contains(id) || first && at < field.TargetReady.GetValueOrDefault(id)
                         || monster is not { Hostile: true, Life: > 0, Dead: false, WorldHidden: false, Invulnerable: false }
                         || ArenaHazards.Untargetable(Player, monster)) continue;
                     var cell = monster.Walk.Position(now);
@@ -153,7 +155,8 @@ public static partial class Game
                     best = distance;
                 }
                 if (target == 0) break;
-                field.TargetReady[target] = at + Math.Max(1, field.Retarget);
+                visited.Add(target);
+                if (first) field.TargetReady[target] = at + Math.Max(1, field.Retarget);
                 GalvanicBeam(origin, from, position, target);
                 if (ServerTrace.Projectiles)
                     Console.WriteLine($"[galvanic-beam] target={target:x} at={now:F3} centre={field.At.X},{field.At.Y}");
