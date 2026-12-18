@@ -128,14 +128,18 @@ public static partial class Game
     }
 
     static void AddAllyBannerAuraStats(Player player, (int X, int Y) at, double now, Dictionary<uint, int> values,
-        List<(ushort Row, uint Source, ushort SkillId)>? icons = null, GolemState.Golem? minion = null)
+        List<(ushort Row, uint Source, ushort SkillId)>? icons = null, GolemState.Golem? minion = null,
+        uint? companionId = null)
     {
         if (player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed) || placed.Count == 0)
             return;
         foreach (var group in placed.Values
             .Where(b => now < b.Until && !b.Owner.Pools.BuffAurasDoNotReachAllies
-                && (b.LinksOnly ? minion?.Monster is not null && ReferenceEquals(player, b.Owner)
-                    && ActiveMinionLink(player, minion, now) is not null : Dist(at, b.At) <= b.Radius)
+                && (b.LinksOnly
+                    ? ReferenceEquals(player, b.Owner) && (companionId is uint id
+                        ? ActiveCompanionLink(player, id, now) is not null
+                        : minion?.Monster is not null && ActiveMinionLink(player, minion, now) is not null)
+                    : Dist(at, b.At) <= b.Radius)
                 && !(SkillsFor(b.Owner).IsAura(b.Gem.Effect)
                     && CharacterPlayerStats(b.Owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0))
             .GroupBy(b => b.Row))

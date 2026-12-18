@@ -297,7 +297,8 @@ public static partial class Game
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: linked, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
         AddMinionNecromancerCorpseAuras(player, body, values, auraTime);
-        AddAllyBannerAuraStats(player, at, auraTime, values, icons);
+        AddAllyBannerAuraStats(player, at, auraTime, values, icons,
+            companionId: player.Companion?.EntityId == id ? id : null);
         if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
         {
             var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
