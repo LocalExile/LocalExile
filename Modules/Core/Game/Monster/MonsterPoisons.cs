@@ -103,7 +103,7 @@ public static partial class Game
         var sourceWeapon = weapon ?? WeaponFor(player);
         var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            1.0);
+            1.0, targetEffects.HasAddedBase ? AddedDamageTarget(Get) : null);
         var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         return PoisonSettingsFrom(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true)
@@ -403,7 +403,7 @@ public static partial class Game
             foreach (uint id in active)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
-                if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
+                if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 MonsterPoisons dots;
                 if (leechReflection)
                 {

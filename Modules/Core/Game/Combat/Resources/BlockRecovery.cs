@@ -103,7 +103,7 @@ public static partial class Game
 
         uint shield = (uint)Math.Min(uint.MaxValue, Math.Max(0, shieldTotal));
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
-        if (mana > 0 && !ManaRecoveryBlocked(player, now))
+        if (mana > 0 && !ManaRecoveryBlocked(player, now, stats))
             player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
         if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldRecoveryCeiling(player, stats));
 

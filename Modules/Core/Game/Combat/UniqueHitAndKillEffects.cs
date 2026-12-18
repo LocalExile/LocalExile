@@ -179,12 +179,17 @@ public static partial class Game
     }
 
     // Legacy of Fury applies a burn to the victims present at death. Moving away does not end it.
-    internal static void OnUniqueHitKillLocked(Player player, SpawnedMonster slain, double now)
+    internal static void OnUniqueHitKillLocked(Player player, SpawnedMonster slain, double now) =>
+        TryTriggerLegacyOfFuryBurnLocked(player, slain,
+            PlayerStatValues(player).GetValueOrDefault(Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance), now);
+
+    /// <summary>Legacy of Fury: triggers the 8%-max-life/s fire burn around a slain scorched enemy for the owner
+    /// player, an Animated Guardian, or an allied Mercenary wearing the boots.</summary>
+    public static void TryTriggerLegacyOfFuryBurnLocked(Player player, SpawnedMonster slain, int chance, double now)
     {
-        if (!slain.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+        if (chance <= 0 || !slain.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || slain.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) <= 0
-            || PlayerStatValues(player).GetValueOrDefault(Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance)
-                is not (> 0 and var chance) || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+            || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         var centre = slain.Walk.Position(now);
         var burns = UniqueHitStateOf(player).Burns;
         foreach (var (_, enemy) in player.Area.MonstersNear(centre, 25))

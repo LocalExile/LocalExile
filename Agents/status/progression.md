@@ -80,7 +80,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Missing passive nodes refund on load when both graph and table agree. Incomplete Atlas presets stay protected.
 
-- All 23 timeless keystone rows have consumers. Legacy creation and unmapped cluster cells await in-game checks.
+- All 27 timeless keystone rows (23 Legion, 4 Abyss) and all 4 Reclaimed Malevolence notables have consumers.
+  Legacy creation and unmapped cluster cells await in-game checks.
 
 - Hidden Potential counts qualified magic gear in offline checks. [Unique jewels](../roadmap/unique-jewels.md)
 - Labyrinth boot enchants (conditional 4 s kill/hit/crit windows) and belt taunt area-damage reduction enchant
@@ -146,15 +147,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §1.
 - Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
   unlock in the save; switching is free.
-  The notables of the Nameless, Oshabi, Aul, Lycia, Catarina, Farrul, Abyssal, Necromantic, Breachlord and Delirious
-  Bloodlines work; the rest wait on the roadmap. Docs: [ascendancies](../docs/game/ascendancies.md).
+  All 13 Bloodlines' combat notables work (including Chaos, Olroth, Saresh, Velka, Farrul's Will beast-spectre
+  presences/modifiers and Breachlord's Cryogenesis); Velka crab-arm/bar UI and Delirious insanity visuals remain.
+  Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet
 
 - Saving quest progress, quest passive/refund rewards and native Labyrinth/Altar acquisition (#151).
-- Tattoos: 91 rows work in the client and 7 are partial (the seven Forbidden ascendancy tattoos, whose client use
-  flow is untraced); two are inert. Replace, tattoo persistence across refund/reallocate and the 50-tattoo cap are
-  client-verified (the 51st tattoo is refused). The vendor recipe works (three same-tribe tattoos for one weighted
-  random tattoo of that tribe; the weights are not live-checked). The offer shows "A random <tribe> Tattoo" and the
-  tattoo is drawn on accept (live 2026-12-09).
+- Tattoos: 93 rows work in the client (0 inert; Hinekora and Kitava Makanga consume curse effect and max leech rate)
+  and 7 are partial (the seven Forbidden ascendancy tattoos, whose client use flow is untraced). Replace, tattoo
+  persistence across refund/reallocate and the 50-tattoo cap are client-verified (the 51st tattoo is refused). The
+  vendor recipe works (three same-tribe tattoos for one weighted random tattoo of that tribe; the weights are not
+  live-checked). The offer shows "A random <tribe> Tattoo" and the tattoo is drawn on accept (live 2026-12-09).
   Docs: [tattoos](../docs/game/tattoos.md).

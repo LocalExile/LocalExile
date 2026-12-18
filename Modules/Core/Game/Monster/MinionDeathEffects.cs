@@ -70,11 +70,18 @@ public static partial class Game
         var at = body.Walk.Position(now);
         double radius = MinionFireRadius(minion, 22);
         var damage = DamagePacket.Empty;
-        double basis = body.MaxLife * .05 * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
+        double basis = body.MaxLife * .05 * LoyalFewDamageDealt(player, minion.Player, now)
+            * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
         foreach (var type in new[] { DamageType.Physical, DamageType.Fire, DamageType.Lightning })
         {
             double amount = basis * MinionAreaDamageFactor(body, type, minion.Own);
             damage = damage.Add(type, new(amount, amount));
+        }
+        int extraChaosPct = body.Effects[Stat.NonChaosDamageToAddAsChaosDamagePct];
+        if (extraChaosPct > 0)
+        {
+            double extraChaos = basis * 3 * (extraChaosPct / 100d) * MinionAreaDamageFactor(body, DamageType.Chaos, minion.Own);
+            if (extraChaos > 0) damage = damage.Add(DamageType.Chaos, new(extraChaos, extraChaos));
         }
         if (damage.IsZero) return;
         var random = AreaRng(player);
@@ -87,7 +94,9 @@ public static partial class Game
             var mitigated = MitigateMonsterHit(target, damage, now, penetration,
                 cannotPenetrateOrIgnore: body.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
             int taken = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (taken <= 0 || !CommitMinionFireDamage(player, id, target, taken, at, now, "Dark Marionette", minion)
+            var impale = MinionExplosionImpaleContact(minion, target, damage, now, random);
+            if (taken <= 0 || !CommitMinionFireDamage(player, id, target, taken, at, now, "Dark Marionette", minion,
+                impale: impale, breakdown: mitigated)
                 || target.Dead || !scorch || mitigated.MinTotal <= 0) continue;
             foreach (var (ailment, instance) in AlternateAilmentsOnHitLocked(target, mitigated.Scale(taken / mitigated.MinTotal),
                 critical: false, now, Attacker, random, source: minion.Id))

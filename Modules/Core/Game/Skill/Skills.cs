@@ -686,10 +686,11 @@ public static partial class Game
         int allowed = CriticalProhibitedBy(player, attack: false, own) ? 0 : chance;
         int extraRolls = CriticalExtraRollsFor(onLowLife(), player, own);
         bool bifurcate = Flag(Stat.SpellCriticalStrikesBifurcate);
+        bool stable = Flag(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting);
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical,
-            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate, stable));
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical,
-            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate, stable));
     }
 
     // The melee context of an attack's damage modifiers. An attack gem classifies
@@ -762,9 +763,10 @@ public static partial class Game
         DamageRange addedPhysical, TargetStateEffects targetEffects = default)
     {
         var Get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), name => RageStat(stats, name));
+        var retype = AddedDamageTarget(Get);
         var raw = targetEffects.AddHitOnlyTo(
-            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0), 1.0);
-        if (!addedPhysical.IsZero) raw = raw.Add(DamageType.Physical, addedPhysical);
+            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0, retype), 1.0, retype);
+        if (!addedPhysical.IsZero) raw = raw.Add(retype ?? DamageType.Physical, addedPhysical);
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
@@ -1485,7 +1487,7 @@ public static partial class Game
         // Network stat snapshots do not run the client's stat calculators.
         void Publish(uint stat, int value) { if (stat is var key) stats[key] = value; }
         // A cost of a share of maximum mana over time (Bladefall of Trarthus): its final, virtual per-minute amount.
-        bool paysLife = Lifetap.ConvertsCostToLife(own, stats);
+        bool paysLife = Lifetap.ConvertsCostToLife(own, stats, skills.IsAttack(effect));
         if (Get(Stat.BaseManaCostPctPerMinute) is int costPct and > 0)
             Publish(Stat.ManaCostPerMinute, BladefallVolleys.ManaPerMinute(costPct, paysLife ? player.Pools.Life : player.Pools.Mana));
         else if ((skills.HasType(effect, "Link") || IsLinkSkill(player, effect)) && Get(Stat.ManaCostPerMinute) is int linkCost and > 0)
@@ -1551,6 +1553,11 @@ public static partial class Game
         // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
         if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
             Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
+        // From Below (Reclaimed Malevolence) and melee-without-mana-cost: client 0x1428a36c0 checks
+        // skill_usable_with_insufficient_mana (0x378e) on wire skill stats because network snapshots skip calculators.
+        if (Get(Stat.ReclaimedMalevolenceNotableAbyssHypnotic) != 0 && skills.IsSpell(effect)
+            || Get(Stat.MeleeAttacksUsableWithoutManaCost) != 0 && skills.IsAttack(effect) && skills.IsMelee(effect))
+            Publish(Stat.SkillUsableWithInsufficientMana, 1);
         // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
         if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
             Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,

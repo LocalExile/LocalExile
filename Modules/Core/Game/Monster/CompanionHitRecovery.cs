@@ -26,6 +26,7 @@ public static partial class Game
         uint maxLife, maxShield;
         int claws;
         bool low;
+        double? vampiricCap;
 
         TimedLifeRecovery? blockRegen;
         readonly RecoupRecovery lifeRecoup = new(), shieldRecoup = new();
@@ -118,23 +119,35 @@ public static partial class Game
             lifeRecoup.Clear();
             shieldRecoup.Clear();
             configured = null;
+            vampiricCap = null;
             Recent.Clear();
         }
 
-        void Configure(SpawnedMonster body, EnergyShield shield, MonsterModEffects effects, int equippedClaws, double now)
+        void Configure(Player? player, SpawnedMonster body, EnergyShield shield, MonsterModEffects effects, int equippedClaws, double now)
         {
+            double? vampiricLifeMaxPerSecond = null;
+            if (player is not null && player.Links.Count > 0)
+                foreach (var link in player.Links.All)
+                    if (ReferenceEquals(VampiricMinionAt(player, link, now), body))
+                    {
+                        vampiricLifeMaxPerSecond = LeechOf(player).Life.MaximumPerSecond;
+                        break;
+                    }
             bool onLowLife = effects[Stat.CannotLeechWhenOnLowLife] != 0 && MonsterOnLowLife(body);
             if (ReferenceEquals(configured, effects) && maxLife == body.MaxLife && maxShield == shield.Maximum
-                && low == onLowLife && claws == equippedClaws) return;
+                && low == onLowLife && claws == equippedClaws && vampiricCap == vampiricLifeMaxPerSecond) return;
             configured = effects;
             low = onLowLife;
             maxLife = body.MaxLife;
             maxShield = shield.Maximum;
             claws = equippedClaws;
+            vampiricCap = vampiricLifeMaxPerSecond;
             int Get(uint key) => key is Stat.MapPlayersCannotLeech or Stat.MapPlayerMaximumLeechRatePlusPct
                 or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap
                 or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
-            leech.Configure(now, LeechLimits.Resolve(Get, maxLife, 0, maxShield, onLowLife: low), Get, equippedClaws: claws);
+            var limits = LeechLimits.Resolve(Get, maxLife, 0, maxShield, onLowLife: low);
+            leech.Configure(now, limits, Get, replacements: null, equippedClaws: claws,
+                lifeMaximumPerSecondOverride: vampiricLifeMaxPerSecond);
         }
 
         public void PoolsChanged(SpawnedMonster body, EnergyShield shield, double now)
@@ -143,10 +156,13 @@ public static partial class Game
                 leech.ClearFull(now, body.Life >= body.MaxLife, true, shield.Full);
         }
 
-        public double Take(SpawnedMonster body, EnergyShield shield, double now)
+        public double Take(SpawnedMonster body, EnergyShield shield, double now) =>
+            Take(null, body, shield, now);
+
+        public double Take(Player? player, SpawnedMonster body, EnergyShield shield, double now)
         {
             if (configured is null) return 0;
-            Configure(body, shield, body.Effects, claws, now);
+            Configure(player, body, shield, body.Effects, claws, now);
             var recovery = leech.TakeRecovery(now);
             if (recovery.EnergyShield > 0)
             {
@@ -203,7 +219,7 @@ public static partial class Game
                 && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, random)) gain += 200;
             if (amounts.Life <= 0 && amounts.EnergyShield <= 0 && gain <= 0 && sources.GainOnHit.EnergyShield <= 0) return;
 
-            Configure(body, shield, effects, equippedClaws, now);
+            Configure(player, body, shield, effects, equippedClaws, now);
             var victim = target.Effects;
             if (victim[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
             else
