@@ -177,7 +177,10 @@ public static class StrongboxLoot
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
         int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
         int increasedRarity = boxLoot.ContainerIncreasedRarityPct(boxIirPct);
-        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity,
+        // Natural strongbox items use the low container rarity base, not the rare-monster table: most strongboxes
+        // drop mostly normal/magic items unless rarity modifiers raise them (a rare Ornate box would otherwise be
+        // entirely rare/unique once its hidden +500% rarity applies).
+        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.ContainerRarityChances, increasedRarity,
             rules.EquipmentRarityMultiplier);
         double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
@@ -206,7 +209,7 @@ public static class StrongboxLoot
         else if (box.Kind == Contents.General)
         {
             result.AddRange(drops.Container(level, count, increasedRarity, rng, null, boxContext, out int regular,
-                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio));
+                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio, ItemDrops.ContainerRarityChances));
             scaledCount = regular;
         }
         else
