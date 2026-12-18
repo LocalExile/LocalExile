@@ -88,7 +88,8 @@ public static partial class Game
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
-        double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+        double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
