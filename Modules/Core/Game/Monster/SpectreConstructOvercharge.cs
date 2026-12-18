@@ -134,7 +134,7 @@ public static partial class Game
         for (int i = 0; i < caster.Abilities.Count; i++)
         {
             var ability = caster.Abilities[i];
-            if (ability.Effect is not (ArenaMasterEnrage or HulkingPhysAsExtraLightning) || !GolemReady(caster, ability, now))
+            if (ability.Effect is not (ArenaMasterEnrage or HulkingPhysAsExtraLightning or SpectreEmpoweringHowl) || !GolemReady(caster, ability, now))
                 continue;
             if (!HasSpectreUtilityBuffRecipient(player, center, now)) continue;
             GolemReserveLocked(player, caster, ability, 0, null, center, now);
