@@ -15,8 +15,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   and solo stall auto-pause.
 - Blood and Sand and Flesh and Stone show their own stance buffs, and Flesh and Stone draws its Blood or Sand ring at
   its aura radius. Docs: [11](../docs/protocol/11-skills.md).
-- General's Cry warriors use their own attack positions, delayed contacts and debuff ownership in single-player checks.
-  Co-op visibility and ownership across players still need verification.
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
 - Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
@@ -1213,8 +1211,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Snipe (`channelled_snipe` gem and Assailum) charges stages and fires on release. Interrupting the channel clears the
   stages.
 - General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
-  scaling) to summon non-blocking Mirage Warriors. Summoning and linked attacks were checked live with one player.
-  Co-op checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
+  scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
+  debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
