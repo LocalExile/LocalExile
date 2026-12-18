@@ -418,6 +418,15 @@ public static partial class Game
                     criticalRoll, origin, aim, now, factor);
                 return;
             }
+            if (effect == "VolcanicFissureAltX" && action is ushort fissureAction)
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null, factor, factor, "fissure")
+                    with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                ScheduleSnakingFissureLocked(player, skillId, gem, attack, null, false, origin, aim, now, fissureAction,
+                    sequence: 0xffff, repeat: 0, radiusMore: 1, criticalRoll, RuthlessUse.None,
+                    cryExerted: false, seismicExerted: false, rallyingDamage: null, payment: null, areaStats: admittedGem.Stats);
+                return;
+            }
             if (IsSmite(gem.Effect))
             {
                 var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
