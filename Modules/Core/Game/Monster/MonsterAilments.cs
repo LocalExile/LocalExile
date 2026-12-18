@@ -2047,7 +2047,7 @@ public static partial class Game
                 && m.ActionGeneration == slideGen
                 && m.KnockbackPending is null && m.NativeKnockbackPending is null)
             {
-                string log = ServerTrace.Packets
+                string log = GameServer.Core.Diagnostics.ServerTrace.Packets
                     ? $"0x01ba monster 0x{id:x} ({m.Label}) pulled to ({sx}, {sy}) in {slideSeconds:0.000}s"
                     : "";
                 if (plan is null) (packets ??= []).Add((InstanceProtocol.MoveTo(id, sx, sy, slideSeconds, InstanceProtocol.FollowTerrain), log));
