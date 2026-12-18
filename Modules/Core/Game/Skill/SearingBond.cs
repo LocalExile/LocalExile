@@ -47,14 +47,14 @@ public static partial class Game
     {
         var caster = TotemCasterStats(owner);
         var stats = MergeSkillStats(caster, source.Stats);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        // The shared DoT multiplier needs the live count, including changes since the last stat snapshot.
+        int Get(uint key) => key == Stat.NumberOfActiveTotems ? activeTotems : stats.GetValueOrDefault(key);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.TotemDamagePlusPct) + Get(Stat.SearingBondDamagePlusPct);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         if (area) increased += Get(Stat.AreaDamagePlusPct);
-        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * Math.Max(0, 1 + Get(Hierophant.MorePerTotem) * (double)activeTotems / 100d);
+        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
         int perMaximum = Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem);
         if (perMaximum != 0)
             more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, totem.EffectRow, source.Stats,
