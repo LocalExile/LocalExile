@@ -665,7 +665,7 @@ public static partial class Game
             }
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
-            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            var mirageBlood = ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
             {
                 double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect))
@@ -683,7 +683,7 @@ public static partial class Game
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
-                ? GeneralsCryReleased(player, skillId, here, radius, epoch)
+                ? GeneralsCryReleased(player, skillId, here, radius, epoch, mirageBlood)
                 : Task.CompletedTask;
             await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });

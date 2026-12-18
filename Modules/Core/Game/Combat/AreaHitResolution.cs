@@ -1376,6 +1376,8 @@ public static partial class Game
                 CommitBossStage(player, id, m, at);
                 applied = staged with { StageStarts = false };
             }
+            if (state.MirageProxy && applied is not null && !isSplashVictim)
+                ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
             if (state.OwnerContact && applied is not null)
             {
                 if (!state.Spell && (overlay.Melee ?? snap.IsMeleeSkill))

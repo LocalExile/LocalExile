@@ -1778,7 +1778,7 @@ public static partial class Game
                     && FortificationOnHitLocked(Player, target, damage, melee: false, player, shot.SkillStats,
                         contact.Projectile.ReactionRandomSource, movement: false, extraFortifyMs: 0, forceFortify: true))
                     AfterFortificationGainLocked(Player, player);
-                if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
+                if ((ownHit || shot.Mirage) && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)
                     TryDeathmarkedLocked(Player, target, at, player);

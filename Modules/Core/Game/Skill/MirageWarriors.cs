@@ -57,6 +57,7 @@ public static partial class Game
         public bool ContactStarted;
         public uint FirstStrikeTarget;
         public SkillCriticalRoll? AttackCritical;
+        public CorruptingCryBlood? CorruptedBlood;
         public AttackHand Hand;
         public bool Channelled;
         public double ChannelInterval;
@@ -173,7 +174,11 @@ public static partial class Game
     /// Resolves General's Cry when its warcry finishes: counts warcry power from nearby enemies and corpses,
     /// selects up to the allowed number of nearby corpses, and spawns non-blocking Mirage Warriors.
     /// </summary>
-    public static async Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch)
+    public static Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch) =>
+        GeneralsCryReleased(player, crySkillId, at, radius, epoch, mirageBlood: null);
+
+    static async Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch,
+        CorruptingCryBlood? mirageBlood)
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0)
             return 0;
@@ -287,6 +292,7 @@ public static partial class Game
                         ExpiresAt = now + duration,
                         ActiveLimit = maxWarriors,
                         Cry = cry,
+                        CorruptedBlood = mirageBlood,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
                         ExertingWarcries = exertingWarcries,
                     };
@@ -554,6 +560,7 @@ public static partial class Game
                             {
                                 double interval = Math.Max(0.1, SupportedChannelSeconds(player, w.LinkedSkillId) ?? attackSeconds);
                                 w.ChannelInterval = interval;
+                                w.AttackCritical = null;
                                 w.ContactAt = now + Math.Min(0.1, interval * 0.5);
                                 w.FinishAt = Math.Min(w.ExpiresAt, now + MirageWarriorChannelLimit);
                             }
@@ -739,6 +746,12 @@ public static partial class Game
             int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
                 ? HandWeaponCritical(player, AttackHand.Off) : null;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
+            if (w.CorruptedBlood is { } blood)
+            {
+                w.AttackCritical = criticalRoll;
+                criticalRoll.CorruptingCryExerts = [blood];
+                w.CorruptedBlood = null;
+            }
             // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
             int exertingWarcries = w.VaalDouble || w.Repeating ? 0
                 : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries
@@ -1077,6 +1090,8 @@ public static partial class Game
                         CommitBossStage(player, id, m, now);
                         applied = applied with { StageStarts = false };
                     }
+                    if (!splashMore.ContainsKey(id))
+                        ApplyCorruptingCryExertionLocked(player, criticalRoll, id, m, now);
                     SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
