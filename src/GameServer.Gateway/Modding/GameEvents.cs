@@ -1748,8 +1748,15 @@ public static class GameEvents
 
     public static Dictionary<uint, int> WithPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
-        foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
-        return sources;
+        var reads = player.RecentEvents.Reader;
+        bool outer = reads?.Provider == true;
+        if (reads is not null) reads.Provider = true;
+        try
+        {
+            foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
+            return sources;
+        }
+        finally { if (reads is not null) reads.Provider = outer; }
     }
 
     /// <summary>A slotted stash tab's stack limit after <see cref="StashStackLimit"/>'s subscribers, at least 1.</summary>

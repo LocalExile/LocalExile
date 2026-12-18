@@ -22,7 +22,7 @@ public static partial class Game
                 ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
     // Combat marks schedule the next Stats phase. Between rules, read the same snapshot as graph.Values, unless
-    // the inventory, tattoos or providers changed (e.g. a projectile landing after a weapon swap).
+    // the build or providers changed (e.g. a projectile landing after a weapon swap).
     static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player, bool forGems = false)
     {
         if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
@@ -33,7 +33,7 @@ public static partial class Game
         // OutsideRuns is thread-local. Gem providers must see any changes made by league or mod code since the sum.
         if (forGems && (IndependentGemSources || snapshot.OutsideRuns != GameEventOwners.OutsideRuns
             || snapshot.Thread != Environment.CurrentManagedThreadId)) return null;
-        if (snapshot.TattooRevision != player.Character.TattooRevision) return null;
+        if (snapshot.TattooRevision != player.Character.TattooRevision || snapshot.Level != player.Pools.Level) return null;
         long clock = SourceRevisionClock.Value;
         if (snapshot.Clock != clock)
         {
@@ -135,7 +135,7 @@ public static partial class Game
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
-        public volatile IReadOnlySet<string>? RecentReads;
+        public volatile RecentEvents.ReadScope? RecentReads;
         public PlayerStatChange? Publish;
         // A Build publication must rebuild the skill list from its current non-stat inputs even if no stat value changed.
         public bool SkillsDirty;
@@ -289,6 +289,7 @@ public static partial class Game
     static bool PublishByFrame(Player player, PlayerStatChange change, bool renewedAura = false)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
+        if (change is PlayerStatChange.Build or PlayerStatChange.God) Volatile.Write(ref frame.Outputs.SourcesState, null);
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
@@ -348,6 +349,8 @@ public static partial class Game
         switch (input)
         {
             case StatInput.Pools or StatInput.Items or StatInput.Passives:
+                // Charges and temporary buffs replace Pools too. Only a level change is structural.
+                if (input != StatInput.Pools) Volatile.Write(ref frame.Outputs.SourcesState, null);
                 graph.MarkInput((int)input);
                 break;
             case StatInput.EnergyShield:
@@ -651,10 +654,18 @@ public static partial class Game
         // Replace the player's catch-all notification with the keyed ones. Skill windows are independent
         // of the item and passive conditions, including when no stat source reads the event.
         player.RecentEvents.Changed = null;
-        player.RecentEvents.SkillCritChanged = () => SkillDynamic.MarkChanged(player, SkillDynamicKey.ElementalOverloadWindows);
+        player.RecentEvents.HistoryChanged = () =>
+        {
+            if (frame.RecentReads?.ReadsHistory != false) MarkPlayerStats(player, PlayerStatStep.Sources);
+        };
+        player.RecentEvents.SkillCritChanged = () =>
+        {
+            if (frame.RecentReads?.ReadsSkillCrit != false) MarkPlayerStats(player, PlayerStatStep.Sources);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.ElementalOverloadWindows);
+        };
         player.RecentEvents.WindowChanged = key =>
         {
-            if (key is null || frame.RecentReads is not { } reads || reads.Contains(key))
+            if (key is null || frame.RecentReads?.ReadsWindow(key) != false)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             ulong dynamicKeys = key switch
             {
@@ -675,12 +686,11 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             }
             if (key == StatConditions.UsedSkill && MapSkillCostPerUse(player) != 0
+                || frame.RecentReads?.ReadsAmount(key) != false
                 || player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
                     && (graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
-                        || graph.Values.GetValueOrDefault(Stat.CastSpeedPlusPctPerCorpseConsumedRecently) != 0)
-                || key == ShockedUnshockedEnemy
-                    && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
+                        || graph.Values.GetValueOrDefault(Stat.CastSpeedPlusPctPerCorpseConsumedRecently) != 0))
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             if (key == StatConditions.TakenFireHitDamage
                 && graph.Values.GetValueOrDefault(Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0)

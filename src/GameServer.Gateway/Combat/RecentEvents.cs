@@ -128,21 +128,29 @@ public sealed class RecentEvents
         internal readonly RecentEvents Owner;
         internal readonly HashSet<string> Keys = new(StringComparer.Ordinal);
         internal ReadScope(RecentEvents owner) { Owner = owner; reading = this; }
-        public IReadOnlySet<string>? IncludingSnapshot(IReadOnlySet<string>? snapshot)
+        internal HashSet<string>? AmountKeys;
+        public bool ReadsHistory { get; internal set; }
+        internal bool Provider;
+        public bool ReadsSkillCrit { get; internal set; }
+        public bool ReadsWindow(string key) => Keys.Contains(key);
+        public bool ReadsAmount(string key) => AmountKeys?.Contains(key) == true;
+        public ReadScope? IncludingSnapshot(IReadOnlySet<string>? snapshot)
         {
             if (snapshot is not EventSnapshot tracked) return null;
             Keys.UnionWith(tracked.Reads);
-            return Keys;
+            return this;
         }
         public void Dispose() => reading = outer;
     }
 
     public ReadScope TrackReads() => new(this);
 
-    void Read(string key)
-    {
-        if (reading is { } scope && ReferenceEquals(scope.Owner, this)) scope.Keys.Add(key);
-    }
+    internal ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
+    void Read(string key) => Reader?.Keys.Add(key);
+
+    // A provider inspecting raw history (including enumeration or timestamps) can depend on any write.
+    public Action? HistoryChanged;
+    void ReadHistory() { if (Reader is { Provider: true } scope) scope.ReadsHistory = true; }
 
     sealed class EventSnapshot(RecentEvents owner) : HashSet<string>(StringComparer.Ordinal), IReadOnlySet<string>
     {
@@ -166,12 +174,14 @@ public sealed class RecentEvents
             if (expired != 0) events.RemoveRange(0, expired);
             events.Add((kind, now, retention));
         }
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Count distinct kinds and total occurrences in the caller's windows, with the next relevant expiry.</summary>
     public (int Distinct, int Total, double? Expiry) CountIndexed(string key, double now,
         double distinctWindow, double totalWindow)
     {
+        ReadHistory();
         lock (gate)
         {
             if (indexed is null || !indexed.TryGetValue(key, out var events)) return default;
@@ -217,6 +227,7 @@ public sealed class RecentEvents
             entries.RemoveAll(e => !Recent(e.At, now, WindowSeconds));
             entries.Add((now, amount));
         }
+        HistoryChanged?.Invoke();
         if (changed) NotifyWindowChanged(key);
         AmountChanged?.Invoke(key);
     }
@@ -248,7 +259,7 @@ public sealed class RecentEvents
 
     public long Amount(string key, double now)
     {
-        Read(key);
+        if (Reader is { } scope) (scope.AmountKeys ??= new(StringComparer.Ordinal)).Add(key);
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -263,6 +274,7 @@ public sealed class RecentEvents
 
     public Dictionary<string, long> Amounts(double now)
     {
+        ReadHistory();
         var totals = new Dictionary<string, long>(StringComparer.Ordinal);
         lock (gate)
         {
@@ -278,6 +290,7 @@ public sealed class RecentEvents
     /// <summary>The next time any currently recent event leaves the window; callers use it to expire derived caches.</summary>
     public double? NextExpiry(double now)
     {
+        ReadHistory();
         double? expiry = null;
         lock (gate)
         {
@@ -324,6 +337,7 @@ public sealed class RecentEvents
             }
             else changed = RecordLocked(key, now, seconds);
         }
+        HistoryChanged?.Invoke();
         if (changed) NotifyWindowChanged(key);
     }
 
@@ -371,11 +385,13 @@ public sealed class RecentEvents
                 TrimAttackCriticals(now);
                 (attackCriticals ??= new()).Enqueue(now);
             }
+            HistoryChanged?.Invoke();
         }
     }
 
     public int RecentAttackCriticals(double now)
     {
+        ReadHistory();
         lock (gate)
         {
             TrimAttackCriticals(now);
@@ -409,6 +425,7 @@ public sealed class RecentEvents
             skillCrit[effect] = now;
             if (opened) skillCritVersion++;
         }
+        HistoryChanged?.Invoke();
         // Opening a new eight-second window changes what the derived caches read; refreshing an open window only
         // extends its expiry, which NextExpiry/NextSkillCritExpiry covers.
         if (opened)
@@ -420,6 +437,7 @@ public sealed class RecentEvents
 
     public bool SkillCritRecently(string effect, double now)
     {
+        if (Reader is { } scope) scope.ReadsSkillCrit = true;
         if (effect.Length == 0) return false;
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
@@ -427,6 +445,7 @@ public sealed class RecentEvents
     /// <summary>When the earliest open Elemental Overload window ends, for expiry scheduling.</summary>
     public double? NextSkillCritExpiry(double now)
     {
+        ReadHistory();
         lock (gate)
         {
             double? expiry = null;
@@ -443,6 +462,7 @@ public sealed class RecentEvents
     /// change of the open window set (not a mere refresh of the same window) changes it, for skill-record caches.</summary>
     public long ActiveSkillCritFingerprint(double now)
     {
+        if (Reader is { } scope) scope.ReadsSkillCrit = true;
         lock (gate)
         {
             if (skillCritVersion == skillCritFingerprintVersion && now < skillCritFingerprintValidUntil)
@@ -482,6 +502,7 @@ public sealed class RecentEvents
     public (double From, double Until)? LastWindow(string key)
     {
         Read(key);
+        ReadHistory();
         lock (gate) return last.TryGetValue(key, out double at) ? (at, at + Window(key)) : null;
     }
 
@@ -489,6 +510,7 @@ public sealed class RecentEvents
     /// happened, or whose last one has aged out, is absent, which is what a "not X recently" stat reads as true.</summary>
     public IReadOnlySet<string> Snapshot(double now)
     {
+        ReadHistory();
         var set = new EventSnapshot(this);
         lock (gate)
         {
@@ -517,6 +539,7 @@ public sealed class RecentEvents
                     amounts.Remove(w.DerivedKey);
                 }
         }
+        if (removed || removedAmount) HistoryChanged?.Invoke();
         if (removed) NotifyWindowChanged(key);
         if (removedAmount) AmountChanged?.Invoke(key);
     }

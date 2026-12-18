@@ -75,7 +75,7 @@ public static partial class Game
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them,
         /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
         internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
-            int TattooRevision, PlayerInventories Items, long ItemChanges, long GemLayout, int Thread, long OutsideRuns);
+            int TattooRevision, int Level, PlayerInventories Items, long ItemChanges, long GemLayout, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
         public IReadOnlyDictionary<uint, int>? Sources => Volatile.Read(ref SourcesState)?.Sources;
     }
@@ -104,6 +104,7 @@ public static partial class Game
                 long beforeClock = SourceRevisionClock.Value;
                 long beforeRevision = PlayerSourceInputRevision(player);
                 int beforeTattoo = player.Character.TattooRevision;
+                int level = player.Pools.Level;
                 var items = ItemsOfUnread(player);
                 long itemChanges = items.Changes, gemLayout = items.GemLayout;
                 long outsideRuns = GameEventOwners.OutsideRuns;
@@ -112,7 +113,7 @@ public static partial class Game
                     && player.Character.TattooRevision == beforeTattoo)
                 {
                     Volatile.Write(ref outputs.SourcesState,
-                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo,
+                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, level,
                             items, itemChanges, gemLayout, Environment.CurrentManagedThreadId, outsideRuns));
                     break;
                 }
