@@ -2320,7 +2320,8 @@ public sealed partial class MercenaryModule
                 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
                 PublishCompanionAuras(player, comp, ac, now);
             // Field Medicine changes the equipment calculation (including attack timing), once per use or expiry.
-            var flasks = player.Companion?.LinkedFlaskStats;
+            var flasks = player.Companion is { } handle && handle.EntityId == comp.EntityId
+                ? handle.LinkedFlaskStats : null;
             if (!ReferenceEquals(comp.LinkedFlaskStats, flasks))
             {
                 comp.LinkedFlaskStats = flasks;

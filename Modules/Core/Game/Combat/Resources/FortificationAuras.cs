@@ -387,19 +387,21 @@ public static partial class Game
         return null;
     }
 
-    // A companion can cross an aura boundary without changing its owner's equipment or Fortification count.
+    // An ally can cross an aura boundary without changing its owner's equipment or Fortification count.
     static Task SendNearbyKingmaker(Player player)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return Task.CompletedTask;
         double now = AreaTime(player);
         var share = player.Fortification;
         var (comp, _) = LiveCompanionKingmakerLocked(player);
-        var peers = player.Instance.PlayersExcept(player.Id);
-        if (share?.CompanionAt != comp?.Monster.Walk.Position(now))
+        var peers = player.Instance?.PlayersExcept(player.Id);
+        var (guardian, aura) = LiveAnimatedGuardianKingmakerLocked(player);
+        if (share?.CompanionAt != comp?.Monster.Walk.Position(now)
+            || share?.AnimatedGuardianAt != (aura.Active ? guardian?.Monster.Walk.Position(now) : null))
             PublishFortificationShareLocked(player, now);
 
         var presented = PresentingOf.GetOrCreateValue(player);
-        if (comp is null && player.Summons.GuardianEquipment.Count == 0 && peers.Length == 0
+        if (comp is null && player.Summons.GuardianEquipment.Count == 0 && peers is not { Length: > 0 }
             && presented.AllyFortification == default) return Task.CompletedTask;
         var ally = SelfAllyFortificationBonusLocked(player, now);
         if (presented.AllyFortification == ally) return Task.CompletedTask;
@@ -414,7 +416,8 @@ public static partial class Game
         var next = OwnFortificationShareLocked(player, now);
         if (player.Fortification == next) return;
         player.Fortification = next;
-        foreach (var peer in player.Instance.PlayersExcept(player.Id)) PresentNearby(peer);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id)) PresentNearby(peer);
     }
 
     static Task SendPerquilsToe(Player player)
