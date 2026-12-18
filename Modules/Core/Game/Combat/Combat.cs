@@ -4323,7 +4323,7 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, HolySweepHammers.Settings hammers,
         IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) centre, (int X, int Y) facing, int sweepRadius,
         List<(uint Id, (int X, int Y) At)> struck, double damageMore, ushort sequence, int repeat, SkillCriticalRoll? criticalRoll,
-        bool cryExerted)
+        bool cryExerted, RetainedAreaAttack? mirage = null)
     {
         try
         {
@@ -4334,12 +4334,13 @@ public static partial class Game
             int radius = SkillArea.Radius(hammers.BaseRadius, Area, spell: false);
             var waves = new List<(double At, List<(int X, int Y)> Points)>();
             // The swings this use repeats after this one (Multistrike), which the client's keys carry (HolySweepHammers).
-            int repeatsLeft = Math.Max(0, MeleeAttackRepeats(player, skillId) - repeat);
+            int repeatsLeft = mirage is null ? Math.Max(0, MeleeAttackRepeats(player, skillId) - repeat) : 0;
+            uint source = mirage?.ProxyActor?.Id ?? player.Id;
             if (!hammers.Hammerfall)
             {
                 List<(uint Id, (int X, int Y) At)> ordered;
                 ordered = ClientEntityGrid.Ordered(player, struck, s => s.Id, s => s.At);
-                var picked = HolySweepHammers.Pick(ordered, hammers.Count, sequence, player.Id,
+                var picked = HolySweepHammers.Pick(ordered, hammers.Count, sequence, source,
                     s => HolySweepHammers.SweepAngle(centre, facing, s.At), repeatsLeft);
                 if (picked.Count == 0) return;
                 waves.Add((HolySweepHammers.FallSeconds, [.. picked.Select(p => p.At)]));
@@ -4390,7 +4391,7 @@ public static partial class Game
                             Immediate = true, Sequence = sequence, Repeat = repeat,
                             UseOverlay = new()
                             {
-                                Melee = false, DamageMore = damageMore * hammers.More,
+                                Melee = false, DamageMore = mirage is null ? damageMore * hammers.More : 1, RetainedAttack = mirage,
                                 CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                             },
                         });
@@ -4407,7 +4408,7 @@ public static partial class Game
                         Immediate = true, Sequence = sequence, Repeat = repeat,
                         UseOverlay = new()
                         {
-                            Melee = false, DamageMore = damageMore * hammers.More,
+                            Melee = false, DamageMore = mirage is null ? damageMore * hammers.More : 1, RetainedAttack = mirage,
                             CriticalRoll = criticalRoll, RadiusOverride = radius, Hammer = hammers, CryExerted = cryExerted,
                         },
                     });

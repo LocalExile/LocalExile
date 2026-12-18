@@ -1522,6 +1522,16 @@ public static partial class Game
                     MirageWarriors.TryGetValue(player, out var latest) && ReferenceEquals(latest.LatestCry, cry));
             }
 
+            if (hits.Count > 0 && HolySweepHammers.For(skillStats.GetValueOrDefault) is { Hammerfall: false } hammers)
+            {
+                double more = factor * hammers.More;
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null, more, more, "holy hammer")
+                    with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
+                _ = RunHolyHammers(player, skillId, gem, hammers, skillStats, warriorPos, aim, radius,
+                    [.. hits.Select(hit => (hit.Id, hit.TargetAt))], 1, 0xffff, repeat: 0, criticalRoll, cryExerted: false, mirage: attack);
+            }
+
             // Release linked projectiles (e.g. Lightning Strike bolts, Molten Strike balls, Frost Blades, Volcanic Fissure).
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
                 && (!moltenStrike || moltenContacts.Count > 0) && (wildStrikeFollowup is null || wildStrikeContact is not null))
