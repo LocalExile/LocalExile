@@ -55,7 +55,7 @@ public static partial class MonsterSkills
             { DiesWithParent = true, DiesWhenParentDeleted = true };
         bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, caster, action);
         var at = corpse.Walk.Position(AreaTime(player));
-        uint spawned = await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
+        await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
             unrisen: false, extraMods: modifiers, ownedCurrent: Current, extraKit: BossKits.SummonKit(player, variety, level),
             ownedAdmission: () => Current() && CanRaiseMercenarySpectre(caster, use, AreaTime(player))
                 && ReferenceEquals(area.Monsters.GetValueOrDefault(corpseId), corpse) && MercenarySpectreCorpse(corpse, use),
@@ -67,8 +67,14 @@ public static partial class MonsterSkills
                 corpse.CorpseConsumed = true;
                 area.Monsters.Remove(corpseId);
                 player.Instance.World.MonsterOrigins.TryRemove(corpseId, out _);
+                SendAfter(player, 0, async () =>
+                {
+                    bool CurrentViewer(Player peer) => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+                    var viewer = CurrentViewer(player) ? player : Program.InGame.Keys.FirstOrDefault(CurrentViewer);
+                    if (viewer is not null)
+                        await SendWorldRemoval(viewer, corpseId, $"0x02bd corpse 0x{corpseId:x} raised as spectre by 0x{id:x}",
+                            still: () => CurrentViewer(viewer) && !area.Monsters.ContainsKey(corpseId));
+                });
             });
-        if (spawned != 0)
-            await SendWorldRemoval(player, corpseId, $"0x02bd corpse 0x{corpseId:x} raised as spectre by 0x{id:x}");
     }
 }
