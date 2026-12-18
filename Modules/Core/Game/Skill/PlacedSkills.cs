@@ -868,6 +868,8 @@ public static partial class Game
                         RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
                         TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
                     }
+                    if (player.ProjectileRuntime is { Active: true } stormRuntime && stormRuntime.HasStormOrb(player.Id))
+                        stormRuntime.StormOrbOnLightningUse(gem.Effect, now);
                     player.Placed.Dirty = true;
                     player.Minions.StatRevision++;
                     ClampReservedResources(player);
