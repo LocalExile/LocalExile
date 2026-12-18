@@ -244,7 +244,8 @@ public static partial class Game
         {
             AppliedByPlayer = playerOwned && ownHit,
             QuadrupleChance = !spell && !settings.Secondary ? settings.WeaponQuadrupleDamageChance : 0,
-            StackLimit = stackLimit,
+            // Fatal spread uses an empty scratch collection. Existing stacks already occupy part of the cap.
+            StackLimit = fatalPestilent && stackLimit > 0 ? stackLimit - stacks : stackLimit,
         };
         var poisons = fatalPestilent ? new MonsterPoisons() : target.Poisons;
         if (!ApplyHitPoisonsLocked(poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
