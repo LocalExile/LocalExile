@@ -1100,7 +1100,7 @@ public sealed class SkillCatalog
         {
             int row = index++;
             if (r.Text("Id") is not string id || string.IsNullOrWhiteSpace(id)
-                || (r.LongOrNull("Variant") ?? 0) is not (>= int.MinValue and <= int.MaxValue and var variant))
+                || r.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var variant))
                 continue;
             artIds[row] = id;
             if (variant == 0 && ReadSkillArtLinks(r, "Animation")
@@ -1276,7 +1276,7 @@ public sealed class SkillCatalog
         {
             int row = index++;
             string? id = r.Text("Id");
-            if (string.IsNullOrWhiteSpace(id) || (r.LongOrNull("Variant") ?? 0) is not (>= int.MinValue and <= int.MaxValue and var variant))
+            if (string.IsNullOrWhiteSpace(id) || r.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var variant))
                 continue;
             artIds[row] = id;
             // The directory is keyed by (Id, variant). Use the first row with a usable link in partial data.

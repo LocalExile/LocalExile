@@ -125,7 +125,7 @@ public static partial class Game
                 radius = art?.CollisionRadius;
             }
             // +0x170 (0x141ba6fd0) adds 2. The reach test clamps the result to 1..5 at 0x141e819df.
-            return radius is int cells ? Math.Clamp(cells + 2, 1, 5) : context.BasePrecision;
+            return radius is int cells ? Math.Clamp(cells, -1, 3) + 2 : context.BasePrecision;
         }
     }
 

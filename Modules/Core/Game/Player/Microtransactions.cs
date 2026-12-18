@@ -786,7 +786,7 @@ public sealed class SkillArt
         foreach (var row in Rows("ProjectilesArtVariations"))
         {
             string? id = row.Text("Id");
-            if (string.IsNullOrWhiteSpace(id) || (row.LongOrNull("Variant") ?? 0) is not (>= int.MinValue and <= int.MaxValue and var v))
+            if (string.IsNullOrWhiteSpace(id) || row.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var v))
                 continue;
             foreach (int pr in SkillCatalog.ReadSkillArtLinks(row, "Projectiles"))
                 if (pr < projectileRows.Count && projectileRows[pr].Text("Id") is { } pid && !string.IsNullOrWhiteSpace(pid))
@@ -798,7 +798,7 @@ public sealed class SkillArt
         var misc = Rows("MiscAnimated");
         foreach (var row in Rows("MiscAnimatedArtVariations"))
         {
-            if ((row.LongOrNull("Variant") ?? 0) is not (>= int.MinValue and <= int.MaxValue and var v)
+            if (row.LongOrNull("Variant") is not (>= int.MinValue and <= int.MaxValue and var v)
                 || row.Text("Id") is not string id || string.IsNullOrWhiteSpace(id)) continue;
             int[] links = SkillCatalog.ReadSkillArtLinks(row, "Animation");
             foreach (int m in links)
