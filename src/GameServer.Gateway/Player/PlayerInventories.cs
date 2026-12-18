@@ -176,7 +176,7 @@ public sealed partial class PlayerInventories
                 if (items is { Count: > 1 } || !ReferenceEquals(host, _gemHosts[i])) changed = true;
                 _gemHosts[i] = host;
             }
-            if (changed) Interlocked.Increment(ref _gemLayout);
+            if (changed) GemContentChanged();
         }
     }
 
@@ -188,6 +188,16 @@ public sealed partial class PlayerInventories
 
     /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
     public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
+
+    /// <summary>Equipment and socket contents used by combat. A full resend of within-level XP only affects delivery.</summary>
+    public long GemContent => Interlocked.Read(ref _gemContent);
+    long _gemContent;
+
+    void GemContentChanged()
+    {
+        Interlocked.Increment(ref _gemContent);
+        Interlocked.Increment(ref _gemLayout);
+    }
 
     void Persist(bool saveWeaponSet = false)
     {
@@ -994,7 +1004,7 @@ public sealed partial class PlayerInventories
                     if (gems.Count == 0) continue;
                     var updated = host with { Sockets = sockets };
                     if (finishHost is not null) updated = finishHost(host, updated);
-                    if (layoutChanged) Interlocked.Increment(ref _gemLayout);
+                    if (layoutChanged) GemContentChanged();
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
@@ -1516,7 +1526,7 @@ public sealed partial class PlayerInventories
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
             Interlocked.Increment(ref _mutations);
-            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            if (GemExperienceRows.Contains(row)) GemContentChanged();
             result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
         }
         Persist();
@@ -1539,7 +1549,7 @@ public sealed partial class PlayerInventories
             if (at < 0) return null;
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
-            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            if (GemExperienceRows.Contains(row)) GemContentChanged();
             return items[at] = items[at] with { Item = change(items[at].Item) };
         }
     }

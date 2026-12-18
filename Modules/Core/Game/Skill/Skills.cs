@@ -235,8 +235,8 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
-        long itemChanges = items.Changes, gemLayout = items.GemLayout;
-        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemLayout != frame.GemLayout
+        long itemChanges = items.Changes, gemContent = items.GemContent;
+        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
             || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
         // MatchesNonStat validated the equipment. A new inventory revision can leave that equipment identical,
@@ -248,7 +248,7 @@ public static partial class Game
             foreach (var entry in entries)
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, itemChanges, gemLayout,
+            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, itemChanges, gemContent,
                 state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
@@ -424,7 +424,7 @@ public static partial class Game
         internal GemSkillInfo[]? GemInfos;
         internal List<GemSkillResult>? CapturedGems;
         internal PlayerInventories? GemsItems;
-        internal long GemsItemChanges, GemsLayout, GemsHooks;
+        internal long GemsItemChanges, GemsContent, GemsHooks;
         internal IReadOnlySet<uint>? GemsInactive;
         internal int GemsPassivesCount;
         internal int GemsAscendancyCount;
@@ -436,7 +436,7 @@ public static partial class Game
         {
             var character = Player.Character;
             // CharacterStatSources replaces the inactive set even on a cache hit.
-            if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsLayout == items.GemLayout
+            if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
                 && GemsHooks == GameHooks.SkillHooksRevision
                 && (ReferenceEquals(GemsInactive, inactive)
                     || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
@@ -450,7 +450,7 @@ public static partial class Game
             }
             GemsItems = items;
             GemsItemChanges = items.Changes;
-            GemsLayout = items.GemLayout;
+            GemsContent = items.GemContent;
             GemsHooks = GameHooks.SkillHooksRevision;
             GemsInactive = inactive;
             GemsPassivesCount = character.Passives.Count;

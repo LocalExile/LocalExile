@@ -45,7 +45,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
-    sealed record EquippedLocalKillFlags(PlayerInventories Items, long Changes, long GemLayout, HashSet<uint>? Inactive, long ModsRevision,
+    sealed record EquippedLocalKillFlags(PlayerInventories Items, long Changes, long GemContent, HashSet<uint>? Inactive, long ModsRevision,
         bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
         EquipmentKillSource[] ShockedKillSpells, EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
         bool HasTentacleSmash, bool HasStalkingPustule);
@@ -55,14 +55,14 @@ public static partial class Game
     {
         var items = ItemsOf(player);
         // Ordinary gem XP and flask charges replace immutable records without changing these flags.
-        // GemLayout also catches unsaved equipment and socket edits.
-        long changes = items.Changes, layout = items.GemLayout;
+        // GemContent also catches unsaved equipment and socket edits.
+        long changes = items.Changes, layout = items.GemContent;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var mods = ItemsFor(player).Mods;
         long revision = mods.Revision;
         if (EquippedLocalKillFlagsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items)
-            && cached.Changes == changes && cached.GemLayout == layout
+            && cached.Changes == changes && cached.GemContent == layout
             && ReferenceEquals(cached.Inactive, inactive)
             && cached.ModsRevision == revision)
             return cached;
@@ -107,7 +107,7 @@ public static partial class Game
         var computed = new EquippedLocalKillFlags(items, changes, layout, inactive, revision, gravebind, fungalOnKill,
             socketedSpells?.ToArray() ?? [], shockedKillSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
             hasTentacleSmash, hasStalkingPustule);
-        if (items.Changes == changes && items.GemLayout == layout)
+        if (items.Changes == changes && items.GemContent == layout)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;
     }
