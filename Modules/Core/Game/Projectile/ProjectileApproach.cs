@@ -55,7 +55,7 @@ public static partial class Game
         ProjectileRule(SkillsFor(player), effect).Kind == ApproachRange.Rain && player.Layout.WalkableFor(aim.X, aim.Y, 0)
             ? 1 : -1;
 
-    static readonly ConcurrentDictionary<(int Effect, int Variation, int Slot), int> ApproachArtPrecisions = new();
+    static readonly ConcurrentDictionary<(int Effect, int Variation, int Slot, bool BowBarrage), int> ApproachArtPrecisions = new();
 
     internal static int OrdinaryRangedApproachRange(Player player, SkillCatalog.Unarmed weapon) =>
         RangedApproachRange(CharacterPlayerStats(player), weapon);
@@ -76,7 +76,7 @@ public static partial class Game
         if (rule.Kind == ApproachRange.ShieldThrow)
         {
             // 0x141ab5b40: DawnShieldThrow (variation 1) has CollisionRadius 3; every other shield has 2.
-            int art = SkillArtVariation(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0);
+            int art = ProjectileApproachArt(player, skills, skill, effect, SupportedStats(player, skill));
             return (rule.Range, art == 1 ? 5 : 4);
         }
 
@@ -91,13 +91,28 @@ public static partial class Game
         // Barrage, Caustic Arrow, Split Arrow, Ensnaring Arrow and the ordinary attack have variants
         // with different collision widths. Split Arrow's wand fallback is always WandProjectile.
         if (!weapon.Bow && action is 0xb188 or 0x35a4) return (range, 3);
-        int variation = SkillArtVariation(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0);
+        int variation = ProjectileApproachArt(player, skills, skill, effect, stats);
         int slot = action == 0x35a4 && stats.GetValueOrDefault(Stat.ProjectilesForkAfterTravelingXUnitsDistance) != 0 ? 1 : 0;
         if (variation == 0 && slot == 0) return (range, rule.Precision);
-        int precision = ApproachArtPrecisions.GetOrAdd((effect, variation, slot), static (key, context) =>
+        var key = (Effect: effect, Variation: variation, Slot: slot,
+            BowBarrage: weapon.Bow && IsBarrageGem(skills.EffectId(effect)));
+        var context = (Skills: skills, Action: action, BasePrecision: rule.Precision);
+        // A contributed stat can be any integer; cache only indices in the named catalog range.
+        int precision = variation >= 0 && variation < skills.ArtVariantCount(effect)
+            ? ApproachArtPrecisions.GetOrAdd(key, ResolvePrecision, context)
+            : ResolvePrecision(key, context);
+        return (range, precision);
+
+        static int ResolvePrecision((int Effect, int Variation, int Slot, bool BowBarrage) key,
+            (SkillCatalog Skills, ushort? Action, int BasePrecision) context)
         {
             int? radius;
-            if (context.Action == 0xc83e) // 0x141ab3d90 selects an Ensnaring Arrow row directly.
+            if (key.BowBarrage)
+            {
+                var arrow = Art.BowBarrageProjectile(key.Variation);
+                radius = arrow is null ? null : ClientTables.TableOrNull("Projectiles")?.First("Id", arrow)?.IntOrNull("CollisionRadius");
+            }
+            else if (context.Action == 0xc83e) // 0x141ab3d90 selects an Ensnaring Arrow row directly.
             {
                 string metadata = ActionClasses.Of("TetheringArrow")!.Projectile!(_ => key.Variation);
                 radius = ClientTables.TableOrNull("Projectiles")?.First("Id", metadata)?.IntOrNull("CollisionRadius");
@@ -110,8 +125,13 @@ public static partial class Game
                 radius = art?.CollisionRadius;
             }
             // +0x170 (0x141ba6fd0) adds 2. The reach test clamps the result to 1..5 at 0x141e819df.
-            return radius is int cells ? Math.Clamp(cells + 2, 1, 5) : context.BasePrecision;
-        }, (Skills: skills, Action: action, BasePrecision: rule.Precision));
-        return (range, precision);
+            return radius is int cells ? Math.Clamp(cells, -1, 3) + 2 : context.BasePrecision;
+        }
     }
+
+    static int ProjectileApproachArt(Player player, SkillCatalog skills, ushort skill, int effect,
+        IReadOnlyDictionary<uint, int> stats) =>
+        SentSkillStat(player, skill, Stat.SkillArtVariation, effect)
+        ?? SkillArtBase.Variation(skills, effect, WornSkillArt(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0),
+            stats.GetValueOrDefault(Stat.SkillArtVariation));
 }

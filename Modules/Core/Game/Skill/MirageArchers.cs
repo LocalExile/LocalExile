@@ -50,7 +50,7 @@ public static partial class Game
         {
             var offense = MirageOffense(Player, shot);
             if (offense.Presentation?.EventEffect is not null) return offense;
-            var (hit, burst, primaryEnd) = MirageArt(shot.Effect, SkillArtVariation(Player, shot.Gem));
+            var (hit, burst, primaryEnd) = MirageArt(shot.Effect, shot.ArtVariation);
             if (hit is null && burst is null && primaryEnd is null) return offense;
             // A bow shot already carries its launch height (CaptureGemProjectile), so the art is laid over it.
             return offense with { Presentation = (offense.Presentation ?? new()) with
@@ -306,8 +306,9 @@ public static partial class Game
                                     {
                                         var use = CaptureGemProjectile(Player, this, current.Skill, gem, aim, crit, sequence,
                                             releaseDelay: firstRelease, from: detachedFrom, fromMirage: true);
-                                        return use with { Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
-                                            Payload = MirageShot((ProjectileOffense)use.Payload!) };
+                                        var shot = (ProjectileOffense)use.Payload!;
+                                        return use with { Profile = MirageDrawn(use.Profile, shot.ArtVariation),
+                                            Payload = MirageShot(shot) };
                                     });
                             }
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
@@ -316,7 +317,7 @@ public static partial class Game
                                     from: detachedFrom, fromMirage: true);
                                 var shot = (ProjectileOffense)use.Payload!;
                                 if (scourge) shot = ScourgeWithStages(shot, scourgeStages, scourgeStages);
-                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
+                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile, shot.ArtVariation),
                                     Payload = MirageShot(shot) });
                             }
                         }

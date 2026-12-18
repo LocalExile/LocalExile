@@ -164,7 +164,7 @@ public static partial class Game
 
         void SuspendFrostBomb((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, FrostBombPattern pattern,
-            double damageMore, double hitAndAilmentMore)
+            double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
@@ -181,7 +181,7 @@ public static partial class Game
                         ReplayDelayedMirageHit(gem, saved, impact.Centre, impact.Radius, critical, Current,
                             damageMore, hitAndAilmentMore * suspension.More, impact.HitMore, impact.AilmentMore)));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
     }
 }

@@ -134,8 +134,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the same caster’s others.
   A normal Storm Call totem places and retires its own markers.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
-  Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
+- Player skill art combines the skill's own variation with the worn effect's offset. Docs: [23](../docs/protocol/23-microtransactions.md) §3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
@@ -234,6 +233,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
 - Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
 - Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
+  Spark keeps its 20-slot ceiling when variant names are missing. Merged art links retain valid associations.
 - Ordered pool transitions, flat+percent reservations, delayed hits, proxy finishers, and typed `0x01cf`/`0x01d0`
   events ([11](../docs/protocol/11-skills.md)).
 

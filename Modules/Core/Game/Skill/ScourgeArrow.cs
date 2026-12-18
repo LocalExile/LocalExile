@@ -157,7 +157,7 @@ public static partial class Game
                 ClientPredicted = false, Presentation = null, AreaVisual = null
             };
             ScheduleScourgePods(arrow, count, shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowNumberOfPodProjectiles),
-                SkillArtVariation(Player, shot.Gem), thornOffense, () => Active && Player.PlayerLife > 0);
+                shot.ArtVariation, thornOffense, () => Active && Player.PlayerLife > 0);
         }
 
         void ScheduleMercenaryScourgePods(ProjectileEntity arrow, HostileProjectileOffense shot)

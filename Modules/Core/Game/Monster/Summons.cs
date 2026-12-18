@@ -70,27 +70,24 @@ public static partial class Game
         var wornMap = CharacterSaves.SkillCosmetics(string.IsNullOrEmpty(character) ? "Exile" : character);
         foreach (var (key, worn) in wornMap)
         {
-            if (CharacterSaves.SkillCosmeticGem(key) != gemHash || Mtx.Resolve(worn) is not { } record) continue;
+            if (CharacterSaves.SkillCosmeticGem(key) != gemHash || Mtx.Resolve(worn) is not { } record
+                || SavedSkillEffect(player, gemHash, key, record.MtxTypeHash) is not { } fx) continue;
             if (record.MtxTypeHash == AlternateRaiseSpectreMtxHash)
                 return (true, SpectreVisualRowById("spectre_alternate"));
-            if (MtxEffects.Of(record.MtxTypeHash) is { } fx)
+            int art = fx.Stats.LastOrDefault(s => s.Stat == Stat.SkillArtVariation).Value;
+            string? visualId = art switch
             {
-                int art = fx.Stats.FirstOrDefault(s => s.Stat == Stat.SkillArtVariation).Value;
-                string? visualId = art switch
-                {
-                    1 => "black_spectres",
-                    2 => "cultist_spectres",
-                    4 => "celestial_spectres",
-                    5 => "arcane_spectres",
-                    6 => "stygian_spectres",
-                    7 => "darkwood_spectres",
-                    8 => "oblivion_spectres",
-                    9 => "onyx_oblivion_spectres",
-                    _ => null,
-                };
-                return (true, visualId is null ? null : SpectreVisualRowById(visualId));
-            }
-            return (true, null);
+                1 => "black_spectres",
+                2 => "cultist_spectres",
+                4 => "celestial_spectres",
+                5 => "arcane_spectres",
+                6 => "stygian_spectres",
+                7 => "darkwood_spectres",
+                8 => "oblivion_spectres",
+                9 => "onyx_oblivion_spectres",
+                _ => null,
+            };
+            return (true, visualId is null ? null : SpectreVisualRowById(visualId));
         }
         return (false, null);
     }
@@ -178,12 +175,12 @@ public static partial class Game
             var artIdByGrantedEffect = new Dictionary<int, string>();
             foreach (var row in ClientTables.Table("SkillArtVariations"))
             {
-                if (row.Ints("MonsterVarieties") is not [int mvArtRow, ..]
+                if (SkillCatalog.ReadSkillArtLinks(row, "MonsterVarieties") is not [int mvArtRow, ..]
                     || !mvArtIdByRow.TryGetValue(mvArtRow, out string? artId))
                     continue;
-                foreach (int activeSkill in row.Ints("ActiveSkill"))
+                foreach (int activeSkill in SkillCatalog.ReadSkillArtLinks(row, "ActiveSkill"))
                     artIdByActiveSkill.TryAdd(activeSkill, artId);
-                foreach (int grantedEffect in row.Ints("GrantedEffect"))
+                foreach (int grantedEffect in SkillCatalog.ReadSkillArtLinks(row, "GrantedEffect"))
                     artIdByGrantedEffect.TryAdd(grantedEffect, artId);
             }
             var artIdByEffectId = new Dictionary<string, string>(StringComparer.Ordinal);

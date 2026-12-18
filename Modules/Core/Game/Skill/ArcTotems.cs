@@ -91,6 +91,10 @@ public static partial class Game
         double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false, SpawnedMonster? brandedTarget = null,
         bool extraUnnerveOnHit = false)
     {
+        int suspendedArt = suspend
+            ? SentSkillStat(player, gem.Id, Stat.SkillArtVariation, gem.Effect) ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect,
+                WornSkillArt(player, gem.Gem), SupportedSkill(player, gem.Id).Stats.GetValueOrDefault(Stat.SkillArtVariation))
+            : 0;
         session.Runtime.Schedule(due, () =>
         {
             bool Current() => session.Active && current() && sacrifice.Current;
@@ -106,7 +110,7 @@ public static partial class Game
             uint first = FirstVaalArcTarget(player, aim, now, triggerTarget);
             if (suspend)
                 session.SuspendArcSpell(gem, source, origin, aim, triggerTarget, first != 0 ? sacrifice : null, damageMore,
-                    hitAndAilmentMore, beamChains);
+                    hitAndAilmentMore, beamChains, suspendedArt);
             if (first == 0) return;
             var stats = MergeSkillStats(caster, source.Stats);
             int Get(uint key) => stats.GetValueOrDefault(key);

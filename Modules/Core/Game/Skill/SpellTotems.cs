@@ -889,7 +889,10 @@ public static partial class Game
                 session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), Pending, () =>
                 {
                     var spell = SupportedSkill(player, totem.SkillId);
-                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, SkillArtVariation(player, gem.Gem), spell, TotemCasterStats(CharacterPlayerStats(player)), Current,
+                    int variation = SentSkillStat(player, totem.SkillId, Stat.SkillArtVariation, totem.Effect)
+                        ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                            spell.Stats.GetValueOrDefault(Stat.SkillArtVariation));
+                    session.ReleaseBladeVortex(totem.Id, totem.SkillId, variation, spell, TotemCasterStats(CharacterPlayerStats(player)), Current,
                         (radius, scale, critIncrease, critMulti) => TotemNovaLocked(player, session, totem, totem.At, radius + BladeVortexSizeReach, sequence,
                             damageMore: scale, extraCriticalIncrease: critIncrease,
                             targetFilter: (id, p) => BladeVortexReaches(player, totem.At, radius, id, p),
@@ -1130,11 +1133,15 @@ public static partial class Game
                     }
                     else if (nova)
                     {
-                        int radius = SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect);
+                        var stats = SupportedSkill(player, totem.SkillId).Stats;
+                        int radius = SkillRadius(player, stats, spell: true, gem.Effect);
                         if (daggerDetonation)
                             TotemNovaLocked(player, session, totem, aim, radius, sequence);
                         else
-                            ReleaseTotemNova(player, session, totem, radius, sequence, SkillArtVariation(player, gem.Gem));
+                            ReleaseTotemNova(player, session, totem, radius, sequence,
+                                SentSkillStat(player, totem.SkillId, Stat.SkillArtVariation, totem.Effect)
+                                ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                                    stats.GetValueOrDefault(Stat.SkillArtVariation)));
                     }
                     else if (shockNova)
                     {

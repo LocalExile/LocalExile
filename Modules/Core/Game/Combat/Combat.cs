@@ -3405,6 +3405,11 @@ public static partial class Game
             StartVaalReave(player, supported.Stats);
         var frostboltNova = effectId == FrostboltNovaEffect && spellRepeats > 0
             ? new FrostboltNovaUse(player.ProjectileEpoch, spellRepeats) : null;
+        int? ringArt = !channelled && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action
+            ? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+                ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                    SupportedStats(player, skillId).GetValueOrDefault(Stat.SkillArtVariation))
+            : null;
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
@@ -3502,6 +3507,7 @@ public static partial class Game
                     RallyingDamage = rallyingDamage, TraumaUse = traumaUse, RepeatTargets = repeatTargets,
 
                     SuspendExtraAreas = suspendExtraAreas,
+                    RingArt = ringArt,
                     // Unleash reoccurrences also have repeat == 0. They select their own centres without
                     // replacing the original bolts that Spell Echo follows or shortening the cast hold again.
                     FrostboltNova = centre == to && (release == 0 || repeat > 0) ? frostboltNova : null,

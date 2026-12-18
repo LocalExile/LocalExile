@@ -84,6 +84,7 @@ public static partial class Game
         public IncinerateWave? IncinerateWave { get; init; }
         public FrostboltNovaUse? FrostboltNova { get; init; }
         public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
+        public int? RingArt { get; init; }
         public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
         // Hit callbacks & scheduled projectile session
@@ -301,6 +302,7 @@ public static partial class Game
         public SupportedGem AdmittedGem = default!;
         public (uint Id, (int X, int Y) At)? ProxyActor;
         public bool OwnerContact;
+        public int? SuspendedArt;
         public bool LinkedSource;
         public bool MirageProxy;
         public bool PresentAttacker;

@@ -132,6 +132,8 @@ public static partial class Game
         state.ProxyActor = overlay.RetainedAttack?.ProxyActor
             ?? (overlay.SuspendedSpell is { } mirage ? (mirage.Actor, mirage.Origin ?? state.From) : null);
         state.OwnerContact = state.ProxyActor is null;
+        if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null)
+            state.SuspendedArt = overlay.RingArt ?? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect);
         state.LinkedSource = state.OwnerContact && (overlay.RetainedAttack is null && overlay.InfernalBlast is null
             && overlay.FlurryRelease is null && state.Lacerate is null
             || currentGem.Effect == state.AdmittedGem.Effect
@@ -446,7 +448,12 @@ public static partial class Game
         state.ConduitHitPct = state.ShockConduit ? state.SkillStat(global::Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         state.ElementalHit = !state.Spell && state.SkillStat(global::Stat.ElementalHitNoDamageOfUnchosenElementalType) != 0;
         state.ElementalHitPerAilment = state.ElementalHit ? state.SkillStat(global::Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment) : 0;
-        int artVariation = state.Ring ? SkillArtVariation(player, gem.Gem) : 0;
+        int artVariation = state.Ring ? overlay.SuspendedSpell?.Art
+            ?? overlay.RingArt
+            ?? state.SuspendedArt
+            ?? SentSkillStat(player, skillId, Stat.SkillArtVariation, gem.Effect)
+            ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem), state.SkillStat(Stat.SkillArtVariation))
+            : 0;
         state.Epoch = player.ProjectileEpoch;
 
         using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
@@ -462,10 +469,11 @@ public static partial class Game
                 && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
                 QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From, state.PaidVaal.PactDamageMore);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
-            if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
+            if (overlay.SuspendExtraAreas is { } extraAreas && state.OwnerContact && context.TriggeredCurrent is null
                 && player.ActionInterruptionGeneration == state.InterruptionGeneration)
                 (overlay.ScheduledSession ?? ProjectilesFor(player)).SuspendAreaSpell(gem, state.AdmittedGem, state.From, state.To,
-                    state.Radius, overlay.SuspendExtraAreas, state.DamageMore, state.HitAndAilmentMore, state.AddedChaos, state.Discharge);
+                    state.Radius, extraAreas, state.DamageMore, state.HitAndAilmentMore, state.AddedChaos, state.Discharge,
+                    state.Ring ? artVariation : state.SuspendedArt);
             // A freeze or stun that landed after this stage was paid interrupts it before the sweep.
             if (context.ChannelGeneration is not null
                 && PlayerActionBlocked(player, AreaTime(player), AreaTime(player))) return false;
