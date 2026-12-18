@@ -736,8 +736,6 @@ public static partial class Game
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
             if (attack.Effect == MercenaryAbsolutionEffect)
                 MarkMercenaryAbsolutionVictim(player, attacker, source, g, now);
-            if ((!blocked || partialBlock) && attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero)
-                MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
         }
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
@@ -947,6 +945,10 @@ public static partial class Game
                 }
             }
         }
+        // A type-specific block exception must actually pass some of this hit.
+        if (actorSource && !reflectedPhysical && attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero
+            && (!blocked || partialBlock && !mitigated.IsZero))
+            MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
         if (blocked && !partialBlock)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);

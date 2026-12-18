@@ -6250,6 +6250,7 @@ public static partial class Game
         double preventedPhysical = shifted[DamageType.Physical].Min - physicalDamage;
         PreventedDamageOf(player).Add(now, preventedPhysical);
         RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
+        // Players exclude blocked on-hit effects even when a fraction of the damage passes through.
         if (!blocked && attackHit)
         {
             m.HitPlayerAt = now;
