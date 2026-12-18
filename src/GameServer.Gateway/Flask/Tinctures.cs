@@ -178,6 +178,7 @@ public static class Tinctures
         int virtMore = character(Stat.VirtualTinctureToxicityRatePlusPctFinal);
         double increased = Math.Max(0.1, (100.0 + incPct) / 100.0);
         double more = Math.Max(0.0, (100.0 + wardenMore) / 100.0) * Math.Max(0.0, (100.0 + virtMore) / 100.0);
+        if (!double.IsFinite(rateMultiplier)) rateMultiplier = 1;
         double rate = Math.Max(0.1, increased * more * rateMultiplier);
         double code = Math.Max(0.05, def.DebuffIntervalSeconds / rate);
         return !Quantities.HasOverrides ? code
