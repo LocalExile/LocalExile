@@ -486,12 +486,13 @@ public static class BestiaryAltar
     static async Task ShowPreviews(Player player, Altar altar, IReadOnlyList<BestiaryCaptures.Beast> preview)
     {
         var ids = new List<uint>();
+        Previews.AddOrUpdate(player, ids);
         var world = WorldOf(PlayerOf(player));
         for (int i = 0; i < preview.Count; i++)
         {
             if (!Current(player) || SlotClosed(player) is not null)
             {
-                foreach (uint prevId in ids) await RemoveMonster(player, prevId, "Blood Altar preview cancelled");
+                await ClearPreviews(player);
                 return;
             }
             var beast = preview[i];
@@ -502,16 +503,14 @@ public static class BestiaryAltar
             if (await world.SpawnMonsterAsync(beast.Variety.ToString(), gate.X, gate.Y,
                     new MonsterSpawnOptions(Level: beast.Level, Rarity: rarity, Rotation: facing, Friendly: true, NonBlocking: true)) is uint id)
             {
+                ids.Add(id);
                 if (!Current(player) || SlotClosed(player) is not null)
                 {
-                    await RemoveMonster(player, id, "Blood Altar preview cancelled");
-                    foreach (uint prevId in ids) await RemoveMonster(player, prevId, "Blood Altar preview cancelled");
+                    await ClearPreviews(player);
                     return;
                 }
-                ids.Add(id);
             }
         }
-        Previews.AddOrUpdate(player, ids);
     }
 
     /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0.</summary>
@@ -682,7 +681,7 @@ public static class BestiaryAltar
         if (result.Refusal is { } why)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: {why}");
-            if (slot is not null && why.Contains("item", StringComparison.OrdinalIgnoreCase))
+            if (slot is not null && result.WrongBaseType)
                 await modPlayer.Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 1265 + 1),
                     "0x0018 Blood Altar ItemErrorWrongBaseType (ClientStrings row 1265, wire id 1266)");
             else
@@ -724,13 +723,21 @@ public static class BestiaryAltar
                 await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
                 return;
             }
-            if (!await OpenPortal(player, altar, result.PortalArea!, recipe))
+            if (await OpenPortal(player, altar, result.PortalArea!, recipe) is not uint portalId)
             {
                 await RefundReservedBeasts(player, account, ritualId);
                 return;
             }
-            if (!BestiaryCaptures.ClearReservation(account, ritualId))
+            bool cleared;
+            try { cleared = BestiaryCaptures.ClearReservation(account, ritualId); }
+            catch
             {
+                await Portals.RemoveCustomPortal(player, portalId);
+                throw;
+            }
+            if (!cleared)
+            {
+                await Portals.RemoveCustomPortal(player, portalId);
                 await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
                 return;
             }
@@ -940,8 +947,8 @@ public static class BestiaryAltar
             }
             else
             {
-                altar.Sealed = false;
-                altar.GatesActive = false;
+                // Keep Sealed/GatesActive true so the next entrant's RecoverIdleAltar publishes the unseal/open
+                // records into AreaObjectRecords instead of replaying closed gates.
                 if (player.Instance is not null) Keep(player, altar);
                 await EndRitualPresentation(player, altar, departing: player);
             }
@@ -1018,7 +1025,10 @@ public static class BestiaryAltar
             // The client hides the crafter's window itself when the craft is sent (0x140b76230). Anyone else's altar window is
             // closed on the server, so no second craft starts from it; the altar is sealed until the beasts die.
             foreach (var peer in Clients(player))
+            {
                 if (peer.ModuleWindow == Window) peer.ModuleWindow = null;
+                await ClearPreviews(peer);
+            }
             if (player.ModuleWindow == Window) player.ModuleWindow = null;
             await SetSealed(player, altar, true);
             if (!ReferenceEquals(altar.Active, ritual) || !Current(player)) { await AbortSpawn(player, altar, ritual); return; }
@@ -1254,8 +1264,8 @@ public static class BestiaryAltar
         }
         if (Clients(player).FirstOrDefault(c => !ReferenceEquals(c, player)) is not { } carrier)
         {
-            altar.Sealed = false;
-            altar.GatesActive = false;
+            // Keep Sealed/GatesActive true so the next entrant's RecoverIdleAltar publishes the unseal/open
+            // records into AreaObjectRecords instead of replaying closed gates.
             if (player.Instance is not null) Keep(player, altar);
             await RemoveRitualDaemons(player, ritual);
             await EndRitualPresentation(player, altar, departing: player);
@@ -1453,15 +1463,15 @@ public static class BestiaryAltar
             justDropped: true);
     }
 
-    static async Task<bool> OpenPortal(Player player, Altar altar, string area, BestiaryRecipes.Recipe recipe)
+    static async Task<uint?> OpenPortal(Player player, Altar altar, string area, BestiaryRecipes.Recipe recipe)
     {
         var world = WorldOf(PlayerOf(player));
         var spot = world.FindOpenSpot((altar.X, altar.Y), minRadius: 8, maxRadius: 20) ?? (altar.X, altar.Y + 10);
         // Six uses, as the map device's portals [ESTIMATE: the recipe's own count is not in the client data].
-        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is not null)
-            return true;
+        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is uint portalId)
+            return portalId;
         await PlayerOf(player).Tell($"The portal {recipe.Description} could not be opened.");
-        return false;
+        return null;
     }
 
     // ---- imprints ----------------------------------------------------------------------------------------------------

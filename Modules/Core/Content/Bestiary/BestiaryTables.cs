@@ -127,9 +127,13 @@ public static partial class BestiaryTables
             .GroupBy(m => m.Row).Select(g => (g.Key, g.Sum(m => m.Weight)))];
         modDaemons = [];
         foreach (var r in ClientTables.TableOrEmpty("Mods"))
-            if (r.LongOrNull("HASH32") is long hash and >= 0 and <= uint.MaxValue
-                && r.TextOrNull("MonsterMetadata") is { Length: > 0 } daemon)
-                modDaemons[(uint)hash] = daemon;
+        {
+            if (r.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
+            if (r.IntOrNull("HASH16") is int hash16 and >= 0 and <= ushort.MaxValue)
+                modDaemons.TryAdd((uint)hash16, daemon);
+            if (r.LongOrNull("HASH32") is long hash32 and > ushort.MaxValue and <= uint.MaxValue)
+                modDaemons.TryAdd((uint)hash32, daemon);
+        }
         LoadVoices();
         LoadScarabData();
     }

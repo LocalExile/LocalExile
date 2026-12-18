@@ -14,7 +14,7 @@ public sealed partial class DelveModule
     static uint SulphiteObjectId(InstanceState instance, string name) =>
         uint.Parse(instance.ContentState.GetOrAdd($"delve.sulphite.object.{name}", _ => instance.World.TakeObjectId().ToString()));
     sealed record Deposit(uint Id, int Index, int X, int Y, string Type);
-    sealed record NikoPlacement(int Index, int X, int Y);
+    sealed record NikoPlacement(uint Id, int Index, int X, int Y);
     sealed class SulphiteEncounter
     {
         public required int AreaLevel;
@@ -38,6 +38,7 @@ public sealed partial class DelveModule
     sealed class PlayerSulphite
     {
         public bool Joined;
+        public uint SeenNikoId;
         public double GaugeAt = double.NegativeInfinity;
         public bool DiscoveredAudioSent;
     }
@@ -79,7 +80,8 @@ public sealed partial class DelveModule
             if (state.Encounter is not { } encounter) return;
             var p = PlayerOf(player);
             var ps = _playerSulphite.GetOrCreateValue(player);
-            if (!ps.Joined) await EnsureSulphite(module, p);
+            if (!ps.Joined || (Volatile.Read(ref encounter.Niko) is { Id: > 0 } liveNiko && Volatile.Read(ref ps.SeenNikoId) != liveNiko.Id))
+                await EnsureSulphite(module, p);
             double now = AreaTime(player);
             if (now >= ps.GaugeAt)
             {
@@ -162,7 +164,10 @@ public sealed partial class DelveModule
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is null) return;
         var state = _sulphite.GetOrCreateValue(player.Instance);
         var ps = _playerSulphite.GetOrCreateValue(player);
-        if (state.Checked && (state.Encounter is null || ps.Joined)) return;
+        if (state.Checked && (state.Encounter is null || (ps.Joined
+            && (Volatile.Read(ref state.Encounter.Niko) is not { Id: > 0 } currentNiko
+                || Volatile.Read(ref ps.SeenNikoId) == currentNiko.Id))))
+            return;
         await state.Gate.WaitAsync();
         try
         {
@@ -219,28 +224,33 @@ public sealed partial class DelveModule
                 module.Log($"Sulphite: {encounter.Deposits.Length} deposits in {player.Layout.Id}/{player.Seed}, owner {encounter.Owner}, level {encounter.AreaLevel}, quantity {encounter.Mods.Quantity}%, owner bonus {encounter.Mods.Get(Stat.MapOwnerSulphiteGainedPlusPct)}%");
                 return;
             }
-            if (state.Encounter is { } existing && !ps.Joined)
+            if (state.Encounter is { } existing)
             {
-                // Late joiner / party member: deposits and Wild Niko are already in AreaObjectRecords, so only attach
-                // this player's walk blockers, NPC map entry, and delve resource data without recreating world objects.
-                foreach (var deposit in existing.Deposits)
-                    player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true);
-                var niko = Volatile.Read(ref existing.Niko);
-                int nikoAt = niko?.Index ?? Volatile.Read(ref existing.NikoAt);
-                if (nikoAt >= 0 && nikoAt < existing.Deposits.Length)
+                if (!ps.Joined)
                 {
-                    var dep = existing.Deposits[nikoAt];
+                    // Late joiner / party member: deposits and Wild Niko are already in AreaObjectRecords, so only attach
+                    // this player's walk blockers, NPC map entry, and delve resource data without recreating world objects.
+                    foreach (var deposit in existing.Deposits)
+                        player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true);
+                }
+                var niko = existing.Niko;
+                if (niko is { Id: > 0 } && niko.Index >= 0 && niko.Index < existing.Deposits.Length
+                    && Volatile.Read(ref ps.SeenNikoId) != niko.Id)
+                {
+                    var dep = existing.Deposits[niko.Index];
                     string type = "Metadata/NPC/League/Delve/DelveMinerWild" + (dep.Type == MapSulphite.Chest ? "Chest" : "Vein");
                     if (Npcs.Find(type) is { Supported: true } npc)
                     {
-                        var at = niko is not null ? (niko.X, niko.Y) : NikoCell(player, dep);
-                        lock (player.Npcs) player.Npcs[existing.NikoId] = new SpawnedNpc(npc, at.X, at.Y);
-                        player.SetObjectBlocker(existing.NikoId, at.X, at.Y, 2, npc.Components!.Contains("Actor"));
+                        RegisterNikoOnPeer(player, ps, niko.Id, new SpawnedNpc(npc, niko.X, niko.Y),
+                            niko.X, niko.Y, npc.Components!.Contains("Actor"));
                     }
                 }
-                await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
-                await SyncNikoMissionFlags(player, existing);
-                ps.Joined = true;
+                if (!ps.Joined)
+                {
+                    await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
+                    await SyncNikoMissionFlags(player, existing);
+                    ps.Joined = true;
+                }
             }
         }
         finally { state.Gate.Release(); }
@@ -284,7 +294,7 @@ public sealed partial class DelveModule
             MapSulphite.States(true, MapSulphite.Fumes(encounter.Mods))), "Mine sulphite deposit");
     }
 
-    static async Task ShowMined(IPlayer miner, SulphiteState state, SulphiteEncounter encounter, Deposit deposit)
+    async Task ShowMined(IPlayer miner, SulphiteState state, SulphiteEncounter encounter, Deposit deposit)
     {
         var player = PlayerOf(miner);
         if (player.Closed || player.LeavingArea || encounter.Depleted.ContainsKey(deposit.Id)) return;
@@ -295,16 +305,18 @@ public sealed partial class DelveModule
         {
             if (player.Closed || player.LeavingArea || encounter.Depleted.ContainsKey(deposit.Id)) return;
             await Deplete(miner, encounter, deposit);
-            await MoveNikoLocked(miner, encounter, deposit);
+            await MoveNikoLocked(miner, state, encounter, deposit);
             if (player.Closed || player.LeavingArea) return;
-            await global::Game.SendWorldRecord(miner, encounter.NikoId, InstanceProtocol.AnimationUpdate(encounter.NikoId, 0,
-                deposit.Type == MapSulphite.Chest ? 7u : 2u, 1), "Niko mines the sulphite");
+            uint nikoId = Volatile.Read(ref encounter.Niko)?.Id ?? 0;
+            if (nikoId != 0)
+                await global::Game.SendWorldRecord(miner, nikoId, InstanceProtocol.AnimationUpdate(nikoId, 0,
+                    deposit.Type == MapSulphite.Chest ? 7u : 2u, 1), "Niko mines the sulphite");
             encounter.Depleted.TryAdd(deposit.Id, 0);
         }
         finally { state.NikoGate.Release(); }
     }
 
-    static async Task MoveNikoGuarded(IPlayer modPlayer, SulphiteState state, SulphiteEncounter encounter, Deposit deposit, Func<bool> stillValid)
+    async Task MoveNikoGuarded(IPlayer modPlayer, SulphiteState state, SulphiteEncounter encounter, Deposit deposit, Func<bool> stillValid)
     {
         var player = PlayerOf(modPlayer);
         if (!stillValid()) return;
@@ -314,7 +326,7 @@ public sealed partial class DelveModule
         try
         {
             if (!stillValid() || Volatile.Read(ref encounter.NikoAt) == deposit.Index) return;
-            await MoveNikoLocked(modPlayer, encounter, deposit);
+            await MoveNikoLocked(modPlayer, state, encounter, deposit);
         }
         finally { state.NikoGate.Release(); }
     }
@@ -326,11 +338,13 @@ public sealed partial class DelveModule
         var peers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, instance) && !p.Closed && !p.LeavingArea).ToList();
         if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
         List<Player>? closeTalkPeers = null;
+        uint activeNikoId = Volatile.Read(ref encounter.Niko)?.Id ?? Volatile.Read(ref encounter.NikoId);
+        if (activeNikoId == 0) return;
         foreach (var peer in peers)
         {
             lock (peer.Npcs)
             {
-                if (peer.TalkingTo == encounter.NikoId)
+                if (peer.TalkingTo == activeNikoId)
                 {
                     peer.TalkingTo = 0;
                     peer.InNpcTalk = false;
@@ -378,56 +392,123 @@ public sealed partial class DelveModule
         return layout.Near((deposit.X + 9, deposit.Y));
     }
 
-    static async Task MoveNikoLocked(IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit)
+    static void RegisterNikoOnPeer(Player peer, PlayerSulphite ps, uint nikoId, SpawnedNpc spawnedNiko, int x, int y, bool actorNiko)
     {
-        if (Volatile.Read(ref encounter.NikoAt) == deposit.Index) return;
-        var player = PlayerOf(modPlayer);
-        string type = "Metadata/NPC/League/Delve/DelveMinerWild" + (deposit.Type == MapSulphite.Chest ? "Chest" : "Vein");
-        if (Npcs.Find(type) is not { Supported: true } npc) return;
-        bool replace = encounter.NikoAt >= 0 || player.Area.Objects.Has(encounter.NikoId);
-        var at = NikoCell(player, deposit);
-        float rotation = MathF.Atan2(deposit.X - at.X, -(deposit.Y - at.Y));
-        var peers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && !p.Closed && !p.LeavingArea).ToList();
-        if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
-        foreach (var peer in peers)
+        uint previousId = Volatile.Read(ref ps.SeenNikoId);
+        if (previousId != 0 && previousId != nikoId)
         {
             lock (peer.Npcs)
             {
-                peer.Npcs.Remove(encounter.NikoId);
-                if (peer.TalkingTo == encounter.NikoId)
+                peer.Npcs.Remove(previousId);
+                if (peer.TalkingTo == previousId)
                 {
                     peer.TalkingTo = 0;
                     peer.InNpcTalk = false;
                 }
             }
-            peer.RemoveBlocker(encounter.NikoId);
+            peer.RemoveBlocker(previousId);
+        }
+        lock (peer.Npcs) peer.Npcs[nikoId] = spawnedNiko;
+        peer.SetObjectBlocker(nikoId, x, y, 2, actorNiko);
+        Volatile.Write(ref ps.SeenNikoId, nikoId);
+    }
+
+    async Task MoveNikoLocked(IPlayer modPlayer, SulphiteState state, SulphiteEncounter encounter, Deposit deposit)
+    {
+        if (Volatile.Read(ref encounter.NikoAt) == deposit.Index) return;
+        var player = PlayerOf(modPlayer);
+        var instance = player.Instance;
+        if (instance is null) return;
+        string type = "Metadata/NPC/League/Delve/DelveMinerWild" + (deposit.Type == MapSulphite.Chest ? "Chest" : "Vein");
+        if (Npcs.Find(type) is not { Supported: true } npc) return;
+
+        uint oldNikoId;
+        bool replace;
+        // Clear published placement under state.Gate as soon as replacement/removal begins so late joiners never read
+        // a stale (NikoId, NikoAt) pair and departure mid-move leaves NikoAt == -1 so retries remain eligible.
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (encounter.NikoAt == deposit.Index) return;
+            oldNikoId = encounter.Niko?.Id ?? encounter.NikoId;
+            replace = encounter.NikoAt >= 0 || (oldNikoId != 0 && player.Area.Objects.Has(oldNikoId));
+            encounter.NikoAt = -1;
+            Volatile.Write(ref encounter.Niko, null);
+            if (replace) encounter.NikoId = 0;
+        }
+        finally { state.Gate.Release(); }
+
+        if (oldNikoId != 0)
+        {
+            var oldPeers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, instance) && !p.Closed && !p.LeavingArea).ToList();
+            if (!oldPeers.Contains(player) && !player.Closed && !player.LeavingArea) oldPeers.Add(player);
+            foreach (var peer in oldPeers)
+            {
+                lock (peer.Npcs)
+                {
+                    peer.Npcs.Remove(oldNikoId);
+                    if (peer.TalkingTo == oldNikoId)
+                    {
+                        peer.TalkingTo = 0;
+                        peer.InNpcTalk = false;
+                    }
+                }
+                peer.RemoveBlocker(oldNikoId);
+                if (_playerSulphite.TryGetValue(peer, out var peerState) && Volatile.Read(ref peerState.SeenNikoId) == oldNikoId)
+                    Volatile.Write(ref peerState.SeenNikoId, 0);
+            }
         }
 
+        uint nextNikoId = oldNikoId;
         if (replace)
         {
             byte? minimapIdx = null;
             if (npc.Components is { Count: > 0 } comps)
                 for (int i = 0; i < comps.Count; i++)
                     if (comps[i] == "MinimapIcon") { minimapIdx = (byte)i; break; }
-            await RemoveSceneObject(modPlayer, encounter.NikoId, minimapIdx);
-            encounter.NikoId = player.Instance.World.TakeObjectId();
-            player.Instance.ContentState["delve.sulphite.object.niko"] = encounter.NikoId.ToString();
+            if (oldNikoId != 0)
+                await RemoveSceneObject(modPlayer, oldNikoId, minimapIdx);
+            nextNikoId = instance.World.TakeObjectId();
+            instance.ContentState["delve.sulphite.object.niko"] = nextNikoId.ToString();
         }
-        if (player.Closed || player.LeavingArea) return;
+        else if (nextNikoId == 0)
+        {
+            nextNikoId = SulphiteObjectId(instance, "niko");
+        }
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+
+        var at = NikoCell(player, deposit);
+        float rotation = MathF.Atan2(deposit.X - at.X, -(deposit.Y - at.Y));
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
-        await global::Game.SendWorldCreate(modPlayer, encounter.NikoId, InstanceEntities.CreateObject(encounter.NikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()), "Niko at sulphite deposit");
-        await global::Game.SendWorldRecord(modPlayer, encounter.NikoId, InstanceProtocol.EnterWakeZone(encounter.NikoId));
-        encounter.NikoAt = deposit.Index;
-        Volatile.Write(ref encounter.Niko, new NikoPlacement(deposit.Index, at.X, at.Y));
+        if (!await global::Game.SendWorldCreate(modPlayer, nextNikoId,
+                InstanceEntities.CreateObject(nextNikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()),
+                "Niko at sulphite deposit"))
+            return;
+        await global::Game.SendWorldRecord(modPlayer, nextNikoId, InstanceProtocol.EnterWakeZone(nextNikoId));
+
+        var placement = new NikoPlacement(nextNikoId, deposit.Index, at.X, at.Y);
         var spawnedNiko = new SpawnedNpc(npc, at.X, at.Y);
         bool actorNiko = npc.Components!.Contains("Actor");
-        foreach (var peer in peers)
+        // Publish (NikoId, NikoAt, Niko) together under state.Gate ONLY after creation succeeds, then reconcile
+        // every currently-active area viewer (including any peer that entered while creation awaited).
+        await state.Gate.WaitAsync();
+        try
         {
-            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, player.Instance)) continue;
-            lock (peer.Npcs) peer.Npcs[encounter.NikoId] = spawnedNiko;
-            peer.SetObjectBlocker(encounter.NikoId, at.X, at.Y, 2, actorNiko);
+            encounter.NikoId = nextNikoId;
+            encounter.NikoAt = deposit.Index;
+            Volatile.Write(ref encounter.Niko, placement);
+            var activePeers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, instance) && !p.Closed && !p.LeavingArea).ToList();
+            if (!activePeers.Contains(player) && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance))
+                activePeers.Add(player);
+            foreach (var peer in activePeers)
+            {
+                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
+                var peerState = _playerSulphite.GetOrCreateValue(peer);
+                RegisterNikoOnPeer(peer, peerState, nextNikoId, spawnedNiko, at.X, at.Y, actorNiko);
+            }
         }
+        finally { state.Gate.Release(); }
     }
 
     async Task<bool> MineSulphite(IModuleContext module, Player player, uint objectId, double requestedAt)

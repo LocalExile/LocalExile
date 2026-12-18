@@ -408,7 +408,7 @@ public sealed partial class DelveModule : IModule
         });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
-        module.Lifetime.Own(AreaTransitionCatalog.RegisterLayoutTransitionHook(HandleDelveAreaTransitions));
+        module.Lifetime.Own(AreaTransitionCatalog.RegisterLayoutTransitionHook(module.Manifest.Id, HandleDelveAreaTransitions));
         module.Lifetime.Own(new DarknessCleanup(() => _charactersWithoutPendingIntro.Clear()));
         RegisterSulphite(module);
         RegisterTrips(module);
@@ -544,6 +544,7 @@ public sealed partial class DelveModule : IModule
                 if (Sulphite(player, WorldOf(modPlayer)) >= DelveMine.FirstDepthCost && !player.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
                     (enterFlags ??= []).Add(NikoEnoughSulphiteFlag);
                 if (enterFlags is not null) await SetQuestFlags(player, enterFlags);
+                await SyncNikoAzuriteFlag(modPlayer);
             }
             if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
                 await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
@@ -844,9 +845,10 @@ public sealed partial class DelveModule : IModule
                 if (flare)
                     await global::Game.SendWorldRecord(p, p.Id, InstanceDelve.EquipmentCount(p.Id, equipment.Flares), $"0x022f Delve flare remaining: {equipment.Flares}");
                 List<int> crafted = [];
-                if (equipment.Dynamite >= 1 && !p.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedDynamite))
+                if (equipment.Dynamite >= 1)
                 {
-                    crafted.Add(Quests.League.DelveCraftedDynamite);
+                    if (!p.Character.LeagueQuestFlags.Contains(Quests.League.DelveCraftedDynamite))
+                        crafted.Add(Quests.League.DelveCraftedDynamite);
                     if (!p.Character.LeagueQuestFlags.Contains(Quests.League.DelveDynamiteUnlocked))
                         crafted.Add(Quests.League.DelveDynamiteUnlocked);
                 }

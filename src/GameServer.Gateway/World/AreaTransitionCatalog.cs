@@ -59,26 +59,40 @@ public static class AreaTransitionCatalog
             Resolve(type, what, _notes, out stateMachine);
     }
 
+    sealed record LayoutTransitionHookEntry(string Owner, int Rank, Func<LayoutTransitionContext, bool> Hook);
+
     static readonly Lock LayoutTransitionHooksLock = new();
-    static readonly List<Func<LayoutTransitionContext, bool>> LayoutTransitionHooks = [];
+    static readonly List<LayoutTransitionHookEntry> LayoutTransitionHooks = [];
 
     /// <summary>Registers a module hook for customizing generated-layout area transitions; dispose the returned token
-    /// on module unload.</summary>
+    /// on module unload. When <paramref name="owner"/> is provided, dispatch is league-scoped and isolated via
+    /// <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable RegisterLayoutTransitionHook(string owner, Func<LayoutTransitionContext, bool> hook)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        ArgumentNullException.ThrowIfNull(hook);
+        var entry = new LayoutTransitionHookEntry(owner, GameEventOwners.RankOf(owner), hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
+    }
+
+    /// <inheritdoc cref="RegisterLayoutTransitionHook(string, Func{LayoutTransitionContext, bool})"/>
     public static IDisposable RegisterLayoutTransitionHook(Func<LayoutTransitionContext, bool> hook)
     {
         ArgumentNullException.ThrowIfNull(hook);
-        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(hook);
-        return new HookRegistration(hook);
+        var entry = new LayoutTransitionHookEntry("", GameEventOwners.ModRank, hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
     }
 
-    sealed class HookRegistration(Func<LayoutTransitionContext, bool> hook) : IDisposable
+    sealed class HookRegistration(LayoutTransitionHookEntry entry) : IDisposable
     {
-        Func<LayoutTransitionContext, bool>? _hook = hook;
+        LayoutTransitionHookEntry? _entry = entry;
         public void Dispose()
         {
-            var h = Interlocked.Exchange(ref _hook, null);
-            if (h is null) return;
-            lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Remove(h);
+            var e = Interlocked.Exchange(ref _entry, null);
+            if (e is null) return;
+            lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Remove(e);
         }
     }
 
@@ -408,13 +422,28 @@ public static class AreaTransitionCatalog
         var prePlaced = new List<AreaTransitionObject>();
         var handledExits = new HashSet<PlacedExit>();
         bool skipStandardExits = false;
-        Func<LayoutTransitionContext, bool>[] hooks;
+        LayoutTransitionHookEntry[] hooks;
         lock (LayoutTransitionHooksLock) hooks = LayoutTransitionHooks.Count > 0 ? [.. LayoutTransitionHooks] : [];
         if (hooks.Length > 0)
         {
+            var league = GameEvents.CurrentLeague();
             var ctx = new LayoutTransitionContext(area.Id, area.Hash16, level, seed, level.Exits, prePlaced, handledExits, notes);
-            foreach (var hook in hooks)
-                if (hook(ctx)) skipStandardExits = true;
+            foreach (var entry in hooks)
+            {
+                if (entry.Owner.Length > 0 && league is not null && !GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league))
+                    continue;
+                if (entry.Owner.Length > 0 && league is null && entry.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                    continue;
+                try
+                {
+                    if (entry.Hook(ctx)) skipStandardExits = true;
+                }
+                catch (Exception ex)
+                {
+                    GameEventOwners.Failed(entry.Owner.Length > 0 ? entry.Owner : nameof(AreaTransitionCatalog),
+                        nameof(RegisterLayoutTransitionHook), ex);
+                }
+            }
         }
         IReadOnlyList<PlacedExit> remainingExits = skipStandardExits ? []
             : handledExits.Count == 0 ? level.Exits
