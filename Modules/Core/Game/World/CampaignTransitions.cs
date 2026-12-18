@@ -23,13 +23,13 @@ public static partial class Game
     static readonly CampaignTransitionSpec[] CampaignTransitionSpecs =
     [
         new("Metadata/QuestObjects/SouthBeachTownEntrance", null, "a1q1-KilledHillock", OpenState: 3, FlagSyncState: 2),
-        new("Metadata/QuestObjects/Act4/AscentTransition", null, "a4q1-QuestComplete"),
-        new("Metadata/QuestObjects/Act4/MineEntranceTransition", null, "a4q2-UsedBanner"),
-        new("Metadata/QuestObjects/Act4/RaptureTransition", null, "a4q1-RaptureActivated"),
-        new("Metadata/QuestObjects/Act4/CoreTransition", null, "a4q5-QuestComplete"),
-        new("Metadata/QuestObjects/Act4/MalachaiDepthsReturn", null, null),
+        new("Metadata/QuestObjects/Act4/AscentTransition", "1_4_town", "a4q1-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MineEntranceTransition", "1_4_town", "a4q2-UsedBanner"),
+        new("Metadata/QuestObjects/Act4/RaptureTransition", "1_4_3_3", "a4q1-RaptureActivated"),
+        new("Metadata/QuestObjects/Act4/CoreTransition", "1_4_6_3", "a4q5-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MalachaiDepthsReturn", "1_4_6_3", null),
         new("Metadata/QuestObjects/Act4/MalachaiDeathPortal", MalachaiEncounter.Area, "a4q1-QuestComplete", ScriptedOnEntry: false, CustomComponentOrder: true),
-        new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", null, "a5q1-UsedResonator"),
+        new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", "1_4_7", "a5q1-UsedResonator"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_4_3", "a4q3-KilledKaom"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_5_2", "a4q4-KilledDaresso"),
         new("Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse", "1_4_5_2", "a4q4-FinishedArenas"),
@@ -222,6 +222,19 @@ public static partial class Game
             if (!KeepsCampaignTransitionableType(CampaignTransitionType(transition))
                 && transition.Components?.Contains("Transitionable") != true)
                 continue;
+            // The same terrain markers occur in maps. Keep the source for gate rules, but use
+            // the ordinary exit on the wire outside the area that owns the script.
+            if (KeepsCampaignTransitionableType(transition.Type)
+                && FindCampaignTransitionSpec(transition.Type, player.Layout.Id) is null)
+            {
+                player.ReplaceAreaTransition(id, transition with
+                {
+                    SourceType = transition.SourceType ?? transition.Type,
+                    Type = AreaTransitionObject.MetadataPath, Components = null, StateMachine = null,
+                    TransitionState = null, Wake = true,
+                });
+                continue;
+            }
             var withComponents = transition.Components is null && AreaTransitionCatalog.ComponentsOf(transition.Type) is { } components
                 ? transition with { Components = components } : transition;
             byte state = runtime.DeliveredStates.TryGetValue(id, out byte stored)
