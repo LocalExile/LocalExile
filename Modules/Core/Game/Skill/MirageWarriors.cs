@@ -1587,6 +1587,7 @@ public static partial class Game
                 var mirageShot = shot with
                 {
                     MirageSource = null,
+                    WitherAttacker = w.Id,
                     Mirage = true,
                     CriticalTrigger = null,
                     ClientPredicted = false,
