@@ -195,6 +195,7 @@ public static partial class Game
 
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet)> packets = [];
+        List<(MirageChieftainActor Actor, (int X, int Y) To)> moves = [];
         List<MirageChieftainActor> toStrike = [];
         bool retireAll = false;
 
@@ -219,7 +220,7 @@ public static partial class Game
                     }
                     if (!m.Attacking)
                     {
-                        if (AdvanceMirageChieftainApproach(player, m, now) is { } action)
+                        if (AdvanceMirageChieftainApproach(player, m, now, moves) is { } action)
                             packets.Add((m.Id, action));
                         continue;
                     }
@@ -240,6 +241,12 @@ public static partial class Game
 
         if (retireAll) { ClearTawhoasChosen(player); return; }
 
+        // Place the walk on the same frame as its movement record, like other owned monsters.
+        foreach (var (actor, to) in moves)
+            await SendWorldRecord(player, actor.Id, [], null, atGate: () =>
+                !actor.Done && !actor.Attacking && player.Area.Monsters.GetValueOrDefault(actor.Id) == actor.Monster
+                    ? GolemMoveAtGate(player, actor.Id, actor.Monster, to) : null);
+
         foreach (var chieftain in toStrike)
             await ExecuteMirageChieftainStrikeAsync(player, chieftain);
 
@@ -250,7 +257,8 @@ public static partial class Game
             await SendWorldRemoval(player, id, $"0x02bd mirage chieftain 0x{id:x} dissipated");
     }
 
-    static byte[]? AdvanceMirageChieftainApproach(Player player, MirageChieftainActor actor, double now)
+    static byte[]? AdvanceMirageChieftainApproach(Player player, MirageChieftainActor actor, double now,
+        List<(MirageChieftainActor Actor, (int X, int Y) To)> moves)
     {
         var here = actor.Monster.Walk.Position(now);
         static bool Eligible(SpawnedMonster? m) => m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false };
@@ -284,9 +292,8 @@ public static partial class Game
         }
         if (now - actor.MoveOrderAt < 0.25) return null;
         actor.MoveOrderAt = now;
-        actor.Monster.Walk.Order(at.X, at.Y, now);
-        return InstanceProtocol.ActionStarted(actor.Id, here.X, here.Y, at.X, at.Y, 0x2909,
-            NextMonsterMoveSequence(player, actor.Monster), player.MonsterOrderFlags);
+        moves.Add((actor, at));
+        return null;
     }
 
     static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
