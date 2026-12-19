@@ -38,8 +38,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
-- Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
-  cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+- Loot: retail currency weights (34 enabled core orbs; Armourer's Scrap and Blacksmith's Whetstone halved by
+  `pending_world/2_quality_currency_drop_weights.sql` as an owner balance change), gems, flasks, equipment, uniques,
+  campaign and map divination cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and
+  one-socket implicits.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
