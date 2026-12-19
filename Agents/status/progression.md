@@ -125,7 +125,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (up to 4 distinct anoints), Cowl helmets (2), and `local_can_be_anointed` items (`mod_granted_passive_hash*`,
   deduplicated against allocated tree nodes and reflecting tattooed notables), plus oil crafting for Amulets/Blight
   Uniques, Rings, and Blighted/Blight-ravaged Maps via Cassia's window (`0x7b` kind `0x28`, `0x00f4`, `0x026b`) and
-  the Blight stash tab (`0x026b`), including Tainted and Reflective Oils.
+  the Blight stash tab (`0x026b`), including Tainted and Reflective Oils
+  (a Mirrored item that is also Corrupted is refused).
 - Behemoth through the `phreciaascendancies` mod. Docs: [Behemoth](../docs/game/behemoth.md).
 - Whisperer through the same mod. Docs: [Whisperer](../docs/game/whisperer.md).
 - Scavenger's Soul Taker node and the unique Soul Taker: melee attacks remain usable with insufficient Mana (paying
