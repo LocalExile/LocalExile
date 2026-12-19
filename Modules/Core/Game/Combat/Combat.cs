@@ -6004,6 +6004,10 @@ public static partial class Game
         await SendVaalSouls(player);
         // Every kill in a survivors run feeds the run's own experience, whoever landed it (survivors-mode.md).
         // A dead Hardcore character's kills (an ignite still burning) make no progress, as a projectile's (CommitProjectileKill).
+        // A summoned minion carrying remove_parent_life_on_death_permyriad takes its share of the parent's life here,
+        // at the one convergence every kill route passes through (MonsterKilled, Rampage's hit, the essence insect),
+        // so the loss is applied once per death. MonsterSummons.cs ApplyParentLifeLoss.
+        await ApplyParentLifeLoss(player, id, m);
         if (blocked || m.Variety is not { } variety || !m.Hostile) return;
         // A Mystic Fetish is a destructible arena object: breaking it interrupts the King's ritual and gives no
         // experience, loot or quest progress of its own.

@@ -2,7 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange);
+    sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange,
+        int RemoveParentLifeOnDeathPermyriad = 0);
     static readonly RuleTable<SpawnedMonster, MonsterSummonParent> MonsterSummonParents = new();
 
     const ushort ProtectorBuff = 671; // melee_ancestor_totem_attack_speed
@@ -38,12 +39,15 @@ public static partial class Game
         child.NoRewards = summon.NoRewards;
         bool totemFollowsParent = child.Variety?.Row == 2634 && parent.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true
             || summon.Effect >= 0 && parent.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0;
-        if (summon.DiesWithParent || summon.DiesWhenParentDeleted || totemFollowsParent || summon.ParentActivationRange > 0)
+        bool linked = summon.DiesWithParent || summon.DiesWhenParentDeleted || totemFollowsParent || summon.ParentActivationRange > 0
+            || summon.RemoveParentLifeOnDeathPermyriad > 0;
+        if (linked)
             MonsterSummonParents.AddOrUpdate(child, new(id, parent,
                 summon.DiesWithParent || totemFollowsParent, summon.DiesWhenParentDeleted || totemFollowsParent,
                 summon.ParentActivationRange > 0
                     ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
-                    : null));
+                    : null,
+                summon.RemoveParentLifeOnDeathPermyriad));
         else MonsterSummonParents.Remove(child);
     }
 
@@ -147,6 +151,31 @@ public static partial class Game
             "summon's parent ended", id, child, WorldId: id));
         player?.Minions.OutputQueue.Add(new([], "summon dies with its parent", id, child, PlayerMinions.OutputKind.Life));
         MonsterSummonParents.Remove(child);
+    }
+
+    // A summoned minion whose skill carries remove_parent_life_on_death_permyriad: when the minion dies, the monster
+    // that summoned it loses that share of its maximum life (the Harbinger minion rule, MapHarbinger.cs DrainKills).
+    // Applied at Game.MonsterKilledBy's convergence (Combat.cs), so every kill route reaches it once: the player's own
+    // kill, Rampage's own hit, the essence insect's explosion, the unowned dot / ignite / contagion / caustic kills
+    // (byMinion, no player-kill event), and the shared kills.
+    // Retire paths (lifetime / parent ending, which EndMonsterSummonLocked clears and removes from the link) carry no
+    // killer and no loss, as the brief's case 3.
+    public static async Task ApplyParentLifeLoss(Player player, uint id, SpawnedMonster child)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var held) || !ReferenceEquals(held, child)) return;
+        if (!MonsterSummonParents.TryGetValue(child, out var link) || link.RemoveParentLifeOnDeathPermyriad <= 0) return;
+        if (!player.Area.Monsters.TryGetValue(link.Id, out var body) || body.Dead || body.Life == 0) return;
+        uint loss = Math.Max(1u, (uint)Math.Ceiling((double)body.MaxLife * link.RemoveParentLifeOnDeathPermyriad / 10_000.0));
+        body.Life = body.Life > loss ? body.Life - loss : 0;
+        if (body.Life == 0)
+            await MonsterKilled(player, link.Id, body, byMinion: false, byHit: false);
+        else
+            foreach (var viewer in player.Instance.PlayersExcept(player.Id).Concat([player]))
+                if (MonsterShown(viewer, link.Id))
+                    await SendWorldRecord(viewer, link.Id,
+                        InstanceProtocol.LifeUpdate(link.Id, body.Life),
+                        $"parent 0x{link.Id:x} life loss from minion 0x{id:x}");
     }
 
     public static IDisposable CleanupMonsterSummons() => new MonsterSummonCleanup();

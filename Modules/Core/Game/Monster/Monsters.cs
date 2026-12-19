@@ -3497,11 +3497,13 @@ public static partial class Game
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
             return false;
         }
-        if (a.Effect == MercenaryBladefallEffect)
+        // Monster Bladefall (the Gardens map boss IguanaMapBoss 5321, the Chrome Iguana IguanaMapBossChrome 5322,
+        // and the Undying Outcast Champion UndyingOutcastChampion 5319): the release fires after the contact.
+        if (a.Effect == MercenaryBladefallEffect || IsMonsterBladefall(a.Effect))
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
             if (await WaitMonsterActionTime(player, id, m, action, contact))
-                ReleaseMercenaryBladefall(player, id, m, a, beamOrigin, areaAim, seq);
+                ReleaseMercenaryBladefall(player, id, m, a, beamOrigin, areaAim, seq, a.Effect ?? MercenaryBladefallEffect);
             return false;
         }
         if (a.Effect == MercenaryPurifyingFlameEffect)
@@ -3615,7 +3617,7 @@ public static partial class Game
                     startedAt + seconds * Math.Clamp(contactMs / (double)nativeDuration, 0, 1), seq);
             return false;
         }
-        if (IsChasingSuicideMonster(m.Variety?.Id))
+        if (IsChasingSuicideMonster(m))
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))

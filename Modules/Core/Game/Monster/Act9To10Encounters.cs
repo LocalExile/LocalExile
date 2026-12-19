@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modding;
@@ -114,6 +115,16 @@ public static class Act9To10Encounters
     {
         int idx = Array.IndexOf(effects, effect);
         return (ushort)(0x4000 + Math.Max(0, idx));
+    }
+
+    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, int Level), Dictionary<uint, int>>> StatCache = new();
+
+    // Mirrors DepravedTrinity's private Stat reader: the effect's per-level constant stats, cached per catalog.
+    internal static int NativeStat(Player runner, int effect, int level, uint name)
+    {
+        var catalog = SkillsFor(ActionActor(runner));
+        var values = StatCache.GetValue(catalog, _ => new()).GetOrAdd((effect, level), p => catalog.EffectStats(p.Effect, p.Level).ToDictionary(s => s.Item1, s => s.Item2));
+        return values.GetValueOrDefault(name);
     }
 
     internal static async Task EnsureNativeSkills(Player runner, uint bossId, SpawnedMonster boss, int[] effects, HashSet<uint> boundBosses)

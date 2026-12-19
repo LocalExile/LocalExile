@@ -392,7 +392,10 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? "SpellAreaOfEffect"
+            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect)
+                || MonsterCandidateCues.IsArcherCascade(effect)
+                || MonsterCandidateCues.IsLunarisCascade(effect)
+                ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
@@ -785,11 +788,23 @@ public static class MonsterCombos
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = BurstCascadeDistance(catalog, parentEffect, level);
         }
+        if (MonsterCandidateCues.IsArcherCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches the client's normal spell range, not the last spike's cell
+        }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
             isSpell = true;
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches 120 cells in the client, like most spells
+        }
+        if (MonsterCandidateCues.IsLunarisCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the 15 behaviour-3 cells spread around the aim, like most spells
         }
 
         // Carry representative damage on the parent record (first damaging step) only for UI/inspection; actual damage
@@ -1100,6 +1115,12 @@ public static class MonsterCombos
                 initialOrigin, initialAim, nova.ChildAttack, burst.ChildAttack);
             return;
         }
+        if (parent.Effect is int lunaris && MonsterCandidateCues.IsLunarisCascade(lunaris))
+        {
+            await RunCascade(player, id, m, lunaris, action, seq, startedAt + seconds * (steps.Count > 0 ? steps[0].Fraction : 0),
+                initialOrigin, initialAim, steps[0].ChildAttack);
+            return;
+        }
         if (parent.Effect == MonsterCandidateCues.SirenCascade && steps is [{ ChildEffect: MonsterCandidateCues.SirenBurst } swarm])
         {
             await RunBurstCascade(player, id, m, MonsterCandidateCues.SirenCascade, action, seq, startedAt + seconds * swarm.Fraction,
@@ -1109,6 +1130,13 @@ public static class MonsterCombos
         if (parent.Effect is int cascade && MonsterCandidateCues.IsSentinelCascade(cascade))
         {
             await RunSentinelCascade(player, id, m, cascade, action, seq, startedAt, seconds, initialOrigin, initialAim, steps);
+            return;
+        }
+        if (parent.Effect is int archerCascade && MonsterCandidateCues.IsArcherCascade(archerCascade)
+            && steps is [{ ChildEffect: int _rain } archerStep])
+        {
+            await RunArcherCascade(player, id, m, archerCascade, action, seq, startedAt + seconds * archerStep.Fraction,
+                initialOrigin, initialAim, archerStep.ChildAttack);
             return;
         }
         var controls = parent.ComboControls ?? [];

@@ -116,7 +116,7 @@ public static partial class Game
         ushort sequence = hit.Monster.NextSequence();
         GolemIncomingSequences.AddOrUpdate(hit, new AllyIncomingSequence(sequence));
         hit.ContactAt = now + hit.Attack.Seconds
-            * (hit.Attack.Release?.Fraction ?? (IsChasingSuicideMonster(hit.Monster.Variety?.Id) ? 1 : .5));
+            * (hit.Attack.Release?.Fraction ?? (IsChasingSuicideMonster(hit.Monster) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -158,7 +158,7 @@ public static partial class Game
             player.Golems.IncomingHits.Remove(hit);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
             ushort sequence = GolemIncomingSequences.TryGetValue(hit, out var stored) ? stored.Value : MonsterActionSequence;
-            if (IsChasingSuicideMonster(hit.Monster.Variety?.Id))
+            if (IsChasingSuicideMonster(hit.Monster))
             {
                 QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation);
                 continue;

@@ -82,6 +82,32 @@ public static partial class Game
         }
     }
 
+    // Ralakesh's Oak and Alira archers: trigger_cascade_behaviour_variation 1, no clip contacts of their own.
+    // The cascade casts its rain once per spike: count spikes, ms_between_spikes apart, along the aim line
+    // (A cells per spike, the first at -(count * B + C) cells behind the caster). The cascade owns their timing
+    // and aim via the 0x01ce trigger; the rain is a child and never a standalone cast.
+    internal static async Task RunArcherCascade(Player player, uint id, SpawnedMonster monster, int cascade, int action, ushort seq,
+        double startedAt, (int X, int Y) from, (int X, int Y) aim, MonsterAttack rain)
+    {
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, cascade, monster.Level) is not { } stats) return;
+        int count = stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
+        int stride = stats.GetValueOrDefault(Stat.TriggerCascadeA);
+        int last = BurstCascadeDistance(catalog, cascade, monster.Level);
+        double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+        double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        var (dy, dx) = Math.SinCos(angle);
+        var delayed = rain with { AreaRadius = rain.AreaRadius * monster.Effects.AreaScaleFactor };
+        for (int i = 0; i < count; i++)
+        {
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
+                startedAt + i * interval))) return;
+            var cell = CascadeCell(from, dx, dy, last - (count - i - 1) * stride);
+            if (!await TriggerAt(player, id, monster, action, seq, delayed, cell, cell)) return;
+            await MonsterAreaHit(player, id, monster, delayed, action, cell, delayed.AreaRadius, seq);
+        }
+    }
+
     // Where the client puts nova number <paramref name="index"/> (from 0) of a sentinel's swing. The rows have
     // trigger_cascade_use_contact_points: the swing has one nova fewer than its clip has contacts.
     // Behaviour 3 (0x141c602d7): A cells from the aim, a seeded random direction that turns by the angle per nova.
@@ -106,6 +132,24 @@ public static partial class Game
         Math.Min(stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes), contacts - 1);
 
     // Each nova comes at its own contact of the clip, on the scaled animation clock.
+    // The map Lunaris (and her celestial map form): a behaviour-3 trigger cascade. Each of the N spikes is a triggered
+    // child barrage cast at its own behaviour-3 cell, ms_between_spikes apart, one TriggerAt per spike.
+    internal static async Task RunCascade(Player player, uint id, SpawnedMonster monster, int cascade, int action,
+        ushort seq, double startedAt, (int X, int Y) from, (int X, int Y) aim, MonsterAttack child)
+    {
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, cascade, monster.Level) is not { } stats) return;
+        int count = stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
+        double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+        for (int i = 0; i < count; i++)
+        {
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, startedAt + i * interval))) return;
+            var cell = SentinelNovaCell(stats, 1, i, id, seq, from, aim);
+            if (!await TriggerAt(player, id, monster, action, seq, child, cell, cell)) return;
+            await MonsterAreaHit(player, id, monster, child, action, cell, child.AreaRadius * monster.Effects.AreaScaleFactor, seq);
+        }
+    }
+
     internal static async Task RunSentinelCascade(Player player, uint id, SpawnedMonster monster, int effect, int action, ushort seq,
         double startedAt, double seconds, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<MonsterComboStep> contacts)
     {

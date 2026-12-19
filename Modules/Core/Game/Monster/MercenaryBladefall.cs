@@ -15,12 +15,16 @@ public static partial class Game
 
     internal static int MercenaryBladefallRadius(Func<uint, int> get) => SkillArea.Radius(BladefallBaseRadius, get, spell: true);
 
-    static void ReleaseMercenaryBladefall(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
-        (int X, int Y) from, (int X, int Y) aim, ushort sequence)
+    internal const int MapBossBladefallEffect = 5321; // the Gardens map boss IguanaMapBoss's Bladefall
+    // The monsters' own Bladefall: 5321 IguanaBossBladefall, 5322 IguanaBossChromeBladefall, 5319 UndyingBladefall.
+    internal static bool IsMonsterBladefall(int? effect) => effect is MapBossBladefallEffect or 5322 or 5319;
+
+    internal static void ReleaseMercenaryBladefall(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        (int X, int Y) from, (int X, int Y) aim, ushort sequence, int effect = MercenaryBladefallEffect)
     {
         var area = player.Area;
         var instance = player.Instance;
-        var stats = GolemData.Skill(SkillsFor(player), MercenaryBladefallEffect, source.Level).Stats;
+        var stats = GolemData.Skill(SkillsFor(player), effect, source.Level).Stats;
         int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         int waves = Math.Max(Get(Stat.VirtualBladefallNumberOfVolleys), Get(Stat.BladefallNumberOfVolleys));
         double scale = source.Effects.AreaScaleFactor;

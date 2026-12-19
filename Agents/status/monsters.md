@@ -30,13 +30,26 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`IceSpear.cs`).
 - Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip
   (`MonsterCascades.cs`).
+- The map Lunaris (LunarisMap) and her map celestial form (LunarisCelestialFormMap) cast their Spell Barrage
+  through their trigger cascades: 15 behaviour-3 spikes, each the barrage child at its own cell, one trigger per
+  spike, `ms_between_spikes` apart (`MonsterCascades.cs`, `MonsterCombos.cs`).
+- The Gardens map boss (IguanaMapBoss, 5321), the Chrome Iguana (IguanaMapBossChrome / Standalone, 5322) and the
+  Undying Outcast Champion (UndyingOutcastChampion / Hellscape, 5319) let their Bladefalls fall in volleys across
+  their aim through the shared Bladefall release: one timed area hit per volley at the width-scaled radius
+  (`MercenaryBladefall.cs`, `BossKits.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
+- Ralakesh's Oak and Alira archers rain arrows through their trigger cascades (3 and 5 spikes,
+  `MonsterCascades.cs`, as the Siren).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
   Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
 - A hit that a monster lays over an area is area damage for the player's defences, whether or not its skill names a
   radius (`CommitMonsterHitLocked`).
+- Suicide-explosion monsters chase the player and detonate; the kill is the player's when the skill grants it. The hand
+  list now also covers the Demonic Martyr, the Blighted martyrs and madman, Stenly and the Blighted larva/hunter
+  (`EssenceDeathEffects.cs`). The five that explode on low life (the Incinerators, Hazarat) fight with their own kit
+  until low life, then chase and detonate once (`MonsterOnLowLife`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
@@ -77,7 +90,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   suit the area's `AreaTypeTags`: before that Forbidden Woods had only `chaos-vendigo1` and every monster of the map was
   a Vendigo. The draw is the instance's one set of packs (`AreaPopulation.ForInstance`, asked for through
   `Game.InstancePacks`): the scattered monsters, a strongbox's guards and summons, an Essence's monster, a Harbinger's
-  wave and the Torment dig pick from it where they run. The Harbinger and Torment on/off checks
+  wave and the Torment dig pick from it where they run; the King Harbinger's attached SkyBeam and Upheaval children
+  then repeat through their trigger cascades (8549 / 8551 spike counts and spacing read through the skill catalog).
+  The Harbinger and Torment on/off checks
   read the instance's own packs, and the Essence opening checks the signature packs and the pool alike, so on an
   ordinary map whose list is empty they start from the pool draw.
   Unique map areas (WorldAreas `IsUniqueMapArea`) get no pool. Which key the areas whose `AreaTypeTags` is not their
@@ -505,6 +520,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
+  Maligaro's Bladefall cascade reads 8481's client stats (3 arms x 6 spikes, 1488's hit), not a 4-spike line.
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
@@ -648,7 +664,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   hostile, giving no experience or items when the skill says so, and not kept in the instance; the summoner plays its
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
-  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`), Gateway.
+  When a summoned minion whose skill carries `remove_parent_life_on_death_permyriad` dies, its parent loses that
+  share of its maximum life (rounded up, at least 1), and the players who see the parent get its new life.
+  A parent brought to 0 this way dies by the normal monster-kill route.
+  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/MonsterSummons.cs` (`ApplyParentLifeLoss`, called
+  from `MonsterKilledBy` in `Combat.cs`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").
 - Monster flee: a player hit with a chance to cause monsters to flee (Surfcaster's small nodes, Chance to Flee Support)
   makes a living monster walk to a floor cell 5 m away from the player and not attack until that walk ends.

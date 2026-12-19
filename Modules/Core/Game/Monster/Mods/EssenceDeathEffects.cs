@@ -19,6 +19,15 @@ public static partial class Game
     const string SpawnKamikazeEffect = "SpawnSuicideExplosion";
     const string BanditKamikazeEffect = "BanditSuicideExplosion";
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
+    const string BetrayalZombieSuicideEffect = "BetrayalZombieSuicideExplosion";
+    const string PyroSuicideEffect = "PyroSuicideExplosion";
+    const string PyroBlightBossSuicideEffect = "PyroSuicideExplosionBlightBoss";
+    const string BlightZombieSuicideEffect = "BlightZombieSuicideExplosion";
+    const string BlightCorpseWheelSuicideEffect = "BlightCorpseWheelSuicideExplosion";
+    const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
+    const string MapDemonSuicideEffect = "MapDemonSuicideExplosion";
+    const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
+    const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
@@ -47,13 +56,51 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/BanditMeleeKamikazeSpawnerMap"
             or "Metadata/Monsters/Bandits/BanditTormentKamikaze"
             or "Metadata/Monsters/Bandits/BanditProphecyKamikaze"
-            or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
+            or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze"
+            or "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikaze_"
+            or "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeFast" => BanditKamikazeEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeBoss" => BlightBanditSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikaze"
+            or "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikazeHunter" => BlightSpawnSuicideEffect,
+        "Metadata/Monsters/DemonModular/KamikazeLightningMiscreation" => MapDemonSuicideEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        "Metadata/Monsters/LeagueBetrayal/BetrayalZombie"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSpawned"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSiegeGuard"
+            or "Metadata/Monsters/LeagueNecropolis/BetrayalZombieNecropolis" => BetrayalZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BlightGenericZombieBossMinions" => BlightZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Lightning/BlightLightningVolatileCorpseWheel" => BlightCorpseWheelSuicideEffect,
+        "Metadata/Monsters/LeagueHarvest/Blue/HarvestShieldcrabT2VolatileSpitter" => HarvestSpitterSuicideEffect,
         _ => null,
     };
     public static bool IsChasingSuicideMonster(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) is not null || MapVolatileExplosion(varietyId) is not null;
+    // The five the client marks with mod 6591 MonsterExplodesOnItsTargetOnLowLifeText (client.db MonsterVarieties
+    // 1674, 1675, 3749, 7960, 7961): they fight with their own kit at full life, and once they are on low life they
+    // run at their target and detonate once. Hazarat is the Blight boss form, so its own blast skill goes out.
+    public static string? LowLifeSuicideEffectFor(string? varietyId) => varietyId switch
+    {
+        "Metadata/Monsters/Pyromaniac/PyromaniacFire"
+            or "Metadata/Monsters/Pyromaniac/PyromaniacFireHellscape"
+            or "Metadata/Monsters/Pyromaniac/StrIntMissionPyromaniac"
+            or "Metadata/Monsters/LeagueBlight/Fire/BlightFirePyromaniac" => PyroSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Fire/BlightFirePyromaniacBoss" => PyroBlightBossSuicideEffect,
+        _ => null,
+    };
+    // The mark the AI pass writes on the first low-life planning of such a monster, so the readers that run after the
+    // spawn (the action pipeline, the blast commit, the golem ally hits) treat it as a chaser from then on.
+    public sealed class LowLifeSuicideMark
+    {
+        public readonly string Effect;
+        public bool Exploded;
+        public LowLifeSuicideMark(string effect) => Effect = effect;
+    }
+    static readonly RuleTable<SpawnedMonster, LowLifeSuicideMark> LowLifeSuicideMarks = new();
+    public static bool IsChasingSuicideMonster(SpawnedMonster monster) =>
+        LowLifeSuicideMarks.TryGetValue(monster, out _) || IsChasingSuicideMonster(monster.Variety?.Id);
+    public static string EssenceInsectEffectFor(SpawnedMonster monster) =>
+        LowLifeSuicideMarks.TryGetValue(monster, out var mark) ? mark.Effect : EssenceInsectEffectFor(monster.Variety?.Id);
     public static string EssenceInsectEffectFor(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) ?? EssenceInsectEffect;
     public sealed record EssenceDeathDefinition(int Variety, int Count)
@@ -284,12 +331,35 @@ public static partial class Game
         return (effect, GolemData.Skill(SkillsFor(player), effect, level).Stats);
     }
 
+    // The insects and the bandits carry their explosion damage under the secondary fire pair; the five new suicide
+    // effects carry it under spell_minimum/maximum_base_{fire,cold,lightning} (client.db GrantedEffectStatSetsPerLevel
+    // FloatStats rows 1476-1482). Pick the pair the effect actually has, at its own type, so the blast hurts.
+    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats)
+    {
+        (DamageType Type, uint Min, uint Max)[] pairs =
+        [
+            (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage),
+            (DamageType.Fire, Stat.SpellMinimumBaseFireDamage, Stat.SpellMaximumBaseFireDamage),
+            (DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage),
+            (DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage),
+            (DamageType.Lightning, Stat.SecondaryMinimumBaseLightningDamage, Stat.SecondaryMaximumBaseLightningDamage),
+            (DamageType.Physical, Stat.SecondaryMinimumBasePhysicalDamage, Stat.SecondaryMaximumBasePhysicalDamage),
+        ];
+        foreach (var (type, minKey, maxKey) in pairs)
+        {
+            int min = stats.GetValueOrDefault(minKey), max = stats.GetValueOrDefault(maxKey);
+            if (max > 0) return (type, min, max);
+        }
+        return (DamageType.Fire, 0, 0);
+    }
+
     public static MonsterAttack EssenceInsectAttack(Player player, byte level, ushort skillId, MonsterModEffects mods,
         string effectId = EssenceInsectEffect)
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var damage = DamagePacket.Of(DamageType.Fire, Get(Stat.SecondaryMinimumBaseFireDamage), Get(Stat.SecondaryMaximumBaseFireDamage));
+        var (damageType, dMin, dMax) = SuicideDamage(stats);
+        var damage = DamagePacket.Of(damageType, dMin, dMax);
         int more = Get(Stat.ActiveSkillDamagePlusPctFinal);
         if (more != 0) damage = damage.Scale(Math.Max(0, 1 + more / 100d));
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
@@ -364,7 +434,9 @@ public static partial class Game
     {
         var varietyId = insect.Variety?.Id;
         double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-        if (!IsChasingSuicideMonster(varietyId) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
+        // The low-life detonation fires once: a monster that has already exploded is not exploded again.
+        if (LowLifeSuicideMarks.TryGetValue(insect, out var exploded) && exploded.Exploded) return null;
+        if (!IsChasingSuicideMonster(insect) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
             || MonsterActionFactor(insect, now) <= 0) return null;
         var at = insect.Walk.Position(now);
         insect.Life = 0;
@@ -372,12 +444,19 @@ public static partial class Game
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         insect.DeathSkillsTriggered = true;
-        insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
+        // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
+        // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
+        int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(insect));
+        var suicideStats = suicideEffect < 0
+            ? new Dictionary<uint, int>()
+            : GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats;
+        insect.NoRewards = suicideEffect < 0 || suicideStats.GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
         int radius = MapVolatileExplosion(varietyId) is not null
             ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
-            : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(varietyId));
+            : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(insect));
+        if (LowLifeSuicideMarks.TryGetValue(insect, out var mark)) mark.Exploded = true;
         return new(player.Instance, at, radius);
     }
 
@@ -399,6 +478,10 @@ public static partial class Game
         foreach (var member in members)
             await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                 () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
+        // grant_kill_to_target_when_exploding_self: the player the monster exploded on gets the kill through the
+        // ordinary hit-kill funnel (experience, flask charges, on-kill effects, drops), once, as Fact 4's player.
+        if (!insect.NoRewards)
+            await MonsterKilledBy(player, id, insect, playerKill: true, byHit: false);
         await SendRemainingMonsters(player);
     }
 }
