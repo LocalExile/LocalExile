@@ -499,6 +499,7 @@ public sealed class PlayerWalk
 
         internal void Into(PlayerWalk w)
         {
+            bool movedRest = w._rest != _rest;
             w._onGround = _onGround;
             (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
@@ -509,6 +510,7 @@ public sealed class PlayerWalk
             w._orderSpeedScale = _orderSpeedScale;
             w._facing = _facing;
             w._explicitFacing = _explicitFacing;
+            if (movedRest && !w.HasPath) w.Placed?.Invoke(_rest);
         }
     }
 

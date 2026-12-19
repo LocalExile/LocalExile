@@ -97,7 +97,7 @@ public static partial class Game
             foreach (var (id, m) in area.DormantMonsters)
             {
                 Player.TrackMonsterLife(id, m, Changed);
-                if (MonsterLiving(m)) DormantLiving.Add(id); else DormantLiving.Remove(id);
+                if (MonsterLiving(m)) DormantLiving.Add(id);
             }
         }
 

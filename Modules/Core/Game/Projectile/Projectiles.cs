@@ -982,7 +982,8 @@ public static partial class Game
             // The area grid covers the current frame only, never use it to replay older walks.
             long now = ProjectileRuntime.Time(area.Time);
             if (!area.Driven || area.Monsters.Count < 48 || radius > 256
-                || from < now - ProjectileRuntime.TickQuanta || until > now + 1) return false;
+                || from < now - ProjectileRuntime.TickQuanta || until > now + 1
+                || from / (double)ProjectileRuntime.QuantaPerSecond < area.Grid.HistoryStart) return false;
             // Near adds the body's StopRange. Allow for rounding the centre and the corners of
             // square contacts, and keep the grid's walker margin for movement since the last pass.
             int reach = GameArea.WalkSlack + 1 + (int)Math.Ceiling(radius + (sizeFactor - 1) * area.Grid.MaxBody);
@@ -1086,7 +1087,8 @@ public static partial class Game
         {
             long now = ProjectileRuntime.Time(Player.Area.Time);
             if (!Player.Area.Driven || Player.Area.Monsters.Count < 48
-                || at < now - ProjectileRuntime.TickQuanta || at > now + 1)
+                || at < now - ProjectileRuntime.TickQuanta || at > now + 1
+                || at / (double)ProjectileRuntime.QuantaPerSecond < Player.Area.Grid.HistoryStart)
             {
                 CollectActors(at, at, result);
                 return;

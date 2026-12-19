@@ -132,7 +132,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
         // The grid includes the receiver's body. Keep the precise centre/edge test below for each source.
         int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
-        foreach (var (mid, m) in player.Area.MonstersNear(at, radius))
+        foreach (var (mid, m) in player.Area.MonstersNear(at, radius, now))
         {
             if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
@@ -159,7 +159,7 @@ public static partial class Game
         if (playerInflicted && spread > 0) ReservationPoisonLocked(player, now);
         if (regenerates)
         {
-            foreach (var (_, ally) in player.Area.MonstersNear(at, PoisonSpreadRadius))
+            foreach (var (_, ally) in player.Area.MonstersNear(at, PoisonSpreadRadius, now))
                 if (ally is { Hostile: false, Dead: false, Life: > 0 }
                     && Dist(ally.Walk.Position(now), at) <= PoisonSpreadRadius)
                     AllySpreadPoisonRegenerations.GetValue(ally, _ => new()).Grant(now, seconds, trackRecovery: true);

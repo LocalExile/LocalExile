@@ -218,17 +218,26 @@ public sealed class GameArea(ulong seed) : IHasComponents
     /// joins the area.</summary>
     public AreaGrid Grid => Zones.Grid;
 
-    /// <summary>How far a walker may have gone since the movement phase put it in its cell: queries reach this much further,
-    /// and the caller keeps its exact test.</summary>
+    /// <summary>Extra margin for near queries. NearWalkers also includes paths that can exceed it.</summary>
     public const int WalkSlack = 8;
+
+    // Historical effects can replay an instant older than the grid's last retained walk.
+    public void CollectNearbyMonsters((int X, int Y) at, double radius, double when, List<EntityId> into)
+    {
+        if (when >= Grid.HistoryStart) Grid.NearWalkers(at, (int)Math.Ceiling(radius) + WalkSlack, into);
+        else foreach (uint id in Monsters.Keys) into.Add(new(id));
+    }
 
     /// <summary>The living monsters whose body may reach within <paramref name="radius"/> of <paramref name="at"/>, in id
     /// order (as the table's): the few grid cells the radius covers (AreaGrid), never a pass over every monster. A query
     /// for hits, aggro, collision and anything else near a point; the caller keeps its exact distance test.</summary>
-    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius)
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius) =>
+        MonstersNear(at, radius, Time);
+
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, double when)
     {
         var near = new List<EntityId>();
-        Grid.NearWalkers(at, (int)Math.Ceiling(radius) + WalkSlack, near);
+        CollectNearbyMonsters(at, radius, when, near);
         near.Sort();
         foreach (var id in near)
             if (Monsters.TryGetValue(id.Value, out var m)) yield return new(id.Value, m);

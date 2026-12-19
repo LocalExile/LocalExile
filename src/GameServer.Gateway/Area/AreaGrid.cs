@@ -44,6 +44,7 @@ public sealed class AreaGrid
     // Contacts see a teleport immediately. The client's tile order changes only at placement.
     internal void Relocate(EntityId id, (int X, int Y) at, int body)
     {
+        if (entries.TryGetValue(id, out var current) && current.At == at && current.Body == body) return;
         if (Set(id, at, body, arrive: false)) relocated = true;
     }
 
@@ -83,12 +84,18 @@ public sealed class AreaGrid
     /// <summary>Ends a pass of <see cref="Set"/>: whoever was not set in it (died, left, removed) goes. True when one went.</summary>
     public bool EndPass() => EndPass(double.NegativeInfinity);
 
+    public double HistoryStart { get; private set; } = double.NegativeInfinity;
+
     public bool EndPass(double historyStart)
     {
         bool moved = relocated;
         relocated = false;
-        foreach (var (id, walk) in paths)
-            if (walk.SettledSince(historyStart)) paths.Remove(id);
+        if (double.IsFinite(historyStart))
+        {
+            HistoryStart = historyStart;
+            foreach (var (id, walk) in paths)
+                if (walk.SettledSince(historyStart)) paths.Remove(id);
+        }
         List<EntityId>? gone = null;
         foreach (var (id, entry) in entries)
             if (entry.Pass != pass) (gone ??= []).Add(id);

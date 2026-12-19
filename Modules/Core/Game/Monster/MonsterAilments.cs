@@ -1049,7 +1049,7 @@ public static partial class Game
         void Spread(SpawnedMonster? origin, (int X, int Y) at, MonsterElementalAilments.Effect effect)
         {
             state.Near.Clear();
-            area.Grid.NearWalkers(at, effect.Spread + GameArea.WalkSlack, state.Near);
+            area.CollectNearbyMonsters(at, effect.Spread, now, state.Near);
             foreach (var key in state.Near)
             {
                 uint id = key.Value;
@@ -1084,7 +1084,7 @@ public static partial class Game
             {
                 var at = source.Walk.Position(now);
                 state.Near.Clear();
-                area.Grid.NearWalkers(at, ignite.Radius + GameArea.WalkSlack, state.Near);
+                area.CollectNearbyMonsters(at, ignite.Radius, now, state.Near);
                 foreach (var key in state.Near)
                 {
                     uint id = key.Value;

@@ -273,7 +273,7 @@ static partial class Game
     {
         int spread = 0;
         var next = cast with { DamagePerSecond = cast.DamagePerSecond * cast.SpreadMore };
-        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius))
+        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius, now))
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
