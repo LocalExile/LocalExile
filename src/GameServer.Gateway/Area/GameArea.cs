@@ -85,10 +85,12 @@ public sealed class GameArea(ulong seed) : IHasComponents
     int deadSyncedVersion = -1;
     int deadSyncedLivingCount = -1;
     public int MonstersVersion;
+    public long MonsterMotionRevision { get; internal set; }
 
     // Life reaching zero and the death flag can be committed on different steps. Neither changes table size.
     internal void MonsterLifeStateChanged(bool restored)
     {
+        MonsterMotionRevision++;
         deadSyncedCount = -1;
         if (restored) livingSyncedCount = -1; // compaction alone cannot put a recovered body back
     }

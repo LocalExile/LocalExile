@@ -565,7 +565,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
-    public bool ProjectileUntargetable { get; set; }
+    public bool ProjectileUntargetable
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
     /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ
@@ -1219,6 +1228,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                 field.PathChanged -= TrackPath;
                 value.Placed += Placed;
                 value.PathChanged += TrackPath;
+                current.Area.MonsterMotionRevision++;
                 if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
                 Placed(value.Position(current.Area.Time));
             }
@@ -1228,7 +1238,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 
     void TrackPath()
     {
-        if (binding is { } current) current.Area.Grid.TrackPath(new(current.Id), Walk);
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        current.Area.Grid.TrackPath(new(current.Id), Walk);
     }
 
     // A projectile or aura can query the new position before the next movement pass.

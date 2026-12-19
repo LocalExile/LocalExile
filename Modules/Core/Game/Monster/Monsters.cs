@@ -1036,7 +1036,7 @@ public static partial class Game
     {
         ProjectileRuntime? runtime;
         (long Flight, long Command) activity;
-        long at, grid;
+        long at, grid, motion;
         int version;
 
         internal bool NeedsAdvance()
@@ -1044,7 +1044,8 @@ public static partial class Game
             if (player.Paused || player.ProjectileRuntime is not { Active: true } session) return true;
             var area = player.Area;
             return runtime != session.Runtime || at != Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
-                || activity != session.Runtime.Activity || version != area.MonstersVersion || grid != area.Grid.Revision;
+                || activity != session.Runtime.Activity || version != area.MonstersVersion
+                || grid != area.Grid.Revision || motion != area.MonsterMotionRevision;
         }
 
         internal void BeforeAdmission()
@@ -1055,6 +1056,7 @@ public static partial class Game
             activity = runtime.Activity;
             version = player.Area.MonstersVersion + 1;
             grid = player.Area.Grid.Revision + 1;
+            motion = player.Area.MonsterMotionRevision;
         }
 
         public Task<uint> Spawn(MonsterCatalog.Variety variety, byte level, MonsterRarity rarity, int x, int y,
