@@ -3615,7 +3615,7 @@ public static partial class Game
                     startedAt + seconds * Math.Clamp(contactMs / (double)nativeDuration, 0, 1), seq);
             return false;
         }
-        if (IsChasingSuicideMonster(m.Variety?.Id))
+        if (IsChasingSuicideMonster(m))
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))

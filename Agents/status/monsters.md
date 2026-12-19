@@ -39,7 +39,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   radius (`CommitMonsterHitLocked`).
 - Suicide-explosion monsters chase the player and detonate; the kill is the player's when the skill grants it. The hand
   list now also covers the Demonic Martyr, the Blighted martyrs and madman, Stenly and the Blighted larva/hunter
-  (`EssenceDeathEffects.cs`).
+  (`EssenceDeathEffects.cs`). The five that explode on low life (the Incinerators, Hazarat) fight with their own kit
+  until low life, then chase and detonate once (`MonsterOnLowLife`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.

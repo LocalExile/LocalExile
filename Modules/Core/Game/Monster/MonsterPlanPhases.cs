@@ -159,6 +159,19 @@ public static partial class Game
             if (chosen is null && m.Attack is not null) m.ActionGeneration++;
             m.Attack = chosen;
         }
+        // The five that explode on their target on LOW LIFE (client mod 6591 MonsterExplodesOnItsTargetOnLowLifeText:
+        // Undying / Corrupted / Blighted Incinerator, Hazarat). At full life they fight with their own kit; the first
+        // pass on which MonsterOnLowLife is true marks them, and from then on their action is the suicide attack until
+        // they detonate or die. The mark is what the readers that run after the spawn (Monsters.cs's action pipeline,
+        // the blast commit, GolemDamage.cs's ally hits) test with IsChasingSuicideMonster(SpawnedMonster).
+        if (!m.Dead && LowLifeSuicideEffectFor(m.Variety?.Id) is { } lowLifeSuicide)
+        {
+            if (MonsterOnLowLife(m) && !LowLifeSuicideMarks.TryGetValue(m, out _))
+                LowLifeSuicideMarks.AddOrUpdate(m, new LowLifeSuicideMark(lowLifeSuicide));
+            if (m.Aggro && m.Attack is not null && LowLifeSuicideMarks.TryGetValue(m, out var mark) && !mark.Exploded
+                && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+                m.Attack = EssenceInsectAttack(player, m.Level, m.Attack.SkillId, m.Mods.Effects, mark.Effect);
+        }
     }
 
     /// <summary>Shows the boss bar or breaks pursuit. Returns true when the give-up branch asked the caller to skip the
