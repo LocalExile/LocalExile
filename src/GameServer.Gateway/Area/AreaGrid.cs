@@ -30,7 +30,7 @@ public sealed class AreaGrid
     }
 
     public int Count => entries.Count;
-    internal long Revision { get; private set; }
+    public long Revision { get; private set; }
     /// <summary>The largest body set so far: queries reach this much past their radius.</summary>
     public int MaxBody { get; private set; }
 

@@ -1029,6 +1029,43 @@ public static partial class Game
         SpawnPackMonster(0, player, variety, level, rarity, cell.X, cell.Y, alone: false, instanceOwned: true,
             bulk: bulk, log: false, ownedAdmission: current, onAdmission: admitted);
 
+    // Hidden creates stay in the client roster, but cannot contact a flight until reveal.
+    // Only consecutive hidden admissions at the same instant share the advance. A new command,
+    // flight, relocation or unrelated admission reopens it, including at the same quantum.
+    public sealed class HiddenMonsterBatch(Player player)
+    {
+        ProjectileRuntime? runtime;
+        (long Flight, long Command) activity;
+        long at, grid;
+        int version;
+
+        internal bool NeedsAdvance()
+        {
+            if (player.Paused || player.ProjectileRuntime is not { Active: true } session) return true;
+            var area = player.Area;
+            return runtime != session.Runtime || at != Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
+                || activity != session.Runtime.Activity || version != area.MonstersVersion || grid != area.Grid.Revision;
+        }
+
+        internal void BeforeAdmission()
+        {
+            runtime = !player.Paused && player.ProjectileRuntime is { Active: true } session ? session.Runtime : null;
+            if (runtime is null) return;
+            at = runtime.Now;
+            activity = runtime.Activity;
+            version = player.Area.MonstersVersion + 1;
+            grid = player.Area.Grid.Revision + 1;
+        }
+
+        public Task<uint> Spawn(MonsterCatalog.Variety variety, byte level, MonsterRarity rarity, int x, int y,
+            ActorAction currentAction, float rotation, IReadOnlyList<(uint Key, int Value)>? extraStats,
+            Func<MonsterObject, MonsterObject>? shape) =>
+            SpawnPackMonster(0, player, variety, level, rarity, x, y, currentAction: currentAction,
+                noBodyUntilReleased: true, unrisen: false, alone: false, scripted: true, instanceOwned: true,
+                bulk: true, log: false, placement: MonsterPlacement.Established, rotation: rotation,
+                extraStats: extraStats, shape: shape, hidden: this);
+    }
+
     internal static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -1055,7 +1092,8 @@ public static partial class Game
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
-        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null)
+        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
+        HiddenMonsterBatch? hidden = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1592,9 +1630,10 @@ public static partial class Game
         if (log && attack.Projectile is { } shot)
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ranged attack projectile {shot.Metadata} ({shot.Speed} units/s{(shot.Lobbed ? ", mortar" : "")})");
         if (!admitAtCreate)
-            using (ProjectileMutation(player))
+            using (ProjectileMutation(player, advance: hidden?.NeedsAdvance() ?? true))
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedAdmission is not null && !ownedAdmission()) return 0;
+                hidden?.BeforeAdmission();
                 AddMonsterLocked();
             }
         if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
@@ -1646,6 +1685,7 @@ public static partial class Game
             if (owned is null && (MapFinalGasp.Applies(player, rarity, friendly, scripted) || MapFinalGasp.Carries(mods, friendly))) MapFinalGasp.Arm(player, id, made);
             if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
+            if (hidden is not null) made.ProjectileUntargetable = made.EntranceGrace = true;
             onAdmission?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (made.Binding is not null) player.MonsterAdmitted(id, made);

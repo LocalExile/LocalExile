@@ -931,7 +931,7 @@ public static partial class Game
                 if (totems[i].Id == key.Id && key.Generation == epoch && totems[i].Alive(clock))
                     return TotemActor(totems[i]);
             if (Player.Area.Monsters.TryGetValue(key.Id, out var monster)
-                && !monster.Dead && monster.Life > 0 && !monster.WorldHidden
+                && !monster.Dead && monster.Life > 0 && !monster.WorldHidden && !monster.ProjectileUntargetable
                 && !ArenaHazards.Untargetable(Player, monster)
                 && generations.TryGetValue(monster, out var gen) && gen.Value == key.Generation)
                 return CachedMonsterActor(key.Id, monster);
@@ -1002,7 +1002,7 @@ public static partial class Game
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, monster) = living[i];
-                if (monster.Dead || monster.Life == 0 || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
+                if (monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.ProjectileUntargetable || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster, i));
             }
             // Bound cached actor records in long fights without scanning the whole area on each step.
@@ -1078,7 +1078,7 @@ public static partial class Game
             {
                 uint id = nearActorIds[i].Value;
                 if (!monsters.TryGetValue(id, out var monster) || monster.Dead || monster.Life == 0
-                    || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
+                    || monster.WorldHidden || monster.ProjectileUntargetable || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster));
             }
             // Near-only lookups also fill the cache. Use the area count, not the selected neighbourhood.
@@ -1275,7 +1275,7 @@ public static partial class Game
                 return ContactTornado(orb, contact, shot);
             if (waterSphere is { } sphere && sphere.Actor!.Key == contact.Target)
                 return ContactHydrosphere(sphere, contact, shot);
-            if (!Player.Area.Monsters.TryGetValue(contact.Target.Id, out var target) || target.Dead || target.Life == 0 || target.WorldHidden || ArenaHazards.Untargetable(Player, target)
+            if (!Player.Area.Monsters.TryGetValue(contact.Target.Id, out var target) || target.Dead || target.Life == 0 || target.WorldHidden || target.ProjectileUntargetable || ArenaHazards.Untargetable(Player, target)
                 || Key(contact.Target.Id, target) != contact.Target) return ProjectileHitResult.Miss;
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,

@@ -110,6 +110,7 @@ static partial class LegionMonolith
         var hold = Holds.GetValue(monster, _ => new Hold(e, member) { Broken = member.Broken, Revealed = member.Revealed });
         LegionStasis.ScaleFrozen(player, member.Id, monster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, member), refill: false);
         monster.NoRewards = true;
+        monster.ProjectileUntargetable = !hold.Revealed;
         if (hold.Revealed && !hold.Broken) ArmFloor(module, player, hold, monster);
         else { monster.OnNonLethalZero = null; monster.EntranceGrace = true; monster.ScriptHeld = true; }
     }
