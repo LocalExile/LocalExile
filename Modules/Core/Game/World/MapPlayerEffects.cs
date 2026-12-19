@@ -102,14 +102,6 @@ public static partial class Game
         }
         // Character size goes in through base_actor_scale_+%: the final actor_scale_+% is derived from it (ActorScale.Project).
         Add(Stat.BaseActorScalePlusPct, map.Get(Stat.MapActorScalePlusPct));
-        // The Expedition placement preview reads these two map stats off the player entity (client stats 0x38cb /
-        // 0x39d1): effective explosive radius and placement range, with Extreme Archaeology's +200% / +100% folded in
-        // exactly as ExpeditionEncounter.MakePlan applies them. Scarabs/relics already arrive in the map's stats.
-        int extreme = map.Get(Stat.AtlasKeystoneExtremeArchaeology) > 0 ? 1 : 0;
-        Add(Stat.MapExpeditionExplosionRadiusPlusPct,
-            map.Get(Stat.MapExpeditionExplosionRadiusPlusPct) + (extreme != 0 ? 200 : 0));
-        Add(Stat.MapExpeditionMaximumPlacementDistancePlusPct,
-            map.Get(Stat.MapExpeditionMaximumPlacementDistancePlusPct) + (extreme != 0 ? 100 : 0));
         ApplyMapChargeBlocks(map, Add);
         AddFxAreaStatsForPlayer(map, Add, LeagueFor(player));
         return stats ?? sources;
