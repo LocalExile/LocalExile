@@ -801,7 +801,7 @@ public static partial class Game
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         uint lifePaid = lifeCost;
-        if (upfront && useSpell && lifeCost > 0)
+        if (upfront && useSpell && lifeCost > 0 && CastingSpell(player, supported.Effect))
             RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats, triggered);
         if (lifePaid > 0) CorruptingFeverOnLifeSpentLocked(player, lifePaid, skillId, AreaTime(player));
@@ -1441,6 +1441,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
+        StartInsanityEffects(player, state);
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
