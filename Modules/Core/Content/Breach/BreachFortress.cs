@@ -468,6 +468,7 @@ public sealed class BreachFortress
             if (!state.ObjectsCreated) await PresentObjects(player, state);
             await EnsureFortressAiliths(player, state);
             SyncBlockers(player, state);
+            await SendFortressMapIconAsync(player);
             if (state.EnvironmentOn && EnvRow is { } env)
                 AreaEnvironments.EnsureState(player, "breach", (env, (float)EnvSeconds));
             await AreaEnvironments.Sync(player, "0x00df Fortress environment sync on entry");
@@ -480,6 +481,22 @@ public sealed class BreachFortress
             }
         }
         finally { state.Gate.Release(); }
+    }
+
+    // The map-side Hive Fortress entrance is a BrequelPortalFortress area transition whose .ot icon is the small
+    // ChayulaBeanstalk MinimapIcons row; override it to the larger BreachBoss row (same icon as the core).
+    static async Task SendFortressMapIconAsync(Player player)
+    {
+        if (FortressCoreMinimapIcon == 0) return;
+        var transition = player.Layout.AreaTransitions.FirstOrDefault(t =>
+            t.Transition.SourceType == PortalFortressType || t.Transition.Type == PortalFortressType);
+        if (transition.Id == 0) return;
+        int index = AreaTransitionCatalog.ComponentIndex(PortalFortressType, "MinimapIcon");
+        if (index < 0) return;
+        await SendWorldRecord(player, transition.Id,
+            InstanceEntities.ComponentUpdate(transition.Id, (byte)index,
+                [0x01, (byte)FortressCoreMinimapIcon, (byte)(FortressCoreMinimapIcon >> 8)]),
+            $"0x02bc Hive Fortress map icon override {FortressCoreMinimapIcon}");
     }
 
     static async Task EnsureFortressAiliths(Player member, FortressState state)

@@ -556,7 +556,7 @@ public static class BreachTables
 
     public static QuestObject? BuildObject(string type, int x, int y, float rotation = 0, string? model = null,
         bool opened = false, bool blocked = false, byte transitionState = 1,
-        float scale = 1, float? height = null, bool flipped = false, ushort minimapIcon = 0,
+        float scale = 1, float? height = null, bool flipped = false,
         params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return null;
@@ -571,7 +571,6 @@ public static class BreachTables
             StateMachine = sm,
             Scale = scale,
             Flipped = flipped,
-            MinimapIcon = minimapIcon,
         };
     }
 
@@ -601,10 +600,16 @@ public static class BreachTables
                 : "Metadata/Chests/Breach/BreachBoxChest01";
             wireModel = null;
         }
-        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, scale, height, flipped, minimapIcon, states) is not { } obj) return false;
+        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, scale, height, flipped, states) is not { } obj) return false;
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(wireType), obj.Blob());
+        int iconIndex = minimapIcon > 0 ? spec.Components.ToList().IndexOf("MinimapIcon") : -1;
+        Func<IReadOnlyList<byte[]>?>? after = iconIndex >= 0 ? () =>
+        [
+            InstanceEntities.ComponentUpdate(id, (byte)iconIndex,
+                [0x01, (byte)minimapIcon, (byte)(minimapIcon >> 8)]),
+        ] : null;
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
-            wake: true, awaitBirth: false);
+            wake: true, awaitBirth: false, afterCreation: after);
         if (blocked && spec.Size > 0)
             player.SetObjectBlocker(id, x, y, spec.Size, false);
         return true;

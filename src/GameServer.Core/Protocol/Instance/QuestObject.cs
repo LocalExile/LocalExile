@@ -43,8 +43,6 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     public bool Corrupted { get; init; }
     /// <summary>Suppress the object's own map marker without removing its model or interaction.</summary>
     public bool HideMinimapIcon { get; init; }
-    /// <summary>Optional <c>MinimapIcons.dat</c> 1-based override (MinimapIcon flags bit 0 + u16 LE); 0 leaves the type's own icon.</summary>
-    public ushort MinimapIcon { get; init; }
     public StateMachineData? StateMachine { get; init; }
     public IReadOnlyList<ItemMod> Mods { get; init => field = Owned.List(value); } = [];
     public byte Rarity { get; init; }
@@ -136,11 +134,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                 case "TriggerableBlockage": if (Blocked) w.U8(1).U8(0); else w.U8(0); break;
                 case "NPC": w.U8(0).U8(0xff); break;
                 case "InteractionAction": w.U8((byte)(InteractionFlags & ~0x04)); break;
-                case "MinimapIcon":
-                    if (HideMinimapIcon) w.U8(0x06);
-                    else if (MinimapIcon > 0) w.U8(0x01).U16(MinimapIcon);
-                    else w.U8(0);
-                    break;
+                case "MinimapIcon": w.U8((byte)(HideMinimapIcon ? 0x06 : 0)); break;
                 case "HarvestWorldObject":
                     if (HarvestSeeds.Count > byte.MaxValue) throw new ArgumentException("too many harvest seed rows");
                     w.U8((byte)HarvestSeeds.Count);
