@@ -193,8 +193,13 @@ public sealed class RecentEvents
     /// read that key's count.</summary>
     public Action<string>? AmountChanged;
 
+    /// <summary>While set on a thread, every <see cref="Amount"/> read there adds its key, so a computation can tell which
+    /// counts it read (and which expiries can change its result: <see cref="NextExpiry(double, Func{string, bool})"/>).</summary>
+    [ThreadStatic] public static HashSet<string>? AmountReads;
+
     public long Amount(string key, double now)
     {
+        AmountReads?.Add(key);
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -222,7 +227,12 @@ public sealed class RecentEvents
     }
 
     /// <summary>The next time any currently recent event leaves the window; callers use it to expire derived caches.</summary>
-    public double? NextExpiry(double now)
+    public double? NextExpiry(double now) => NextExpiry(now, null);
+
+    /// <summary>As <see cref="NextExpiry(double)"/>, counting a counted amount's entries only when
+    /// <paramref name="countsAmount"/> accepts its key: a count spent every tick (mana a persistent skill drains) always
+    /// has an entry about to leave the window, which matters only to whoever reads that count.</summary>
+    public double? NextExpiry(double now, Func<string, bool>? countsAmount)
     {
         double? expiry = null;
         lock (gate)
@@ -233,11 +243,14 @@ public sealed class RecentEvents
                 double candidate = at + window;
                 if (Recent(at, now, window) && (expiry is null || candidate < expiry)) expiry = candidate;
             }
-            foreach (var entries in amounts.Values)
-            foreach (var entry in entries)
+            foreach (var (key, entries) in amounts)
             {
-                double candidate = entry.At + WindowSeconds;
-                if (Recent(entry.At, now, WindowSeconds) && (expiry is null || candidate < expiry)) expiry = candidate;
+                if (countsAmount is not null && !countsAmount(key)) continue;
+                foreach (var entry in entries)
+                {
+                    double candidate = entry.At + WindowSeconds;
+                    if (Recent(entry.At, now, WindowSeconds) && (expiry is null || candidate < expiry)) expiry = candidate;
+                }
             }
             foreach (double at in skillCrit.Values)
             {

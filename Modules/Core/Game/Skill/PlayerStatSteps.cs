@@ -92,6 +92,9 @@ public static partial class Game
         // The character's own stats (BaseStats): every stat of the allocated passives and the active items, summed.
         Step(PlayerStatStep.Sources, (player, stats, outputs) =>
         {
+            // The recent counts this step reads itself; the sources' own reads are their cache key's (WasRead).
+            var outerAmountReads = RecentEvents.AmountReads;
+            var amountReads = RecentEvents.AmountReads = new HashSet<string>(StringComparer.Ordinal);
             List<ushort> nodes;
             nodes = [.. player.Character.Passives];
             IReadOnlyDictionary<uint, int> sources;
@@ -369,7 +372,13 @@ public static partial class Game
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
-            if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            RecentEvents.AmountReads = outerAmountReads;
+            outerAmountReads?.UnionWith(amountReads);
+            // Only a count this step read can change it as it ages out: mana a persistent skill spends every tick
+            // (Bladefall of Trarthus) always has an entry leaving the window, which rebuilt the stats every frame.
+            var sourceAmounts = player.StatSourcesCache?.Key.Amounts;
+            if (player.RecentEvents.NextExpiry(now, key => amountReads.Contains(key) || sourceAmounts?.WasRead(key) != false)
+                is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
             {
                 var elemental = player.ElementalAilments.Snapshot(now);
