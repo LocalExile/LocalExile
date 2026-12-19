@@ -79,6 +79,7 @@ One scenario per process (catalogues load once per process). Results go to stdou
 | `stats` | tight loop of `CharacterPlayerStats` for `Game_PERF_SECONDS` seconds: time and exact allocation per call |
 | `skills` | one player's skill list (`PlayerSkills`) in two stages of `Game_PERF_SECONDS` (default 10): `rebuild` drops the list before each call (a full build), `life` moves the current life by one between calls (a degeneration or regeneration tick); time, allocation and the share of calls that built the list again. Meant for a saved build (`Game_PERF_SAVES` + `Game_PERF_CHARACTER`): 2026-12-05, a level 100 Slayer with 25+ gems: a build 18 ms and 9.9 MB; a life tick built it every time (15.6 ms, 9.9 MB), after the life-state key 1.3 ms and 0.8 MB with 0.02% builds |
 | `fight` | a character the scenario builds itself, with over 20 skills (a six-linked Smite with Unholy Trinity, auras, Vaal and movement gems), in 400 frames of a fight on a fixed clock where a stat changes in most frames: the Stats phase's time and allocation per frame, how often the skill list was built again, the whole skill lists and stat updates sent and their size, then the list's own build. Every count repeats exactly between runs. Needs no saved character |
+| `killburst` | [Post-kill Lockstep latency](#post-kill-lockstep-latency) across hits and shatters. |
 | `lockstep` | a real lockstep player under the area-frame driver in two phases: (a) an idle player in a Simple Robe with a level 20 Incinerate channel and (b) the many-skill, frequent-stat-change character of `fight` (gear, Smite/Unholy Trinity, a stat source flipping every 37 frames). Fixed 60-frame request script on the 33 ms grid: `0x18e` move click, a fresh `0x18e` click one frame after a held Move start, and ground skill; `0x18f` interaction use and an in-place default attack on a far target; `0x192` held Move updates at the client's ~72 ms cadence and channel aim; `0x195` releases; a queued Move (`extra=3`) during the attack swing; and `0x1b` ticks every 3 frames. Reports per-class request→`0x1ab`/`0x1ad`/`0x1ae` and tick→`0x1c` p50/p90/p95/p99/max, `0x1c` serverDelay and same-frame fraction, held-Move echo cadence, frame interval (including p99.9), every measured frame's input/step/write/total budget (kept outside the 256-frame ring while recording), per-frame messages/bytes, echo record-to-frame-end, input-queue/handler maxima, allocations/CPU over the active request window (drain recorded separately), and entry/first-frame peaks separately. `Game_PERF_SECONDS` (default 8, rounded to 60-frame periods) sets each phase's frames, `Game_PERF_WARMUP` (default 2) the warm-up, `Game_PERF_LOCKSTEP_PROBE=1` prints the slowest area systems to stderr. Loopback wire, no mods; timings use `Program.Outgoing` from `Written` before encryption/socket write, so they are server-side read-to-record-assembly, excluding client transport and socket write completion. Per-frame messages/bytes include the occasional `0x194` probe now that it rides the frame write |
 | `statflips` | one player's stat builds (`CharacterPlayerStats`) in two stages that flip one input at a time: poison stacks on and off while standing still, then moving on and off while never poisoned. Each stage reports the sources sum's cache misses per build, the miss reasons, and the time and allocation per build on a flip build against a steady one. `Game_PERF_CYCLES=N` sets the flip cycles per stage (default 10); `Game_PERF_CHARACTER` runs it on a saved character's gear (which must carry no conditional stats); `Game_PERF_STATFLIPS_STAGE=poison|moving|both` picks the stages (default both) |
 | `poolflips` | one player's stat builds (`CharacterPlayerStats`) in a Simple Robe for `Game_PERF_SECONDS` (default 10) per stage: `steady`, `pools` (maximum life, mana and energy shield ±1 between calls) and `attributes` (strength, dexterity and intelligence ±1), as a buff applied after the sources cache moves them; time per call and the share of calls that rebuilt the sources sum. 2026-12-07 (#1959): 100 % rebuilt on every flip, 0 % after the key compared only the maximum pools a condition read |
@@ -384,6 +385,64 @@ What changed:
 - **Follow-ups.** Area-entry `0x7d` population/join handlers and `levelgen` (51-474 ms and 386 ms in the live log) are in
   files outside this change; the lockstep scenario records them separately so their cost does not hide steady-state
   request latency. The stats refresh pulses are covered by the section above (fight frame p99 8.7-13.1 ms).
+
+## Post-kill Lockstep latency
+
+`killburst` measures 24 frames with five auras, Automation, Choir of the Storm and an empty Standard Delve grant.
+Lightning Strike pierces 120 survivors or shatters 40 frozen targets and Herald of Ice kills another 16.
+On 18–19 December 2026 the same host alternated `70c9b309e0` and `5b2b8fff1a` with the same PerfBench harness.
+The second build also contains monster combat changes from main through `0ee334643e`. Killburst cells show
+survivors / shatters. CPU divides stat-build time by elapsed scenario time.
+
+| Killburst | Before 1 | After 1 | Before 2 | After 2 |
+|---|---:|---:|---:|---:|
+| Mid-frame `CharacterStatSources` calls | 2,040 / 911 | 3 / 3 | 2,040 / 911 | 3 / 7 |
+| Total source calls | 2,743 / 1,616 | 89 / 96 | 2,743 / 1,616 | 89 / 100 |
+| Timers max (ms) | 347.093 / 173.63 | 29.6 / 23.539 | 364.061 / 165.638 | 27.784 / 22.94 |
+| Stats max (ms) | 21.94 / 32.002 | 12.942 / 15.818 | 21.639 / 26.741 | 20.682 / 15.198 |
+| Frame max (ms) | 356.873 / 186.781 | 40.654 / 34.505 | 373.477 / 176.295 | 38.318 / 34.37 |
+| Allocated (MB) | 288.63 / 195.01 | 48.37 / 55.55 | 288.63 / 195.03 | 48.38 / 55.67 |
+| Stat-build CPU (%) | 3.756 / 4.591 | 2.091 / 1.988 | 3.734 / 4.844 | 1.992 / 2.082 |
+
+| Debug killburst | Before | After |
+|---|---:|---:|
+| Frame max (ms) | 660.077 / 317.801 | 49.103 / 50.958 |
+| Stat-build CPU (%) | 5.158 / 6.957 | 3.149 / 3.343 |
+
+Both packs went from ten full skill builds to six full and four incremental. Peak frames still exceeded 33 ms.
+A thread change can add four source calls for shatters when Vaal souls refresh. Within-level gem XP resends
+invalidate queued XP delivery while leaving the combat caches intact.
+
+PerfBench observes outbound Actor `0x02bc` records on the server. It cannot confirm client consumption.
+Before, the server sent two Automation `0x01ce` actions and one cooldown. After, it sent both cooldowns
+(frozen Withering Step and recovering Phase Run) without those actions. `Game_PERF_STRICT=1` also checks
+that a frame delimiter separates each Choir Lightning Bolt action from its spent cooldown, including a
+second proc outside the timed window. The default accepts the old output for baseline runs.
+The extra strict run peaked at 50.925 / 39.525 ms with 1.902% / 2.031% stat-build CPU.
+
+In live Lockstep on client build 328228, four Choir Lightning Bolts each preceded their spent cooldown in
+the Gateway log. The client logged no action creation or execution errors. Earlier live checks covered four
+Frostblinks, 27 Signal Prey casts, two Intimidating Cries and the buff visuals of Bladefall of Trarthus.
+
+The live Release comparison used a copied level-90 character and the same 66-second Cyclone route on
+Riverways seed 749008290. Both runs made 432 attacks, with 17 contacts before and 18 after.
+Across Gateway intervals 2–6, excluding area entry, `stat-builds` averaged 15.17/s at 0.426% CPU before
+and 15.11/s at 0.452% after, up 0.026 percentage points. Including entry gives 0.420% and 0.443%.
+This route ran fewer builds than the earlier 25/s sample.
+
+| Release | Before 1 | After 1 | Before 2 | After 2 |
+|---|---:|---:|---:|---:|
+| Stats per call (µs) | 219.559 | 216.658 | 222.544 | 214.874 |
+| Statflips poison (µs) | 258.839 | 257.659 | 259.815 | 254.801 |
+| Statflips moving (µs) | 232.889 | 238.843 | 236.026 | 229.889 |
+| Fight Stats per frame (µs) | 1218.662 | 1196.996 | 1195.199 | 1188.366 |
+| Fight forced full skill list (µs) | 8304.744 | 8943.829 | 8351.363 | 8500.9 |
+
+| Release, one pair | Before | After |
+|---|---:|---:|
+| Sweep median for 100 / 300 / 500 monsters (ms) | 5.663 / 13.597 / 20.71 | 5.615 / 12.092 / 19.982 |
+| Lockstep frame interval p99, idle / fight (ms) | 34.138 / 33.97 | 33.901 / 33.538 |
+| Lockstep move to action p99, idle / fight (ms) | 30.579 / 30.56 | 30.568 / 30.563 |
 
 ## Where the remaining cost is
 

@@ -61,6 +61,7 @@ public static partial class Game
 
     internal static void ClearLockstepPreFrames(Player player)
     {
+        player.Connection.Performance.CancelLockstepRequests();
         List<Action>? cancels = null;
         lock (LockstepPreFramesGate)
         {
@@ -241,6 +242,8 @@ public static partial class Game
             player.LockstepSkill.Release();
             // An active channel answers a release (0x1ae); a pending channel can still start and then answer, while a
             // held walk or non-channel skill release is unanswered.
+            if (!channelRelease && !player.LockstepHold.Active && !player.LockstepSkill.Pending)
+                player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveUpdateId);
             return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
@@ -248,6 +251,8 @@ public static partial class Game
             if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
             bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
             player.LockstepSkill.Release();
+            if (!channelRelease && !player.LockstepHold.Active && !player.LockstepSkill.Pending)
+                player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveUpdateId);
             return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
@@ -603,7 +608,22 @@ public static partial class Game
                 double skillCutoff = cannotPreQueue ? frameStart + 1e-9 : queueHorizon;
                 bool attackReadyForSkill = leapRepeatAt <= skillCutoff && (earlySkillCancel
                     || player.NextAttackAt <= skillCutoff && player.LockstepActionBackswingUntil <= skillCutoff);
-                if (skillFree && !canStartSkill && player.LockstepSkill.Pending) player.LockstepSkill.ClearPending();
+                if (skillFree && !canStartSkill && player.LockstepSkill.Pending)
+                {
+                    bool targeted = player.LockstepSkill.Target is not null;
+                    player.LockstepSkill.ClearPending();
+                    // Rejected taps (including Dash) emit no action echo.
+                    if (ConnectionPerformance.TraceLockstep)
+                    {
+                        if (targeted)
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepUseOnObjectId);
+                        else
+                        {
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveStartId);
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveUpdateId);
+                        }
+                    }
+                }
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
                 bool pinned = Pinned(player, at);
                 if (free && !pinned && attackReadyForUse && player.LockstepUse is { } candidate

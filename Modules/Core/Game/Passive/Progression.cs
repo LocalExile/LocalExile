@@ -163,9 +163,9 @@ public static partial class Game
         // client cannot resolve.
         // A jewel socketed in another cluster jewel counts only while its parent's socket node is allocated, so the
         // budget is measured against the saved ids.
-        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
+        player.Character.SetClusterPassives([.. save?.ClusterPassives ?? []]);
         int clusterBudget = ClusterNodeBudget(player);
-        player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
+        player.Character.SetClusterPassives(clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : []);
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
         TrimPassives(player, level);
         // Only the passives the socketed cluster jewels still have, as far as they have room (listing ids for a slot
@@ -177,7 +177,7 @@ public static partial class Game
         {
             HashSet<ushort> kept = [.. saved.Where(id => ClusterNodeExists(player, id)).Take(ClusterNodeBudget(player))];
             if (!kept.SetEquals(saved)) CharacterSaves.SetClusterPassives(CharacterName(player), kept);
-            player.Character.ClusterPassives = kept;
+            player.Character.SetClusterPassives(kept);
         }
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
@@ -587,8 +587,9 @@ public static partial class Game
         ReadAmounts recentAmounts;
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId));
         conditionNow = AreaTime(player);
-        recentEvents = player.RecentEvents.Snapshot(conditionNow);
-        recentExpiry = player.RecentEvents.NextExpiry(conditionNow);
+        long recentHistoryRev = player.RecentEvents.HistoryRevision;
+        recentEvents = player.RecentEvents.SnapshotUntracked(conditionNow);
+        recentExpiry = player.RecentEvents.NextExpiryUntracked(conditionNow);
         // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
         // after the cache (charges, fortification, tinctures) or the previous rebuild itself changes them, and that alone
         // must not discard a sum that never read them (#1959). The attributes are not captured: the build derives them
@@ -597,11 +598,11 @@ public static partial class Game
             (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
-            wardNow: ResourceEffectsTime(player));
+            wardNow: ResourceEffectsTime(player), recent: recentEvents);
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
             auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
-        var measured = player.RecentEvents.Amounts(conditionNow);
+        var measured = player.RecentEvents.AmountsUntracked(conditionNow);
         measured.TryAdd(StatConditions.KilledEnemy, 0);
         measured.TryAdd(StatConditions.SpentMana, 0);
         measured.TryAdd(StatConditions.SpentLife, 0);
@@ -634,17 +635,21 @@ public static partial class Game
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
             && cached.Key.Matches(sourcesKey)
+            && RecentDependenciesMatch(cached, recentHistoryRev, conditionNow, measured)
             && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels))
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
+            player.RecentEvents.RecordDependencies(cached.RecentDependencies);
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
         }
+        using var missReads = new RecentEvents.ReadScope(player.RecentEvents).Begin(mergeIntoOuter: true);
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev || previous.PassiveHooksRevision != passiveHooksRev ? "mod hooks"
+            : !RecentDependenciesMatch(previous, recentHistoryRev, conditionNow, measured) ? "recent provider reads"
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
@@ -1943,6 +1948,9 @@ public static partial class Game
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
             StandingAttributes = standingAttrs,
+            RecentDependencies = missReads.CaptureDirect(recentEvents),
+            RecentHistoryRevision = recentHistoryRev,
+            RecentConditionTime = conditionNow,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -2260,6 +2268,7 @@ public static partial class Game
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> read = new();
         public bool TryGetValue(string key, out long value) { read[key] = true; return values.TryGetValue(key, out value); }
         public bool WasRead(string key) => read.ContainsKey(key);
+        internal long RawValue(string key) => values.GetValueOrDefault(key);
         public long this[string key] { get { read[key] = true; return values[key]; } }
         // Every amount is always present (zero when nothing happened), so asking whether one is reads no value.
         public bool ContainsKey(string key) => values.ContainsKey(key);
@@ -2356,6 +2365,23 @@ public static partial class Game
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }
         internal IReadOnlyDictionary<uint, long>? StandingAttributes { get; init; }
+        internal RecentEvents.Dependencies? RecentDependencies { get; init; }
+        internal long RecentHistoryRevision { get; init; }
+        internal double RecentConditionTime { get; init; }
+    }
+
+    static bool RecentDependenciesMatch(StatSourcesResult cached, long historyRevision, double now,
+        Dictionary<string, long> measured)
+    {
+        if (cached.RecentDependencies is not { } deps) return true;
+        if ((deps.ReadsHistory || deps.ReadsSkillCrit)
+            && (cached.RecentHistoryRevision != historyRevision
+                || cached.Key.RecentExpiry is double expiry && now >= expiry && cached.RecentConditionTime < expiry))
+            return false;
+        if (deps.AmountKeys.Length != 0 && cached.Key.Amounts is not null)
+            foreach (string key in deps.AmountKeys)
+                if (cached.Key.Amounts.RawValue(key) != measured.GetValueOrDefault(key)) return false;
+        return true;
     }
 
     static bool StandingAttributesMatch(IReadOnlyDictionary<uint, long>? a, IReadOnlyDictionary<uint, long>? b)
@@ -3916,7 +3942,7 @@ public static partial class Game
                     if (refusal is not null) changed = false;
                     else
                     {
-                        player.Character.ClusterPassives = next;
+                        player.Character.SetClusterPassives(next);
                         if (refundsLeft != player.Character.RefundPoints)
                         {
                             player.Character.RefundPoints = refundsLeft;
@@ -4331,7 +4357,7 @@ public static partial class Game
                 player.Character.Passives = now;
                 player.Character.MainAscendancy = ascendancyNow;
                 player.Character.DescendancyNodes = descendancyNext;
-                if (clusterRefunded.Count > 0) player.Character.ClusterPassives = clusterNext;
+                if (clusterRefunded.Count > 0) player.Character.SetClusterPassives(clusterNext);
                 AscendancyPolicies.SelectionChanged(player);
                 player.Character.MasteryEffects = effectsNow;
                 player.Character.RefundPoints = refundsNow;
@@ -4496,24 +4522,25 @@ public static partial class Game
         });
         IReadOnlyList<PlayerSkillSource> sourcesBefore = mayLevel ? CaptureGemSourceRowsLocked(player) : [];
         bool leveled = false;
-        var changed = items.ChangeSocketedGems((itemId, host, socket) =>
+        var changed = items.ChangeGemExperience(catalog, (itemId, host, socket) =>
         {
-            if (NextExperience(itemId, host, socket, out bool levels) is not int nextXp) return null;
-            if (levels) leveled = true;
-            return socket.Gem! with { GemExperience = nextXp };
+            int? xp = NextExperience(itemId, host, socket, out bool levels);
+            leveled |= levels;
+            return xp;
         });
         if (changed.Count == 0) return ([], false);
-        foreach (var (before, after) in changed.SelectMany(c => c.Gems))
-        {
-            int afterLevel = catalog.GemLevel(after);
-            if (afterLevel > catalog.GemLevel(before))
-                Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} levels to {afterLevel}");
-            // A plain gain is logged only with the projectile trace: three lines a kill per gem were written under the
-            // Monsters lock for every monster an explosion killed.
-            else if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
-                Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} gains experience " +
-                    $"+{after.GemExperience - before.GemExperience} ({after.GemExperience}, level {afterLevel})");
-        }
+        if (leveled || GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+            foreach (var (before, after) in changed.SelectMany(c => c.Gems))
+            {
+                int afterLevel = catalog.GemLevel(after);
+                if (afterLevel > catalog.GemLevel(before))
+                    Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} levels to {afterLevel}");
+                // A plain gain is logged only with the projectile trace: three lines a kill per gem were written under the
+                // Monsters lock for every monster an explosion killed.
+                else if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+                    Console.WriteLine($"[gateway] {CharacterName(player)}'s {catalog.GemName(after)} gains experience " +
+                        $"+{after.GemExperience - before.GemExperience} ({after.GemExperience}, level {afterLevel})");
+            }
         if (leveled)
         {
             using (new PlayerStatScope(player, fresh: true))

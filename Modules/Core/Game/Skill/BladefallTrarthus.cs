@@ -414,6 +414,7 @@ public static partial class Game
     static void BladefallVolley(Player player,
         BladefallTrarthusState state, GroundBlades ground, Random random, double now, double lands)
     {
+        using var statScope = new PlayerStatScope(player);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == state.Skill);
         if (gem.Name is null || !IsBladefallTrarthus(gem.Effect) || state.SourceLifetime is not { } sourceLifetime
             || !GemSourceLifetimeCurrentLocked(player, state.Skill, gem.Effect, sourceLifetime))

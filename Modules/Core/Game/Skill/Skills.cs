@@ -48,10 +48,13 @@ public static partial class Game
     {
         skills = state.Container.Current;
         ulong dynamicMarks = Interlocked.Exchange(ref player.SkillDynamicChangedMask, 0);
-        if (!state.Inputs.MatchesNonStat(player, currentStats)) return false;
+        // MatchesNonStat covers equipment, passive grants and SkillHooksRevision (including GrantedSkills).
+        // A provider's output can also change for just this player without its registration changing.
+        if (!state.Inputs.MatchesNonStat(player, currentStats) || !ExtraSkillsMatch(player, state.ExtraSkills)) return false;
         ulong checkDynamic = SkillDynamic.CheapPollMask | state.Inputs.Dynamic.Conflicts | dynamicMarks;
         // A revision bump with no recorded key (or a mark that raced the exchange) is validated conservatively.
-        if (dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) checkDynamic = ulong.MaxValue;
+        if ((dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) || ActiveSkillsExpired(player))
+            checkDynamic = ulong.MaxValue;
         ulong dynamicChanged = state.Inputs.Dynamic.ChangedMask(player, checkDynamic);
         if (state.Inputs.StatsMatch(currentStats) && dynamicChanged == 0)
         {
@@ -59,7 +62,6 @@ public static partial class Game
             EnsureActiveSkills(player, state);
             return true;
         }
-        if (state.HasExtraOrSentinel) return false;
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
         var character = new Dictionary<uint, int>(currentStats);
         var finalStats = new Dictionary<uint, int>(character);
@@ -132,6 +134,20 @@ public static partial class Game
                         else entries.Add(entry);
                         break;
                     }
+                    case SkillListEntryKind.Extra:
+                        entries.Add(entry);
+                        break;
+                    case SkillListEntryKind.Sentinel:
+                    {
+                        // SentinelSourceSkills mirrors a regular gem from the same socket, with its own id and parent.
+                        // The socket layout was checked above. Mirror the parent's updated stats as well.
+                        if (entry.Record.Parent is not { } parent
+                            || entries.Find(e => e.Kind == SkillListEntryKind.Gem && e.Record.Id == parent.Skill) is not { } source)
+                            return false;
+                        entries.Add(new(SkillListEntryKind.Sentinel, source.Record with { Id = entry.Record.Id, Parent = parent }));
+                        recordsChanged = true;
+                        break;
+                    }
                     default:
                         failed = true;
                         break;
@@ -177,11 +193,11 @@ public static partial class Game
             Gems = state.Gems,
             DefaultCount = defaultIndex,
             DynamicRevision = nextDynamicRevision,
-            HasExtraOrSentinel = state.HasExtraOrSentinel,
+            ExtraSkills = state.ExtraSkills,
             RawSources = rawSources ?? state.RawSources,
         });
         KeepActiveSkillsUpdate(player, finalList, finalStats, finalChanged, entries, state, rawSourcesSame,
-            nextDynamic, nextDynamicRevision, now);
+            nextDynamic, nextDynamicRevision);
         player.PlayerSkillsAt = now;
         return true;
     }
@@ -214,26 +230,30 @@ public static partial class Game
     // Update the ActiveSkillSet (the server uses' view) after an incremental stat update, including a recomputed gem's
     // SupportedGem when its resolution changed.
     static void KeepActiveSkillsUpdate(Player player, IReadOnlyList<(uint, int)> final,
-        Dictionary<uint, int> finalMap, HashSet<uint> finalChanged, List<SkillListEntry> entries,
-        PlayerSkillsState state, bool preserveCaches, SkillDynamicSnapshot dynamic, long dynamicRevision, double now)
+        Dictionary<uint, int> finalMap, HashSet<uint>? finalChanged, List<SkillListEntry> entries,
+        PlayerSkillsState state, bool preserveCaches, SkillDynamicSnapshot dynamic, long dynamicRevision)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
+        long itemChanges = items.Changes, gemContent = items.GemContent;
+        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
+            || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
-        if (!ActiveSkillSets.TryGetValue(player, out var set))
+        // MatchesNonStat validated the equipment. A new inventory revision can leave that equipment identical,
+        // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
+        if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
+            || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)
         {
             var supported = new Dictionary<ushort, SupportedGem>();
             foreach (var entry in entries)
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
-                GameHooks.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
+            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, itemChanges, gemContent,
+                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
-        if (!ReferenceEquals(items, set.Items)
-            || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         Dictionary<ushort, SupportedGem>? changed = null;
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; finalChanged is not null && i < entries.Count; i++)
         {
             var after = entries[i];
             if (after.Kind != SkillListEntryKind.Gem || after.Supported is not { } gem) continue;
@@ -251,30 +271,9 @@ public static partial class Game
 
     // The stat phase's cache-hit path: the ActiveSkillSet keeps current for server uses, even before its first build in
     // a frame (the initial off-frame build created only the published cache).
-    static void EnsureActiveSkills(Player player, PlayerSkillsState state)
-    {
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
-        var items = ItemsOf(player);
-        var validity = DynamicValidityOf(player, state.Inputs.Dynamic);
-        if (ActiveSkillSets.TryGetValue(player, out var set))
-        {
-            if (!ReferenceEquals(items, set.Items)
-                || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
-            if (ReferenceEquals(set.Values, graph.Values) && ReferenceEquals(set.Dynamic, state.Inputs.Dynamic)
-                && set.DynamicRevision == Volatile.Read(ref state.DynamicRevision) && set.DynamicValidity == validity) return;
-            ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, state.FinalList, state.FinalStats,
-                dynamic: state.Inputs.Dynamic, dynamicRevision: Volatile.Read(ref state.DynamicRevision),
-                dynamicValidity: validity));
-            return;
-        }
-        var supported = new Dictionary<ushort, SupportedGem>();
-        foreach (var entry in state.Entries)
-            if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
-        var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
-            GameHooks.SkillHooksRevision, gems, supported, state.FinalList,
-            state.Inputs.Dynamic, Volatile.Read(ref state.DynamicRevision), validity));
-    }
+    static void EnsureActiveSkills(Player player, PlayerSkillsState state) =>
+        KeepActiveSkillsUpdate(player, state.FinalList, state.FinalStats, null, state.Entries, state, false,
+            state.Inputs.Dynamic, Volatile.Read(ref state.DynamicRevision));
 
     static GemSkillResult? ComputeGemSkill(Player player, GemSkillInfo info, IReadOnlyDictionary<uint, int> baseStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
@@ -340,7 +339,7 @@ public static partial class Game
             if (dynamicSnapshot.Conflicts != 0) dynamicSnapshot = dynamicSnapshot.WithoutConflicts(priorConflicts);
             inputs = inputs with { Dynamic = dynamicSnapshot };
             var gemResults = build.CapturedGems!;
-            var extraSkills = GameEvents.ExtraSkills(player).ToList();
+            var extraSkills = GameEvents.ExtraSkills(player);
             var skills = new List<GrantedSkill>(defaultSkills.Count + gemSkills.Count + extraSkills.Count + 4);
             skills.AddRange(defaultSkills);
             skills.AddRange(gemSkills);
@@ -370,7 +369,7 @@ public static partial class Game
                 Gems = build.GemInfos ?? [],
                 DefaultCount = defaultSkills.Count,
                 DynamicRevision = dynamicRevision,
-                HasExtraOrSentinel = extraSkills.Count > 0 || sentinel.Length > 0 || GameEvents.GrantedSkills.Any,
+                ExtraSkills = extraSkills,
                 RawSources = frame?.Outputs.Sources,
             });
             return GatheringLightningSkillRecords(player, skills, now);
@@ -392,6 +391,13 @@ public static partial class Game
             && (tracker ?? scope.CurrentTracker) is { } track)
             return new TrackedStatMap(final, track);
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+    }
+
+    readonly record struct GemEligibility(int Passives, HashSet<ushort> Clusters, int Tattoos, int Level,
+        string Stance, int StanceRevision, int Auras)
+    {
+        public static GemEligibility Of(Player player) => new(player.PassiveRevision, player.Character.ClusterPassives,
+            player.Character.TattooRevision, player.Pools.Level, player.Stance, player.StanceRevision, player.Auras.Count);
     }
 
     /// <summary>The PlayerSkills build running on this flow: what it computed once and reuses instead of recomputing.</summary>
@@ -418,18 +424,50 @@ public static partial class Game
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
-        internal Dictionary<uint, int>? GemSources;
+        internal IReadOnlyDictionary<uint, int>? GemSources;
         internal long GemSourcesAt;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
         internal GemSkillInfo[]? GemInfos;
         internal List<GemSkillResult>? CapturedGems;
         internal PlayerInventories? GemsItems;
-        internal long GemsItemChanges;
+        internal long GemsItemChanges, GemsContent, GemsHooks;
         internal IReadOnlySet<uint>? GemsInactive;
-        internal int GemsPassivesCount;
+        GemEligibility eligibility;
         internal int GemsAscendancyCount;
         internal int GemsDescendancyCount;
+
+        // A projectile or reservation batch can span an equipment edit. The fallback skill list,
+        // resolved supports and socketed curses all belong to the same inputs.
+        internal void CheckGemInputs(PlayerInventories items, IReadOnlySet<uint>? inactive)
+        {
+            var character = Player.Character;
+            var current = GemEligibility.Of(Player);
+            // CharacterStatSources replaces the inactive set even on a cache hit.
+            if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
+                && GemsHooks == GameHooks.SkillHooksRevision
+                && (ReferenceEquals(GemsInactive, inactive)
+                    || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
+                && eligibility == current && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
+                && GemsDescendancyCount == character.DescendancyNodes.Count) return;
+            if (GemsItems is not null)
+            {
+                Gems = null;
+                GemSources = null;
+                SkillSources = null;
+                Supported.Clear();
+                ScopedHitHexes.Remove(this);
+            }
+            GemsItems = items;
+            GemsItemChanges = items.Changes;
+            GemsContent = items.GemContent;
+            GemsHooks = GameHooks.SkillHooksRevision;
+            GemsInactive = inactive;
+            eligibility = current;
+            GemsAscendancyCount = character.MainAscendancy.Allocated.Count;
+            GemsDescendancyCount = character.DescendancyNodes.Count;
+        }
+
         /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
         /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
         public int? OwnAuraRestriction;
@@ -942,8 +980,9 @@ public static partial class Game
     {
         statsOut = null;
         var (id, effect, name, _, quality, gem) = gemInfo;
-        var supported = SupportedSkill(player, id);
-        if (build is { Building: true }) build.Supported[id] = supported;
+        var resolvedGem = BaseSupportedSkill(player, id);
+        if (build is { Building: true }) build.Supported[id] = resolvedGem;
+        var supported = ProjectSupportedSkill(player, id, resolvedGem);
         int level = supported.Level;
         UnleashSeals(player, id, supported, ProjectileWorldTime(player));
         var skills = SkillsFor(player);
@@ -1412,21 +1451,18 @@ public static partial class Game
         // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
         if (CastingSpell(player, effect) && Stat.YourSpellsAreDisabled is var spellsOff
             && playerStats.GetValueOrDefault(spellsOff) != 0) stats[OwnAuraRestriction.SkillDisabled] = 1;
-        // Crafted trigger-wand spells carry spell_has_trigger_from_crafted_item_mod without
-        // spell_uncastable_if_triggerable in GrantedEffectStatSets; publish both disable flags so the client greys
-        // out manual slots and avoids playing bogus local cast animations for server-rejected triggers.
-        // A Pact needs its client action when a trigger casts it (the action holds its empowering charges).
-        // skill_disabled_by_stat clears the skill's usable flag (+0xb0, FUN_141eee810), which the triggered 0x1ce
-        // lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1). A trigger that
-        // cannot cast it (Automation) or a weapon that disables it keeps skill_disabled_by_stat.
-        bool triggerablePact = IsPactSkill(player, effect) && TriggerPayloadExecutableForGem(player, id, supported)
-            && SupportWeaponDisabledReason(player, effect, supported) is null;
-        uint triggerOnly = triggerablePact ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
+        // Triggered 0x1ce (0x14219c1f0, flag 0x80) needs +0xb0, but ignores +0xb1 (0x141ef22b0).
+        // skill_unusable sets only +0xb1. Keep hard disables for weapons and unsupported payloads.
+        bool weaponDisabled = SupportWeaponDisabledReason(player, effect, supported) is not null;
+        uint TriggerOnlyFlag() => !weaponDisabled && (supported.WornGrant is not null
+                && !supported.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered))
+            || TriggerPayloadExecutableForGem(player, id, supported))
+            ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
         if (GolemStat(own, Stat.SpellHasTriggerFromCraftedItemMod) != 0
             || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
         {
             stats[Stat.SpellUncastableIfTriggerable] = 1;
-            stats[triggerOnly] = 1;
+            stats[TriggerOnlyFlag()] = 1;
         }
         // These companion skills have a native instant action, which checks the disabled flag too.
         else if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) == 0
@@ -1437,8 +1473,8 @@ public static partial class Game
             && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
             && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
             && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
-            || SupportWeaponDisabledReason(player, effect, supported) is not null)
-            stats[triggerOnly] = 1;
+            || weaponDisabled)
+            stats[TriggerOnlyFlag()] = 1;
         // These display aliases use the same raw snapshot as the character derivation. Apply them after
         // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
         int RawPanel(uint key) { tracker.Read(key); return panelSources.Raw.GetValueOrDefault(key); }
@@ -2367,28 +2403,15 @@ public static partial class Game
         string name = CharacterName(player);
         var items = ItemsOf(player);
         var inactive = InactiveItems.GetValueOrDefault(name);
-        if (scope is { Building: false, Gems: { } scoped }
-            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
-            && ReferenceEquals(scope.GemsInactive, inactive)
-            && scope.GemsPassivesCount == player.Character.Passives.Count
-            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
-            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
-            return scoped;
+        if (scope is { Building: false })
+        {
+            scope.CheckGemInputs(items, inactive);
+            if (scope.Gems is { } scoped) return scoped;
+        }
         var equipment = items.EquipmentSnapshot();
         var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
-        if (scope is { Building: false })
-        {
-            var cached = effects.ToArray();
-            scope.GemsItems = items;
-            scope.GemsItemChanges = items.Changes;
-            scope.GemsInactive = inactive;
-            scope.GemsPassivesCount = player.Character.Passives.Count;
-            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
-            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
-            scope.Gems = cached;
-            return cached;
-        }
+        if (scope is { Building: false }) return scope.Gems = effects.ToArray();
         return effects;
     }
 

@@ -7,7 +7,7 @@ public static partial class Game
     {
         readonly GemSourceScope? outer = GemSources.Value;
         public readonly Player Player = player;
-        public Dictionary<uint, int>? Sources;
+        public IReadOnlyDictionary<uint, int>? Sources;
         public SkillBuildScope? Build;
         public void Enter() => GemSources.Value = this;
         public void Dispose() => GemSources.Value = outer;
@@ -80,10 +80,10 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> RawGemStats(Player player)
     {
         var scope = GemSources.Value;
-        Dictionary<uint, int> raw;
-        if (scope is null || !ReferenceEquals(scope.Player, player)) raw = CharacterStatSources(player).Stats;
+        IReadOnlyDictionary<uint, int> raw;
+        if (scope is null || !ReferenceEquals(scope.Player, player)) raw = RawStatSourceValues(player, forGems: true);
         else if (scope.Sources is { } own) raw = own;
-        else if (scope.Build is not { } build) raw = scope.Sources = CharacterStatSources(player).Stats;
+        else if (scope.Build is not { } build) raw = scope.Sources = RawStatSourceValues(player, forGems: true);
         else
         {
             // One skill-list build reads the character's sources once for all its skills, until a league's code or a mod
@@ -92,7 +92,7 @@ public static partial class Game
             if (build.GemSources is not { } shared || build.GemSourcesAt != runs)
             {
                 build.GemSourcesAt = runs;
-                build.GemSources = shared = CharacterStatSources(player).Stats;
+                build.GemSources = shared = RawStatSourceValues(player, forGems: true);
             }
             raw = scope.Sources = shared;
         }

@@ -12,7 +12,7 @@ public static partial class Game
 
     sealed record AuraReconcileInputs(object? ItemSources, ItemCatalog Items, SkillCatalog Skills,
         CharacterStats.Pools Pools, Dictionary<uint, int> Sources,
-        (byte Row, InventoryItem Item)[] Equipment, AuraCatalog.Aura[] Auras,
+        ReservationEquipment Equipment, AuraCatalog.Aura[] Auras,
         string[] Remembered, string? SavedStance, bool SavedBlood, string Stance,
         bool ActiveBlood, ushort BloodBuff, int ManaReserved, int LifeReserved,
         bool CanRestore, bool Town, bool Dirty, int Restricted, bool DisabledSpells, uint DivinationBuff)
@@ -22,7 +22,7 @@ public static partial class Game
             var sources = new Dictionary<uint, int>(RawStatSourceValues(player));
             var saved = CharacterSaves.Remembered(CharacterName(player));
             return new(player.StatSourcesCache, ItemsFor(player), SkillsFor(player), player.Pools, sources,
-                [.. ItemsOf(player).EquipmentSnapshot()], [.. player.Auras.Values],
+                ReservationEquipment.Of(player), [.. player.Auras.Values],
                 [.. saved.Auras], saved.Stance, saved.PetrifiedBlood, player.Stance,
                 player.PetrifiedBlood.Active, player.PetrifiedBlood.Buff,
                 PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false),
@@ -41,9 +41,7 @@ public static partial class Game
             && ManaReserved == b.ManaReserved && LifeReserved == b.LifeReserved
             && SameInOrder(Sources, b.Sources)
             && Remembered.AsSpan().SequenceEqual(b.Remembered) && Auras.AsSpan().SequenceEqual(b.Auras)
-            && Equipment.Length == b.Equipment.Length && Equipment.Zip(b.Equipment).All(p =>
-                p.First.Row == p.Second.Row && p.First.Item.Id == p.Second.Item.Id
-                && SameSkillItem(p.First.Item.Item, p.Second.Item.Item, Items));
+            && Equipment == b.Equipment;
     }
     sealed class AuraReconcileCache { public AuraReconcileInputs? Inputs; }
     static readonly Store<Player, AuraReconcileCache> AuraReconcileCaches = new();
@@ -204,8 +202,17 @@ public static partial class Game
         return true;
     }
 
+    readonly record struct ReservationEquipment(PlayerInventories Items, long Content)
+    {
+        public static ReservationEquipment Of(Player player)
+        {
+            var items = ItemsOf(player);
+            return new(items, items.GemContent);
+        }
+    }
+
     sealed record ReservationInputs(StatSourcesResult? Sources, CharacterStats.Pools Pools,
-        (byte Row, InventoryItem Item)[] Equipment, AuraCatalog.Aura[] Auras);
+        ReservationEquipment Equipment, AuraCatalog.Aura[] Auras);
     sealed class ReservationInputCache
     {
         public bool Building;
@@ -215,7 +222,7 @@ public static partial class Game
     }
     static readonly Store<Player, ReservationInputCache> ReservationInputCaches = new();
     static ReservationInputs CaptureReservationInputs(Player player) => new(player.StatSourcesCache, player.Pools,
-        [.. ItemsOf(player).EquipmentSnapshot()], [.. player.Auras.Values]);
+        ReservationEquipment.Of(player), [.. player.Auras.Values]);
 
     // Pool readers only check immutable inputs. Skill pricing, source qualification and persistence run on change,
     // while the normal player tick reconciles deadlines. This also handles an equipment edit before publication.
@@ -224,12 +231,8 @@ public static partial class Game
         if (player.Auras.Count == 0 && !HasCraftedAspectReservations(player)) return;
         var cache = ReservationInputCaches.GetOrCreateValue(player);
         if (cache.Building) return;
-        var current = CaptureReservationInputs(player);
-        if (cache.Inputs is { } old && ReferenceEquals(old.Sources, current.Sources) && old.Pools == current.Pools
-            && old.Auras.AsSpan().SequenceEqual(current.Auras)
-            && old.Equipment.Length == current.Equipment.Length && old.Equipment.Zip(current.Equipment).All(p =>
-                p.First.Row == p.Second.Row && p.First.Item.Id == p.Second.Item.Id
-                && ReferenceEquals(p.First.Item.Item, p.Second.Item.Item))) return;
+        if (cache.Inputs is { } old && ReferenceEquals(old.Sources, player.StatSourcesCache) && old.Pools == player.Pools
+            && old.Equipment == ReservationEquipment.Of(player) && old.Auras.SequenceEqual(player.Auras.Values)) return;
         EnsureOwnAuraPools(player);
     }
 
@@ -303,7 +306,7 @@ public static partial class Game
     // Reservation exemptions and support cost multipliers can change while an aura stays on, including before any
     // equipment/stat notification. Reprice the active owner from current sources here; unchanged auras are left alone.
     sealed record AuraPriceInputs(StatSourcesResult? Qualified, CharacterStats.Pools Pools,
-        string Stance, AuraCatalog.Aura[] Auras, Dictionary<uint, int> Raw);
+        string Stance, AuraCatalog.Aura[] Auras, Dictionary<uint, int> Raw, ReservationEquipment Equipment);
     sealed class AuraPriceCache { public AuraPriceInputs? Last; }
     static readonly Store<Player, AuraPriceCache> AuraPrices = new();
 
@@ -312,12 +315,13 @@ public static partial class Game
         poolsRebuilt = false;
         if (player.Auras.Count == 0) return false;
         var input = new AuraPriceInputs(player.StatSourcesCache, player.Pools, player.Stance,
-            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)));
+            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)), ReservationEquipment.Of(player));
         var cache = AuraPrices.GetOrCreateValue(player);
         if (cache.Last is { } old && ReferenceEquals(old.Qualified, input.Qualified)
             && old.Pools == input.Pools && old.Stance == input.Stance
             && old.Auras.AsSpan().SequenceEqual(input.Auras)
-            && SameInOrder(old.Raw, input.Raw)) return false;
+            && SameInOrder(old.Raw, input.Raw)
+            && old.Equipment == input.Equipment) return false;
         cache.Last = input;
         bool changed = false;
         bool stanceTouched = false;

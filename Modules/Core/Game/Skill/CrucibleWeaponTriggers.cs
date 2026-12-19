@@ -191,7 +191,7 @@ public static partial class Game
             session.Enqueue(() => PublishStanceUse(player, receipt, active.Name));
             return;
         }
-        player.Stance = StanceCatalog.Toggle(player.Stance);
+        player.SelectStance(StanceCatalog.Toggle(player.Stance));
         player.RecentEvents.Record(StatConditions.ChangedStance, now);
         SchedulePerforateCountExpiryLocked(player);
         player.AuraStatsDirty = true;

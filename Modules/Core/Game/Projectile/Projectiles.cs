@@ -341,6 +341,7 @@ public static partial class Game
                 if (!Active) { Invalidate(); return; }
                 if (!Player.Paused)
                 {
+                    using var statScope = new PlayerStatScope(Player);
                     stepping = true;
                     try
                     {
@@ -369,6 +370,7 @@ public static partial class Game
             lock (LevelUpdatesFor(Player).Gate)
             {
                 if (!Active) { Invalidate(); return; }
+                using var statScope = new PlayerStatScope(Player);
                 stepping = true;
                 try
                 {
@@ -1199,14 +1201,13 @@ public static partial class Game
                     if (!DamageModel.Hits(ownedHitChance, random.Next(100))) return ProjectileHitResult.Miss;
                 }
                 bool directProjectile = !contact.IsArea;
-                var blockAttacker = !shot.Spell && (target.Effects.BlockChance > 0
-                    || directProjectile && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
+                var blockAttacker = !shot.Spell && CanBlockContact(target, false, directProjectile, contactTime)
                     ? StatSourceValues(Player) : null;
                 int rampageBlockPct = MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
                     projectile: directProjectile) ? MonsterBlockedDamagePct(target) : -1;
                 if (rampageBlockPct == 0) return ProjectileHitResult.Blocked;
                 var added = PoachersAddedPhysical(target, contactTime)
-                    .Add(MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target))
+                    .Add(target.Impale.Stacks > 0 ? MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target) : default)
                     .Scale(shot.RampageAddedEffectiveness);
                 var rampagePacket = shot.Hit.Add(DamageType.Physical, added);
                 var wallFire = FlameWallAddedFire(contact.Projectile);
@@ -1259,6 +1260,15 @@ public static partial class Game
             return HitPlayerProjectile(contact, shot, target, random);
         }
 
+        // Match MonsterBlocks' base chance gate before resolving the attacker's live sources.
+        static bool CanBlockContact(SpawnedMonster target, bool spell, bool projectile, double now)
+        {
+            var effects = target.Effects;
+            return (spell ? effects.SpellBlockChance : effects.BlockChance) > 0
+                || projectile && effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0
+                    && ChargeProjectileBlocks.TryGetValue(target, out var charge) && now < charge.Until;
+        }
+
         ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
             SpawnedMonster target, Random random)
         {
@@ -1267,26 +1277,28 @@ public static partial class Game
                 && contact.Projectile.Use.Emitter.Id == Player.Id;
             int hitChance = 100;
             bool targetBlinded = Blinded(Player, contact.Target.Id, at);
+            IReadOnlyDictionary<uint, int>? attacker = shot.ActualCaster;
             if (!shot.Spell)
             {
-                var accuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose,
-                    shot.AlwaysHits || AttackAccuracyProfile.AlwaysHits(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats, shot.WeaponLocal))
+                if (shot.AccuracyProfile is not { } accuracy)
                 {
-                    CannotBeEvadedVsBlinded = TargetStateModifiers.HasHitsCannotBeEvadedVsBlinded(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),
-                    MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),
-                };
+                    attacker ??= StatSourceValues(Player);
+                    accuracy = new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose,
+                        shot.AlwaysHits || AttackAccuracyProfile.AlwaysHits(attacker, shot.SkillStats, shot.WeaponLocal))
+                    {
+                        CannotBeEvadedVsBlinded = TargetStateModifiers.HasHitsCannotBeEvadedVsBlinded(attacker, shot.SkillStats),
+                        MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(attacker, shot.SkillStats),
+                    };
+                }
                 accuracy = AccuracyAgainst(Player, contact.Target.Id, at, accuracy);
                 hitChance = AttackHitChanceAt(Player, contact.Target.Id, target, at, accuracy, null, ownHit);
                 if (!accuracy.CannotBeEvaded && !target.AttackEvasion.Hits(hitChance, at, Player.AttackAccuracyRandom))
                     return ProjectileHitResult.Miss;
             }
             bool projectileContact = !contact.IsArea;
-            var attacker = !shot.Spell && (target.Effects.BlockChance > 0
-                || projectileContact && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
-                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
-                ? shot.ActualCaster ?? StatSourceValues(Player) : null;
-            bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
-                projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
+            bool monsterBlocked = CanBlockContact(target, shot.Spell, projectileContact, at)
+                && MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ??= StatSourceValues(Player),
+                    projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
             if (monsterBlocked && ownHit) QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
             if (monsterBlocked && MonsterBlockedDamagePct(target) == 0 && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
                 || target.Effects[Stat.CannotBeStunnedByBlockedHits] != 0 || at < target.StunImmuneUntil))
@@ -1295,7 +1307,8 @@ public static partial class Game
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
                 ? PoachersAddedPhysical(target, at)
-                    .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
+                    .Add(target.Impale.Stacks > 0
+                        ? MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? attacker ?? StatSourceValues(Player), target) : default)
                 : default;
             var immolateFire = shot.Spider is not null
                 ? ImmolateAddedFire(Player, shot.Spider.Stats, target, at)

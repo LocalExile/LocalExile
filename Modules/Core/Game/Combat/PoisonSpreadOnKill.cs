@@ -107,7 +107,9 @@ public static partial class Game
     public static void SpreadPoisonOnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill || player.PlayerLife == 0) return;
+        double now = ProjectileWorldTime(player);
+        if (kill.Monster.Poisons.StacksAtDeath(now) == 0) return;
         var sources = StatSourceValues(player);
         bool bino = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
         bool masterToxicist = !ChestExplosions.TryGetValue(kill.Monster, out _)
@@ -115,8 +117,7 @@ public static partial class Game
             && AnyFlaskEffect(player);
         if (!bino && !masterToxicist) return;
         bool regenerates = bino && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
-        if (player.PlayerLife == 0) return;
-        SpreadPoisonFromKill(player, kill.Monster, kill.At, ProjectileWorldTime(player),
+        SpreadPoisonFromKill(player, kill.Monster, kill.At, now,
             bino, regenerates, name => sources.GetValueOrDefault(name), playerInflicted: true, masterToxicist, sources);
     }
 

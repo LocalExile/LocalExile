@@ -14,12 +14,12 @@ using League = GameServer.Core.Accounts.League;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight|lockstep>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight|lockstep|killburst>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
 // a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
 // planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
 // loops, one player's stat builds while poison and movement flip, a many-skill character's Smite fight, and server-side
-// lockstep request->frame latency under an idle and a many-skill stat-changing fight load. One scenario per process
+// lockstep request->frame latency, plus dense projectile contacts and shatters (killburst). One scenario per process
 // (catalogues load once per process). Results go to stdout and as JSON lines to artifacts/perf/bench.jsonl
 // (Game_PERF_LABEL names the run). The level generation needs the client in Client/ (either layout) and Node (Tools/ooz), as the
 // Gateway's own. Not a test: it waits on real time and measures this machine.
@@ -28,6 +28,12 @@ static class PerfBenchMain
     // Not top-level statements: their class would be named Program, beside the Gateway's own.
     static async Task<int> Main(string[] args)
     {
+        // ConnectionPerformance reads the lag switch once, at type initialization.
+        if (args.FirstOrDefault() == "killburst")
+        {
+            var trace = Environment.GetEnvironmentVariable("Game_TRACE");
+            Environment.SetEnvironmentVariable("Game_TRACE", string.IsNullOrEmpty(trace) ? "lag" : trace + ",lag");
+        }
         // The game data built before anything reads it, as the Gateway does before it listens (the tests' TestEnvironment);
         // catalogue and single measure those loads themselves.
         if (args.FirstOrDefault() is not ("catalogue" or "single")) PerfBench.LoadWorld();
@@ -60,11 +66,12 @@ static class PerfBenchMain
                 case "poolflips": PerfBench.Poolflips_stat_builds(); break;
                 case "skills": PerfBench.Player_skill_builds(); break;
                 case "fight": await PerfBench.Many_skill_fight(); break;
+                case "killburst": await PerfBench.Killburst(); break;
                 case "lockstep": await PerfBench.Lockstep_responsiveness(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|lockstep|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|lockstep|killburst|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -960,6 +967,364 @@ static class PerfBench
         {
             using var phase = new LockstepPhase(fight ? "fight" : "idle", fight);
             await phase.Run(frames, warmup);
+        }
+    }
+
+    // One pack per player, so both bursts start with no charges, ready triggers and a clean area.
+    // Warm the kill and non-kill paths on throwaway players before recording the same frame script.
+    public static async Task Killburst()
+    {
+        _ = ConsoleLog.Value;
+        HncSender.UseMaskForTests(new byte[64]);
+        if (!ConnectionPerformance.LagProbe) throw new InvalidOperationException("killburst needs Game_TRACE=lag");
+        using var reservations = GameEvents.Kill.Add("Game", Game.ReservationKill);
+        // DelveModule's non-mine branch in Standard. Presence alone used to force a full list on stat changes.
+        using var delve = GameEvents.GrantedSkills.Add("Delve", _ => []);
+        foreach (bool warm in new[] { true, false })
+            foreach (bool kill in new[] { false, true })
+                await KillburstPhase(kill, warm);
+    }
+
+    // PlayerSingleUseCooldowns has a network-order envelope and a little-endian Actor payload.
+    static bool ObserveCooldowns(ReadOnlySpan<byte> packet, uint player, HashSet<ushort> children, ushort frozen, ushort bolt,
+        HashSet<ushort> received)
+    {
+        if (packet.Length < 23 || BinaryPrimitives.ReadUInt32BigEndian(packet[2..]) != player
+            || packet[14] != PlayerObject.ActorComponentIndex || packet[15] is not (0x40 or 0xc0)
+            || packet[16] != 0 || packet[17] != 0 || packet[18] != 0) return false;
+        bool boltSpent = false;
+        int count = BinaryPrimitives.ReadInt32LittleEndian(packet[19..]);
+        var entries = packet[23..];
+        for (int i = 0; i < count; i++)
+        {
+            ushort skill = BinaryPrimitives.ReadUInt16LittleEndian(entries);
+            int spent = BinaryPrimitives.ReadInt32LittleEndian(entries[2..]);
+            if (skill == bolt && spent > 0) boltSpent = true;
+            if (children.Contains(skill) && spent == 1 && BinaryPrimitives.ReadSingleLittleEndian(entries[6..]) > 0
+                && BinaryPrimitives.ReadSingleLittleEndian(entries[10..]) > 0
+                && (skill == frozen ? BinaryPrimitives.ReadSingleLittleEndian(entries[14..]) == 0
+                    : BinaryPrimitives.ReadSingleLittleEndian(entries[14..]) > 0)
+                && BinaryPrimitives.ReadUInt32LittleEndian(entries[18..]) == uint.MaxValue)
+                received.Add(skill);
+            entries = entries[(6 + 16 * spent)..];
+        }
+        return boltSpent;
+    }
+
+    static async Task KillburstPhase(bool kill, bool warm)
+    {
+        const int Frames = 24;
+        string phase = kill ? "shatter" : "survive";
+        using var wire = new Wire();
+        using var reading = new CancellationTokenSource();
+        var p = Player(new(1, "PerfBurst", 1000, 1000, 100, 100, null, []), 4981, wire);
+        p.LeagueModule = new(new League("perfburst", "Standard", false, false), new HashSet<string>(["Game", "Delve"]));
+        p.Connection.LockstepClient = true;
+        p.Connection.Session.Hnc = new HncSender(new byte[64]);
+        var inbox = p.Connection.Inbox = new ClientInbox(p.Connection.Performance);
+        p.Immune = true;
+        p.AiEnabled = false;
+        p.Character.Experience = CharacterStats.ExperienceFor(94);
+        p.Pools = new(94, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000);
+        p.PlayerLife = p.PlayerMana = 10000;
+        p.Walk.Teleport(100, 100, 0);
+        var items = Game.ItemsOf(p);
+        ItemSocket Socket(string name)
+        {
+            var gem = Program.Items.FindGem(name) ?? throw new InvalidOperationException("no gem " + name);
+            return new(SocketColour.White, ItemCatalog.Create(gem.Type, random: new Random(478)) with
+                { GemVariant = gem.Variant.Index, GemExperience = Program.Items.Gem(gem.Type)!.ExperienceFor(19) });
+        }
+        void Wear(byte slot, string name, bool linked, params string[] gems) =>
+            items.Add(slot, 0, 0, ItemCatalog.Create(Program.Items.Find(name) ?? throw new InvalidOperationException("no " + name),
+                random: new Random(340 + slot)) with
+            {
+                Sockets = [.. gems.Select(Socket)],
+                Links = linked ? [(byte)gems.Length] : [.. Enumerable.Repeat((byte)1, gems.Length)],
+            });
+        Wear(PlayerInventories.Weapon1, "Rusted Sword", true, "Automation", "Withering Step", "Phase Run");
+        Wear(PlayerInventories.BodyArmour, "Plate Vest", true, "Lightning Strike", "Power Charge On Critical Support",
+            "Multistrike Support", "Elemental Damage with Attacks Support", "Added Lightning Damage Support", "Pierce Support");
+        Wear(PlayerInventories.Helmet, "Iron Hat", false, "Herald of Ice", "Clarity", "Precision", "Haste");
+        Wear(PlayerInventories.Boots, "Iron Greaves", false, "Wrath", "Flame Dash", "Frostblink", "Dash");
+        Wear(PlayerInventories.Gloves, "Iron Gauntlets", false, "Vaal Grace", "Vaal Arc", "Vaal Molten Shell", "Vaal Haste");
+        items.Add(PlayerInventories.Amulet, 0, 0, Game.UniquesFor(p).Create("Choir of the Storm", new Random(49))
+            ?? throw new InvalidOperationException("no Choir of the Storm"));
+        var exempt = items.EquipmentSnapshot().Select(e => e.Item.Id).ToHashSet();
+        using var exemptions = GameEvents.RequirementExemptions.Add("Game", player => player == p ? exempt : []);
+
+        bool measuring = false;
+        int calls = 0, rebuilds = 0, full = 0, incremental = 0;
+        Game.StatSourcesResult? previous = null;
+        // CharacterStatSources runs this hook once after EquipmentStatSources has checked its cache.
+        using var sources = GameEvents.PlayerStatSources.Add("Game", (player, stats) =>
+        {
+            if (player != p) return stats;
+            if (measuring)
+            {
+                calls++;
+                if (!ReferenceEquals(previous, p.StatSourcesCache)) rebuilds++;
+                previous = p.StatSourcesCache;
+            }
+            stats[Stat.GlobalAlwaysHit] = 1;
+            stats[Stat.BaseManaReservationEfficiencyPlusPct] = 200;
+            stats[Stat.BaseMaximumMana] = 10000;
+            return stats;
+        });
+
+        // Both build paths call FinalPlayerStatsFrom before replacing records. Observe the previous publication
+        // here and the last one at window end. A full build swaps the container, an incremental one its contents.
+        var currentSkills = typeof(Game).GetMethod("CurrentPlayerSkills", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<Player, IReadOnlyList<GrantedSkill>?>>();
+        IReadOnlyList<GrantedSkill>? container = null, records = null;
+        void ObserveSkills()
+        {
+            var next = currentSkills(p);
+            if (next is null) return;
+            if (measuring && !ReferenceEquals(next, records))
+            {
+                if (ReferenceEquals(container, p.PlayerSkillsCache)) incremental++;
+                else full++;
+            }
+            (container, records) = (p.PlayerSkillsCache, next);
+        }
+        using var skills = GameEvents.FinalStatsBuilding.Add("Game", (player, _) => { if (player == p) ObserveSkills(); });
+        var effects = Game.GemSkillEffects(p).ToArray();
+        var attack = effects.Single(g => g.Name == "Lightning Strike");
+        var bolt = effects.Single(g => Program.Skills.EffectId(g.Effect) == Game.LightningBoltEffect);
+        var automation = effects.Single(g => g.Name == "Automation");
+        var children = effects.Where(g => g.Name is "Withering Step" or "Phase Run").Select(g => g.Id).ToHashSet();
+        var first = Game.PlayerSkills(p);
+        Game.RecordPlayerSkills(p, first);
+        p.ClientSkillIds = [.. first.Select(s => s.Id)];
+        // Withering Step holds recovery at zero until the buff ends. Phase Run starts recovering immediately.
+        ushort frozen = effects.Single(g => g.Name == "Withering Step").Id;
+        var cooldowns = new HashSet<ushort>();
+        bool strict = Environment.GetEnvironmentVariable("Game_PERF_STRICT") == "1";
+        int delimiter = 0, lastBolt = -1, boltCooldowns = 0;
+        bool preSpent = false;
+        int bolts = 0, automationActions = 0, hits = 0, heraldHits = 0, shattered = 0;
+        // Keep Lightning Bolt damaging but nonlethal. Only the pierced line and Herald can kill.
+        using var damage = GameEvents.OutgoingDamage.Add("Game", (player, _, _, rolled) =>
+        {
+            if (player != p) return rolled;
+            if (p.Reservations.Secondary) { heraldHits++; return DamagePacket.Of(DamageType.Cold, 50000, 50000); }
+            if (rolled[DamageType.Physical].Min > 0) { hits++; return rolled; }
+            return DamagePacket.Of(DamageType.Lightning, 10, 10);
+        });
+        using var kills = GameEvents.Kill.Add("Game", k => { if (k.Player == p && k.Monster.Ailments.Shattered) shattered++; });
+        var kind = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite") ?? throw new InvalidOperationException("no ZombieBite");
+        int direct = kill ? 40 : 120;
+        int count = kill ? 56 : direct;
+        var monsters = new List<SpawnedMonster>(count);
+        for (int i = 0; i < count; i++)
+        {
+            uint id = 0x8000100u + (uint)i;
+            var m = new SpawnedMonster("burst" + i, new(111 + i % 4, i < direct ? 100 : 112, 0), 0, 0,
+                kill ? 10000u : 1_000_000_000u) { ObjectId = id, Variety = kind, Level = 83 };
+            p.Area.Monsters.Add(id, m);
+            monsters.Add(m);
+        }
+        long GemXp() => items.EquipmentSnapshot().Sum(e => e.Item.Item.Sockets.Sum(s => (long)(s.Gem?.GemExperience ?? 0)));
+        long xp = GemXp();
+        Task? area = null;
+        try
+        {
+            Program.Outgoing = (player, packet) =>
+            {
+                if (player != p || packet.Length < 2) return;
+                ushort message = BinaryPrimitives.ReadUInt16BigEndian(packet);
+                if (message == InstanceProtocol.FrameEndId) delimiter++;
+                if (message == InstanceEntities.ComponentUpdateId
+                    && ObserveCooldowns(packet, p.Id, children, frozen, bolt.Id, cooldowns))
+                {
+                    preSpent |= lastBolt < 0 || delimiter <= lastBolt;
+                    boltCooldowns = bolts;
+                }
+                if (message != InstanceProtocol.InstantActionId || packet.Length < 14) return;
+                ushort id = BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(12));
+                if (id == bolt.Id) { bolts++; lastBolt = delimiter; }
+                if (children.Contains(id)) automationActions++;
+            };
+            p.Frames.Attach(p, inbox, reading);
+            area = StartArea(p);
+            await p.Frames.Run(async () =>
+            {
+                Task WaitFrame() => p.Frames.Wait(p, PlayerUpdateRole.Tour, Program.FrameMs, reading.Token);
+                while (p.Frames.WaitingFirstFrame(p) || p.Frames.Frame < 3) await WaitFrame();
+                foreach (string name in new[] { "Herald of Ice", "Clarity", "Precision", "Haste", "Wrath" })
+                {
+                    var g = effects.Single(g => g.Name == name);
+                    if (Game.SupportedReservationCost(p, g.Id) is not { } cost
+                        || !await Game.ToggleAura(p, g.Id, g.Effect, g.Name, cost, g.Level, g.Quality))
+                        throw new InvalidOperationException("could not activate " + name);
+                }
+                // Use the same controller toggle as the cast pipeline, without admitting an action or paying a cooldown.
+                var toggle = typeof(Game).GetMethod("ToggleCooldownTrigger", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .CreateDelegate<Func<Player, ushort, Func<bool>, Task<(bool Accepted, bool Activated)>>>();
+                if (!(await toggle(p, automation.Id, () => true)).Activated)
+                    throw new InvalidOperationException("could not activate Automation");
+                for (int i = 0; i < 12; i++) await WaitFrame();
+                // Both self-buffs commit a native cooldown. Lockstep publishes their progress without a 0x1ce.
+                int automated = effects.Count(g => children.Contains(g.Id)
+                    && Game.SingleUseState(p, g.Effect, g.Id) is { UseVersion: 1 } state && state.NativeSkillId == g.Id);
+                var supported = Game.SupportedSkill(p, attack.Id);
+                if (!supported.RequirementsMet || supported.Stats.GetValueOrDefault(Stat.AddPowerChargeOnCriticalStrikePct) <= 0)
+                    throw new InvalidOperationException("Lightning Strike missing Power Charge On Critical");
+                var session = Game.ProjectilesFor(p);
+                var shot = new ProjectileOffense(DamagePacket.Of(DamageType.Physical, 50000, 50000), false, 10000, 10000, 150, attack.Name)
+                {
+                    WeaponAttack = true, OwnerAttackProjectile = true, DirectAttackContact = true, AlwaysHits = true,
+                    SourceSkill = attack.Id, Effect = attack.Effect, Level = attack.Level, Gem = attack.Gem,
+                    SkillStats = supported.Stats, CriticalRoll = new SkillCriticalRoll(0),
+                };
+                var use = new ProjectileUse(new("LightningStrike") { Speed = 600, Pierce = direct, Range = 20 },
+                    new(p.Id), new(p.Id), 1, new(100, 100), new(120, 100)) { Payload = shot };
+                if (kill)
+                    foreach (var monster in monsters)
+                        monster.Ailments.Freeze(5, Game.AreaTime(p), _ => 0, _ => 0);
+
+                var world = p.Area;
+                var stats = world.Systems.All.Single(s => s.Name == "stats");
+                // Read the graph once, outside the sample. Check the marks before Stats can consume them.
+                object frames = typeof(Game).GetField("FrameStatsOf", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+                object?[] found = [p, null];
+                if (!(bool)frames.GetType().GetMethod("TryGetValue")!.Invoke(frames, found)!)
+                    throw new InvalidOperationException("no frame stats");
+                var graph = (StatGraph)found[1]!.GetType().GetField("Graph")!.GetValue(found[1])!;
+                int burstCalls = 0, burstHits = 0;
+                bool pending = false;
+                long timerStart = 0, systemStart = 0, burstMarks = 0;
+                double[] timers = new double[Frames], systems = new double[Frames], statMs = new double[Frames];
+                long firstFrame = p.Frames.Frame + 1;
+                // Bracket GameArea.Step's timer and system passes without parsing its rounded slow-frame log.
+                world.Systems.Add("bench before timers", AreaPhase.Input, _ =>
+                {
+                    if (p.Frames.Frame == firstFrame)
+                    {
+                        burstMarks = p.SkillDynamicRevision;
+                        burstCalls = calls;
+                    }
+                    timerStart = Stopwatch.GetTimestamp();
+                }, int.MaxValue);
+                world.Systems.Add("bench after timers", AreaPhase.Timers, _ =>
+                {
+                    systemStart = Stopwatch.GetTimestamp();
+                    if (!measuring) return;
+                    timers[p.Frames.Frame - firstFrame] = Stopwatch.GetElapsedTime(timerStart, systemStart).TotalMilliseconds;
+                    if (p.Frames.Frame == firstFrame)
+                    {
+                        burstMarks = p.SkillDynamicRevision - burstMarks;
+                        burstCalls = calls - burstCalls;
+                        burstHits = hits;
+                        pending = graph.RulePending((int)PlayerStatStep.Sources);
+                    }
+                }, int.MinValue);
+                world.Systems.Add("bench after systems", AreaPhase.Bookkeeping, _ =>
+                {
+                    if (!measuring) return;
+                    int index = (int)(p.Frames.Frame - firstFrame);
+                    systems[index] = Stopwatch.GetElapsedTime(systemStart).TotalMilliseconds;
+                    statMs[index] = stats.LastMs;
+                }, int.MaxValue);
+
+                // The next frame's timer pass advances this flight through the whole line before Stats runs.
+                using (Game.ProjectileMutation(p)) session.Release(use);
+                var perf = p.Connection.Performance;
+                long Counter(string field) => (long)typeof(ConnectionPerformance)
+                    .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(perf)!;
+                long builds = Counter("statBuilds"), ticks = Counter("statBuildTicks");
+                int sourceSteps = Game.PlayerStatStepRuns(p, PlayerStatStep.Sources);
+                previous = p.StatSourcesCache;
+                ObserveSkills();
+                long revision = p.SkillDynamicRevision;
+                long bytes = GC.GetTotalAllocatedBytes(true), start = Stopwatch.GetTimestamp();
+                measuring = true;
+                for (int i = 0; i < Frames; i++) await WaitFrame();
+                ObserveSkills();
+                measuring = false;
+                double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                bytes = GC.GetTotalAllocatedBytes(true) - bytes;
+                builds = Counter("statBuilds") - builds;
+                ticks = Counter("statBuildTicks") - ticks;
+                sourceSteps = Game.PlayerStatStepRuns(p, PlayerStatStep.Sources) - sourceSteps;
+                long dynamicChanges = p.SkillDynamicRevision - revision;
+                long gemGain = GemXp() - xp;
+                int deaths = monsters.Count(m => m.Dead || m.Life == 0);
+                int power = Game.StandardChargeCount(p, ChargeType.Power);
+                await WaitFrame(); // BeginBudget has now closed the final measured frame.
+                var budgets = p.Frames.Budget().Where(b => b.Frame >= firstFrame && b.Frame < firstFrame + Frames).ToArray();
+                if (budgets.Length != Frames || timers.Any(ms => ms <= 0) || systems.Any(ms => ms <= 0)
+                    || burstHits != direct || hits != direct || deaths != (kill ? count : 0) || bolts != 1
+                    || automated != 2 || (automationActions == 0 ? cooldowns.Count != 2 : strict || automationActions != 2)
+                    || power != 3 || p.Auras.Count != 5 || burstMarks == 0
+                    || kill && (shattered != count || heraldHits != count - direct || gemGain <= 0))
+                    throw new InvalidOperationException($"killburst {phase}: {budgets.Length} frames, {burstHits}/{hits} contacts, {deaths} dead, " +
+                        $"{shattered} shattered, {heraldHits} herald hits, {gemGain} gem XP, {bolts} bolts, " +
+                        $"{automated} automated, {automationActions} Automation actions, {cooldowns.Count} cooldowns, " +
+                        $"{power} power charges, {p.Auras.Count} auras, {burstMarks} burst dynamic marks");
+                // Check a second admission outside the timed window. Older baselines pre-spent the first use.
+                if (strict && warm && !kill)
+                {
+                    if (boltCooldowns != 1) throw new InvalidOperationException("missing first Choir cooldown");
+                    Game.TriggerItemElementalOnHitLocked(p, monsters[0], true, true, Game.AreaTime(p), false);
+                    for (int i = 0; i < 6; i++) await WaitFrame();
+                    if (bolts != 2) throw new InvalidOperationException("missing repeated Choir action");
+                }
+                if (strict && (preSpent || boltCooldowns != bolts))
+                    throw new InvalidOperationException($"Choir ordering: {bolts} actions, {boltCooldowns} refreshed, pre-spent={preSpent}");
+                if (warm) return;
+
+                void Report(string name, double value, string unit = "") => Record("killburst", phase + " " + name, value, unit);
+                void Series(string name, double[] values)
+                {
+                    Array.Sort(values);
+                    Report(name + " p50", LockstepTrace.Percentile(values, .5), "ms");
+                    Report(name + " p95", LockstepTrace.Percentile(values, .95), "ms");
+                    Report(name + " max", values[^1], "ms");
+                }
+                Report("frames", Frames);
+                Report("projectile hits", hits);
+                Report("Lightning Bolts", bolts);
+                Report("power charges", power);
+                Report("shatters", shattered);
+                Report("Herald hits", heraldHits);
+                Report("gem XP across sockets", gemGain);
+                Report("dynamic marks", dynamicChanges);
+                Report("Automation casts during setup", automated);
+                Report("Automation instant actions", automationActions);
+                Report("Automation cooldowns observed", cooldowns.Count);
+                Report("Choir cooldown after delimiter", !preSpent && boltCooldowns == bolts ? 1 : 0);
+                Report("burst dynamic marks", burstMarks);
+                Report("burst Sources pending", pending ? 1 : 0);
+                Report("burst CharacterStatSources calls", burstCalls);
+                Series("timers", timers);
+                Series("systems", systems);
+                Series("stats", statMs);
+                Report("total frame max", budgets.Max(b => b.TotalMs), "ms");
+                Report("allocated", bytes, "B");
+                Report("elapsed", elapsed, "ms");
+                Report("stat-builds", builds);
+                double buildMs = ticks * 1000d / Stopwatch.Frequency;
+                Report("stat-builds time", buildMs, "ms");
+                // Same elapsed-time estimate as ConnectionPerformance's [latency-totals] %cpu.
+                Report("stat-builds CPU", 100 * buildMs / elapsed, "%");
+                Report("Sources step runs", sourceSteps);
+                Report("CharacterStatSources calls", calls);
+                Report("CharacterStatSources cache rebuilds", rebuilds);
+                Report("PlayerSkills full", full);
+                Report("PlayerSkills incremental", incremental);
+            }).WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        finally
+        {
+            Program.Outgoing = null;
+            reading.Cancel();
+            p.Closed = true;
+            inbox.Complete();
+            inbox.DiscardPending();
+            p.Frames.Detach(p);
+            if (area is not null) await area;
         }
     }
 

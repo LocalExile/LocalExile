@@ -1749,6 +1749,7 @@ public static partial class Game
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
+            using var statScope = new PlayerStatScope(player);
             AdvanceUtilityFlasks(player, updates);
             await AdvanceMonsterFlaskDrain(player, updates.Schedule.Now(player));
             await PublishFlaskChanges(player);

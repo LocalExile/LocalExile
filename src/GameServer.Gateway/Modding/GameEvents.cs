@@ -317,6 +317,9 @@ public readonly record struct ChatAvailability(bool Afk, string AfkMessage, bool
 /// <summary>Where the framework hands over to the league's code, the modules and the mods.</summary>
 public static class GameEvents
 {
+    /// <summary>Drain pending writes into the save store before the Gateway's final flush.</summary>
+    public static readonly GameEvent<Action> BeforeSaveFlush = new();
+
     static GameEvents()
     {
         Item.ModsWireOf = ResolveItemModsWire;

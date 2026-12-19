@@ -176,7 +176,7 @@ public sealed partial class PlayerInventories
                 if (items is { Count: > 1 } || !ReferenceEquals(host, _gemHosts[i])) changed = true;
                 _gemHosts[i] = host;
             }
-            if (changed) Interlocked.Increment(ref _gemLayout);
+            if (changed) GemContentChanged();
         }
     }
 
@@ -188,6 +188,16 @@ public sealed partial class PlayerInventories
 
     /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
     public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
+
+    /// <summary>Equipment and socket contents used by combat. A full resend of within-level XP only affects delivery.</summary>
+    public long GemContent => Interlocked.Read(ref _gemContent);
+    long _gemContent;
+
+    void GemContentChanged()
+    {
+        Interlocked.Increment(ref _gemContent);
+        Interlocked.Increment(ref _gemLayout);
+    }
 
     void Persist(bool saveWeaponSet = false)
     {
@@ -942,8 +952,7 @@ public sealed partial class PlayerInventories
     /// Changes the gems socketed in the <see cref="GemExperienceRows"/> items in one step (a gem moved meanwhile is never
     /// changed with another's values), without saving it now (like <see cref="ChangeUnsaved"/>). <paramref name="change"/>
     /// gets the item's id and the gem and returns the changed gem, or null to keep it. Returns each changed item once, as
-    /// it is now, with its row and each changed gem before and after. Only for persistent values of a socketed gem, its
-    /// experience.
+    /// it is now, with its row and each changed gem before and after.
     /// </summary>
     public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
         Func<uint, Item, Item?> change) =>
@@ -956,7 +965,17 @@ public sealed partial class PlayerInventories
     /// <summary>Allows a gem change to update its host atomically. The returned gem pairs describe each change before
     /// the host is finalized, even if finalizing removes a gem.</summary>
     public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
-        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost)
+        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost) =>
+        ChangeGems(change, finishHost, null);
+
+    /// <summary>Only a gain across a level threshold changes the gem layout.</summary>
+    public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeGemExperience(
+        ItemCatalog catalog, Func<uint, Item, ItemSocket, int?> experience) =>
+        ChangeGems((id, host, socket) => experience(id, host, socket) is int xp
+            ? socket.Gem! with { GemExperience = xp } : null, null, catalog);
+
+    IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeGems(
+        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost, ItemCatalog? experienceCatalog)
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
@@ -971,21 +990,21 @@ public sealed partial class PlayerInventories
                     if (host.Sockets is not { Count: > 0 } held) continue;
                     var sockets = held.ToArray();
                     var gems = new List<(Item, Item)>();
+                    bool layoutChanged = experienceCatalog is null;
                     for (int socket = 0; socket < sockets.Length; socket++)
                         if (sockets[socket] is { Colour: not (SocketColour.Abyss or SocketColour.Delve), Gem: { } gem } entry
                             && change(original.Id, original.Item, entry) is { } after)
                         {
+                            if (experienceCatalog is not null && experienceCatalog.GemLevel(gem) != experienceCatalog.GemLevel(after))
+                                layoutChanged = true;
                             after = PreserveGemIdentity(gem, after);
                             gems.Add((gem, after));
                             sockets[socket] = entry with { Gem = after };
                         }
                     if (gems.Count == 0) continue;
                     var updated = host with { Sockets = sockets };
-                    if (finishHost is not null)
-                    {
-                        updated = finishHost(host, updated);
-                        Interlocked.Increment(ref _gemLayout);
-                    }
+                    if (finishHost is not null) updated = finishHost(host, updated);
+                    if (layoutChanged) GemContentChanged();
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
@@ -1507,7 +1526,7 @@ public sealed partial class PlayerInventories
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
             Interlocked.Increment(ref _mutations);
-            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            if (GemExperienceRows.Contains(row)) GemContentChanged();
             result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
         }
         Persist();
@@ -1530,7 +1549,7 @@ public sealed partial class PlayerInventories
             if (at < 0) return null;
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
-            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            if (GemExperienceRows.Contains(row)) GemContentChanged();
             return items[at] = items[at] with { Item = change(items[at].Item) };
         }
     }

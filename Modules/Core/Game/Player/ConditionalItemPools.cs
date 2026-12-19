@@ -35,7 +35,8 @@ public static partial class Game
         ItemConditionFlags(player, now, activeItems, out reservationSnapshot, wardNow: now);
 
     static IReadOnlyDictionary<string, bool> ItemConditionFlags(Player player, double now,
-        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow)
+        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow,
+        IReadOnlySet<string>? recent = null)
     {
         // The active items are worked out once: every check below would otherwise ask each worn item again.
         activeItems = activeItems?.ToArray() ?? EquipmentForStats(player)
@@ -50,7 +51,8 @@ public static partial class Game
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         int manaReserved = (int)Math.Min(player.Pools.Mana, Math.Min(int.MaxValue, manaRequired));
-        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now);
+        recent ??= player.RecentEvents.SnapshotUntracked(now);
+        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now, recent: recent);
         bool lowLife = alive && CriticalOnLowLife(player, lowLifeSources);
         var physicalAegis = PhysicalAegisStatus(player, now);
         string stance = StanceCatalog.Selected(player.Auras.Values);
@@ -177,8 +179,7 @@ public static partial class Game
         flags["_if_golem_summoned_in_past_8_seconds"] =
             GolemSummonedInPastEightSeconds(player, AreaTime(player));
         flags["_if_havent_summoned_totem_in_past_2_seconds"] =
-            !(player.RecentEvents.LastWindow(StatConditions.SummonedTotem) is { } totemWindow
-                && now >= totemWindow.From && now - totemWindow.From < 2.0);
+            !player.RecentEvents.Happened(TotemSummonedInPastTwoSeconds, now);
         flags["_in_blood_stance"] = flags["_while_in_blood_stance"] = blood;
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;
@@ -214,7 +215,7 @@ public static partial class Game
         var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
             RequalifyHerEmbrace(player, equipmentFlags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
-        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, player.RecentEvents.Snapshot(now),
+        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, recent,
             StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
         // Sealed: whoever keeps it may pass it to a requalifying step again, which must copy it then.
         if (result is ConditionFlags own) own.Open = false;
