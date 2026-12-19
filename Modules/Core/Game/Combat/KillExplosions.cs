@@ -312,7 +312,7 @@ public static partial class Game
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
-        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
+        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius, now))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
@@ -513,7 +513,7 @@ public static partial class Game
         var aim = origin;
         double nearest = Slayer.NearbyRadius;
         uint best = uint.MaxValue;
-        foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius))
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius, now))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden) continue;
             var at = enemy.Walk.Position(now);
@@ -692,7 +692,8 @@ public static partial class Game
         bool showArt;
         bool removeCorpse;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        // A hit can remove or replace a later victim. Snapshot the nearby identities in table order before the first hit.
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius, now).ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
@@ -950,7 +951,7 @@ public static partial class Game
                 QueueExplosionEffect(player, at, ChaosExplosionAo, "minion chaos kill explosion");
             double raw = factor <= 0 ? 0 : dead.MaxLife * .25 * factor;
             var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
-            foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
+            foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
             {
                 if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                     || Dist(target.Walk.Position(now), at) > radius) continue;
@@ -1008,7 +1009,7 @@ public static partial class Game
         var packet = DamagePacket.Of(type, raw, raw);
         var penetration = Penetration.Of(source.Effects.Stats, Stats, attack: false, fighter?.Own);
         int cannotPenetrate = source.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
-        foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
+        foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;

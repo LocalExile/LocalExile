@@ -97,6 +97,12 @@ public static partial class MapHarbinger
         public readonly Dictionary<(uint SourceId, string AuraKey), ActiveTimedBuff> ActiveTimedAuras = [];
         public readonly Dictionary<(uint MonsterId, string AuraKey), AppliedAllyAura> AppliedAllyAuras = [];
         public readonly List<GroundHazard> Hazards = [];
+        public IReadOnlyList<MonsterCatalog.Variety>? WavePool;
+        public readonly Dictionary<(uint Actor, int Effect, byte Level), AllyAuraSource> PassiveAuras = [];
+        public readonly List<AllyAuraSource> Sources = [];
+        public readonly List<(uint Id, (int X, int Y) Pos)> Recipients = [];
+        public readonly Dictionary<(uint MonsterId, string AuraKey), AllyAuraSource> Desired = [];
+        public readonly List<(uint MonsterId, string AuraKey)> Departed = [];
         public volatile bool HasTracked;
         public volatile bool HasLive;
         public volatile bool HasEffects;
@@ -551,7 +557,7 @@ public static partial class MapHarbinger
     static async Task SummonWave(Player player, Area area, Encounter h, WaveProfile profile, byte level,
         (int X, int Y)[] players, int wantCount)
     {
-        var pool = WaveVarietyPool(player);
+        var pool = area.WavePool ??= WaveVarietyPool(player);
         if (pool.Count == 0) return;
 
         int budget = Math.Max(0, profile.AliveCap - h.Minions.Count);

@@ -25,10 +25,27 @@ public sealed class PlayerWalk
     private static readonly List<Segment> EmptySegments = [];
     private List<Segment> _segments_ = EmptySegments;
     // Every new walk or change of one goes through here: Changed tells the owner (whether it moves can change).
-    private List<Segment> _segments { get => _segments_; set { _segments_ = value; Changed?.Invoke(); } }
+    private List<Segment> _segments
+    {
+        get => _segments_;
+        set
+        {
+            bool pathChanged = _segments_.Count != 0 || value.Count != 0;
+            _segments_ = value;
+            if (pathChanged) PathChanged?.Invoke();
+            Changed?.Invoke();
+        }
+    }
+
+    public event Action? PathChanged;
+    public bool HasPath => _segments_.Count != 0;
+    public bool SettledSince(double at) => !HasPath || Frame(at) >= ArrivesAt;
 
     /// <summary>The walk changed (a new path, a stop, a hold, a teleport, a speed).</summary>
     public Action? Changed;
+
+    /// <summary>A placement or teleport has committed its new cell, outside ordinary path stepping.</summary>
+    public event Action<(int X, int Y)>? Placed;
 
     /// <summary>Seconds until <see cref="Moving"/> next changes by itself (the walk starting or arriving); null when it will not.</summary>
     public double? MovingChangesIn(double now)
@@ -482,6 +499,7 @@ public sealed class PlayerWalk
 
         internal void Into(PlayerWalk w)
         {
+            bool movedRest = w._rest != _rest;
             w._onGround = _onGround;
             (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
@@ -492,6 +510,7 @@ public sealed class PlayerWalk
             w._orderSpeedScale = _orderSpeedScale;
             w._facing = _facing;
             w._explicitFacing = _explicitFacing;
+            if (movedRest && !w.HasPath) w.Placed?.Invoke(_rest);
         }
     }
 
@@ -580,6 +599,7 @@ public sealed class PlayerWalk
         else SettleDistance(now);
         Slides = false;
         _orderSpeedScale = 1.0;
+        bool relocated = HasPath || _rest != (x, y);
         _segments = EmptySegments;
         _rest = (x, y);
         _restSince = now;
@@ -587,6 +607,7 @@ public sealed class PlayerWalk
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
+        if (relocated) Placed?.Invoke(_rest);
     }
 
     /// <summary>Holds the walker where it is for <paramref name="seconds"/>; then the walk goes on, as the client's does
