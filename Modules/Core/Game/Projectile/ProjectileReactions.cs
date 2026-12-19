@@ -201,6 +201,7 @@ public static partial class Game
     {
         var player = session.Player;
         using var statScope = new PlayerStatScope(player);
+        BeginPortTransition(player, id, monster);
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         ClearCorpseRarityLook(player, id, monster);

@@ -5944,6 +5944,7 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        BeginPortTransition(player, id, m);
         // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);

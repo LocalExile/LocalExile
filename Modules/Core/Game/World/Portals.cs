@@ -88,6 +88,14 @@ public static partial class Game
         }
     }
 
+    // Register before any sends, shatter or recursive kill. A twin can die in that interval.
+    static void BeginPortTransition(Player player, uint id, SpawnedMonster monster)
+    {
+        if (player.Layout.Id == BossForms.PortArea && monster.Variety is { } v && BossForms.IsPortShell(v.Id)
+            && QuestsOf(player).SecondForm(BossForms.PortArea, v.Id) is not null)
+            BossForms.RecordPortShellKill(player.Area, id);
+    }
+
     public static void RecordMapBossKill(Player player, string varietyId, uint objectId)
     {
         if (Monsters.Find(varietyId) is { } v) RecordBossDeath(player, v, objectId);
