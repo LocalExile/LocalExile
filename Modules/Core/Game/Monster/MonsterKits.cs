@@ -547,6 +547,14 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
+                    // Cap ordinary non-projectile spell combos (e.g. Disruptor's EASHeistScienceUnarmedGasTime ->
+                    // EDSHeistScienceUnarmedGas) to the same on-screen reach limit applied to direct spells below,
+                    // instead of inheriting the child spell's raw 105-135 cell aggro-range action distance.
+                    if (!MonsterCandidateCues.IsBurstCascade(effect) && !MonsterCandidateCues.IsSentinelCascade(effect)
+                        && comboAttack is { Ranged: true, Range: > 45, ComboSteps: { Count: > 0 } steps }
+                        && (comboAttack.Spell || steps.All(static s => s.ChildAttack.Spell))
+                        && steps.All(static s => s.ChildAttack.Projectile is null && s.ChildAttack.Summon is null))
+                        comboAttack = comboAttack with { Range = 32 };
                     if (effect != MonsterCandidateCues.SewerCascade && !MonsterCandidateCues.IsSentinelCascade(effect))
                         comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
