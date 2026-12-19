@@ -240,7 +240,8 @@ public static partial class MapTorment
             void Save() => owner.ContentState[SaveKey] = JsonSerializer.Serialize(area.Spirits);
             if (admit is not null && !admit(Save)) return 0;
             foreach (var s in spawned) await Spawn(player, area, s, level);
-            if (CurrentGameWork) Save();
+            if (admit is null) Keep(player, area);
+            else if (CurrentGameWork) Save();
         }
         finally { area.Gate.Release(); }
         return spawned.Count;
