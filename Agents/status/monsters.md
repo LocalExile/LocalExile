@@ -82,7 +82,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   a Vendigo. The draw is the instance's one set of packs (`AreaPopulation.ForInstance`, asked for through
   `Game.InstancePacks`): the scattered monsters, a strongbox's guards and summons, an Essence's monster, a Harbinger's
   wave and the Torment dig pick from it where they run; the King Harbinger's attached SkyBeam and Upheaval children
-   then repeat through their trigger cascades (8549 / 8551 spike counts and spacing read through the skill catalog). The Harbinger and Torment on/off checks
+  then repeat through their trigger cascades (8549 / 8551 spike counts and spacing read through the skill catalog).
+  The Harbinger and Torment on/off checks
   read the instance's own packs, and the Essence opening checks the signature packs and the pool alike, so on an
   ordinary map whose list is empty they start from the pool draw.
   Unique map areas (WorldAreas `IsUniqueMapArea`) get no pool. Which key the areas whose `AreaTypeTags` is not their
