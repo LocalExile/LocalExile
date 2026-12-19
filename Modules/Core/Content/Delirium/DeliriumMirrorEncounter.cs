@@ -340,6 +340,8 @@ public sealed class DeliriumMirrorEncounter
     {
         unloaded = true;
         foreach (var (instance, state) in _states)
+        {
+            MirrorState? snapshot;
             lock (state)
             {
                 // The area keeps the actors across a module reload. Save their triggers and timers
@@ -350,14 +352,15 @@ public sealed class DeliriumMirrorEncounter
                     instance.ContentState[VolatilesKey] = JsonSerializer.Serialize(state.Volatiles, _json);
                 }
                 state.Retired = true;
-                if (state.Pending is { } snapshot)
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(snapshot, _json);
+                snapshot = state.Pending;
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
                     else area.Defer(_ => { lock (state) ClearFogDifficulty(state); });
                 }
             }
+            if (snapshot is not null) instance.ContentState[StateKey] = JsonSerializer.Serialize(snapshot, _json);
+        }
         _states.Clear();
         _spawnedByMirror.Clear();
     }
