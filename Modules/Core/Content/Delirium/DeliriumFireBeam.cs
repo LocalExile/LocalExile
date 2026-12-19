@@ -26,7 +26,7 @@ static class DeliriumFireBeam
 
     static async Task Burn(Player player, DeliriumDeathDaemon apparition, Player target, SpawnedMonster carrier, DeliriumApparitions.Run run)
     {
-        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim)) return;
+        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim, _)) return;
         // Without a radius the defences against area damage would not count.
         var attack = cast with { AreaRadius = Length };
         var (x, y) = GroundSlamWave.Direction(apparition.At, aim);

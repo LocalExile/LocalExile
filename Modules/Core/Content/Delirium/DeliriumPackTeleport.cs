@@ -47,7 +47,7 @@ static class DeliriumPackTeleport
     // The carrier's death does not stop it.
     static async Task Teleport(Player player, DeliriumDeathDaemon apparition, Player target, SpawnedMonster carrier, DeliriumApparitions.Run run)
     {
-        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, effect, start, aim)) return;
+        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, effect, start, aim, _)) return;
         // The skill has no Area type, so BossKits.AreaRadius names no radius and the hit comes without one: it gets it here,
         // or the defences against area damage would not count.
         var stats = GolemData.Skill(SkillsFor(player), effect, apparition.Monster.Level).Stats;

@@ -27,7 +27,7 @@ static class DeliriumSlam
 
     static async Task Crush(Player player, DeliriumDeathDaemon apparition, Player target, SpawnedMonster carrier, DeliriumApparitions.Run run)
     {
-        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim)) return;
+        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim, _)) return;
         if (!await apparition.Until(player, start + cast.Seconds * Contact, run.Stopping) || apparition.Viewer(player) is not { } there
             || apparition.Monster.Variety is not { } variety) return;
         var skills = SkillsFor(there);

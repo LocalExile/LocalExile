@@ -154,7 +154,7 @@ static class DeliriumApparitions
 
     /// <summary>The apparition begins its cast at the target's cell of now, or at the nearest other player when the target is
     /// gone. Null: there is nobody.</summary>
-    public static async Task<(MonsterAttack Attack, int Effect, double Start, (int X, int Y) Aim)?> Cast(Kind kind, Player player,
+    public static async Task<(MonsterAttack Attack, int Effect, double Start, (int X, int Y) Aim, Player Target)?> Cast(Kind kind, Player player,
         DeliriumDeathDaemon apparition, Player target)
     {
         if (apparition.Viewer(player) is not { } first || apparition.Monster.Variety is not { } variety) return null;
@@ -168,7 +168,7 @@ static class DeliriumApparitions
         var attack = BossKits.TriggeredHit(first, apparition.Monster, variety, effect, skill);
         await SendWorldRecord(first, apparition.Id, InstanceProtocol.ActionStartedNow(apparition.Id, apparition.At.X, apparition.At.Y, aim.X, aim.Y, skill,
             apparition.Monster.NextSequence(), first.MonsterOrderFlags, target.Id), $"0x01ab {kind.Name} apparition 0x{apparition.Id:x}");
-        return (attack, effect, start, aim);
+        return (attack, effect, start, aim, target);
     }
 
     /// <summary>A free cell at a random distance in a ring around the target, in any direction.</summary>

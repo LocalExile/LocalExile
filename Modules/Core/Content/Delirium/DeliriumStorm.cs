@@ -32,11 +32,11 @@ static class DeliriumStorm
 
     static async Task Storm(Player player, DeliriumDeathDaemon apparition, Player target, SpawnedMonster carrier, DeliriumApparitions.Run run)
     {
-        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim)) return;
+        if (await DeliriumApparitions.Cast(Kind, player, apparition, target) is not var (cast, _, start, aim, facingTarget)) return;
         double length = Math.Max(cast.Seconds, .001);
         // It keeps turning to its target until the clip's end of facing; the line goes that way.
         if (!await apparition.Until(player, start + length * Facing, run.Stopping)) return;
-        if (StagedAttack.Eligible(target, apparition.Instance)) aim = target.Walk.Position(AreaTime(target));
+        if (StagedAttack.Eligible(facingTarget, apparition.Instance)) aim = facingTarget.Walk.Position(AreaTime(facingTarget));
         if (!await apparition.Until(player, start + length * Contact, run.Stopping) || apparition.Viewer(player) is not { } there
             || apparition.Monster.Variety is not { } variety) return;
         var skills = SkillsFor(there);
