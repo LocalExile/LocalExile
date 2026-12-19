@@ -49,7 +49,7 @@ public static partial class Game
             if (version != area.MonstersVersion) RetireDeaths(area);
             if (version == area.MonstersVersion && members.Count - retired.Count == area.Monsters.Count)
             {
-                if (dormant != area.DormantMonsters.Count) SyncDormant(area);
+                if (dormant != area.DormantMonsters.Version) SyncDormant(area);
                 return;
             }
             Atlas.Clear();
@@ -92,12 +92,12 @@ public static partial class Game
 
         void SyncDormant(GameArea area)
         {
-            dormant = area.DormantMonsters.Count;
+            dormant = area.DormantMonsters.Version;
             DormantLiving.Clear();
             foreach (var (id, m) in area.DormantMonsters)
             {
                 Player.TrackMonsterLife(id, m, Changed);
-                if (MonsterLiving(m)) DormantLiving.Add(id);
+                if (MonsterLiving(m)) DormantLiving.Add(id); else DormantLiving.Remove(id);
             }
         }
 
@@ -109,12 +109,12 @@ public static partial class Game
                 Add(id, m);
                 version++;
             }
-            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Count
+            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Version
                 && ReferenceEquals(area.DormantMonsters.GetValueOrDefault(id), m))
             {
                 dormant++;
                 Player.TrackMonsterLife(id, m, Changed);
-                if (MonsterLiving(m)) DormantLiving.Add(id);
+                if (MonsterLiving(m)) DormantLiving.Add(id); else DormantLiving.Remove(id);
             }
         }
 

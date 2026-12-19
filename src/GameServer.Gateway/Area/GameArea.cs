@@ -40,7 +40,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
     /// <summary>The area's awake monsters (and the players' minions in it) by object id.</summary>
     public MonsterTable Monsters => field ??= new(this);
     /// <summary>Created, untargetable monsters waiting to emerge: their bodies exist before they rise into Monsters.</summary>
-    public readonly SortedDictionary<uint, SpawnedMonster> DormantMonsters = [];
+    public readonly DormantMonsterTable DormantMonsters = [];
     /// <summary>The area's other monsters waiting to emerge, and its emerge watch.</summary>
     public readonly EmergeGround EmergeGround = new();
     /// <summary>The monster types the area's clients were told (S→C 0x20 "Id@level"; a create of the type needs it).</summary>

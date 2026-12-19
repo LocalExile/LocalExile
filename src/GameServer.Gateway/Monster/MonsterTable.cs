@@ -103,3 +103,34 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         return taken;
     }
 }
+
+/// <summary>Buried monsters can change without a life event or an active roster change.</summary>
+public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
+{
+    public int Version { get; private set; }
+
+    public new SpawnedMonster this[uint id]
+    {
+        get => base[id];
+        set { base[id] = value; Version++; }
+    }
+
+    public new void Add(uint id, SpawnedMonster monster) { base.Add(id, monster); Version++; }
+    public bool TryAdd(uint id, SpawnedMonster monster)
+    {
+        if (ContainsKey(id)) return false;
+        Add(id, monster);
+        return true;
+    }
+
+    public new bool Remove(uint id)
+    {
+        if (!base.Remove(id)) return false;
+        Version++;
+        return true;
+    }
+
+    public bool Remove(uint id, out SpawnedMonster monster) => TryGetValue(id, out monster!) && Remove(id);
+
+    public new void Clear() { base.Clear(); Version++; }
+}

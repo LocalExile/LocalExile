@@ -29,7 +29,7 @@ public static partial class Game
         public readonly HashSet<int> Bosses = [.. CompletionBosses(area)];
         public readonly HashSet<int> Forms = [.. Packs.For(area)?.Bosses ?? []];
         public readonly Dictionary<uint, SpawnedMonster> Tracked = [];
-        public int Version = -1, DormantCount;
+        public int Version = -1, DormantVersion;
         public double ReconcileAt;
 
         public void Track(uint id, SpawnedMonster monster)
@@ -83,8 +83,8 @@ public static partial class Game
             progress.Track(id, m);
             if (m.Binding is not null && progress.Version + 1 == area.MonstersVersion)
                 progress.Version++;
-            else if (m.Binding is null && progress.DormantCount + 1 == area.DormantMonsters.Count)
-                progress.DormantCount++;
+            else if (m.Binding is null && progress.DormantVersion + 1 == area.DormantMonsters.Version)
+                progress.DormantVersion++;
         }
     }
 
@@ -196,14 +196,14 @@ public static partial class Game
         if (progress.Bosses.Count == 0) return false;
         var area = player.Area;
         double now = AreaTime(player);
-        if (area.MonstersVersion != progress.Version || area.DormantMonsters.Count != progress.DormantCount
+        if (area.MonstersVersion != progress.Version || area.DormantMonsters.Version != progress.DormantVersion
             || now >= progress.ReconcileAt)
         {
             progress.Tracked.Clear();
             foreach (var (id, m) in area.Monsters) progress.Track(id, m);
             foreach (var (id, m) in area.DormantMonsters) progress.Track(id, m);
             progress.Version = area.MonstersVersion;
-            progress.DormantCount = area.DormantMonsters.Count;
+            progress.DormantVersion = area.DormantMonsters.Version;
             progress.ReconcileAt = now + 2;
         }
         bool alive = false;
