@@ -884,7 +884,7 @@ public static partial class Game
                     if (critical)
                     {
                         int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                            + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), stats, null);
+                            + GlobalCriticalMultiplierBonus(WeaponProfileFor(player, activeSet: true), Get), stats, null);
                         criticalMultiplier = CriticalMultiplierOn(m, multiplier, now, stats, null, player);
                         damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     }

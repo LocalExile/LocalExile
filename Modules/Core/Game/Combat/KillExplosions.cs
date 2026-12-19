@@ -178,25 +178,27 @@ public static partial class Game
     /// the target-state modifiers. Secondary damage is neither an attack nor a spell, so typed attack/spell additions
     /// are left out.</summary>
     internal static int SecondaryExplosionCriticalChance(Player player, uint targetId, int baseChancePermyriad,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool includeWeaponConditions = true)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;
         long basis = (long)baseChancePermyriad + Player(Stat.AdditionalBaseCriticalStrikeChance)
             + Skill(Stat.AdditionalBaseCriticalStrikeChance);
-        long increased = (long)Player(Stat.CriticalStrikeChancePlusPct) + Skill(Stat.CriticalStrikeChancePlusPct);
+        var weapons = includeWeaponConditions ? WeaponProfileFor(player, activeSet: true) : default;
+        long increased = GlobalCriticalIncrease(weapons, Player) + Skill(Stat.CriticalStrikeChancePlusPct);
         int chance = CriticalChanceFinal.Project(basis, increased, Player, Skill);
         return CriticalChanceOn(player, targetId, chance, null);
     }
 
     internal static bool RollSecondaryExplosionCritical(Player player, uint targetId, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
-        int baseChancePermyriad, double now)
+        int baseChancePermyriad, double now, bool includeWeaponConditions = true)
     {
         if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
             return false;
         return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
-            baseChancePermyriad, playerStats, skillStats), playerStats, skillStats);
+            baseChancePermyriad, playerStats, skillStats, includeWeaponConditions), playerStats, skillStats);
     }
 
     /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
@@ -309,6 +311,7 @@ public static partial class Game
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
         int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
+        var weapons = hitOwned ? WeaponProfileFor(player, activeSet: true) : default;
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
@@ -320,7 +323,7 @@ public static partial class Game
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
-                baseCriticalChance, now);
+                baseCriticalChance, now, includeWeaponConditions: hitOwned);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
@@ -340,7 +343,7 @@ public static partial class Game
             if (critical)
             {
                 int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                    + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), ownerStats, source?.Skill);
+                    + GlobalCriticalMultiplierBonus(weapons, Get), ownerStats, source?.Skill);
                 criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }

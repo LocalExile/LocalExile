@@ -52,10 +52,11 @@ public static partial class Game
         var ailmentRaw = heraldDotMore == 1 ? raw : raw.Scale(heraldDotMore);
         var hit = PlayerHitDamage.Resolve(hitRaw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
+        var weapons = WeaponProfileFor(player, activeSet: true);
         int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,
-            playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
+            playerIncrease: GlobalCriticalIncrease(weapons, Player));
         int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
-            + Player(Stat.BaseCriticalStrikeMultiplierPlus) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
+            + GlobalCriticalMultiplierBonus(weapons, Player) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
         chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);
         double factor = CriticalStrikePolicy.DamageFactor(playerStats, chance, multiplier,
             CriticalExtraRollsFor(player, playerStats, supported.Stats));
