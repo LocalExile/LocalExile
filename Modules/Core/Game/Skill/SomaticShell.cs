@@ -59,6 +59,7 @@ public static partial class Game
 
     static int AbsorbSomaticShell(SpawnedMonster target, int damage, ref int chaos, double now, bool bypassesShell)
     {
+        damage = MonsterSkills.AbsorbMercenaryAllyGuard(target, damage, ref chaos, now);
         if (bypassesShell || damage <= 0 || target.Invulnerable || !AnySomaticShells
             || !SomaticShells.TryGetValue(target, out var shell))
             return damage;

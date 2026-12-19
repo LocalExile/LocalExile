@@ -63,7 +63,7 @@ public static partial class Game
             }
             CycloneStages.AddOrUpdate(player, state);
             SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
-            player.ChannelMovement = (state.Skill, CycloneMovementPercent(state));
+            player.ChannelMovement = (state.Skill, CycloneMovementPercent(player, state));
             if (state.Stages < state.Maximum) ScheduleCycloneStep(player, state, held: true);
         }
     }
@@ -84,7 +84,7 @@ public static partial class Game
             if (player.ChannelMovement.Skill == state.Skill)
             {
                 player.ChannelMovement = default;
-                player.ApplyMovementSpeedAt(state.LastTransition);
+                SyncCycloneMovementStats(player, state.LastTransition);
             }
             if (state.Stages > 0) ScheduleCycloneStep(player, state, held: false);
             else
@@ -129,14 +129,77 @@ public static partial class Game
 
     static void ApplyCycloneMovement(Player player, CycloneStageState state, double at)
     {
-        int percent = CycloneMovementPercent(state);
+        int percent = CycloneMovementPercent(player, state);
         if (player.ChannelMovement == (state.Skill, percent)) return;
         player.ChannelMovement = (state.Skill, percent);
-        player.ApplyMovementSpeedAt(at);
+        SyncCycloneMovementStats(player, at);
     }
 
-    static int CycloneMovementPercent(CycloneStageState state) =>
-        ActorScale.Saturate((long)state.BaseMovement + (long)state.MovementPerStage * state.Stages);
+    // The moving channel's movement stats: cyclone_movement_speed_+%_final is a multiplicative final factor on the
+    // player's movement_velocity_+% (Progression's final-movement fold), and the client's Pathfinding::GetSpeed
+    // (0x141e827a0) reads movement_velocity_+% (0xf5), virtual_action_speed_+% (0xce6) and movement_velocity_cap
+    // (0x44f). Publish all four values in the same frame as the channel's start/stage/end (0x01b3) and keep the
+    // server walker on the same published speed. Also publishes the Cyclone intrinsic cannot_be_knocked_back.
+    internal static void SyncCycloneMovementStats(Player player, double at)
+    {
+        bool active = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
+        int basePct = player.Pools.MovementVelocityPct
+            + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
+        int finalPct = active ? player.ChannelMovement.Percent : 0;
+        int publishedPct = finalPct == 0 ? basePct
+            : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
+        if (player.Frames.Running && player.Area.Stats.HasWritten(player.Id))
+        {
+            player.Area.Stats.Set(player.Id, Stat.MovementVelocityPlusPct, publishedPct);
+            player.Area.Stats.Set(player.Id, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            player.Area.Stats.Set(player.Id, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            player.Area.Stats.Set(player.Id, Stat.IsChannelling, active ? 1 : 0);
+            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack,
+                active ? 1 : CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotBeKnockedBack));
+        }
+        player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
+    }
+
+    // Full player stat snapshots (PublishPlayerStats -> ClientStats) carry the same channel keys so a republish during
+    // Cyclone cannot drop the -30% final speed or its knockback immunity.
+    internal static void ApplyActiveChannelClientStats(Player player, List<(uint Key, int Value)> stats)
+    {
+        if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
+        {
+            int finalPct = player.ChannelMovement.Percent;
+            int index = stats.FindIndex(row => row.Key == Stat.MovementVelocityPlusPct);
+            int basePct = index >= 0 ? stats[index].Value
+                : player.Pools.MovementVelocityPct
+                    + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
+            int publishedPct = finalPct == 0 ? basePct
+                : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
+            Upsert(Stat.MovementVelocityPlusPct, publishedPct);
+            Upsert(Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            Upsert(Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            Upsert(Stat.IsChannelling, 1);
+            Upsert(Stat.CannotBeKnockedBack, 1);
+        }
+        else if (player.Area is not null && VaalCycloneHoldsQuiet(player))
+        {
+            Upsert(Stat.CannotBeKnockedBack, 1);
+            Upsert(Stat.BaseCannotBeStunned, 1);
+            Upsert(Stat.CannotBeStunned, 1);
+            Upsert(Stat.CannotBeStunnedBySpells, 1);
+        }
+
+        void Upsert(uint key, int value)
+        {
+            int at = stats.FindIndex(row => row.Key == key);
+            if (at < 0) stats.Add((key, value));
+            else stats[at] = (key, value);
+        }
+    }
+
+    // A predictive client walks its own Cyclone without the per-stage slow-down (live: Cyclone of Tumult at 5 stages
+    // walked 84-88 cells/s, this walker 44), so the walker leaves it out too, or the client is pulled back.
+    static int CycloneMovementPercent(Player player, CycloneStageState state) =>
+        ActorScale.Saturate((long)state.BaseMovement
+            + (player.Connection.LockstepClient ? (long)state.MovementPerStage * state.Stages : 0));
 
     static void PublishCycloneStages(Player player, int count)
     {
@@ -171,7 +234,7 @@ public static partial class Game
             if (state.Held && player.ChannelMovement.Skill == state.Skill)
             {
                 player.ChannelMovement = default;
-                player.ApplyMovementSpeedAt(AreaTime(player));
+                SyncCycloneMovementStats(player, AreaTime(player));
             }
         }
     }

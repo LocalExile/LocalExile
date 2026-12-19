@@ -48,10 +48,13 @@ public static partial class Game
     {
         skills = state.Container.Current;
         ulong dynamicMarks = Interlocked.Exchange(ref player.SkillDynamicChangedMask, 0);
-        if (!state.Inputs.MatchesNonStat(player, currentStats)) return false;
+        // CanUpdateSkills covers equipment, passive grants and SkillHooksRevision (including GrantedSkills).
+        // A provider's output can also change for just this player without its registration changing.
+        if (!state.Inputs.CanUpdateSkills(player, currentStats) || !ExtraSkillsMatch(player, state.ExtraSkills)) return false;
         ulong checkDynamic = SkillDynamic.CheapPollMask | state.Inputs.Dynamic.Conflicts | dynamicMarks;
         // A revision bump with no recorded key (or a mark that raced the exchange) is validated conservatively.
-        if (dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) checkDynamic = ulong.MaxValue;
+        if ((dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) || ActiveSkillsExpired(player))
+            checkDynamic = ulong.MaxValue;
         ulong dynamicChanged = state.Inputs.Dynamic.ChangedMask(player, checkDynamic);
         if (state.Inputs.StatsMatch(currentStats) && dynamicChanged == 0)
         {
@@ -59,7 +62,6 @@ public static partial class Game
             EnsureActiveSkills(player, state);
             return true;
         }
-        if (state.HasExtraOrSentinel) return false;
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
         var character = new Dictionary<uint, int>(currentStats);
         var finalStats = new Dictionary<uint, int>(character);
@@ -132,6 +134,20 @@ public static partial class Game
                         else entries.Add(entry);
                         break;
                     }
+                    case SkillListEntryKind.Extra:
+                        entries.Add(entry);
+                        break;
+                    case SkillListEntryKind.Sentinel:
+                    {
+                        // SentinelSourceSkills mirrors a regular gem from the same socket, with its own id and parent.
+                        // The socket layout was checked above. Mirror the parent's updated stats as well.
+                        if (entry.Record.Parent is not { } parent
+                            || entries.Find(e => e.Kind == SkillListEntryKind.Gem && e.Record.Id == parent.Skill) is not { } source)
+                            return false;
+                        entries.Add(new(SkillListEntryKind.Sentinel, source.Record with { Id = entry.Record.Id, Parent = parent }));
+                        recordsChanged = true;
+                        break;
+                    }
                     default:
                         failed = true;
                         break;
@@ -164,7 +180,7 @@ public static partial class Game
             if (entry.Deps is { } deps) dynamicMask |= deps.DynamicMask;
         var nextDynamic = SkillDynamicSnapshot.Merge(state.Inputs.Dynamic, player, dynamicMask,
             build.DynamicDraftMask, build.DynamicDraft, build.DynamicDraftConflict);
-        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Dynamic = nextDynamic };
+        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Pools = player.Pools, Dynamic = nextDynamic };
         long nextDynamicRevision = Math.Max(dynamicRevision, Volatile.Read(ref state.DynamicRevision));
         PlayerSkillsStates.AddOrUpdate(player, new PlayerSkillsState
         {
@@ -177,11 +193,11 @@ public static partial class Game
             Gems = state.Gems,
             DefaultCount = defaultIndex,
             DynamicRevision = nextDynamicRevision,
-            HasExtraOrSentinel = state.HasExtraOrSentinel,
+            ExtraSkills = state.ExtraSkills,
             RawSources = rawSources ?? state.RawSources,
         });
         KeepActiveSkillsUpdate(player, finalList, finalStats, finalChanged, entries, state, rawSourcesSame,
-            nextDynamic, nextDynamicRevision, now);
+            nextDynamic, nextDynamicRevision);
         player.PlayerSkillsAt = now;
         return true;
     }
@@ -214,26 +230,30 @@ public static partial class Game
     // Update the ActiveSkillSet (the server uses' view) after an incremental stat update, including a recomputed gem's
     // SupportedGem when its resolution changed.
     static void KeepActiveSkillsUpdate(Player player, IReadOnlyList<(uint, int)> final,
-        Dictionary<uint, int> finalMap, HashSet<uint> finalChanged, List<SkillListEntry> entries,
-        PlayerSkillsState state, bool preserveCaches, SkillDynamicSnapshot dynamic, long dynamicRevision, double now)
+        Dictionary<uint, int> finalMap, HashSet<uint>? finalChanged, List<SkillListEntry> entries,
+        PlayerSkillsState state, bool preserveCaches, SkillDynamicSnapshot dynamic, long dynamicRevision)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
+        long itemChanges = items.Changes, gemContent = items.GemContent;
+        if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
+            || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
-        if (!ActiveSkillSets.TryGetValue(player, out var set))
+        // CanUpdateSkills validated the equipment. A new inventory revision can leave that equipment identical,
+        // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
+        if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
+            || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)
         {
             var supported = new Dictionary<ushort, SupportedGem>();
             foreach (var entry in entries)
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
-                GameHooks.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
+            ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, itemChanges, gemContent,
+                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
-        if (!ReferenceEquals(items, set.Items)
-            || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         Dictionary<ushort, SupportedGem>? changed = null;
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; finalChanged is not null && i < entries.Count; i++)
         {
             var after = entries[i];
             if (after.Kind != SkillListEntryKind.Gem || after.Supported is not { } gem) continue;
@@ -251,30 +271,9 @@ public static partial class Game
 
     // The stat phase's cache-hit path: the ActiveSkillSet keeps current for server uses, even before its first build in
     // a frame (the initial off-frame build created only the published cache).
-    static void EnsureActiveSkills(Player player, PlayerSkillsState state)
-    {
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
-        var items = ItemsOf(player);
-        var validity = DynamicValidityOf(player, state.Inputs.Dynamic);
-        if (ActiveSkillSets.TryGetValue(player, out var set))
-        {
-            if (!ReferenceEquals(items, set.Items)
-                || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
-            if (ReferenceEquals(set.Values, graph.Values) && ReferenceEquals(set.Dynamic, state.Inputs.Dynamic)
-                && set.DynamicRevision == Volatile.Read(ref state.DynamicRevision) && set.DynamicValidity == validity) return;
-            ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, state.FinalList, state.FinalStats,
-                dynamic: state.Inputs.Dynamic, dynamicRevision: Volatile.Read(ref state.DynamicRevision),
-                dynamicValidity: validity));
-            return;
-        }
-        var supported = new Dictionary<ushort, SupportedGem>();
-        foreach (var entry in state.Entries)
-            if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
-        var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
-            GameHooks.SkillHooksRevision, gems, supported, state.FinalList,
-            state.Inputs.Dynamic, Volatile.Read(ref state.DynamicRevision), validity));
-    }
+    static void EnsureActiveSkills(Player player, PlayerSkillsState state) =>
+        KeepActiveSkillsUpdate(player, state.FinalList, state.FinalStats, null, state.Entries, state, false,
+            state.Inputs.Dynamic, Volatile.Read(ref state.DynamicRevision));
 
     static GemSkillResult? ComputeGemSkill(Player player, GemSkillInfo info, IReadOnlyDictionary<uint, int> baseStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
@@ -340,7 +339,7 @@ public static partial class Game
             if (dynamicSnapshot.Conflicts != 0) dynamicSnapshot = dynamicSnapshot.WithoutConflicts(priorConflicts);
             inputs = inputs with { Dynamic = dynamicSnapshot };
             var gemResults = build.CapturedGems!;
-            var extraSkills = GameEvents.ExtraSkills(player).ToList();
+            var extraSkills = GameEvents.ExtraSkills(player);
             var skills = new List<GrantedSkill>(defaultSkills.Count + gemSkills.Count + extraSkills.Count + 4);
             skills.AddRange(defaultSkills);
             skills.AddRange(gemSkills);
@@ -370,7 +369,7 @@ public static partial class Game
                 Gems = build.GemInfos ?? [],
                 DefaultCount = defaultSkills.Count,
                 DynamicRevision = dynamicRevision,
-                HasExtraOrSentinel = extraSkills.Count > 0 || sentinel.Length > 0 || GameEvents.GrantedSkills.Any,
+                ExtraSkills = extraSkills,
                 RawSources = frame?.Outputs.Sources,
             });
             return GatheringLightningSkillRecords(player, skills, now);
@@ -392,6 +391,13 @@ public static partial class Game
             && (tracker ?? scope.CurrentTracker) is { } track)
             return new TrackedStatMap(final, track);
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+    }
+
+    readonly record struct GemEligibility(int Passives, HashSet<ushort> Clusters, int Tattoos, int Level,
+        string Stance, int StanceRevision, int Auras)
+    {
+        public static GemEligibility Of(Player player) => new(player.PassiveRevision, player.Character.ClusterPassives,
+            player.Character.TattooRevision, player.Pools.Level, player.Stance, player.StanceRevision, player.Auras.Count);
     }
 
     /// <summary>The PlayerSkills build running on this flow: what it computed once and reuses instead of recomputing.</summary>
@@ -418,18 +424,50 @@ public static partial class Game
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
-        internal Dictionary<uint, int>? GemSources;
+        internal IReadOnlyDictionary<uint, int>? GemSources;
         internal long GemSourcesAt;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
         internal GemSkillInfo[]? GemInfos;
         internal List<GemSkillResult>? CapturedGems;
         internal PlayerInventories? GemsItems;
-        internal long GemsItemChanges;
+        internal long GemsItemChanges, GemsContent, GemsHooks;
         internal IReadOnlySet<uint>? GemsInactive;
-        internal int GemsPassivesCount;
+        GemEligibility eligibility;
         internal int GemsAscendancyCount;
         internal int GemsDescendancyCount;
+
+        // A projectile or reservation batch can span an equipment edit. The fallback skill list,
+        // resolved supports and socketed curses all belong to the same inputs.
+        internal void CheckGemInputs(PlayerInventories items, IReadOnlySet<uint>? inactive)
+        {
+            var character = Player.Character;
+            var current = GemEligibility.Of(Player);
+            // CharacterStatSources replaces the inactive set even on a cache hit.
+            if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
+                && GemsHooks == GameHooks.SkillHooksRevision
+                && (ReferenceEquals(GemsInactive, inactive)
+                    || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
+                && eligibility == current && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
+                && GemsDescendancyCount == character.DescendancyNodes.Count) return;
+            if (GemsItems is not null)
+            {
+                Gems = null;
+                GemSources = null;
+                SkillSources = null;
+                Supported.Clear();
+                ScopedHitHexes.Remove(this);
+            }
+            GemsItems = items;
+            GemsItemChanges = items.Changes;
+            GemsContent = items.GemContent;
+            GemsHooks = GameHooks.SkillHooksRevision;
+            GemsInactive = inactive;
+            eligibility = current;
+            GemsAscendancyCount = character.MainAscendancy.Allocated.Count;
+            GemsDescendancyCount = character.DescendancyNodes.Count;
+        }
+
         /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
         /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
         public int? OwnAuraRestriction;
@@ -686,10 +724,11 @@ public static partial class Game
         int allowed = CriticalProhibitedBy(player, attack: false, own) ? 0 : chance;
         int extraRolls = CriticalExtraRollsFor(onLowLife(), player, own);
         bool bifurcate = Flag(Stat.SpellCriticalStrikesBifurcate);
+        bool stable = Flag(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting);
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical,
-            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate, stable));
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical,
-            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate, stable));
     }
 
     // The melee context of an attack's damage modifiers. An attack gem classifies
@@ -762,9 +801,10 @@ public static partial class Game
         DamageRange addedPhysical, TargetStateEffects targetEffects = default)
     {
         var Get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), name => RageStat(stats, name));
+        var retype = AddedDamageTarget(Get);
         var raw = targetEffects.AddHitOnlyTo(
-            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0), 1.0);
-        if (!addedPhysical.IsZero) raw = raw.Add(DamageType.Physical, addedPhysical);
+            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0, retype), 1.0, retype);
+        if (!addedPhysical.IsZero) raw = raw.Add(retype ?? DamageType.Physical, addedPhysical);
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
@@ -940,8 +980,9 @@ public static partial class Game
     {
         statsOut = null;
         var (id, effect, name, _, quality, gem) = gemInfo;
-        var supported = SupportedSkill(player, id);
-        if (build is { Building: true }) build.Supported[id] = supported;
+        var resolvedGem = BaseSupportedSkill(player, id);
+        if (build is { Building: true }) build.Supported[id] = resolvedGem;
+        var supported = ProjectSupportedSkill(player, id, resolvedGem);
         int level = supported.Level;
         UnleashSeals(player, id, supported, ProjectileWorldTime(player));
         var skills = SkillsFor(player);
@@ -1000,6 +1041,11 @@ public static partial class Game
         if (effectId == TrarthusBlastRain)
             stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         bool gatheringLightning = IsGatheringLightning(effect);
+        // StaticStrikeNew::Tick (0x141b17220) reads only virtual_static_strike_base_zap_frequency_ms (0x32a5); with 0
+        // it logs an error and falls back to 400 ms instead of the gem level's frequency (360 ms L10, 320 ms L20).
+        if (SkillsFor(player).EffectId(effect) is "StaticStrike" or "StaticStrikeAltX"
+            && Stat.VirtualStaticStrikeBaseZapFrequencyMs is var zapFrequencyKey)
+            stats[zapFrequencyKey] = StaticStrikeIntervalMs(supported.Stats.GetValueOrDefault);
         // These melee and projectile actions select their native behaviour through this stat.
         if (IsLeapSlam(player, effect) || gatheringLightning || skills.ActionHash(effect) is HolyHammersAction or EarthshatterFissures.Action
             || IsDirectedFissure(effectId) || effectId is "SparkAltY" or "BallLightningAltX"
@@ -1078,12 +1124,16 @@ public static partial class Game
         // Its tooltip's Reservation (ReservationDisplayStats.cs).
         AddReservationDisplayStats(player, id, stats);
         // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
+        uint artKey = Stat.SkillArtVariation;
+        int rawArt = stats.GetValueOrDefault(artKey);
+        int? wornArt = null;
         bool appliedSkillCosmetic = false;
         foreach (var (key, worn) in skillCosmetics)
-            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
+            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
                 foreach (var (k, v) in fx.Stats)
                 {
                     stats[k] = v;
+                    if (k == artKey) wornArt = v;
                     appliedSkillCosmetic = true;
                 }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
@@ -1094,13 +1144,9 @@ public static partial class Game
             && CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), SkillsFor(player).CooldownBypassType(effect, level))
             && CooldownBypass.PowerOverride is var overrideKey)
             stats[overrideKey] = 1;
-        // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's 2, Arc's 10).
-        if (Stat.SkillArtVariation is var artKey)
-        {
-            int art = SkillArtBase.Variation(SkillsFor(player), effect, stats.GetValueOrDefault(artKey));
-            if (art != 0) stats[artKey] = art;
-            else stats.Remove(artKey);
-        }
+        // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Arc's 10, Holy Sweep's 2).
+        int art = SkillArtBase.Variation(SkillsFor(player), effect, wornArt, rawArt);
+        if (art != stats.GetValueOrDefault(artKey)) stats[artKey] = art;
         // The Fissure support's companion uses the radial VolcanicSlam behaviour.
         if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) != 0)
             stats[Stat.SkillBehaviourVariation] = 2;
@@ -1405,21 +1451,18 @@ public static partial class Game
         // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
         if (CastingSpell(player, effect) && Stat.YourSpellsAreDisabled is var spellsOff
             && playerStats.GetValueOrDefault(spellsOff) != 0) stats[OwnAuraRestriction.SkillDisabled] = 1;
-        // Crafted trigger-wand spells carry spell_has_trigger_from_crafted_item_mod without
-        // spell_uncastable_if_triggerable in GrantedEffectStatSets; publish both disable flags so the client greys
-        // out manual slots and avoids playing bogus local cast animations for server-rejected triggers.
-        // A Pact needs its client action when a trigger casts it (the action holds its empowering charges).
-        // skill_disabled_by_stat clears the skill's usable flag (+0xb0, FUN_141eee810), which the triggered 0x1ce
-        // lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1). A trigger that
-        // cannot cast it (Automation) or a weapon that disables it keeps skill_disabled_by_stat.
-        bool triggerablePact = IsPactSkill(player, effect) && TriggerPayloadExecutableForGem(player, id, supported)
-            && SupportWeaponDisabledReason(player, effect, supported) is null;
-        uint triggerOnly = triggerablePact ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
+        // Triggered 0x1ce (0x14219c1f0, flag 0x80) needs +0xb0, but ignores +0xb1 (0x141ef22b0).
+        // skill_unusable sets only +0xb1. Keep hard disables for weapons and unsupported payloads.
+        bool weaponDisabled = SupportWeaponDisabledReason(player, effect, supported) is not null;
+        uint TriggerOnlyFlag() => !weaponDisabled && (supported.WornGrant is not null
+                && !supported.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered))
+            || TriggerPayloadExecutableForGem(player, id, supported))
+            ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
         if (GolemStat(own, Stat.SpellHasTriggerFromCraftedItemMod) != 0
             || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
         {
             stats[Stat.SpellUncastableIfTriggerable] = 1;
-            stats[triggerOnly] = 1;
+            stats[TriggerOnlyFlag()] = 1;
         }
         // These companion skills have a native instant action, which checks the disabled flag too.
         else if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) == 0
@@ -1430,8 +1473,8 @@ public static partial class Game
             && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
             && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
             && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
-            || SupportWeaponDisabledReason(player, effect, supported) is not null)
-            stats[triggerOnly] = 1;
+            || weaponDisabled)
+            stats[TriggerOnlyFlag()] = 1;
         // These display aliases use the same raw snapshot as the character derivation. Apply them after
         // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
         int RawPanel(uint key) { tracker.Read(key); return panelSources.Raw.GetValueOrDefault(key); }
@@ -1485,7 +1528,7 @@ public static partial class Game
         // Network stat snapshots do not run the client's stat calculators.
         void Publish(uint stat, int value) { if (stat is var key) stats[key] = value; }
         // A cost of a share of maximum mana over time (Bladefall of Trarthus): its final, virtual per-minute amount.
-        bool paysLife = Lifetap.ConvertsCostToLife(own, stats);
+        bool paysLife = Lifetap.ConvertsCostToLife(own, stats, skills.IsAttack(effect));
         if (Get(Stat.BaseManaCostPctPerMinute) is int costPct and > 0)
             Publish(Stat.ManaCostPerMinute, BladefallVolleys.ManaPerMinute(costPct, paysLife ? player.Pools.Life : player.Pools.Mana));
         else if ((skills.HasType(effect, "Link") || IsLinkSkill(player, effect)) && Get(Stat.ManaCostPerMinute) is int linkCost and > 0)
@@ -1551,6 +1594,11 @@ public static partial class Game
         // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
         if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
             Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
+        // From Below (Reclaimed Malevolence) and melee-without-mana-cost: client 0x1428a36c0 checks
+        // skill_usable_with_insufficient_mana (0x378e) on wire skill stats because network snapshots skip calculators.
+        if (Get(Stat.ReclaimedMalevolenceNotableAbyssHypnotic) != 0 && skills.IsSpell(effect)
+            || Get(Stat.MeleeAttacksUsableWithoutManaCost) != 0 && skills.IsAttack(effect) && skills.IsMelee(effect))
+            Publish(Stat.SkillUsableWithInsufficientMana, 1);
         // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
         if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
             Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,
@@ -1574,10 +1622,10 @@ public static partial class Game
             uint display = absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance;
             int basis = GolemStat(own, Stat.Of("base_max_number_of_vaal_" + family));
             if (basis == 0) basis = GolemStat(own, display);
-            Publish(Stat.Of("max_number_of_vaal_" + family), ApplyDarkMonarchLimit(Math.Clamp(basis
+            Publish(Stat.Of("max_number_of_vaal_" + family), SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(basis
                 + GolemStat(playerStats, Stat.Of("base_max_number_of_vaal_" + family))
                 + GolemStat(playerStats, Stat.Of("max_number_of_vaal_" + family)), 0, 200),
-                n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"));
+                n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"), own));
             foreach (uint count in new[] { Stat.NumberOfActiveAbsolutionSentinels, Stat.NumberOfActiveVaalAbsolutionSentinels,
                 Stat.NumberOfDominatedMonsters, Stat.NumberOfDominatedVaalMonsters }) Publish(count, GolemStat(playerStats, count));
         }
@@ -2274,23 +2322,39 @@ public static partial class Game
     public static string? WeaponRestricted(Player player, int effect)
     {
         var skills = SkillsFor(player);
+        string? effectId = skills.EffectId(effect);
+        if (skills.RequiresShield(effect) && ActiveOffHand(player)?.Type?.Class != "Shield")
+            return effectId == "Eviscerate" ? "Eviscerate requires a shield" : "this skill requires a shield";
         var allowed = skills.WeaponRestrictions(effect);
         if (allowed.Count == 0) return null;
-        string? effectId = skills.EffectId(effect);
         if (effectId == "CleaveAltX" && !CleaveHasAxeAndSword(player))
             return "Cleave of Rage requires dual wielding a one-handed axe and a one-handed sword";
         bool Fits((Item Item, ItemCatalog.BaseType? Type)? hand, int? emptyClass) =>
             WeaponIdentity.Allows(allowed, hand?.Type?.ClassRow ?? emptyClass,
                 hand is { } held && WeaponIdentity.AllOneHandMelee(held.Item, ItemsFor(player).Mods));
         var main = ActiveMainHand(player);
+        if (effectId == "DualStrikeAltX")
+        {
+            var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
+            var mainClass = main?.Type?.Class;
+            var offClass = off?.Type?.Class;
+            if (WeaponIdentity.OneHandMelee(mainClass) && WeaponIdentity.OneHandMelee(offClass)
+                && Fits(main, null) && Fits(off, null))
+            {
+                var mods = ItemsFor(player).Mods;
+                bool allOneHandMelee = WeaponIdentity.AllOneHandMelee(main!.Value.Item, mods)
+                    || WeaponIdentity.AllOneHandMelee(off!.Value.Item, mods);
+                if (WeaponIdentity.WieldingDifferentTypes(WeaponTypeStats.Of(mainClass), WeaponTypeStats.Of(offClass), allOneHandMelee))
+                    return null;
+            }
+            return "Dual Strike of Ambidexterity requires two different one-handed melee weapon types";
+        }
         if (IsSwordstorm(effectId))
         {
             var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
             return WeaponIn(player, main) is { Melee: true } && OffhandWeaponFor(player) is { Melee: true }
                 && Fits(main, null) && Fits(off, null) ? null : "Swordstorm requires dual wielding melee weapons";
         }
-        if (effectId == "Eviscerate" && ActiveOffHand(player)?.Type?.Class != "Shield")
-            return "Eviscerate requires a shield";
         if (IceCrashUse.Cadence(effectId))
         {
             bool CadenceWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) =>
@@ -2301,6 +2365,8 @@ public static partial class Game
         var offHand = ActiveOffHand(player);
         bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
         bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.HasType(effect, "DualWieldOnly") && !(mainIsWeapon && offIsWeapon))
+            return "this skill requires dual wielding";
         if (skills.IsAttack(effect))
         {
             // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.
@@ -2337,28 +2403,15 @@ public static partial class Game
         string name = CharacterName(player);
         var items = ItemsOf(player);
         var inactive = InactiveItems.GetValueOrDefault(name);
-        if (scope is { Building: false, Gems: { } scoped }
-            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
-            && ReferenceEquals(scope.GemsInactive, inactive)
-            && scope.GemsPassivesCount == player.Character.Passives.Count
-            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
-            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
-            return scoped;
+        if (scope is { Building: false })
+        {
+            scope.CheckGemInputs(items, inactive);
+            if (scope.Gems is { } scoped) return scoped;
+        }
         var equipment = items.EquipmentSnapshot();
         var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
-        if (scope is { Building: false })
-        {
-            var cached = effects.ToArray();
-            scope.GemsItems = items;
-            scope.GemsItemChanges = items.Changes;
-            scope.GemsInactive = inactive;
-            scope.GemsPassivesCount = player.Character.Passives.Count;
-            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
-            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
-            scope.Gems = cached;
-            return cached;
-        }
+        if (scope is { Building: false }) return scope.Gems = effects.ToArray();
         return effects;
     }
 
@@ -2921,14 +2974,6 @@ public static partial class Game
             ground.Cancelled = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
-        }
-        if (!player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic") && player.Summons.HolyBuff != 0)
-        {
-            player.Area.Buffs.ClearRow(player.Id, 1181);
-            player.Summons.HolyBuff = 0;
-            player.Summons.HolyRegenerationUntil = 0;
-            player.Summons.HolyRegenerationPerMinute = 0;
-            player.Minions.StatRevision++;
         }
         if (ended.Count > 0 || petrifiedEnded)
         {

@@ -90,7 +90,7 @@ public static partial class Game
 
         void SuspendStaticBall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas,
-            StaticBallPattern pattern, SacrificeUse sacrifice, double damageMore, double hitAndAilmentMore)
+            StaticBallPattern pattern, SacrificeUse sacrifice, double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
@@ -104,14 +104,14 @@ public static partial class Game
                     Origin = from,
                     HitInputs = WithSuspendedChaos(snapshot.HitInputs, sacrifice.CapturedAddedChaos),
                 };
-                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls, saved.CriticalStable);
                 long end = Runtime.Now;
                 foreach (var centre in extraAreas.Prepend(aim))
                     end = Math.Max(end, ReleaseStaticBall(pattern, centre, Current, (at, radius, _) =>
                         ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
                             damageMore, hitAndAilmentMore * suspension.More)));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
     }
 }

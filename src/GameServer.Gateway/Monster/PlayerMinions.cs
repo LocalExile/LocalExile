@@ -53,6 +53,10 @@ public sealed class PlayerMinions
         /// <summary>True when <see cref="Radius"/> already folds the emitter's own area-of-effect modifiers
         /// additively with support/gem AoE, so zone publishing must not multiply by the monster's AoE again.</summary>
         public bool RadiusIncludesSourceArea { get; init; }
+        /// <summary>True when this aura is granted directly by an equipped item (Leer Cast, Dying Breath, Crown of the
+        /// Tyrant, Mask of the Tribunal) rather than a skill, so skill-only aura effect modifiers (such as Luminary's
+        /// Bestowed Knighthood) do not scale it.</summary>
+        public bool IsItemAura { get; init; }
     }
 
     /// <summary>A death explosion: this percent of the minion's maximum life as this type of damage to the hostile monsters

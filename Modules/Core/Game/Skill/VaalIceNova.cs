@@ -10,14 +10,16 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) origin, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
         double damageMore,
-        Action<uint, (int X, int Y), int, double, Action<uint>?> hit)
+        Action<uint, (int X, int Y), int, double, Action<uint>?> hit, int? artVariation = null)
     {
         bool CastCurrent() => session.Active && current();
         if (!CastCurrent()) return;
         var own = source.Stats;
         int maximum = Math.Clamp(own.GetValueOrDefault(Stat.IceNovaNumberOfRepeats), 0, 5);
         int reduced = own.GetValueOrDefault(Stat.IceNovaRadiusPlusPctPerRepeat);
-        int variation = SkillArtVariation(player, gem.Gem);
+        int variation = artVariation ?? SentSkillStat(player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+            ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                own.GetValueOrDefault(Stat.SkillArtVariation));
         var origins = new HashSet<uint>();
         var area = SkillAreaStats(player, own, gem.Effect, caster);
         int GetArea(uint key) => area.GetValueOrDefault(key);
@@ -73,6 +75,9 @@ public static partial class Game
             using var mutation = ProjectileMutation(Player, advance: false);
             if (!Active || !current() || !paid.Executed) return false;
             var source = SupportedSkill(Player, gem.Id);
+            int variation = SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+                ?? SkillArtBase.Variation(SkillsFor(Player), gem.Effect, WornSkillArt(Player, gem.Gem),
+                    source.Stats.GetValueOrDefault(Stat.SkillArtVariation));
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             bool CastCurrent() => Active && Player.PlayerLife > 0 && sacrifice.Current
@@ -90,7 +95,7 @@ public static partial class Game
                             singleStrikeTarget: id, contactTargets: [id], onHit: onHit);
                         if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Vaal Ice Nova contact must not yield.");
                         hit.GetAwaiter().GetResult();
-                    });
+                    }, artVariation: variation);
             });
             return true;
         }

@@ -91,6 +91,7 @@ public static partial class Game
         Stat.AttackMinimumAddedFireDamage, Stat.AttackMaximumAddedFireDamage,
         Stat.AttackMinimumAddedLightningDamage, Stat.AttackMaximumAddedLightningDamage,
         Stat.SpellMinimumAddedFireDamage, Stat.SpellMaximumAddedFireDamage,
+        Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage,
         Stat.PhysicalDamagePctToAddAsFire, Stat.PhysicalDamagePctToAddAsCold,
         Stat.PhysicalDamagePctToAddAsLightning, Stat.PhysicalDamagePctToAddAsChaos,
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.ElementalDamagePctToAddAsChaos,
@@ -119,8 +120,11 @@ public static partial class Game
         int permanentMaxFire = attack ? effects[Stat.AttackMaximumAddedFireDamage] : 0;
         int permanentMinLightning = attack ? effects[Stat.AttackMinimumAddedLightningDamage] : 0;
         int permanentMaxLightning = attack ? effects[Stat.AttackMaximumAddedLightningDamage] : 0;
+        int permanentMinGlobalFire = effects[Stat.GlobalMinimumAddedFireDamage];
+        int permanentMaxGlobalFire = effects[Stat.GlobalMaximumAddedFireDamage];
         bool permanentFlat = permanentMaxFire != 0 || permanentMinFire != 0
-            || permanentMaxLightning != 0 || permanentMinLightning != 0;
+            || permanentMaxLightning != 0 || permanentMinLightning != 0
+            || permanentMaxGlobalFire != 0 || permanentMinGlobalFire != 0;
         bool hasOther = wrath != 0 || randomGain > 0 || monster.EncounterStats is not null || buffDamage || nearbyStats is not null;
         if (!hasOther)
         {
@@ -128,12 +132,14 @@ public static partial class Game
             {
                 if (!altarAura.Any && !permanentFlat) return hit;
                 return TemporaryMonsterDamage(hit, null, random, attack, spell, altarAura,
-                    permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning);
+                    permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+                    permanentMinGlobalFire, permanentMaxGlobalFire);
             }
             if (monster.TemporaryStats.Count == 1)
                 foreach (var only in monster.TemporaryStats.Values)
                     return TemporaryMonsterDamage(hit, only, random, attack, spell, altarAura,
-                        permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning);
+                        permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+                        permanentMinGlobalFire, permanentMaxGlobalFire);
         }
         var extra = new Dictionary<uint, int>();
         if (wrath != 0) extra[Stat.WrathAuraSpellLightningDamagePlusPctFinal] = wrath;
@@ -148,7 +154,8 @@ public static partial class Game
         if (buffs is not null) Add(buffs);
         if (nearbyStats is not null) Add(nearbyStats);
         return TemporaryMonsterDamage(hit, extra, random, attack, spell, altarAura,
-            permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning);
+            permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+            permanentMinGlobalFire, permanentMaxGlobalFire);
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
@@ -157,7 +164,8 @@ public static partial class Game
     static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? extra, Random random,
         bool attack, bool spell, EldritchAltarAura altarAura = default,
         int permanentMinFire = 0, int permanentMaxFire = 0,
-        int permanentMinLightning = 0, int permanentMaxLightning = 0)
+        int permanentMinLightning = 0, int permanentMaxLightning = 0,
+        int permanentMinGlobalFire = 0, int permanentMaxGlobalFire = 0)
     {
         int Get(uint key) => (extra?.GetValueOrDefault(key) ?? 0) + altarAura.Get(key);
         void AddFlatDamage(DamageType type, int minimum, int maximum)
@@ -171,8 +179,9 @@ public static partial class Game
             AddFlatDamage(DamageType.Lightning, Get(Stat.AttackMinimumAddedLightningDamage) + permanentMinLightning,
                 Get(Stat.AttackMaximumAddedLightningDamage) + permanentMaxLightning);
         }
-        if (spell)
-            AddFlatDamage(DamageType.Fire, Get(Stat.SpellMinimumAddedFireDamage), Get(Stat.SpellMaximumAddedFireDamage));
+        if (spell) AddFlatDamage(DamageType.Fire, Get(Stat.SpellMinimumAddedFireDamage), Get(Stat.SpellMaximumAddedFireDamage));
+        AddFlatDamage(DamageType.Fire, Get(Stat.GlobalMinimumAddedFireDamage) + permanentMinGlobalFire,
+            Get(Stat.GlobalMaximumAddedFireDamage) + permanentMaxGlobalFire);
         var conversion = new DamageConversion()
             .AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.PhysicalDamagePctToAddAsFire))
             .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.PhysicalDamagePctToAddAsCold))
@@ -213,14 +222,19 @@ public static partial class Game
         return result.Round();
     }
 
-    public static int MonsterPenetration(MonsterModEffects effects, DamageType type) => type switch
+    public static int MonsterPenetration(MonsterModEffects effects, DamageType type)
     {
-        DamageType.Fire => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyFireResistancePct],
-        DamageType.Cold => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyColdResistancePct],
-        DamageType.Lightning => effects[Stat.ReduceEnemyElementalResistancePct] + effects[Stat.BaseReduceEnemyLightningResistancePct],
-        DamageType.Chaos => effects[Stat.ReduceEnemyChaosResistancePct],
-        _ => 0,
-    };
+        if (type == DamageType.Chaos) return effects[Stat.ReduceEnemyChaosResistancePct];
+        if (!DamageTypes.IsElemental(type)) return 0;
+        int specific = type switch
+        {
+            DamageType.Fire => effects[Stat.BaseReduceEnemyFireResistancePct],
+            DamageType.Cold => effects[Stat.BaseReduceEnemyColdResistancePct],
+            _ => effects[Stat.BaseReduceEnemyLightningResistancePct],
+        };
+        return ActorScale.Saturate((long)specific + effects[Stat.ReduceEnemyElementalResistancePct]
+            + effects[Stat.BasePenetrateElementalResistancesPct]);
+    }
 
     public static bool MonsterAvoidsProjectile(SpawnedMonster monster, Random random) =>
         RandomRolls.Chance(Math.Clamp(monster.Effects[Stat.BaseAvoidProjectilesPctChance]

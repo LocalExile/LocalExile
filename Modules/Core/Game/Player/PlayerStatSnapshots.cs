@@ -15,7 +15,7 @@ public static partial class Game
 
     // Whether the client must suppress positive mana recovery: Soul Catcher's effect or a Mana Siphoner's ring, which block
     // mana recovery on the server (ManaRecoveryBlocked) but are no stat the client reads.
-    public static bool ClientManaRecoveryZeroed(Player player) => ManaRecoveryBlocked(player, AreaTime(player));
+    public static bool ClientManaRecoveryZeroed(Player player) => NonStatManaRecoveryBlocked(player, AreaTime(player));
 
     // The mana recovery block the client was last sent, per player: its pools go out again once when it changes.
     static readonly RuleTable<Player, StrongBox<bool>> ManaRecoveryZeroSent = new();
@@ -63,7 +63,9 @@ public static partial class Game
             if (key == RecentEnemyHits.VirtualChance) chance = value;
         }
         if (count is int c && chance is int h) player.PresentedRecentEnemyHits = (c, h);
-        return [.. stats.Where(s => StatCatalog.IsClientId(s.Key)).Select(s => (s.Key, s.Value))];
+        var client = stats.Where(s => StatCatalog.IsClientId(s.Key)).Select(s => (s.Key, s.Value)).ToList();
+        ApplyActiveChannelClientStats(player, client);
+        return client;
     }
 
     /// <summary>Some of the player's stats now (the Stats component writes the changed ones at the frame's start).</summary>

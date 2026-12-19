@@ -202,7 +202,8 @@ public sealed class BreachHive
         /// <summary>Monsters Ailith's skills killed under <see cref="Gate"/>, finished by <see cref="FinishKills"/> once it is
         /// free (Game.MonsterKilled runs OnMonsterKilled, which takes the Gate).</summary>
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
-        [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal readonly BreachCheckpoint<HiveState> Checkpoint = new();
+        [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
         /// <summary>Players inside the Hive's burning-aura zone before the defence: persisted across hot-reload so
@@ -235,23 +236,8 @@ public sealed class BreachHive
     public void Clear()
     {
         _unloaded = true;
-        foreach (var (instance, hive) in _hives)
-        {
-            bool taken = hive.Gate.Wait(200);
-            try
-            {
-                lock (hive.HeldLoot)
-                {
-                    if (hive.LootReleased || (hive.HeldLoot.Count == 0 && hive.SavedLoot is null)) continue;
-                    var items = hive.SavedLoot ?? [];
-                    items.AddRange(ItemDrops.Stacked(hive.HeldLoot).Select(d => d.Item));
-                    hive.HeldLoot.Clear();
-                    hive.SavedLoot = items;
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
-                }
-            }
-            finally { if (taken) hive.Gate.Release(); }
-        }
+        foreach (var (instance, current) in _hives)
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true);
         _hives.Clear();
     }
 
@@ -271,9 +257,20 @@ public sealed class BreachHive
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _hives.TryGetValue(instance, out var hive) && hive.Phase == PhaseRunning;
 
+    internal void Flush(InstanceState? instance)
+    {
+        if (instance is null)
+        {
+            foreach (var (owner, current) in _hives)
+                current.Checkpoint.Flush(owner, StateKey, _json);
+        }
+        else if (_hives.TryGetValue(instance, out var current))
+            current.Checkpoint.Flush(instance, StateKey, _json);
+    }
+
     void Save(InstanceState instance, HiveState hive)
     {
-        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
+        if (!_unloaded) hive.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(hive, _json));
     }
 
     static BreachAtlas AtlasOf(Player player, HiveState hive) => hive.Atlas ??= BreachAtlas.From(player);
@@ -289,10 +286,8 @@ public sealed class BreachHive
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
         if (!AllowsRandomLeagueEncounters(player)) return false;
         var level = layout.Level;
-        // 3.28.0: Breach Hives spawn in the campaign from the Act 6 Mud Flats on. An act area places the Hive as a unique
-        // room with no feature record, so its stabiliser object marks it (HoldsCampaignHive; no manual fallback), and an
-        // area that holds one gives no Unstable Breach.
-        if (!MapDevices.IsMapArea(layout.Hash)) return HoldsCampaignHive(layout);
+        if (HoldsRoomHive(layout)) return true;
+        if (!MapDevices.IsMapArea(layout.Hash)) return false;
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
         // Dimensional Foothold (OnlyBreachHives) only turns a rolled Breach into a Hive; it adds none.
@@ -318,7 +313,7 @@ public sealed class BreachHive
     }
 
     /// <summary>The centre Populate will take from the layout: the Hive record's stabiliser (or the record's middle), or a
-    /// campaign Hive's stabiliser; null when Populate picks a free spot.</summary>
+    /// unique room's stabiliser; null when Populate picks a free spot.</summary>
     static (int X, int Y)? PlannedCentre(AreaLayout layout)
     {
         if (layout.Level is not { } level) return null;
@@ -328,18 +323,23 @@ public sealed class BreachHive
             return level.RoomObjects.FirstOrDefault(o => (o.Type == StabiliserType || o.Type == StabiliserFortressType)
                 && o.X >= x0 && o.X < x1 && o.Y >= y0 && o.Y < y1) is { } stab ? (stab.X, stab.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
         }
-        return CampaignStabiliser(layout) is { } campaign ? (campaign.X, campaign.Y) : null;
+        return RoomStabiliser(layout) is { } hand ? (hand.X, hand.Y) : null;
     }
 
-    /// <summary>Whether the campaign area (not a map) holds a rolled ground Hive: Act 6 and later from the Mud Flats on
-    /// (the Twilight Strand, Coast and Tidal Island keep to Unstable Breaches and the Coast's introduction).</summary>
-    internal static bool HoldsCampaignHive(AreaLayout layout) => CampaignStabiliser(layout) is not null;
+    internal static bool HoldsRoomHive(AreaLayout layout) => RoomStabiliser(layout) is not null;
 
-    /// <summary>The stabiliser of a campaign Hive. An act area places brequel_established.arm as an area unique room in
-    /// its primary tile graph, so no record carries the row: the room's stabiliser object marks it.</summary>
-    static PlacedTileObject? CampaignStabiliser(AreaLayout layout) =>
-        layout.Id.StartsWith("2_", StringComparison.Ordinal) && layout.Id is not ("2_6_1" or "2_6_2" or "2_6_3")
-            ? layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == StabiliserType) : null;
+    // In maps as well as acts, brequel_established.arm can be a unique room in the primary tile graph.
+    // It has no separate feature record. Its hand marks the rolled Hive and anchors the defence.
+    static PlacedTileObject? RoomStabiliser(AreaLayout layout)
+    {
+        if (layout.Level is not { } level || level.RoomObjects.FirstOrDefault(o => o.Type == StabiliserType) is not { } hand)
+            return null;
+        if (MapDevices.IsMapArea(layout.Hash))
+            return level.Records.Any(r => r.FeatureRow == SkyHiveFeatureRow) ? null : hand;
+        // Campaign Hives start at the Act 6 Mud Flats.
+        return layout.Id.StartsWith("2_", StringComparison.Ordinal) && layout.Id is not ("2_6_1" or "2_6_2" or "2_6_3")
+            ? hand : null;
+    }
 
     public async Task Populate(AreaPopulated area)
     {
@@ -368,7 +368,7 @@ public sealed class BreachHive
             centre = stabObj is not null ? (stabObj.X, stabObj.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
             ailithCell = npcObj is not null ? (npcObj.X, npcObj.Y) : layout.Near((centre.X, centre.Y + 12));
         }
-        else if (CampaignStabiliser(layout) is { } stab && level is not null)
+        else if (RoomStabiliser(layout) is { } stab && level is not null)
         {
             var npcObj = level.RoomObjects.FirstOrDefault(o =>
                 (o.Type == ChayulaFarmerWildMonsterId || o.Type == ChayulaFarmerNpcType) && Math.Abs(o.X - stab.X) <= 40 && Math.Abs(o.Y - stab.Y) <= 40);
@@ -969,7 +969,7 @@ public sealed class BreachHive
                 }
             }
 
-            if (dirty) Save(instance, hive);
+            if (dirty || hive.Checkpoint.Dirty) Save(instance, hive);
         }
         finally
         {
@@ -1009,7 +1009,17 @@ public sealed class BreachHive
                 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: enraged);
             if (rng.NextDouble() < Math.Min(0.95, giftChance))
                 hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
-            Save(instance, hive);
+            var counts = (hive.Kills, hive.WaveKills, hive.IndirectKills, hive.PendingHiveblood);
+            var credited = new HashSet<uint>(hive.CreditedDeaths);
+            var enragedIds = new HashSet<uint>(hive.EnragedMonsterIds);
+            var gifts = new List<string>(hive.PendingWombgifts);
+            hive.Checkpoint.Publish(0, copy =>
+            {
+                (copy.Kills, copy.WaveKills, copy.IndirectKills, copy.PendingHiveblood) = counts;
+                copy.CreditedDeaths = credited;
+                copy.EnragedMonsterIds = enragedIds;
+                copy.PendingWombgifts = gifts;
+            });
         }
         finally { hive.Gate.Release(); }
     }
@@ -1639,6 +1649,10 @@ public sealed class BreachHive
             {
                 if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return;
                 hive.HeldLoot.AddRange(drops);
+                ItemDrops.Drop[] held = [.. hive.HeldLoot];
+                Item[] prior = [.. hive.SavedLoot ?? []];
+                if (!hive.Checkpoint.Publish(0,
+                    copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true)) return;
             }
             drops.Clear();
         });
@@ -1660,6 +1674,7 @@ public sealed class BreachHive
         List<Item>? saved;
         lock (hive.HeldLoot)
         {
+            if (!hive.Checkpoint.Publish(0, copy => copy.SavedLoot = null, items: true)) return;
             hive.LootReleased = true;
             held = [.. hive.HeldLoot];
             hive.HeldLoot.Clear();

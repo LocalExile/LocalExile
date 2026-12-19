@@ -124,7 +124,9 @@ static partial class KitavaActTen
             int generation;
             generation = ++body.ActionGeneration; body.SwingGeneration = null; body.BusyUntil = ready = now + attack.Seconds + .2;
             int cast = ++group;
-            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, c.NextActionSequence(), 0x0408), InstanceProtocol.ActionEnded(id)], true);
+            var actor = CampaignBossHelpers.ActionActor(c);
+            ushort seq = NextMonsterMoveSequence(actor, body);
+            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, actor.MonsterOrderFlags), InstanceProtocol.ActionEnded(id)], true);
             Console.WriteLine($"[Kitava A10] interval {Round + 1}, {Game.SkillsFor(c).EffectId(effect)}");
             if (Tracks.TryGetValue(effect, out var contacts))
             {
@@ -269,14 +271,14 @@ static partial class KitavaActTen
                 foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)) && struck.Add((hit.Group, p, g.Id))) GolemTakeHitLocked(p, g, id, body, ma, now, area: true);
                 if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now)) || !struck.Add((hit.Group, p, p.Id))) return null;
-                outcome = CommitMonsterHitLocked(p, id, body, attack, now, p.Walk.Position(now), hit.Aim, false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, body, attack, now, p.Walk.Position(now), hit.Aim, false, p.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, id, outcome);
         }
         async Task Fx(Player c, (int X, int Y) at, string model, double until, uint? clip = 0, float rotation = 0)
         {
-            var fx = new Visual(c.TakeObjectId(), at, model, clip ?? uint.MaxValue, until, rotation); visuals.Add(fx);
+            var fx = new Visual(CampaignBossHelpers.ActionActor(c).TakeObjectId(), at, model, clip ?? uint.MaxValue, until, rotation); visuals.Add(fx);
             if (Present.FirstOrDefault() is { } p) await CreateFx(p, fx);
         }
         static async Task CreateFx(Player p, Visual fx)

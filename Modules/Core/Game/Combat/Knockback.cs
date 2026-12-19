@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 /// <summary>"X% chance to Knock Enemies Back on Hit" (the Tukohama Brawler tattoo, Knockback Support and other
@@ -106,6 +107,46 @@ static partial class Game
         }
     }
 
+    static (int X, int Y)? LeapSlamDisplacement((int X, int Y) at, (int X, int Y) landing,
+        (int X, int Y)? from, double radius, double separation)
+    {
+        double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > radius || distance >= separation) return null;
+        if (distance == 0)
+        {
+            if (from is not { } origin) return null;
+            dx = (double)landing.X - origin.X;
+            dy = (double)landing.Y - origin.Y;
+            distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance == 0) return null;
+        }
+        var to = (X: (int)Math.Round(landing.X + dx / distance * separation),
+            Y: (int)Math.Round(landing.Y + dy / distance * separation));
+        return to == at ? null : to;
+    }
+
+    internal static Task<bool> DisplaceAtMonsterLeapSlam(Player player, uint id, SpawnedMonster source, int action,
+        (int X, int Y) from, (int X, int Y) landing, double radius)
+    {
+        return SendWorldRecord(player, player.Id, () =>
+        {
+            if (!MonsterActionCurrent(player, id, source, action) || !source.CanFight(player)
+                || InGracePeriod(player)) return null;
+            double now = AreaTime(player);
+            if (PlayerStat(player, Stat.CannotBeKnockedBack) > 0 || ActiveSkillCannotBeKnockedBack(player, now)) return null;
+            var at = player.Walk.Position(now);
+            int playerSize = LivingCollision.PlayerSize;
+            double separation = Math.Max(0, LivingCollision.Size(source)) + playerSize + 2;
+            if (LeapSlamDisplacement(at, landing, from, radius, separation) is not { } to
+                || !player.Layout.WalkableFor(to.X, to.Y, playerSize)
+                || ClientPathfinder.Line(at, to).Skip(1).Any(cell => player.Barrier.Contains(cell)
+                    || !player.Layout.WalkableFor(cell.X, cell.Y, playerSize))) return null;
+            player.Walk.Teleport(to.X, to.Y, now);
+            return InstanceProtocol.Teleport(player.Id, to.X, to.Y);
+        }, "Leap Slam landing displacement");
+    }
+
     /// <summary>Commits a validated knockback destination and invalidates the interrupted action. Call under the
     /// Monsters lock; the next AI tick presents <see cref="SpawnedMonster.KnockbackPending"/>. This public overload keeps
     /// the pre-runtime contract for a caller that has no area (a mod): it clears the planned swing marker directly.</summary>
@@ -120,6 +161,7 @@ static partial class Game
     {
         m.Walk.Teleport(to.X, to.Y, now);
         m.KnockbackPending = (to.X, to.Y);
+        m.SlidePending = null;
         m.NativeKnockbackPending = null;
         m.LastTarget = null;
         ReleaseInterruptedAction(m);
@@ -158,6 +200,7 @@ static partial class Game
         if (m.NativeKnockbackPending is not { } kb) return null;
         m.NativeKnockbackPending = null;
         m.KnockbackPending = null;
+        m.SlidePending = null;
         return kb;
     }
 
@@ -176,20 +219,31 @@ static partial class Game
         ref byte angle, out ushort u3c, out ushort u3e) =>
         ApplyNativeKnockback(TakeNativeKnockbackLocked(m), ref flags, ref kind, ref angle, out u3c, out u3e);
 
-    static SpawnedMonster.NativeKnockback? MercenaryCyclonePullLocked(Player player, SpawnedMonster source,
-        (int X, int Y) at, (int X, int Y) origin, IReadOnlyDictionary<uint, int> stats, double now)
+    const int MercenaryShockwaveTotemEffect = 2080;
+
+    static SpawnedMonster.NativeKnockback? MercenaryHitKnockbackLocked(Player player, SpawnedMonster source,
+        MonsterAttack attack, (int X, int Y) at, (int X, int Y) origin, IReadOnlyDictionary<uint, int> stats, double now)
     {
+        bool reversed = attack.Effect == MonsterSkills.MercenaryCyclone;
+        if (!reversed && attack.Effect != MercenaryShockwaveTotemEffect) return null;
         if (player.Immune || stats.GetValueOrDefault(Stat.CannotBeKnockedBack) != 0
             || ActiveSkillCannotBeKnockedBack(player, now)
             || GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
             return null;
+        if (!reversed)
+        {
+            var native = NativeMonsterSkillStats(SkillsFor(player), MercenaryShockwaveTotemEffect, source.Level);
+            int chance = NativeMonsterStat(native, KnockbackChanceStat);
+            if (!RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return null;
+        }
         int size = LivingCollision.PlayerSize, sourceSize = Math.Max(0, LivingCollision.Size(source));
         double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + source.Effects[KnockbackDistanceStat] / 100d);
+        if (!reversed) cells *= (sourceSize + 5.0) / (size + 5.0);
         if (KnockbackDestination(origin, at, cells,
             (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
-            reversed: true, minSeparation: size + sourceSize + 1) is not { } to) return null;
+            reversed, minSeparation: size + sourceSize + 1) is not { } to) return null;
         player.Walk.Teleport(to.X, to.Y, now);
-        return NativeKnockbackFor(at, to, size, reversed: true, attackerSize: sourceSize);
+        return NativeKnockbackFor(at, to, size, reversed, attackerSize: sourceSize);
     }
 
     static void PushVaalSweepOuterRingLocked(Player player, (int X, int Y) centre, double hitRadius, double pushRadius,

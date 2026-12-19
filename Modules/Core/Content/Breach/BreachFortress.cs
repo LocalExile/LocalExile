@@ -205,7 +205,8 @@ public sealed class BreachFortress
         public List<FortressSkill> Skills { get; set; } = [];
         public List<uint> Monsters { get; set; } = [];
         public HashSet<uint> CreditedDeaths { get; set; } = [];
-        [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal readonly BreachCheckpoint<FortressState> Checkpoint = new();
+        [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
         [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
@@ -228,23 +229,8 @@ public sealed class BreachFortress
     public void Clear()
     {
         _unloaded = true;
-        foreach (var (instance, state) in _fortresses)
-        {
-            bool taken = state.Gate.Wait(200);
-            try
-            {
-                lock (state.HeldLoot)
-                {
-                    if (state.LootReleased || (state.HeldLoot.Count == 0 && state.SavedLoot is null)) continue;
-                    var items = state.SavedLoot ?? [];
-                    items.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
-                    state.HeldLoot.Clear();
-                    state.SavedLoot = items;
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-                }
-            }
-            finally { if (taken) state.Gate.Release(); }
-        }
+        foreach (var (instance, current) in _fortresses)
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true);
         _fortresses.Clear();
     }
 
@@ -265,9 +251,35 @@ public sealed class BreachFortress
         player.Instance is { } instance && _fortresses.TryGetValue(instance, out var f)
         && f.Phase is PhaseDefense or PhaseEscaping;
 
+    internal void Flush(InstanceState? instance)
+    {
+        if (instance is null)
+        {
+            foreach (var (owner, current) in _fortresses)
+                current.Checkpoint.Flush(owner, StateKey, _json);
+        }
+        else if (_fortresses.TryGetValue(instance, out var current))
+            current.Checkpoint.Flush(instance, StateKey, _json);
+    }
+
     void Save(InstanceState instance, FortressState state)
     {
-        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+        if (!_unloaded) state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
+    }
+
+    void SavePreservingHeldLoot(InstanceState instance, FortressState state)
+    {
+        lock (state.HeldLoot)
+        {
+            if (state.HeldLoot.Count > 0)
+            {
+                var combined = new List<Item>(state.SavedLoot ?? []);
+                combined.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
+                state.SavedLoot = combined;
+                state.HeldLoot.Clear();
+            }
+        }
+        Save(instance, state);
     }
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
@@ -703,15 +715,22 @@ public sealed class BreachFortress
             {
                 // Embedded Fortresses wait until everyone exits back to the map; standalone WholeArea pays immediately.
                 if (members.Count == 0 || (!state.WholeArea && members.Any(m => InSubArea(state, m.Walk.Position(now))))) return;
-                state.PayoutPending = false;
-                if (state.Phase == PhaseComplete)
-                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                if (state.RewardsPending)
+                bool pay = state.RewardsPending;
+                int banked = 0;
+                if (pay)
                 {
                     state.RewardsPending = false;
-                    await PayCompletion(runner, members, state, atlas);
+                    banked = state.PendingHiveblood;
+                    state.PendingHiveblood = 0;
+                    // Publish the claimed reward balance before external drops while leaving PayoutPending set for held loot.
+                    SavePreservingHeldLoot(instance, state);
                 }
+                if (state.Phase == PhaseComplete)
+                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
+                if (pay)
+                    await PayCompletion(runner, members, state, atlas, banked);
                 await ReleaseHeldLoot(members, state);
+                state.PayoutPending = false;
                 Save(instance, state);
                 return;
             }
@@ -951,9 +970,15 @@ public sealed class BreachFortress
                     }
                     if (state.WholeArea)
                     {
+                        int banked = state.PendingHiveblood;
+                        state.PendingHiveblood = 0;
+                        state.RewardsPending = false;
+                        state.PayoutPending = true;
+                        SavePreservingHeldLoot(instance, state);
                         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                        await PayCompletion(runner, members, state, atlas);
+                        await PayCompletion(runner, members, state, atlas, banked);
                         if (members.Count > 0) await ReleaseHeldLoot(members, state);
+                        state.PayoutPending = false;
                     }
                     else
                     {
@@ -966,7 +991,7 @@ public sealed class BreachFortress
                 }
             }
 
-            if (dirty) Save(instance, state);
+            if (dirty || state.Checkpoint.Dirty) Save(instance, state);
         }
         finally
         {
@@ -1003,13 +1028,11 @@ public sealed class BreachFortress
 
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
-    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
+    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas, int banked)
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
         int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
-        int banked = state.PendingHiveblood;
-        state.PendingHiveblood = 0;
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
@@ -1415,6 +1438,10 @@ public sealed class BreachFortress
             {
                 if (_unloaded || state.LootReleased || (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending)) return;
                 state.HeldLoot.AddRange(drops);
+                ItemDrops.Drop[] held = [.. state.HeldLoot];
+                Item[] prior = [.. state.SavedLoot ?? []];
+                if (!state.Checkpoint.Publish(0,
+                    copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true)) return;
             }
             drops.Clear();
         });
@@ -1427,6 +1454,7 @@ public sealed class BreachFortress
         List<Item>? saved;
         lock (state.HeldLoot)
         {
+            if (!state.Checkpoint.Publish(0, copy => copy.SavedLoot = null, items: true)) return;
             state.LootReleased = true;
             held = [.. state.HeldLoot];
             state.HeldLoot.Clear();
@@ -1693,7 +1721,15 @@ public sealed class BreachFortress
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
             bool enraged = state.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
             state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: enraged);
-            Save(instance, state);
+            var counts = (state.Kills, state.WaveKills, state.IndirectKills, state.PendingHiveblood);
+            var credited = new HashSet<uint>(state.CreditedDeaths);
+            var enragedIds = new HashSet<uint>(state.EnragedMonsterIds);
+            state.Checkpoint.Publish(0, copy =>
+            {
+                (copy.Kills, copy.WaveKills, copy.IndirectKills, copy.PendingHiveblood) = counts;
+                copy.CreditedDeaths = credited;
+                copy.EnragedMonsterIds = enragedIds;
+            });
         }
         finally { state.Gate.Release(); }
     }

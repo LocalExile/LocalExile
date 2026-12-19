@@ -109,6 +109,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
                         + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
                     : 0)),
             TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
+            InvertElementalResistanceChance = ActorScale.Saturate((long)InvertElementalResistanceChance
+                + skill(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
             NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
         };
     }
@@ -406,9 +408,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         {
             if (type == DamageType.Physical) return range; // physical armour/reduction is a separate caller stage
             if (type == DamageType.Lightning && ignoreLightning) return range;
-            var r = chosen && DamageTypes.IsElemental(type) ? new DamageModel.ResistanceValue(90, 90) : resistance(type);
-            if (type == DamageType.Chaos && zeroChaos) r = new DamageModel.ResistanceValue(0, r.Maximum);
-            return new(DamageModel.Mitigate(range.Min, r.Value, r.Maximum), DamageModel.Mitigate(range.Max, r.Value, r.Maximum));
+            var r = resistance(type);
+            if (chosen && DamageTypes.IsElemental(type)) r = new DamageModel.ResistanceValue(90, 90, r.Penetration);
+            if (type == DamageType.Chaos && zeroChaos) r = new DamageModel.ResistanceValue(0, r.Maximum, r.Penetration);
+            int effective = DamageModel.Capped(r.Value, r.Maximum) - r.Penetration;
+            return new(DamageModel.MitigateBy(range.Min, effective), DamageModel.MitigateBy(range.Max, effective));
         });
     }
 }

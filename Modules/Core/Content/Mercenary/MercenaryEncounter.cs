@@ -283,6 +283,7 @@ public sealed partial class MercenaryModule
         if (player.Area.Monsters.TryGetValue(id, out var body))
         {
             body.States = met;
+            BindRallyingWeapon(player, body, kit, run.Equipment, level);
             if (kit.Count > 0)
             {
                 body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
@@ -876,6 +877,17 @@ public sealed partial class MercenaryModule
         finally { lock (run) run.Busy = false; }
     }
 
+    static void BindRallyingWeapon(Player player, SpawnedMonster body, IReadOnlyList<MonsterKitSkill> kit,
+        IReadOnlyList<MercenaryEquipment.Worn> equipment, int level)
+    {
+        if (kit.Any(skill => skill.Effect == 4827)
+            && equipment.FirstOrDefault(worn => worn.Slot == MercenaryGear.MainHand) is { } hand
+            && WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow,
+                (hand.Item, ItemsFor(player).ByHash(hand.Item.TypeHash)), mainHand: true, level: level)
+                is { LocalDamage: { IsZero: false } weapon })
+            CaptureRallyingWeapon(body, weapon);
+    }
+
     static void BindArmamentWeapon(SpawnedMonster body, IReadOnlyList<MercenaryEquipment.Worn> equipment)
     {
         if (equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } weapon)
@@ -909,10 +921,12 @@ public sealed partial class MercenaryModule
             worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
             effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
         var actionEffects = effects.Where(effect => effect != MonsterSkills.MercenaryFireSlam).ToArray();
-        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers);
+        var weapon = MercenaryEquipment.DuelWeapon(SkillsFor(player), equipment, level) is { } hand
+            ? new BossKits.AttackWeapon(hand.LocalDamage, hand.AttackMs, hand.BaseCritPermyriad, hand.Range, hand.IsMelee) : null;
+        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers, keepUnshaped: false, weapon: weapon);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers, keepUnshaped: false, weapon: weapon);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
@@ -925,7 +939,7 @@ public sealed partial class MercenaryModule
                 const int effect = MonsterSkills.MercenaryFireSlam;
                 var stats = global::Game.NativeMonsterSkillStats(SkillsFor(player), effect, level);
                 int Get(uint key) => stats?.GetValueOrDefault(key) ?? 0;
-                var fire = BossKits.AttackFor(player, variety, level, effect, MercenaryWire.LandingFireSlamSkillId);
+                var fire = BossKits.AttackFor(player, variety, level, effect, MercenaryWire.LandingFireSlamSkillId, weapon);
                 fire = fire with
                 {
                     Effect = effect, AreaHitsAllPlayers = true, Projectile = null,
@@ -1068,6 +1082,7 @@ public sealed partial class MercenaryModule
             if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
                 && idle.Variety?.Id == kind.Path)
             {
+                BindRallyingWeapon(player, idle, kit, wild.Equipment, run.Level);
                 idle.CombatParticipants = participants;
                 if (wild.Equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } idleWeapon)
                     global::Game.SetArmamentWeapon(idle, idleWeapon.Item, idleWeapon.Look);
@@ -1104,6 +1119,7 @@ public sealed partial class MercenaryModule
                 instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
                 owned: (_, escort) =>
                 {
+                    BindRallyingWeapon(player, escort, kit, wild.Equipment, run.Level);
                     escort.CombatParticipants = participants;
                     if (wild.Equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } escortWeapon)
                         global::Game.SetArmamentWeapon(escort, escortWeapon.Item, escortWeapon.Look);

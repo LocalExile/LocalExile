@@ -125,9 +125,13 @@ public static partial class Game
 
     // Pending hits against allies are built from the attacker's kit template, so effects whose native skill selects its
     // element or converts on release must resolve the action's recipe before the damage roll and its follow-up.
-    static MonsterAttack MonsterAttackForAllyHit(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence) =>
-        attack.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect or VaalFallenElementalHit
+    static MonsterAttack MonsterAttackForAllyHit(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence, double now)
+    {
+        if (attack.Effect == MercenaryGlacialHammer)
+            attack = MercenaryGlacialHammerContact(player, monster, attack, now);
+        return attack.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect or VaalFallenElementalHit
             ? MonsterAttackForSequence(player, monster, attack, sequence) : attack;
+    }
 
     sealed class AllyIncomingSequence(ushort value)
     {
@@ -159,7 +163,7 @@ public static partial class Game
                 QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation);
                 continue;
             }
-            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence);
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence, now);
             if (attack.Projectile is { } projectile)
             {
                 var session = ProjectilesFor(player);
@@ -171,9 +175,11 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
-            if (GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
-                area: false, reflectedPhysical: false, sequence: sequence))
-                GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+            bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
+                area: false, reflectedPhysical: false, sequence: sequence);
+                if (attack.Effect == MercenaryFireLightningStrike)
+                    ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Id, hit.Target.Monster.Walk.Position(now), now, sequence, landed);
+                if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
         }
     }
 
@@ -200,7 +206,8 @@ public static partial class Game
         now >= at && now < at + RecentEvents.WindowSeconds && now - at < RecentEvents.WindowSeconds;
 
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
-        effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
+        effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0
+        || effects[Stat.SpellBlockPctIfBlockedASpellRecently] != 0;
 
     // A hit on an ally must not run charge theft against the player.
     static void EnemyHitAllyLocked(Player player, uint attacker, SpawnedMonster source, MonsterAttack attack,
@@ -279,6 +286,8 @@ public static partial class Game
             if (GolemBlocks.TryGetValue(golem, out var history)
                 && MinionBlockRecent(forSpell ? history.Attack : history.Spell, now))
                 chance += effects[forSpell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
+            if (forSpell && history is not null && MinionBlockRecent(history.Spell, now))
+                chance += effects[Stat.SpellBlockPctIfBlockedASpellRecently];
             int per200 = effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
             if (!forSpell && per200 != 0 && GolemFireHits.TryGetValue(golem, out var fireHits))
                 chance += Math.Min(int.MaxValue, fireHits.Amount(FireHitDamage, now) / 200) * per200;
@@ -575,7 +584,7 @@ public static partial class Game
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             return evasion;
         }
-        if (!attack.Spell && !attack.Secondary)
+        if (!attack.Spell && !attack.Secondary && !attack.CannotBeEvaded)
         {
             if (effects[Stat.AttacksNeverHitYou] != 0) return false;
             if (!attack.GuaranteedAccuracy && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
@@ -608,7 +617,8 @@ public static partial class Game
         long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell, blockedRecently);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
-                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
+                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0,
+                stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
         if (blocked)
         {
             g.BlockedAt = now;
@@ -623,6 +633,17 @@ public static partial class Game
             if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
                 && RandomRolls.Chance(effects[Stat.DesecrateOnBlockPctChanceToCreate], 100, random))
                 PlaceGuardianBlockDesecrationLocked(player, g, now);
+            if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
+                && RandomRolls.Chance(effects[Stat.ConsecrateOnBlockPctChanceToCreate], 100, random))
+            {
+                int radius = effects[Stat.ConsecrateOnBlockBaseRadius] is > 0 and var r ? r : 18;
+                double seconds = effects[Stat.ConsecrateOnBlockDurationMs] is > 0 and var ms ? ms / 1000d : 8.0;
+                int regen = effects[Stat.ConsecrateOnBlockPctLifeRegenPerMinute];
+                var ground = CreateOwnConsecratedGroundLocked(player, m.Walk.Position(now), radius, now + seconds, effects.Stats);
+                if (regen > 0) ground = ground with { LifeRegenerationPerMinutePct = regen };
+                player.FlaskGrounds.Add(ground);
+                PresentNearby(player);
+            }
             int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
             int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
             if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
@@ -645,7 +666,11 @@ public static partial class Game
                 if (attack.Spell) history.Spell = now;
                 else history.Attack = now;
             }
-            if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now, actorSource ? attacker : 0);
+            if (!reflectedPhysical && !partialBlock)
+            {
+                GolemWhenHitLocked(player, g, source, now, actorSource ? attacker : 0);
+                ApplyPunishmentOnHitLocked(player, source, now);
+            }
             if (source.Hostile && !reflectedPhysical && !partialBlock)
                 MinionChargesWhenHitLocked(player, g, critical: false, spellHit, now, random);
             if (actorSource && !reflectedPhysical
@@ -706,14 +731,28 @@ public static partial class Game
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
-        if (actorSource && !reflectedPhysical)
+        if (actorSource && !reflectedPhysical && (!blocked || partialBlock))
+        {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
+            if (attack.Effect == MercenaryAbsolutionEffect)
+                MarkMercenaryAbsolutionVictim(player, attacker, source, g, now);
+        }
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
                 - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0)
                 - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
+        if (!reflectedPhysical && actorSource && attack.Effect == MercenaryColdElementalHit && !attack.Damage.IsZero
+            && !MonsterDamageSuppressed(source, now))
+        {
+            var ailments = ElementalHitAilmentsOn(m, now);
+            var skillStats = NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, source.Level);
+            if ((!blocked || partialBlock) && !area && attack.AreaRadius <= 0)
+                ReleaseMercenaryElementalHit(player, attacker, source, attack, g.Id, m.Walk.Position(now),
+                    MonsterActionSequence, skillStats, ailments);
+            attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
+        }
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m, hitChance,
                 RollHitAgainstAlly(player, source, attack, m, random, now, g), random, now, CriticalReduction, out critical)
@@ -724,7 +763,8 @@ public static partial class Game
         if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
-            int fire = source.Ignites.ActivePhysicalConversion(now);
+            int fire = ActorScale.Saturate((long)source.Ignites.ActivePhysicalConversion(now)
+                + NearbyEnemyPhysToFireAuraLocked(player, source.Walk.Position(now), now));
             int lightning = source.Ailments.ShockPhysicalConversion(now);
             int cold = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
             if (fire > 0 || cold > 0 || lightning > 0)
@@ -752,7 +792,8 @@ public static partial class Game
             + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
-            * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
+            * CompanionshipDamageTaken(player, g, now) * LoyalFewDamageTaken(player, currentPlayer, now)
+            * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         if (area)
         {
             increasedTaken += effects[Stat.AreaDamageTakenFromHitsPlusPct];
@@ -777,8 +818,10 @@ public static partial class Game
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
         {
-            suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random,
-                extraRolls: effects[Stat.SpellSuppressionChanceIsLucky] != 0 ? 1 : 0);
+            suppressed = suppressionChance >= 100
+                || suppressionChance > 0 && DamageModel.Suppresses((int)suppressionChance, random,
+                    lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0, unlucky: false,
+                    stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
             if (suppressed)
             {
                 prevented = AllySuppressionEffect(effects, suppressedRecently);
@@ -825,7 +868,7 @@ public static partial class Game
         {
             if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
-            if (!reflectedPhysical) resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            if (!reflectedPhysical) resistance = resistance with { Penetration = m.Effects.PreventsPenetration(type) ? 0 : Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreLightningResistance = type == DamageType.Lightning
                 && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
@@ -902,6 +945,10 @@ public static partial class Game
                 }
             }
         }
+        // A type-specific block exception must actually pass some of this hit.
+        if (actorSource && !reflectedPhysical && attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero
+            && (!blocked || partialBlock && !mitigated.IsZero))
+            MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
         if (blocked && !partialBlock)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
@@ -955,7 +1002,9 @@ public static partial class Game
                 long share = interceptedCarry + (long)value * interceptedPct;
                 int intercept = (int)(share / 100);
                 interceptedCarry = share % 100;
-                value -= intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                int absorbed = intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                if (absorbed > 0) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
+                value -= absorbed;
             }
             if (frostShield && value > 0)
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
@@ -969,6 +1018,7 @@ public static partial class Game
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
+        uint lifeBefore = m.Life;
         if (damageAfterInterception > 0 && checkRecoup)
             RecoupMinionHit(g, damageAfterInterception < mitigated.MinTotal ? retainedHit : mitigated,
                 now, suppressed, critical, actorSource && source.Hostile && !reflectedPhysical);
@@ -1022,6 +1072,7 @@ public static partial class Game
             }
         }
         GolemWhenHitLocked(player, g, source, now, actorSource && !reflectedPhysical ? attacker : 0);
+        ApplyPunishmentOnHitLocked(player, source, now);
         if (m.Life > 0)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour
@@ -1057,6 +1108,9 @@ public static partial class Game
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
+            if (actorSource)
+                QueueMercenaryHeraldKill(player, attacker, source, g.Id, to, now, (long)damage - lifeBefore,
+                    m.Ailments.FrozenAtDeath(now));
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
@@ -1359,9 +1413,14 @@ public static partial class Game
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
+        ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
+        ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);
+        ClearMinionPestilentLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
+        ClearGuardianBootEffectsLocked(g);
         SyncGuardianTyrantResistance(player, g, 0, now);
+        ClearAllyEquipmentEnemyAuras(player, g.Id);
         player.Minions.StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts

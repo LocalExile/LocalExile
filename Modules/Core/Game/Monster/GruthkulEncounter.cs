@@ -119,7 +119,7 @@ internal sealed class GruthkulEncounter : IEncounter
     }
 
     sealed record DarkFissure((int X, int Y) At, double Ends, double Radius,
-        double Starts = double.NegativeInfinity, int MovementPct = 0);
+        double Starts = double.NegativeInfinity, int MovementPct = 0, bool Upheaval = false);
     sealed record PendingOrb(double At, (int X, int Y) From, (int X, int Y) To, double TravelSeconds);
     sealed class ShadowOrb(uint effectId, (int X, int Y) from, (int X, int Y) to, double started, double ends)
     {
@@ -151,7 +151,7 @@ internal sealed class GruthkulEncounter : IEncounter
         readonly List<PendingOrb> pendingOrbs = [];
 
         uint bossId;
-        bool initialized, enraged, cleaned, stopped;
+        bool initialized, enraged, cleaned, stopped, bossSeen;
         double nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
         int waveCursor;
 
@@ -174,6 +174,12 @@ internal sealed class GruthkulEncounter : IEncounter
                 b.RebuildStats();
                 area.Buffs.Clear(bossId, EnrageBuffRow, bossId);
             }
+            hits.Clear();
+            orbs.Clear();
+            pendingOrbs.Clear();
+            fissures.Clear();
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            effects.Clear();
         }
 
         public async Task Step(Player runner, double now)
@@ -197,7 +203,11 @@ internal sealed class GruthkulEncounter : IEncounter
                 }
             }
             if (boss is null)
+            {
+                if (bossSeen && !cleaned) await Cleanup(runner, null);
                 return;
+            }
+            bossSeen = true;
 
             if (!Alive(boss))
             {
@@ -206,13 +216,24 @@ internal sealed class GruthkulEncounter : IEncounter
             }
 
             SyncSavedPhases(runner.Instance, boss, PhaseKey, PhaseThresholds);
+            var phases = boss.LifePhases!;
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null)
+
+            // Sub-50% HP enrage before the target gate
+            if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
             {
-                await encounter.ResetExposures(runner);
-                return;
+                ApplyEnrage(runner, boss);
+                MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
+                phases.Finish();
+                await SpawnTimedEffect(runner, effects, pos, RoarArt, now + 1.8, scale: 1.35f);
+                Console.WriteLine($"[gateway] Gruthkul 0x{bossId:x}: sub-50% HP enraged!");
             }
+
+            await StepShadowOrbs(runner, boss, now);
+            await StepFissures(runner, boss, now);
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            if (target is null) return;
 
             if (!initialized)
             {
@@ -232,20 +253,6 @@ internal sealed class GruthkulEncounter : IEncounter
                 boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
             }
-
-            // Sub-50% HP enrage
-            var phases = boss.LifePhases!;
-            if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                ApplyEnrage(runner, boss);
-                MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
-                phases.Finish();
-                await SpawnTimedEffect(runner, effects, pos, RoarArt, now + 1.8, scale: 1.35f);
-                Console.WriteLine($"[gateway] Gruthkul 0x{bossId:x}: sub-50% HP enraged!");
-            }
-
-            await StepShadowOrbs(runner, boss, now);
-            await StepFissures(runner, boss, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -287,7 +294,8 @@ internal sealed class GruthkulEncounter : IEncounter
             if (now >= nextUpheavalAt && dist <= 56)
             {
                 nextUpheavalAt = now + (enraged ? 4.8 : 6.8);
-                if (await CastAction(runner, bossId, boss, 6763, aim, 1.2, now, "[Gruthkul] Upheaval") is { } gen)
+                // Last spike lands at 1.35s; cover it so the next action cannot invalidate its generation.
+                if (await CastAction(runner, bossId, boss, 6763, aim, 1.45, now, "[Gruthkul] Upheaval") is { } gen)
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = HybridAttack(boss, DamageType.Chaos, 0.85, 0.65, 11);
@@ -302,7 +310,7 @@ internal sealed class GruthkulEncounter : IEncounter
                         await SpawnTimedEffect(runner, effects, spot, UpheavalArt, now + 0.6 + s * 0.2, scale: 1.05f);
                         double contact = now + 0.55 + s * 0.2;
                         hits.Add(new(contact, bossId, boss, spot, 10, atk, gen, CrackArt, 1.0f));
-                        fissures.Add(new(spot, contact + (duration > 0 ? duration : 7), 8.0, contact, movePct));
+                        fissures.Add(new(spot, contact + (duration > 0 ? duration : 7), 8.0, contact, movePct, Upheaval: true));
                     }
                     return;
                 }
@@ -406,6 +414,9 @@ internal sealed class GruthkulEncounter : IEncounter
             }
             var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
+            double upheaval = boss.Effects.OverTime(Game.NativeMonsterStat(
+                Game.NativeMonsterSkillStats(Game.SkillsFor(runner), 6763, boss.Level),
+                Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute), DamageType.Physical) / 60d;
             foreach (var p in ActivePlayers(runner))
             {
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
@@ -425,18 +436,35 @@ internal sealed class GruthkulEncounter : IEncounter
                     await Combat.ReleasePlayerDebuff(p, holder);
                 var exp = encounter.FissureExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    fissures.Any(f => now >= f.Starts && Distance(at, f.At) <= f.Radius)
-                        ? DamagePacket.Of(DamageType.Chaos, dps * 0.6, dps * 0.6).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4))
-                        : DamagePacket.Empty,
+                {
+                    bool regular = false, onUpheaval = false;
+                    foreach (var f in fissures)
+                    {
+                        if (now < f.Starts || Distance(at, f.At) > f.Radius) continue;
+                        if (f.Upheaval) onUpheaval = true;
+                        else regular = true;
+                        if (regular && onUpheaval) break;
+                    }
+                    var packet = DamagePacket.Empty;
+                    if (regular)
+                        packet = packet.Add(DamageType.Chaos, new(dps * 0.6, dps * 0.6)).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4));
+                    if (upheaval > 0 && onUpheaval)
+                        packet = packet.Add(DamageType.Physical, new(upheaval, upheaval));
+                    return packet;
+                },
                     () => !stopped && Alive(boss));
             }
         }
 
-        async Task Cleanup(Player runner, SpawnedMonster boss)
+        async Task Cleanup(Player runner, SpawnedMonster? boss)
         {
             cleaned = true;
-            boss.RemoveTemporaryStats(EnrageStatsKey);
-            boss.RebuildStats();
+            if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
+            if (boss is not null)
+            {
+                boss.RemoveTemporaryStats(EnrageStatsKey);
+                boss.RebuildStats();
+            }
             runner.Area.Buffs.Clear(bossId, EnrageBuffRow, bossId);
             hits.Clear();
             orbs.Clear();

@@ -192,7 +192,7 @@ public static class DeepwaterDucats
     {
         if (ducatHash == ChangelingHash) return ApplyChangeling(catalog, random);
         if (target is null || targetType is null) return null;
-        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored || target.Vestigial || !target.Components.Contains("Mods") || targetType.Unmodifiable)
+        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored || !target.Components.Contains("Mods") || targetType.Unmodifiable)
             return null;
 
         if (ducatHash == BrinehookHash) return ApplyBrinehook(catalog, rolls, target, targetType, random);
@@ -213,7 +213,7 @@ public static class DeepwaterDucats
     {
         destroyed = false;
         bool lockedByCorruption = mods is null ? target.Corrupted : ItemModStats.IsLockedByCorruption(target, mods);
-        if (lockedByCorruption || target.Mirrored || target.Vestigial || target.Intangibility == 0) return null;
+        if (lockedByCorruption || target.Mirrored || target.Intangibility == 0) return null;
         if (random.Next(2) == 0)
             return ItemRolls.ClearForesee(target) with { Intangibility = 0 };
         destroyed = true;
@@ -283,13 +283,17 @@ public static class DeepwaterDucats
         return rolls.Roll(target, ItemRarity.Rare, random, guaranteed: picked) with { Identified = true };
     }
 
-    // 4. Katakohi's Ducat (#5444): replaces Gloves enchants with 1-3 Carved in Jade enchants (by base attribute alignment)
-    //    and trims sockets to Math.Min(sockets, 4 - k) since each enchant applies local_maximum_sockets_+(-1).
-    static Item? ApplyKatakohi(ItemCatalog catalog, Item target, ItemCatalog.BaseType targetType, Random random)
+    /// <summary>Katakohi's Ducat's enchantments for this item, for the item crafter's catalog.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog catalog, Item item)
     {
-        if (targetType.Class != "Gloves" || target.Rarity == ItemRarity.Unique) return null;
-        if (target.Sockets.Any(s => s.Gem is not null)) return null;
-        var pools = PoolsOf(catalog.Mods);
+        if (catalog.ByHash(item.TypeHash) is { Class: "Gloves", Unmodifiable: false } type && item.Rarity != ItemRarity.Unique)
+            yield return new("Katakohi's Ducat", CarvedInJade(catalog.Mods, type), Maximum: 3);
+    }
+
+    /// <summary>The Carved in Jade enchantments for the gloves' base attributes.</summary>
+    static List<ModCatalog.Mod> CarvedInJade(ModCatalog mods, ItemCatalog.BaseType targetType)
+    {
+        var pools = PoolsOf(mods);
 
         var tags = targetType.Tags;
         bool wantStr = tags.Contains("str_armour") || tags.Contains("str_dex_armour") || tags.Contains("str_int_armour");
@@ -302,6 +306,16 @@ public static class DeepwaterDucats
         if (wantStr) candidates.AddRange(pools.KatakohiStr);
         if (wantDex) candidates.AddRange(pools.KatakohiDex);
         if (wantInt) candidates.AddRange(pools.KatakohiInt);
+        return candidates;
+    }
+
+    // 4. Katakohi's Ducat (#5444): replaces Gloves enchants with 1-3 Carved in Jade enchants (by base attribute alignment)
+    //    and trims sockets to Math.Min(sockets, 4 - k) since each enchant applies local_maximum_sockets_+(-1).
+    static Item? ApplyKatakohi(ItemCatalog catalog, Item target, ItemCatalog.BaseType targetType, Random random)
+    {
+        if (targetType.Class != "Gloves" || target.Rarity == ItemRarity.Unique) return null;
+        if (target.Sockets.Any(s => s.Gem is not null)) return null;
+        var candidates = CarvedInJade(catalog.Mods, targetType);
         if (candidates.Count == 0) return null;
 
         int wantCount = Math.Min(random.Next(1, 4), candidates.Count);
@@ -452,7 +466,7 @@ public static class DeepwaterDucats
     //     Amulet with 1 T1-T4 Exarch or Eater amulet implicit.
     static Item? ApplyUkatoa(ItemCatalog catalog, ItemRolls rolls, Item target, ItemCatalog.BaseType targetType, Random random)
     {
-        if (targetType.Class != "Amulet" || target.Rarity == ItemRarity.Unique) return null;
+        if (target.Vestigial || targetType.Class != "Amulet" || target.Rarity == ItemRarity.Unique) return null;
         if (target.Influences != ItemInfluence.None || target.Synthesised || rolls.HasEldritchImplicit(target)) return null;
         if (!target.Mods.Any(m => m.Section == ModSection.Implicit)) return null;
         if (ItemModStats.LocalValue(target, catalog.Mods, ImmutableImplicitStat) != 0) return null;

@@ -20,7 +20,16 @@ public static partial class Game
     const string BanditKamikazeEffect = "BanditSuicideExplosion";
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
+    const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
+    const int ValdoVolatileExplosion = 2707;
+
+    static int? MapVolatileExplosion(string? varietyId) => varietyId switch
+    {
+        UberMapVolatileCore => UberVolatileExplosion,
+        ValdoVolatileCore => ValdoVolatileExplosion,
+        _ => null,
+    };
     // SuicideExplosion::execute (3.29.3d, 141a462cc): floor(15 * radius_percentage / 100).
     const int EssenceInsectBaseRadius = 15;
     public static bool IsEssenceExplosiveInsect(string? varietyId) =>
@@ -44,7 +53,7 @@ public static partial class Game
         _ => null,
     };
     public static bool IsChasingSuicideMonster(string? varietyId) =>
-        ChasingSuicideEffectFor(varietyId) is not null || varietyId == UberMapVolatileCore;
+        ChasingSuicideEffectFor(varietyId) is not null || MapVolatileExplosion(varietyId) is not null;
     public static string EssenceInsectEffectFor(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) ?? EssenceInsectEffect;
     public sealed record EssenceDeathDefinition(int Variety, int Count)
@@ -85,6 +94,25 @@ public static partial class Game
         (Stat.EssenceAnguishSpawnMonsterOnDeathVariation, MapEssences.AnguishRubbleSecond),
         (Stat.EssenceAnguishSpawnMonsterOnDeathVariation, MapEssences.AnguishRubbleThird),
     ];
+
+    static readonly string[] MutilatorDeathWeapons =
+    [
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponSword",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponAxe",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponDagger",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponClaw",
+        "Metadata/Monsters/AnimatedItem/TormentAnimatedWeaponRapier",
+    ];
+
+    static EssenceDeathDefinition? MutilatorDeathDefinitionFor(int variation, Random random)
+    {
+        // This native death row names a weapon group instead of setting MonsterVarietiesKey.
+        if (variation <= 0 || ClientTables.Table("SummonedSpecificMonstersOnDeath").Row(variation - 1) is not { } row
+            || row.TextOrNull("Id") != "TormentMutilatorAnimatedWeapons") return null;
+        var weapons = MutilatorDeathWeapons.Select(Monsters.Find).OfType<MonsterCatalog.Variety>()
+            .Where(weapon => weapon.Supported).ToArray();
+        return weapons.Length == 0 ? null : new(weapons[random.Next(weapons.Length)].Row, Math.Max(1, row.Int("__col4")));
+    }
 
     public static EssenceDeathDefinition? EssenceDeathDefinitionFor(int variation, string? accept = null)
     {
@@ -130,7 +158,15 @@ public static partial class Game
                 (definitions ??= []).Add(d);
         if (MapBossDuplicateOnDeath(player, id, source) is { } duplicate)
             (definitions ??= []).Add(duplicate);
-        var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        if (source.Effects[Stat.TormentedMutilatorSpawnMonsterOnDeathVariation] is > 0 and var mutilator
+            && MutilatorDeathDefinitionFor(mutilator, AreaRng(player)) is { } weapon)
+            (definitions ??= []).Add(weapon);
+        var rewardedMap = !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        var map = source.Rarity == MonsterRarity.Rare ? rewardedMap : null;
+        int valdoVolatileChance = rewardedMap?.Get(Stat.MapSupporterVolatileOnDeathChancePct) ?? 0;
+        if (valdoVolatileChance > 0 && Monsters.Find(ValdoVolatileCore) is { Supported: true } valdoCore
+            && RandomRolls.Chance(valdoVolatileChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(new(valdoCore.Row, 1));
         int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
         if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core
             && RandomRolls.Chance(volatileChance, 100, AreaRng(player)))
@@ -144,7 +180,7 @@ public static partial class Game
         // only the Unstable Tentacle Fiends the same mod adds roll it (estimated: no client source says which monsters do).
         int novaChance = source.Variety?.Id == MapStatMonsters.UnstableTentacleFiend && !MonsterGivesNoRewards(source)
             ? MapModsOf(player)?.Get(Stat.MapMonsterElderNovaOnDeathPctChance) ?? 0 : 0;
-        if (definitions is null && volatileChance <= 0 && fractureChance <= 0 && novaChance <= 0) return false;
+        if (definitions is null && valdoVolatileChance <= 0 && volatileChance <= 0 && fractureChance <= 0 && novaChance <= 0) return false;
         EssenceDeathReceipts.Add(source, DeathSpawnRolled);
         var at = source.Walk.Position(AreaTime(player));
         // Started from the monster runner's tick (TickEssenceDeathSpawns), not here: this runs inside a locked kill commit.
@@ -226,7 +262,7 @@ public static partial class Game
                         {
                             if (!mapBoss) child.SummonerId = spawn.Parent;
                             child.Aggro = true;
-                            if (fractured || variety.Id == UberMapVolatileCore) child.NoRewards = true;
+                            if (fractured || MapVolatileExplosion(variety.Id) is not null) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
@@ -281,16 +317,16 @@ public static partial class Game
             k => stats.GetValueOrDefault(k) + (effects?[k] ?? 0), spell: true);
     }
 
-    static MonsterAttack UberMapCoreAttack(Player player, MonsterCatalog.Variety variety, byte level, ushort skillId,
-        MonsterModEffects mods)
+    static MonsterAttack MapVolatileCoreAttack(Player player, MonsterCatalog.Variety variety, byte level, ushort skillId,
+        MonsterModEffects mods, int effect)
     {
-        var stats = NativeMonsterSkillStats(SkillsFor(player), UberVolatileExplosion, level);
+        var stats = NativeMonsterSkillStats(SkillsFor(player), effect, level);
         int Get(uint key) => NativeMonsterStat(stats, key);
         var fire = DamagePacket.Of(DamageType.Fire, Get(Stat.SpellMinimumBaseFireDamage), Get(Stat.SpellMaximumBaseFireDamage));
-        double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(UberVolatileExplosion) / 1000d);
+        double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
         return new(skillId, seconds, variety.AttackRange, mods.Hit(fire, level))
         {
-            Effect = UberVolatileExplosion,
+            Effect = effect,
             Spell = true,
             Secondary = true,
             Release = new("spellcast", .75, null, false),
@@ -339,7 +375,7 @@ public static partial class Game
         insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
-        int radius = varietyId == UberMapVolatileCore
+        int radius = MapVolatileExplosion(varietyId) is not null
             ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
             : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(varietyId));
         return new(player.Instance, at, radius);

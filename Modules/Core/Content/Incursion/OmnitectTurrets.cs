@@ -289,7 +289,7 @@ sealed class OmnitectTurrets
                 if (along < 0 || along > lengthSquared || across * across > 100 * lengthSquared
                     || actor.SourceMarked(member.Id, Hit, now)) return null;
                 actor.MarkSource(member.Id, Hit, now + HitInterval);
-                outcome = CommitMonsterHitLocked(member, gun.Id, actor, skill, now, pos, from, false, member.NextActionSequence());
+                outcome = CommitMonsterHitLocked(member, gun.Id, actor, skill, now, pos, from, false, member.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(member, gun.Id, outcome);

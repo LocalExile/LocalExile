@@ -80,21 +80,36 @@ public static class DamageModel
     /// <summary>Whether a Spell Suppression roll succeeds; <paramref name="roll"/> is 0..99. Lucky and unlucky roll
     /// twice: lucky keeps the better roll (1 − (1 − p)²), unlucky the worse (p²), as PoB's suppressRolls.</summary>
     public static bool Suppresses(int chance, int roll, bool lucky = false, bool unlucky = false) =>
-        roll < EffectiveSuppressionChance(chance, lucky, unlucky);
+        Suppresses(chance, roll, lucky, unlucky, stable: false);
+
+    /// <summary>Whether a Spell Suppression roll succeeds when Runegraft of Stability (<paramref name="stable"/>)
+    /// converts lucky or unlucky rolls into unexciting (median of three: p²(3 − 2p)).</summary>
+    public static bool Suppresses(int chance, int roll, bool lucky, bool unlucky, bool stable) =>
+        roll < EffectiveSuppressionChance(chance, lucky, unlucky, stable);
 
     /// <summary>Rolls two independent chances when suppression is lucky or unlucky.</summary>
-    public static bool Suppresses(int chance, Random random, bool lucky = false, bool unlucky = false)
+    public static bool Suppresses(int chance, Random random, bool lucky = false, bool unlucky = false) =>
+        Suppresses(chance, random, lucky, unlucky, stable: false);
+
+    /// <summary>Rolls two independent chances for lucky/unlucky suppression, or the median of three when
+    /// <paramref name="stable"/> (Runegraft of Stability) makes lucky/unlucky effects unexciting.</summary>
+    public static bool Suppresses(int chance, Random random, bool lucky, bool unlucky, bool stable)
     {
         int roll = random.Next(100);
         if (lucky != unlucky)
-            roll = lucky ? Math.Min(roll, random.Next(100)) : Math.Max(roll, random.Next(100));
+            roll = stable ? RandomRolls.Median(roll, random.Next(100), random.Next(100))
+                : lucky ? Math.Min(roll, random.Next(100)) : Math.Max(roll, random.Next(100));
         return roll < Math.Clamp(chance, 0, SpellSuppressionChanceCap);
     }
 
     /// <summary>The chance after a lucky or unlucky suppression roll, capped by <see cref="SpellSuppressionChanceCap"/>.</summary>
-    public static double EffectiveSuppressionChance(int chance, bool lucky = false, bool unlucky = false)
+    public static double EffectiveSuppressionChance(int chance, bool lucky = false, bool unlucky = false) =>
+        EffectiveSuppressionChance(chance, lucky, unlucky, stable: false);
+
+    public static double EffectiveSuppressionChance(int chance, bool lucky, bool unlucky, bool stable)
     {
         double p = Math.Clamp(chance, 0, SpellSuppressionChanceCap) / 100.0;
+        if (stable && lucky != unlucky) return 100 * p * p * (3 - 2 * p);
         if (lucky != unlucky)
             p = lucky ? 1 - (1 - p) * (1 - p) : p * p;
         double code = p * 100;

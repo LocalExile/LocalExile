@@ -174,14 +174,30 @@ public static partial class Game
                                 var at = target.Walk.Position(now);
                                 if (Dist(at, from) <= distance) primary = (targetId, at);
                             }
-                            if (primary.Key == 0)
+                            var sphere = ReadyHydrosphere();
+                            if (primary.Key == 0 && sphere is { } targetedSphere && targetedSphere.Id == targetId
+                                && Dist(targetedSphere.At, from) <= distance)
+                                primary = (targetedSphere.Id, targetedSphere.At);
+                            bool explicitPrimary = primary.Key != 0;
+                            if (!explicitPrimary)
                                 primary = Player.Area.MonstersNear(from, distance).Where(p => ArcProxyTarget(Player, p.Key, p.Value))
                                     .Select(p => (p.Key, At: p.Value.Walk.Position(now))).Where(p => Dist(p.At, from) <= distance)
                                     .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Key).FirstOrDefault();
-                            if (primary.Key == 0) return;
+                            bool sphereHit = false;
+                            if (sphere is { } water && Dist(water.At, from) <= distance
+                                && (primary.Key == water.Id || !explicitPrimary && (primary.Key == 0
+                                    || (Dist(water.At, aim), water.Id).CompareTo((Dist(primary.At, aim), primary.Key)) < 0))
+                                && HydrosphereSkillHit(water.Id, gem.Id, source, spell: true, critical, area: false,
+                                    more: damageMore * beidatMore))
+                            {
+                                primary = (water.Id, water.At);
+                                sphereHit = true;
+                            }
+                            if (primary.Key == 0 || !sphereHit && primary.Key == sphere?.Id) return;
                             var selected = ArcSplitTargets(Player, primary.Key, primary.At, now, splitDistance, splits).ToHashSet();
-                            selected.Add(primary.Key);
-                            Hit(primary.At, Math.Max(1, splitDistance), targetFilter: (id, _) => selected.Contains(id));
+                            if (!sphereHit) selected.Add(primary.Key);
+                            if (selected.Count > 0)
+                                Hit(primary.At, Math.Max(1, splitDistance), targetFilter: (id, _) => selected.Contains(id));
                         });
                 }
                 else if (effect is "FlameSurge" or "FlameSurgeAltX")

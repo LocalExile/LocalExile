@@ -151,7 +151,8 @@ static partial class Game
         {
             increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
-            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0)
+                * ChaosProjectilePlacementMore(Own, mine);
         }
         if (castingTotem is not null)
         {
@@ -185,11 +186,17 @@ static partial class Game
         return DamageFactor(state.FullEnergyShield ? full : 0) * DamageFactor(state.EnergyShield ? leeching : 0);
     }
 
+    static double ChaosProjectilePlacementMore(Func<uint, int> own, bool mine) => mine
+        ? Math.Max(0, 1 + own(Stat.SupportGemMineDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + own(Stat.SupportRemoteMine2DamagePlusPctFinal) / 100d)
+        : Math.Max(0, 1 + own(Stat.SupportTrapDamagePlusPctFinal) / 100d);
+
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
     public static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
     {
         m.EssenceDrain.SetExpiryRate(now, m.RecipientDebuffRate);
         m.EssenceDrain.Apply(now, cast);
+        if (m.ActiveArea is { } area) Activities.GetOrCreateValue(area).ObserveDots(id, m);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");
     }

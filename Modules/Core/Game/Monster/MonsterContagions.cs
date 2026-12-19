@@ -37,6 +37,7 @@ static partial class Game
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
         Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
         Stat.SupportDivineCryDamagePlusPctFinal,
+        Stat.SupportStormBarrierDamagePlusPctFinal,
     ];
 
     static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now, bool areaDamage = true)
@@ -139,6 +140,7 @@ static partial class Game
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
                 ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
+                Activities.GetOrCreateValue(player.Area).ObserveDots(m.ObjectId, m);
                 affected++;
             }
         LogContagion(player.Area, $"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
@@ -197,7 +199,8 @@ static partial class Game
         {
             foreach (var (key, worn) in CharacterSaves.SkillCosmetics(CharacterName(player)))
             {
-                if (CharacterSaves.SkillCosmeticGem(key) != gem || Mtx.Find(worn.Record) is not { } record) continue;
+                if (CharacterSaves.SkillCosmeticGem(key) != gem || Mtx.Resolve(worn) is not { } record
+                    || SavedSkillEffect(player, gem, key, record.MtxTypeHash) is null) continue;
                 var ids = MtxTypeIds;
                 string type = record.Id >= 1 && record.Id <= ids.Length ? ids[record.Id - 1] : "";
                 if (!type.Contains("Contagion", StringComparison.Ordinal)) continue;
@@ -270,7 +273,7 @@ static partial class Game
     {
         int spread = 0;
         var next = cast with { DamagePerSecond = cast.DamagePerSecond * cast.SpreadMore };
-        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius))
+        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius, now))
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
@@ -280,6 +283,7 @@ static partial class Game
                     other.EssenceDrain.SetExpiryRate(now, other.RecipientDebuffRate);
                     other.EssenceDrain.ApplySpread(now, drain);
                 }
+                Activities.GetOrCreateValue(player.Area).ObserveDots(otherId, other);
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }

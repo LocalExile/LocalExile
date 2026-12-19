@@ -50,6 +50,9 @@ public sealed partial class UltimatumModule : IModule
     sealed class Live(Kept saved, UltimatumRun run)
     {
         public readonly SemaphoreSlim Gate = new(1);
+        public readonly object Checkpoint = new();
+        public volatile bool Dirty;
+        public bool Retired;
         public readonly UltimatumRun Run = run;
         public readonly int[] RuinOrder = RuinFamilies(run.Seed);
         public readonly UltimatumParty Party = saved.Party is { } party ? UltimatumParty.Restore(party)!
@@ -114,6 +117,7 @@ public sealed partial class UltimatumModule : IModule
         module.Lifetime.Own(new Cleanup(() =>
         {
             stopped = true;
+            foreach (var (instance, live) in runs) Flush(instance, live, retire: true);
             foreach (var entry in views) ClearPlayerEffects(entry.Key);
             foreach (var entry in runs)
             {
@@ -131,6 +135,7 @@ public sealed partial class UltimatumModule : IModule
             standaloneTrialmasters.Clear();
             runs.Clear(); views.Clear(); begunBossTransfers.Clear();
         }));
+        GameEvents.BeforeSaveFlush.Add(id, FlushAll);
         GameEvents.ScriptedMonster.Add(id, StandaloneTrialmasterPlan);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(StandaloneTrialmasterArea, TickStandaloneTrialmaster));
         // The HUD subscribes once when it binds to the area (0x1406973a0). A late 0x1f can open
@@ -193,6 +198,7 @@ public sealed partial class UltimatumModule : IModule
             }
             finally
             {
+                if (runs.TryGetValue(p.Instance, out var live)) Flush(p.Instance, live);
                 await ClearGroundRecipient(p);
                 await LeaveStandaloneTrialmaster(p);
             }
@@ -386,14 +392,45 @@ public sealed partial class UltimatumModule : IModule
         await Task.CompletedTask;
     }
 
-    static void Keep(Player p, Live live)
+    void FlushAll()
+    {
+        foreach (var (instance, live) in runs) Flush(instance, live);
+    }
+
+    // Gameplay publishes a detached Kept while it owns the run. Shutdown never waits for
+    // an encounter that may itself be waiting for output or a new area frame.
+    static void Flush(InstanceState instance, Live live, bool retire = false)
+    {
+        Kept pending;
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return;
+            live.Retired = retire;
+            if (!live.Dirty) return;
+            pending = live.Snapshot;
+        }
+        string text = JsonSerializer.Serialize(pending);
+        lock (live.Checkpoint)
+        {
+            if ((!retire && live.Retired) || !ReferenceEquals(pending, live.Snapshot)) return;
+            instance.ContentState[StateKey] = text;
+            live.Dirty = false;
+        }
+    }
+
+    static void Keep(Player p, Live live, bool defer = false)
     {
         var saved = new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
-            live.Run.Save(), [.. live.Members.Keys], live.Altar, live.Runes, live.Party.Save(), [.. live.Hazards],
+            live.Run.Save(), [.. live.Members.Keys], live.Altar, [.. live.Runes], live.Party.Save(), [.. live.Hazards],
             new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons], new(live.DaemonNext), [.. live.Raised],
             [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births), live.Boss, live.Inscription is not null);
-        p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(saved);
-        live.Snapshot = saved;
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return;
+            live.Snapshot = saved;
+            live.Dirty = true;
+        }
+        if (!defer) Flush(p.Instance, live);
     }
 
     const string BossArena = "UltimatumBossArena";
@@ -924,7 +961,7 @@ public sealed partial class UltimatumModule : IModule
                 spawned.Add(id); live.Members.TryAdd(id, 0);
                 live.Births[id] = AreaTime(p);
                 if (live.Run.BossRound) live.Boss = new(id, Next: AreaTime(p) + 1, Casts: [], Zones: []);
-                Keep(p, live);
+                Keep(p, live, defer: true);
             }
         }
         if ((!replenish && spawned.Count == 0) || stopped)
@@ -1088,7 +1125,7 @@ public sealed partial class UltimatumModule : IModule
                     live.NextRefill = now + 2;
                     if (live.Run.Living.Count <= WavePopulation(p) / 2) await BuildWave(p, live, replenish: true);
                 }
-                if (!changed && now >= live.NextProgress)
+                if (!changed && (live.Dirty || now >= live.NextProgress))
                 {
                     live.NextProgress = now + .25;
                     Keep(p, live); await PublishProgress(p, live);
@@ -1107,11 +1144,15 @@ public sealed partial class UltimatumModule : IModule
         {
             if (live.Run.Current != UltimatumRun.Stage.Fighting || !live.Run.Living.Contains(kill.Monster.ObjectId)) return;
             bool finished = live.Run.Killed(kill.Monster.ObjectId);
-            if (!finished) await RaiseGraveyard(kill, live);
-            if (finished) await Finish(kill.Player, live);
+            Keep(kill.Player, live, defer: true);
+            if (!finished)
+            {
+                await RaiseGraveyard(kill, live);
+                return;
+            }
+            await Finish(kill.Player, live);
             Keep(kill.Player, live);
-            if (finished) await Publish(kill.Player, live);
-            else await PublishProgress(kill.Player, live);
+            await Publish(kill.Player, live);
         }
         finally { live.Gate.Release(); }
     }

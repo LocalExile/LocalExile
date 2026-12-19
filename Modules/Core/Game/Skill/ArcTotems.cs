@@ -91,6 +91,10 @@ public static partial class Game
         double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false, SpawnedMonster? brandedTarget = null,
         bool extraUnnerveOnHit = false)
     {
+        int suspendedArt = suspend
+            ? SentSkillStat(player, gem.Id, Stat.SkillArtVariation, gem.Effect) ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect,
+                WornSkillArt(player, gem.Gem), SupportedSkill(player, gem.Id).Stats.GetValueOrDefault(Stat.SkillArtVariation))
+            : 0;
         session.Runtime.Schedule(due, () =>
         {
             bool Current() => session.Active && current() && sacrifice.Current;
@@ -106,7 +110,7 @@ public static partial class Game
             uint first = FirstVaalArcTarget(player, aim, now, triggerTarget);
             if (suspend)
                 session.SuspendArcSpell(gem, source, origin, aim, triggerTarget, first != 0 ? sacrifice : null, damageMore,
-                    hitAndAilmentMore, beamChains);
+                    hitAndAilmentMore, beamChains, suspendedArt);
             if (first == 0) return;
             var stats = MergeSkillStats(caster, source.Stats);
             int Get(uint key) => stats.GetValueOrDefault(key);
@@ -312,7 +316,7 @@ public static partial class Game
                     attackGains: default, sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
                     attackerHasReversedStat: false, playerHit: false, poison: RepeatAilment(poison, more),
                     decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
-                        totem ? emitter : 0, More: more),
+                        totem ? emitter : 0, More: damageMore),
                     who: totem ? CombatActors.Totem : mine ? CombatActors.Mine : CombatActors.Trap);
                 if ((crit ? ignite.CriticalMax : ignite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, more), crit, now, playerIgnite: false) ?? [])
@@ -330,6 +334,8 @@ public static partial class Game
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: emitter);
+            if (accepted.Life == 0 && m.Hostile)
+                ReleasePlacedAnnihilationLocked(player, id, m, skill.Effect, skill.Stats, caster, now);
         }
 
         if (effect == ArcSurgingEffect)

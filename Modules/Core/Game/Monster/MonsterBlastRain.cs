@@ -1,8 +1,9 @@
 using GameServer.Core.Projectiles;
 public static partial class Game
 {
+    internal const int MercenaryIcicleRain = 5271;
     // BanditChampionBlastRain, BlastRainUltimatum and BlastRainUltimatumRuin.
-    internal static bool MonsterBlastRain(int? effect) => effect is 5277 or 5291 or 5292;
+    internal static bool MonsterBlastRain(int? effect) => effect is MercenaryIcicleRain or 5277 or 5291 or 5292;
     internal const int MercenaryArtilleryBallista = 10882;
 
     static void ReleaseMercenaryArtilleryBallista(Player player, uint id, SpawnedMonster totem, MonsterAttack attack,
@@ -79,7 +80,8 @@ public static partial class Game
             || NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level) is not { } stats) return;
         var effects = monster.Mods.Effects;
         var (speed, percent) = MonsterRainStats(stats, effects);
-        int count = Math.Max(1, 1 + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + effects.AdditionalProjectiles);
+        int arrows = effect == MercenaryIcicleRain ? Math.Max(1, stats.GetValueOrDefault(Stat.BaseNumberOfArrows)) : 1;
+        int count = Math.Max(1, arrows + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + effects.AdditionalProjectiles);
         double first = BlastRainFirstImpact(speed, attack.Seconds);
         double spacing = BlastRainInterval(stats.GetValueOrDefault(Stat.BlastRainArrowDelayMs));
         if (ActionClasses.OfEffect(effect)?.BaseRadius is not int baseRadius) return;

@@ -47,6 +47,7 @@ public static class BlightSpores
     sealed class DebuffMask { public byte Mask; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, DebuffMask> MonsterDebuffs = new();
     static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> DebuffedMonsters = new();
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> ZoneCandidates = new();
     const byte MaskSporeSlow = 1, MaskFungal = 2;
 
     static bool HasBreathstealerEquipment(Player player)
@@ -431,7 +432,20 @@ public static class BlightSpores
             var tracked = DebuffedMonsters.GetValue(player.Area, _ => []);
             using (ProjectileMutation(player, advance: false))
             {
-                foreach (var (_, m) in player.Area.Monsters)
+                // Include prior recipients for exits and deaths, even outside every current zone.
+                var candidates = ZoneCandidates.GetValue(player.Area, _ => []);
+                candidates.Clear();
+                lock (tracked) candidates.UnionWith(tracked);
+                if (liveSpores is not null)
+                    foreach (var sp in liveSpores)
+                        if (sp.Aura.Row == 0 || sp.Aura.AffectsEnemies)
+                            foreach (var (_, near) in player.Area.MonstersNear((sp.X, sp.Y), sp.Aura.Radius))
+                                candidates.Add(near);
+                if (fungalZones is not null)
+                    foreach (var zone in fungalZones)
+                        foreach (var (_, near) in player.Area.MonstersNear((zone.X, zone.Y), zone.Radius))
+                            candidates.Add(near);
+                foreach (var m in candidates)
                 {
                     if (m.AlliedMinion && m.OwnerId is not null)
                     {
@@ -606,6 +620,7 @@ public static class BlightSpores
         PlayerSporeStates.Clear();
         EquipCaches.Clear();
         DebuffedMonsters.Clear();
+        ZoneCandidates.Clear();
         MonsterDebuffs.Clear();
     }
 

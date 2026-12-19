@@ -630,7 +630,19 @@ public sealed class MonsterModEffects : IHasComponents
     /// the monster at its base × (1 + value / 100) (0x141e827a0).</summary>
     public int MovementPct => this[Stat.BaseMovementVelocityPlusPct];
 
-    public double MovementSpeed(double baseSpeed)
+    /// <summary>Base <c>movement_velocity_cap</c> from <c>Metadata/Monsters/Monster.ot</c> (Raise Spectre adds -53 -> 75).</summary>
+    public const int BaseMonsterMovementVelocityCap = 128;
+
+    /// <summary>Resolved movement velocity cap (0 when uncapped): positive values act as explicit caps, while negative
+    /// deltas (such as Raise Spectre's -53) offset <see cref="BaseMonsterMovementVelocityCap"/>.</summary>
+    public int MovementVelocityCap => this[Stat.MovementVelocityCap] switch
+    {
+        > 0 and var cap => cap,
+        < 0 and var delta => Math.Max(1, BaseMonsterMovementVelocityCap + delta),
+        _ => 0,
+    };
+
+    public double UncappedMovementSpeed(double baseSpeed)
     {
         int movePct = this[Stat.MovementSpeedIsPctOfBase] is > 0 and var fixedPct ? fixedPct - 100 : MovementPct;
         double code = Math.Max(1, baseSpeed * (100 + movePct) / 100.0);
@@ -638,7 +650,21 @@ public sealed class MonsterModEffects : IHasComponents
             : Quantities.OfDouble("monster_movement_speed", code, s_monsterMovementSpeedInputs, [baseSpeed, movePct]);
     }
 
+    public double MovementSpeed(double baseSpeed)
+    {
+        double code = UncappedMovementSpeed(baseSpeed);
+        return MovementVelocityCap is > 0 and var cap ? Math.Min(code, cap) : code;
+    }
+
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
+    public bool PreventsPenetration(DamageType type) => type switch
+    {
+        DamageType.Fire => this[Stat.FireResistanceCannotBePenetrated] != 0,
+        DamageType.Cold => this[Stat.ColdResistanceCannotBePenetrated] != 0,
+        DamageType.Lightning => this[Stat.LightningResistanceCannotBePenetrated] != 0,
+        _ => false,
+    };
+
     public int Resistance(DamageType type) => type switch
     {
         DamageType.Fire => _resistFire,
@@ -747,9 +773,11 @@ public sealed class MonsterModEffects : IHasComponents
     {
         int alwaysCrit = this[Stat.AlwaysCrit];
         int incPct = this[Stat.CriticalStrikeChancePlusPct];
-        int code = alwaysCrit > 0 ? 10_000
-            : basePermyriad <= 0 ? 0
-            : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100, 0, 10_000);
+        int uniqueFinal = this[Stat.UniqueCriticalStrikeChancePlusPctFinal];
+        long scaled = basePermyriad <= 0 ? 0 : basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100;
+        if (uniqueFinal != 0 && scaled > 0)
+            scaled = scaled * Math.Max(0L, 100L + uniqueFinal) / 100;
+        int code = alwaysCrit > 0 ? 10_000 : (int)Math.Clamp(scaled, 0, 10_000);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_critical_chance_permyriad", code, s_monsterCriticalChancePermyriadInputs,
                 [basePermyriad, incPct, increasedAgainstTarget, alwaysCrit > 0 ? 1 : 0]), 0, 10_000);
@@ -934,15 +962,19 @@ public sealed class MonsterModCatalog
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
         Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.FireResistanceCannotBePenetrated, Stat.ColdResistanceCannotBePenetrated, Stat.LightningResistanceCannotBePenetrated,
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
-        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
+        Stat.RemovePctOfCurrentManaOnHit, Stat.RemovePctOfCurrentEnergyShieldOnHit,
+        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
         Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
+        Stat.BaseSpellSuppressionChancePct,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
         Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct,
@@ -1106,6 +1138,32 @@ public sealed class MonsterModCatalog
     }
 
     /// <summary>
+    /// Rolls <paramref name="count"/> distinct-family affixes from the rare monster affix pool for
+    /// <paramref name="variety"/> at <paramref name="level"/>, without adding rare innate scaling or a rare name.
+    /// Used for effects like Farrul's Will ("Raised Beast Spectres have 3 random Modifiers each Area").
+    /// </summary>
+    public IReadOnlyList<ItemMod> RollAffixes(MonsterCatalog.Variety variety, int level, int count, Random rng)
+    {
+        if (count <= 0) return [];
+        var tags = TagsOf(variety, MonsterRarity.Rare, alone: false);
+        var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
+        int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
+        int prefixCap = Math.Max(maxPrefix, cap);
+        int suffixCap = Math.Max(maxSuffix, cap);
+        var pool = Pool(tags, level, RollUnsupported);
+        var chosen = new List<ModCatalog.Mod>(cap);
+        while (chosen.Count < cap)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? prefixCap : suffixCap)
+                && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+        return [.. chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng))];
+    }
+
+    /// <summary>
     /// A monster's mods: its rarity's own (as hidden mods: nothing to show, the client applies none of them itself)
     /// and, for magic and rare monsters, <paramref name="count"/> (default <see cref="AffixCount"/>) affixes drawn by
     /// weight from the pool, each family once, at most Rarity.dat's MaxPrefix / MaxSuffix of each kind (magic 1 / 1,
@@ -1118,24 +1176,46 @@ public sealed class MonsterModCatalog
         var tags = TagsOf(variety, rarity, alone);
         var chosen = new List<ModCatalog.Mod>(forced ?? []);
         if (rarity is MonsterRarity.Magic or MonsterRarity.Rare)
-        {
-            int want = count ?? AffixCount(rarity, level, rng);
-            var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-            var pool = Pool(tags, level, RollUnsupported);
-            while (chosen.Count < want)
-            {
-                var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
-                        < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
-                    && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
-                if (allowed.Count == 0) break;
-                chosen.Add(Pick(allowed, rng));
-            }
-        }
+            DrawAffixes(chosen, Pool(tags, level, RollUnsupported), rarity, count ?? AffixCount(rarity, level, rng), rng);
         var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng));
         var innate = Innate(rarity).Select(m => m.Roll(ModSection.Hidden, rng));
         var all = (IReadOnlyList<ItemMod>)[.. innate, .. affixes];
         var name = rarity == MonsterRarity.Rare ? RareName(tags, rng) : [];
         return Create(all, name, rarity, level);
+    }
+
+    void DrawAffixes(List<ModCatalog.Mod> chosen, IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool,
+        MonsterRarity rarity, int count, Random rng)
+    {
+        var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
+        while (chosen.Count < count)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
+                && !chosen.Any(c => Conflicts(c, p.Mod))).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+    }
+
+    static bool Conflicts(ModCatalog.Mod first, ModCatalog.Mod second) =>
+        first.Hash == second.Hash || first.Families.Intersect(second.Families).Any();
+
+    public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
+        Random rng, bool alone)
+    {
+        var existing = set.Mods.Select(m => mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToArray();
+        var pool = Pool(TagsOf(variety, MonsterRarity.Rare, alone), level, RollUnsupported)
+            .Where(p => !existing.Any(m => Conflicts(m, p.Mod))).ToArray();
+        var chosen = new List<ModCatalog.Mod>();
+        DrawAffixes(chosen, pool, MonsterRarity.Rare, count, rng);
+        var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0)
+            .Select(m => m.Roll(ModSection.Explicit, rng)).ToArray();
+        return set with
+        {
+            Mods = [.. set.Mods, .. affixes],
+            Effects = set.Effects.Plus(Create(affixes, [], MonsterRarity.Normal, level).Effects),
+        };
     }
 
     /// <summary>

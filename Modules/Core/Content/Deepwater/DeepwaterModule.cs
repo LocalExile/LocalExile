@@ -143,6 +143,7 @@ public sealed partial class DeepwaterModule : IModule
         LoadData();
         DeepwaterClientCalls.Log = module.Log;
         string id = module.Manifest.Id;
+        GameEvents.ItemEnchantingQuery.Add(id, DeepwaterDucats.Enchantings);
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([DeepwaterMonsters.LevelMoreLife, DeepwaterCursedDucats.CursedMoreLife], []));

@@ -210,7 +210,7 @@ public static partial class Game
     {
         MonsterModRolls = new MonsterModCatalog(Items.Mods)
         {
-            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit" },
+            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
         LoadMonsterChargesData();
         LoadMonsterAurasData();
@@ -390,6 +390,9 @@ public static partial class Game
         };
         var hit = MonsterTemporaryHit(source, attack, random, nearbyStats: null,
             altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now));
+        hit = EnemySigilBonus(player, source, hit, now);
+        if (!attack.Spell && !attack.Secondary && !attack.Damage.IsZero)
+            hit = WithMercenaryRallyingDamage(player.Area, source, hit, now);
         hit = ApplyEnemyAttackResources(player.Area, source.ObjectId, source, attack, hit, now);
         int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
             : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)
@@ -415,7 +418,7 @@ public static partial class Game
         return MonsterModHitAgainstTarget(source, rolled, target.Life, target.MaxLife, random, out critical,
             criticalReduction, now, effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             added, () => EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus),
-            MonsterAttackCriticalBase(player, source, attack), ActorScale.Saturate(increased),
+            MonsterAttackCriticalBase(player, source, attack, now), ActorScale.Saturate(increased),
             MonsterDamageSuppressed(source, now), forceCritical: !attack.Secondary && effects[Stat.AlwaysTakeCriticalStrikes] != 0,
             criticalHitChance: hitChance);
     }
@@ -423,16 +426,19 @@ public static partial class Game
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
         Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
-        MonsterModEffects? hitEffects = null, double criticalMore = 1, int criticalHitChance = 100)
+        MonsterModEffects? hitEffects = null, double criticalMore = 1, int criticalHitChance = 100,
+        bool overrideBaseCritAsFinal = false)
     {
         var e = hitEffects ?? m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
         int basePermyriad = baseCritPermyriad >= 0 ? baseCritPermyriad : MonsterBaseCritChancePermyriad;
         int fullLifeCrit = playerMaxLife > 0 && playerLife >= playerMaxLife
             ? e[Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct] : 0;
-        int baseCrit = e.CriticalChanceWith(basePermyriad,
-            ActorScale.Saturate((long)increasedCriticalAgainstTarget + fullLifeCrit));
-        if (criticalMore != 1 && e[Stat.AlwaysCrit] <= 0)
+        int baseCrit = overrideBaseCritAsFinal
+            ? (e[Stat.AlwaysCrit] > 0 ? 10_000 : Math.Clamp(basePermyriad, 0, 10_000))
+            : e.CriticalChanceWith(basePermyriad,
+                ActorScale.Saturate((long)increasedCriticalAgainstTarget + fullLifeCrit));
+        if (!overrideBaseCritAsFinal && criticalMore != 1 && e[Stat.AlwaysCrit] <= 0)
             baseCrit = (int)Math.Clamp(Math.Round(baseCrit * criticalMore), 0, 10_000);
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
@@ -448,7 +454,7 @@ public static partial class Game
             rolled = rolled.Select(static (type, range) => type == DamageType.Chaos ? default : range);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
+        factor *= MonsterFrenzyDamageFactor(m) * DamageFactor(e[Stat.ActiveSkillMinionDamagePlusPctFinal]) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -488,9 +494,27 @@ public static partial class Game
     /// Base and mod resistance compose before the cap; penetration subtracts once after that cap.
     /// </summary>
     public static int MonsterTakes(SpawnedMonster m, DamagePacket hit, Random random, bool spell,
-        Penetration.PerType pen = default, double now = double.NaN) =>
-        MonsterTakesRolled(m, default(HitRollModifiers).Against(m, now).ApplyDamageMultiplier(hit.Roll(random), random),
-            spell, pen, now, random);
+        Penetration.PerType pen = default, double now = double.NaN)
+    {
+        var roll = default(HitRollModifiers).Against(m, now);
+        bool? suppressed = CaptureMonsterSuppressionRoll(m, spell, false, random, ref roll);
+        var rolled = roll.ApplyDamageMultiplier(hit.Roll(random, roll.DamageExtraRolls), random);
+        return MonsterTakesMitigatedCoreWithTaken(m, MitigateMonsterHit(m, rolled, now, pen), spell, now, 0, false, random,
+            wantTaken: false, suppressed: suppressed).Damage;
+    }
+
+    static bool? CaptureMonsterSuppressionRoll(SpawnedMonster target, bool spell, bool cannotSuppress, Random random,
+        ref HitRollModifiers roll)
+    {
+        if (!spell || cannotSuppress || target.Effects[Stat.DamageTakenFromSuppressedHitsIsUnlucky] == 0)
+            return null;
+
+        int chance = target.Effects.BaseSpellSuppressionPct;
+        bool suppressed = chance > 0 && GameServer.Core.World.RandomRolls.Chance(chance, 100, random);
+        if (suppressed && roll.DamageExtraRolls >= 0)
+            roll = roll with { DamageExtraRolls = roll.DamageExtraRolls - 1 };
+        return suppressed;
+    }
 
     static bool MonsterResistanceIsZero(MonsterModEffects effects, DamageType type) => MonsterResistanceIsZero(Derived(effects), type);
 
@@ -547,14 +571,14 @@ public static partial class Game
     static DamageModel.ResistanceValue MonsterResistance(SpawnedMonster m, DamageType type,
         Penetration.PerType pen, double now, bool overTime)
     {
+        int penetration = m.Effects.PreventsPenetration(type) ? 0 : pen.Of(type)
+            + (type == DamageType.Cold && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0);
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
         var e = m.Effects;
         var derived = Derived(e);
         int maximum = MonsterMaximumResistance(m, type, derived, e);
         if (type == DamageType.Lightning && derived.LightningResIgnored)
-        { return new(0, maximum, 0); }
-        int coldVsChilled = type == DamageType.Cold && pen.ColdVsChilled != 0
-            && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0;
+            return new(0, maximum, 0);
         if ((type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
             || (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
                 && zeroResistance[(int)type] > now)
@@ -564,7 +588,7 @@ public static partial class Game
             {
                 Value = 0,
                 Maximum = maximum,
-                Penetration = pen.Of(type) + coldVsChilled,
+                Penetration = penetration,
             };
         }
         // Multiple sources (including Doryani's Prototype) use the lowest active resistance.
@@ -586,7 +610,7 @@ public static partial class Game
                 {
                     Value = ownResist,
                     Maximum = maximum,
-                    Penetration = pen.Of(type) + coldVsChilled,
+                    Penetration = penetration,
                 };
         }
         int fixedValue = type switch
@@ -596,7 +620,7 @@ public static partial class Game
             DamageType.Lightning => derived.FixedResLightning,
             _ => 0,
         };
-        if (fixedValue != 0) return new(fixedValue, maximum, pen.Of(type) + coldVsChilled);
+        if (fixedValue != 0) return new(fixedValue, maximum, penetration);
 
         // Add conditional points to uncapped resistance before scaling it. Penetration is hit-only.
         long conditional = 0;
@@ -635,7 +659,7 @@ public static partial class Game
         total = ScaleMonsterResistance(derived, type, total, eye);
         if (type == DamageType.Chaos && derived.ChaosResDoubled)
             total = ActorScale.Saturate(2L * total);
-        return new(total, maximum, pen.Of(type) + coldVsChilled);
+        return new(total, maximum, penetration);
     }
 
     readonly record struct ElementalHitResistanceSample(DamageModel.ResistanceValue Fire, DamageModel.ResistanceValue Cold,
@@ -774,7 +798,7 @@ public static partial class Game
     static (int Damage, DamagePacket Taken) MonsterTakesMitigatedCoreWithTaken(SpawnedMonster m, DamagePacket mitigated,
         bool spell, double now, int additionalTakenPct, bool ignorePhysicalReduction, Random? random,
         int additionalElementalTakenPct = 0, int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null,
-        bool cannotSuppress = false, bool wantTaken = true)
+        bool cannotSuppress = false, bool wantTaken = true, bool? suppressed = null)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
@@ -783,8 +807,8 @@ public static partial class Game
         if (derived.BaseCannotBeDamaged) return (0, DamagePacket.Empty);
         var rules = new HitTakenRules(additionalTakenPct, additionalElementalTakenPct, ignorePhysicalReduction, overwhelmPhysicalReduction);
         var (damage, _, taken) = MonsterHitAmountsWithTaken(m, mitigated, spell, now, rules, physicalAfterReduction, derived, e, wantTaken);
-        if (!cannotSuppress && spell && e.BaseSpellSuppressionPct is int chance and > 0
-            && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
+        if (!cannotSuppress && spell && (suppressed ?? (e.BaseSpellSuppressionPct is int chance and > 0
+            && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))))
         {
             int prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + e[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             damage *= (100 - prevented) / 100d;
@@ -1070,6 +1094,7 @@ public static partial class Game
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         chance *= Math.Max(0, 100 - swordReduce) / 100d;
         if (chance <= 0 || (swordReduce == 0 ? random.Next(100) : random.NextDouble() * 100) >= chance) return false;
+        m.LastBlockedAt = now;
         if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
             && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
@@ -1116,8 +1141,11 @@ public static partial class Game
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
-        int afterShell = AbsorbSomaticShell(monster, afterFrost, ref chaosDamage, now, bypassesShell);
+        int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);
+        int afterShell = AbsorbSomaticShell(monster, afterMoltenShell, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, monster, afterWard, ref chaosDamage, now,
+            new Cull(0, 0, CannotKill: cannotKill), byMinion, byTotem);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);
         if (lifeDamage <= 0) return;
@@ -1569,6 +1597,7 @@ public static partial class Game
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
+            if (now - m.LastBlockedAt is >= 0 and <= 4) perMinute += effects[Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently];
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);

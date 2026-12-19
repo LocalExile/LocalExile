@@ -311,12 +311,13 @@ public static partial class Game
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
-        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
+        var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
+        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius, now))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
-            var rawBasis = added.IsZero ? basis : basis.Add(DamageType.Physical, added.Normalized.NonNegative);
+            var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
                 baseCriticalChance, now);
@@ -327,9 +328,7 @@ public static partial class Game
                     contact = contact.Scale(Math.Max(0, 1 + hypothermia / 100.0));
             }
             contact = RollSecondaryExplosionDamage(rolls, contact, enemy, critical, now, rng, ownerStats, source?.Skill);
-            bool invert = source is null ? rolls.InvertsResistance(rng)
-                : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
-                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            bool invert = rolls.InvertsResistance(rng);
             if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, enemy, contact);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestElemental, invertElemental: invert);
@@ -514,7 +513,7 @@ public static partial class Game
         var aim = origin;
         double nearest = Slayer.NearbyRadius;
         uint best = uint.MaxValue;
-        foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius))
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius, now))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden) continue;
             var at = enemy.Walk.Position(now);
@@ -692,7 +691,9 @@ public static partial class Game
         uint effect;
         bool showArt;
         bool removeCorpse;
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
+        // A hit can remove or replace a later victim. Snapshot the nearby identities in table order before the first hit.
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius, now).ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
@@ -709,7 +710,7 @@ public static partial class Game
                     : hitRolls.WithPerHitChances(packet, rng);
                 else
                 {
-                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
+                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(poacherType, added), Get,
                         conversion, spell: false, area: true, secondary: true);
                     contact = !rollLightning && packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
                         ? packet.Add(addedPacket.Roll(rng))
@@ -837,6 +838,7 @@ public static partial class Game
     static void ReleasePlacedAnnihilationLocked(Player player, uint corpseId, SpawnedMonster corpse,
         int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double now)
     {
+        if (corpse.CorpseConsumed || !corpse.Hostile) return;
         int chance = own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
         var rng = AreaRng(player);
         if (chance <= 0 || !GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
@@ -923,15 +925,17 @@ public static partial class Game
 
     // A curse explosion uses the killing minion's damage and area. Chain kills follow the same minion outcome path.
     static void ResolveCursedMinionKillLocked(Player player, uint corpseId, SpawnedMonster corpse,
-        SpawnedMonster source, IReadOnlyDictionary<uint, int>? skill, double now)
+        SpawnedMonster source, IReadOnlyDictionary<uint, int>? skill, double now, bool minion = true)
     {
         if (!corpse.CursedAtDeath || !corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || HardcoreProgressBlocked(player)) return;
-        int chance = CharacterPlayerStats(player).GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct);
+        var ownerStats = CharacterPlayerStats(player);
+        int chance = ownerStats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct);
         var rng = AreaRng(player);
         if (!GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
 
-        double factor = MinionAreaDamageFactor(source, DamageType.Chaos, skill);
+        double loyalFewMore = minion ? LoyalFewDamageDealt(player, ownerStats, now) : 1;
+        double factor = MinionAreaDamageFactor(source, DamageType.Chaos, skill) * loyalFewMore;
         double radius = 22 * Math.Sqrt(Math.Max(0, 1 + source.Effects[Stat.BaseSkillAreaOfEffectPlusPct] / 100d));
         var pending = new Queue<(uint Id, SpawnedMonster Monster)>();
         pending.Enqueue((corpseId, corpse));
@@ -947,12 +951,12 @@ public static partial class Game
                 QueueExplosionEffect(player, at, ChaosExplosionAo, "minion chaos kill explosion");
             double raw = factor <= 0 ? 0 : dead.MaxLife * .25 * factor;
             var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
-            foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
+            foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
             {
                 if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                     || Dist(target.Walk.Position(now), at) > radius) continue;
                 var added = PoachersAddedPhysical(target, now);
-                int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill)).Roll(rng);
+                int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill) * loyalFewMore).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (contact.IsZero) continue;
                 var resisted = MitigateMonsterHit(target, contact, now);
@@ -996,7 +1000,8 @@ public static partial class Game
         if (player.Connection.Connected && TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, art, label);
         var playerStats = CharacterPlayerStats(player);
-        double factor = MinionAreaDamageFactor(source, type, fighter?.Own);
+        double factor = MinionAreaDamageFactor(source, type, fighter?.Own)
+            * (fighter is null ? 1 : LoyalFewDamageDealt(player, playerStats, now));
         factor *= fighter is null ? MonsterFrenzyDamageFactor(source)
             : MinionNecromancerCorpseDamage(source.Effects) * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, source.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;
@@ -1004,14 +1009,14 @@ public static partial class Game
         var packet = DamagePacket.Of(type, raw, raw);
         var penetration = Penetration.Of(source.Effects.Stats, Stats, attack: false, fighter?.Own);
         int cannotPenetrate = source.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
-        foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
+        foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
-                cull: MinionIgniteKillRule(playerStats, target, now), singleType: DamageType.Fire) is not { } hit) continue;
+                cull: MinionIgniteKillRule(playerStats, target, now), singleType: type) is not { } hit) continue;
             if (hit.StageStarts)
             {
                 CommitBossStage(player, targetId, target, now);

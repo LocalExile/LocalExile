@@ -4,8 +4,10 @@
 /// chance and prohibition are evaluated per hit. The caller serializes access under the connection's monster lock.
 /// Random values are allocated lazily so cancelled/missed/prohibited contacts consume no critical randomness.
 /// That allocation order is local policy, not a claim about the official server's random-number stream.</summary>
-public sealed class SkillCriticalRoll(int extraRolls)
+public sealed class SkillCriticalRoll(int extraRolls, bool stable)
 {
+    public SkillCriticalRoll(int extraRolls) : this(extraRolls, stable: false) { }
+
     int? value;
     int? bifurcatedValue;
     internal bool Forced { get; set; }
@@ -14,6 +16,7 @@ public sealed class SkillCriticalRoll(int extraRolls)
     internal int AmbushCritMultiplier { get; private set; }
     internal bool GrantedPowerChargeOnCritical { get; set; }
     internal List<Game.CorruptingCryBlood>? CorruptingCryExerts { get; set; }
+    internal bool MirageWarcryExerted { get; set; }
 
     internal void SetAmbush(int baseCrit, int multiplier)
     {
@@ -22,20 +25,26 @@ public sealed class SkillCriticalRoll(int extraRolls)
         AmbushCritMultiplier = multiplier;
     }
 
-    internal SkillCriticalRoll Independent() => new(extraRolls);
+    internal SkillCriticalRoll Independent() => new(extraRolls, stable);
 
-    public bool Check(int chancePerMyriad, Random random)
+    public bool Check(int chancePerMyriad, Random random) => Check(chancePerMyriad, random, stable: false);
+
+    public bool Check(int chancePerMyriad, Random random, bool stable)
     {
-        return chancePerMyriad > 0 && (value ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);
+        return chancePerMyriad > 0 && (value ??= Draw(random, stable)) < Math.Min(chancePerMyriad, 10_000);
     }
 
-    public bool CheckSecond(int chancePerMyriad, Random random) =>
-        chancePerMyriad > 0 && (bifurcatedValue ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);
+    public bool CheckSecond(int chancePerMyriad, Random random) => CheckSecond(chancePerMyriad, random, stable: false);
 
-    int Draw(Random random)
+    public bool CheckSecond(int chancePerMyriad, Random random, bool stable) =>
+        chancePerMyriad > 0 && (bifurcatedValue ??= Draw(random, stable)) < Math.Min(chancePerMyriad, 10_000);
+
+    int Draw(Random random, bool stableOverride)
     {
         int first = random.Next(10_000);
-        return extraRolls == 0 ? first : extraRolls > 0
-            ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
+        if (extraRolls == 0) return first;
+        if (stable || stableOverride)
+            return GameServer.Core.World.RandomRolls.Median(first, random.Next(10_000), random.Next(10_000));
+        return extraRolls > 0 ? Math.Min(first, random.Next(10_000)) : Math.Max(first, random.Next(10_000));
     }
 }

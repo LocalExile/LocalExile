@@ -20,9 +20,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Next:** tattoos: all 100 items, protocol, target/limit rules and interactions are documented in
   [tattoos.md](../docs/game/tattoos.md). The client flow, the plain stats, the nine ailment and avoidance rows,
   the nine skill/minion/flask plain-stat rows, the knockback row, the eleven Honoured rows, the Herald, guard and
-  Fortify rows, the corpse-consumption and Hinder rows, all ten Loyalty summons, nine Makanga gates,
-  three Journey tattoos, Journey Makanui and Ancestral Bloodlines are client-verified (Hinekora/Kitava Makanga are
-  inert): C->S `0x77`, `0x33`'s fifth list, item consumption, relog and Orb of Scouring removal. The
+  Fortify rows, the corpse-consumption and Hinder rows, all ten Loyalty summons, all ten Makanga gates (0 inert),
+  three Journey tattoos, Journey Makanui and Ancestral Bloodlines are client-verified:
+  C->S `0x77`, `0x33`'s fifth list, item consumption, relog and Orb of Scouring removal. The
   five `PassiveSkillOverrides.Limit` groups are enforced server-side; Makanui saves its random keystone. The vendor
   recipe works (three same-tribe tattoos for one weighted random tattoo of that tribe; not live-checked). The ten
   Loyalty Leaderships all have consumers (Rage regeneration, travel-skill cooldown speed, the action-speed floor and
@@ -36,17 +36,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   level, 40% more accuracy against Unique Enemies and 50% more against Enemies in Close Range (both at the attack's
   accuracy roll; close range is the constant 20-unit radius).
   Minions' Accuracy equals yours is not offered by that target group and remains unsupported with minion accuracy.
-  Gem attacks still need their own accuracy rolls before these target conditions can affect them.
-- **Passive masteries:** the defence, attribute and equipment effects work ([Status](../status/progression.md)).
-  **Next**, each needs its mechanic first:
-  recovery on an event (Flask6, Warcry2, Recovery1, Poison5, Curse6, Staff1, Trap5, Fortify1, ArmourEnergyShield2);
-  damage-taken modifiers (EnergyShield2, DamageOverTime4, Fortify6, Fortify3, Curse2, Elemental3, Lightning6);
-  chaos damage against ES (EnergyShield5); a "taken damage recently" event (Evasion3); timed regeneration
-  (ArmourEvasion4, EvasionEnergyShield6, Recovery3, Recovery5); stationary armour (Armour5); ES recharge timing
-  (ArmourEnergyShield4, EvasionEnergyShield4); "defend with armour" (ArmourEnergyShield1, ArmourEvasion1); and the
-  offence effects that read the hit's target (Bleeding4, Criticals2/6, Dagger1, Stun3, Lightning2, TwoHand2, Claw3,
-  Axe5, Chaos5, Leech3, Dagger4) or a skill family (Banner, Link, Mark, Mine, Trap, Impale, Retaliation, Warcry).
-  IDs are PassiveSkillMasteryEffects rows. Totem2 and the Projectile speed effects are in open PRs (#1163, #1151).
+  Gem attacks also run the Accuracy Mastery target-conditional rolls.
+- **Passive masteries:** most mastery effects have server consumers ([Status](../status/progression.md)); remaining
+  gaps include client visual effects such as `EnergyShield1` (`light_radius_scales_with_energy_shield`) and live checks.
 - **Known:** pinned ordinary/Phrecia topology is available as
   [read-only analysis artifacts](../docs/dev/passive-graph-data.md), without installing a client graph.
 - **Known:** existing Phrecia capabilities and node sources are the mod `phreciaascendancies` in LocalExile-Mods.
@@ -77,15 +69,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** Forest Tracking derives attack damage from complete groups of final evasion (#243).
   It composes with Steel Willed; allocation/refund/reload, Iron Reflexes and supported damage have automated coverage.
   Other Daughter of Oshabi mechanics remain separate work; the Phrecia mod supplies client admission.
-- **Next:** Bloodline notables still without a consumer ([ascendancies](../docs/game/ascendancies.md) "Bloodlines").
-  Chaos: Corruption's Embrace (keystones by corrupted count; Sacrifice of Blood is Blood Barrier) and the Priests of
-  Yaomac, Kopec and Kamasa with Vaal souls per minute. Shepherd of Souls, Everlasting Sacrifice, Blood Barrier and
-  passive Vaal soul gain have no consumer yet (PR #1918, which had them, closed unmerged).
-  Velka: barnacles, the Brine Rot aura and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
-  Saresh: Bound Flesh (Blood Phylactery). Olroth: Volatile Runes.
-  Velka: the bar of the stored Brine Rot and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
-  Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty).
-  Delirious: the insanity effects. Cryogenesis still misses target-state added damage and warcry global base damage.
+- **Next:** Bloodline visual/UI gaps ([ascendancies](../docs/game/ascendancies.md) "Bloodlines"):
+  Velka's stored Brine Rot bar and crab-arm graft UI, and Delirious's client-side insanity visuals.
+  All 13 Bloodlines' combat notables (including Chaos, Olroth, Saresh, Velka, Farrul's Will and Cryogenesis) have
+  server consumers.
 - **Known:** family gem levels for Herald, Vaal, Link and Raise Zombie reach the common effective skill level.
   Connected allocation/refund/reload has automated coverage (#244).
   Family-specific execution engines remain separate work.

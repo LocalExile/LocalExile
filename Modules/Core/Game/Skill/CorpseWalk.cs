@@ -54,7 +54,7 @@ public static partial class Game
             if (state.Accrued < 1) return;
             state.Accrued %= 1;
             var random = AreaRng(player);
-            variety = WalkingSpectreCorpse(player, random, hideout);
+            variety = RecentSpectralCorpse(player, random, hideout);
             spectral = variety is not null;
             if (!spectral)
             {
@@ -81,7 +81,7 @@ public static partial class Game
             lifePlusPct: corpseLifePlusPct);
     }
 
-    static MonsterCatalog.Variety? WalkingSpectreCorpse(Player player, Random random, bool hideout)
+    static MonsterCatalog.Variety? RecentSpectralCorpse(Player player, Random random, bool hideout)
     {
         if (!GemSkillEffects(player).Any(g => SkillsFor(player).EffectId(g.Effect) == "RaiseSpectre"
                 && SupportedSkill(player, g.Id).RequirementsMet)) return null;

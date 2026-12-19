@@ -156,6 +156,7 @@ public static partial class Game
             var chosen = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true));
             if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
+            if (chosen is null && m.Attack is not null) m.ActionGeneration++;
             m.Attack = chosen;
         }
     }
@@ -193,12 +194,14 @@ public static partial class Game
         // leader must not end every tick it trails the player by more than its aggro range.
         // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
         // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
-        // then walk back to SpawnAnchor.
-        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
-            && ((MonsterCanTargetOrdinaryTotem(m)
-                    ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
-                    : distance) > MonsterLeashRange(m)
-                || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))))
+        // then walk back to SpawnAnchor. Bosses keep engaging within an arena-sized leash while recently damaged.
+        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied))
+            return false;
+        double leashDist = MonsterCanTargetOrdinaryTotem(m)
+            ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
+            : distance;
+        if (!((leashDist > MonsterLeashRange(m) && leashDist > MonsterEngagementLeash(m, now))
+            || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
             return false;
         MonsterBrains.SetAggro(m, false);
         MonsterBrains.SetTarget(m, null);
@@ -237,7 +240,31 @@ public static partial class Game
         return true;
     }
 
-readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, bool BlockedShot);
+    const double BossEngagementLeashSeconds = 6.0, BossEngagementLeashCap = 240.0;
+
+    /// <summary>The distance at which pursuit breaks: the ordinary retail leash, extended to an arena radius for a
+    /// campaign boss or a boss-like actor hit by a player within the last few seconds. Ordinary monsters keep the
+    /// ordinary leash even after a hit.</summary>
+    static double MonsterEngagementLeash(SpawnedMonster m, double now)
+    {
+        double leash = MonsterLeashRange(m);
+        bool hitRecently = now - m.PlayerHitAt <= BossEngagementLeashSeconds;
+        if (!((hitRecently && (m.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique || m.Variety is { BossHealthBar: true }))
+            || BossKits.IsCampaignBoss(m.Variety)))
+            return leash;
+        double arena = Math.Min(BossEngagementLeashCap, 2.0 * Math.Max(60, m.AggroRange));
+        return Math.Max(leash, arena);
+    }
+
+    /// <summary>A life-phase gate holds encounters that own the actor's phase (kneel, channel, vanish, colour
+    /// transition). Malachai's four forms stay on ordinary AI during their active Piety and heart phases, so an
+    /// active gate alone must not stop their movement and basic attacks.</summary>
+    static bool LifePhaseHolds(SpawnedMonster m) =>
+        m.LifePhases is { Active: true }
+        && m.Variety?.Id is not (MalachaiEncounter.MalachaiP1 or MalachaiEncounter.MalachaiP2
+            or MalachaiEncounter.MalachaiMapP1 or MalachaiEncounter.MalachaiMapP2);
+
+    readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, bool BlockedShot);
 
     /// <summary>Ranged backoff, blocked-shot LOS, stand-then-act, and the swing order. Returns handled when it ordered a
     /// backoff or a swing; otherwise the caller keeps the computed reach and LOS flags for movement.</summary>
@@ -320,7 +347,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         // walk) and gets no order until it is back. A lockstep client's monster takes no order before the frame after the
         // one its hit recovery ends in (TakeHitPacket).
         if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
-            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || CaerBlaidd.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+            || m.StageRunning || LifePhaseHolds(m) || m.WorldHidden || SolarisLunaris.Held(player, m) || CaerBlaidd.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
             || MonsterArcticArmourActive(m, now)
             || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) return false;
         // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the client
@@ -626,7 +653,90 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             plan.Chases.Add((id, m, NextPlannedAction(m), here, (px, py)));
             return true;
         }
+        // A boss with an in-place ranged or spell attack selected out of its reach walks toward the player with a
+        // Move (never a chase attack: its skill does not path, so the client would not close the distance). Stop inside
+        // its reach, with room for Move admission (within 2 cells is refused in both modes).
+        if (m.Hostile && !m.ContentFollows && m.Attack is { InPlace: true } inPlace && (inPlace.Ranged || inPlace.Spell)
+            && !inReach && distance > inPlace.Range && BossKits.IsBossLike(m)
+            && m.Variety is not { MovementSpeed: 0 } and not { Immobile: true })
+        {
+            double stopRange = Math.Max(0, inPlace.Range - 4.0);
+            double f = distance > 0 ? stopRange / distance : 0;
+            (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
+            int size = LivingCollision.Size(m);
+            if (!LockstepTakesMove((mx, my), to)
+                || !player.Layout.WalkableFor(to.X, to.Y, Math.Max(0, size))
+                || player.Barrier.Contains(to)
+                || (size >= 0 && !m.Movement.ThroughBodies
+                    && GameServer.Core.World.ClientPathfinder.ObjectBlocks(player.MonsterBlockers(id), to.X, to.Y, size + 1, size + 4)))
+                to = (px, py);
+            bool walkingNow = now < m.Walk.ArrivesAt;
+            bool onLeg = m.Leg is { } legCell && (walkingNow || (mx, my) == legCell);
+            if (!onLeg && m.Leg is not null) m.Leg = null;
+            if (!LockstepReorderDue(player, plan, m, cadence, now)
+                || !cadence.TryChase(m, to, now, player, retryAfterArrival: !walkingNow && !onLeg, walking: walkingNow || onLeg))
+                return true;
+            m.LastTarget = to;
+            m.SwingGeneration = null;
+            var before = m.Walk.Save();
+            var from = PlaceMove(plan, m, to, now);
+            plan.MoveLegs.Add((id, m, NextPlannedAction(m), from,
+                double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
+            return true;
+        }
         return false;
+    }
+
+    const ushort TricksterModHash = 14869; // Mods[33232]: MonsterModFleeing
+    const int TricksterFrostWall = 1029;
+    static readonly Store<SpawnedMonster, TricksterCycle> TricksterCycles = new();
+    static readonly IReadOnlyDictionary<uint, int> TricksterFleeStats = new Dictionary<uint, int>
+    {
+        [Stat.BaseMovementVelocityPlusPct] = 200,
+        [Stat.EvasionRatingPlusPct] = 1000,
+        [Stat.AvoidDamagePct] = 75,
+    };
+    sealed class TricksterCycle { public double NextFlee, FleeUntil, NextWall; }
+
+    static void PlanTricksterFlee(in MonsterPlanStep step)
+    {
+        var (player, id, m, plan, cadence, now, at, target) = step;
+        if (!m.Hostile || !m.Aggro) return;
+        var mods = m.Mods.Mods;
+        int index = 0;
+        while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
+        if (index == mods.Count) return;
+        var cycle = TricksterCycles.GetValue(m, _ => new());
+        bool FleeFromPlayer()
+        {
+            int size = Math.Max(0, LivingCollision.Size(m));
+            m.FleeTo = MonsterFlee.Point(at, target,
+                (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)), AreaRng(player));
+            return m.Fleeing = m.FleeTo is not null;
+        }
+        if (now >= cycle.NextFlee && now >= m.BusyUntil && !cadence.SwingPending(m)
+            && !MonsterImmobile(m) && !m.Walk.MovementBlocked(now) && FleeFromPlayer())
+        {
+            cycle.NextFlee = now + 8;
+            cycle.FleeUntil = now + 4;
+            cycle.NextWall = now;
+            m.SetTemporaryStats(MapStatMonsters.TricksterSource, TricksterFleeStats);
+        }
+        if (cycle.FleeUntil <= 0) return;
+        if (now >= cycle.FleeUntil)
+        {
+            cycle.FleeUntil = 0;
+            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
+            m.FleeTo = null;
+            MonsterBrains.SetFleeing(m, false, now);
+            return;
+        }
+        if (now >= cycle.NextWall)
+        {
+            cycle.NextWall = now + 1.5;
+            (plan.TricksterWalls ??= []).Add((id, m, at, target));
+        }
+        if (m.FleeTo is null && now >= m.Walk.ArrivesAt) FleeFromPlayer();
     }
 
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
@@ -686,6 +796,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             m.LastTarget = null;
             return true;
         }
+        PlanTricksterFlee(step);
         // Fleeing (MonsterFlee): once a started swing ends, it walks to its flee point and does nothing else until that
         // walk ends, there or short of it; then it chases again.
         if (m.Fleeing)

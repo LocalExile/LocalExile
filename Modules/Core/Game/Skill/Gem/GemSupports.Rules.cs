@@ -33,6 +33,7 @@ public static partial class Game
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
         internal DamagePacket? CapturedSpellBase { get; init; }
+        internal int? AppliedCruelty { get; init; }
         internal int? BladestormBaseBleedMore { get; init; }
     }
 
@@ -116,8 +117,21 @@ public static partial class Game
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
-            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)))));
+        ProjectSupportedSkill(player, skillId, BaseSupportedSkill(player, skillId));
+
+    static SupportedGem ProjectSupportedSkill(Player player, ushort skillId, SupportedGem gem)
+    {
+        if (gem.AppliedCruelty is int applied && CrueltyActivePct(player, skillId) is int pct && pct != applied)
+        {
+            var stats = new Dictionary<uint, int>(gem.Stats);
+            int value = stats.GetValueOrDefault(CrueltyDotStat) + pct - applied;
+            if (value == 0) stats.Remove(CrueltyDotStat);
+            else stats[CrueltyDotStat] = value;
+            gem = gem with { Stats = stats, AppliedCruelty = pct };
+        }
+        return ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, gem))));
+    }
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -133,6 +147,7 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         if (!scope.Building)
         {
+            scope.CheckGemInputs(ItemsOf(player), InactiveItems.GetValueOrDefault(CharacterName(player)));
             if (!scope.Supported.TryGetValue(skillId, out var kept))
                 scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
             return kept;
@@ -148,6 +163,9 @@ public static partial class Game
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
         ResolveSupportedSkill(player, skillId, requirements, null);
 
+    static bool IndependentGemSources => GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+        || GameEvents.GemLevelStats.Any;
+
     static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
         SkillBuildScope? build)
     {
@@ -155,8 +173,7 @@ public static partial class Game
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
-        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
-            || GameEvents.GemLevelStats.Any)) build = null;
+        if (build is not null && IndependentGemSources) build = null;
         rawSources.Build = build;
         var snapshot = SkillSourcesFor(player, requirements, build);
         var equipment = snapshot.Equipment;
@@ -246,10 +263,8 @@ public static partial class Game
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
             own[Stat.AlwaysDealDoubleDamage] = 1;
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, skillId) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, selected.Effect, own, supports);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         int? bladestormBaseBleedMore = IsBladestorm(SkillsFor(player).EffectId(selected.Effect))
@@ -270,6 +285,7 @@ public static partial class Game
             Host: selected.Place.ItemId, Group: group)
         {
             BladestormBaseBleedMore = bladestormBaseBleedMore,
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment,
                 requirements?.Inactive ?? inactive),
         };
@@ -466,10 +482,8 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, 0) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, grant.Effect, own, supports);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
@@ -478,6 +492,7 @@ public static partial class Game
         return new(grant.Effect, grant.Level, 0, supports, own,
             RequirementsMet: !requirements.Inactive.Contains(grant.Host), WornGrant: grant)
         {
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
     }
@@ -499,7 +514,7 @@ public static partial class Game
     {
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
-        return owner is null ? 0
+        return owner is null ? (player.Stance == StanceCatalog.SandSelection ? -1 : 0)
             : ((long)owner.SkillId << 33) | ((long)(uint)owner.Effect << 1)
               | (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 0L);
     }
@@ -694,7 +709,13 @@ public static partial class Game
                 if (level <= 0) continue;
                 var effects = Supports.NonActiveSupportEffects(ItemModStats.LocalValue(worn.Item, mods, indexKey));
                 if (effects.Count == 0) continue;
-                int socket = PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1;
+                int ringOffset = row switch
+                {
+                    PlayerInventories.Ring2 => 2,
+                    PlayerInventories.Ring3 => 4,
+                    _ => 0,
+                };
+                int socket = PearlSocketBase + ringOffset + n + 1;
                 result ??= [];
                 for (int i = 0; i < effects.Count; i++)
                     result.Add(new(effects[i], level, 0, socket));
@@ -974,6 +995,10 @@ public static partial class Game
         if (conditionalSkillEfficiency != 0)
             write(Stat.BaseSkillCostEfficiencyPlusPct,
                 ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
+        // Sanguine Bargain (Reclaimed Malevolence): "Attack Skills cost Life instead of Mana". Set before cost scaling
+        // so Life cost efficiency and final Life cost multipliers apply instead of Mana ones.
+        if ((scope & SkillCostScope.Attack) != 0 && read(Stat.ReclaimedMalevolenceNotableAbyssMurderous) != 0)
+            write(Stat.SkillCostLifeInsteadOfMana, 1);
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             // Split payments and Focused Channelling recalculate from these merged inputs.
@@ -1097,7 +1122,7 @@ public static partial class Game
 
     const ushort HallowingFlameBuffRow = 2689;
     // CountsConsumption: the inflictor has Marshal of Divinity's per-consumed-flame stat when it inflicted the flame.
-    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool CountsConsumption);
+    sealed record HallowingFlameEntry(Player Inflictor, uint Actor, double Until, double Pct, bool CountsConsumption);
     static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
 
     static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
@@ -1145,7 +1170,11 @@ public static partial class Game
         HallowOnMeleeHit(player, m, skill, now, null);
 
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int>? playerStats)
+        IReadOnlyDictionary<uint, int>? playerStats) =>
+        HallowOnMeleeHit(player, m, skill, now, playerStats, actor: null);
+
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats, uint? actor)
     {
         playerStats ??= CharacterPlayerStats(player);
         bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
@@ -1156,7 +1185,7 @@ public static partial class Game
 
         int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
@@ -1173,10 +1202,10 @@ public static partial class Game
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
 
     internal static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
+        IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0, uint? actor = null)
     {
         long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
-        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
+        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats, actor ?? player.Id);
     }
 
     static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int>? stats)
@@ -1189,7 +1218,7 @@ public static partial class Game
     }
 
     static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint actorId)
     {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         if (Quantities.HasOverrides)
@@ -1202,11 +1231,11 @@ public static partial class Game
         int owned = 0, earliestIdx = -1;
         for (int i = 0; i < list.Count; i++)
         {
-            if (!ReferenceEquals(list[i].Inflictor, player)) continue;
+            if (!ReferenceEquals(list[i].Inflictor, player) || list[i].Actor != actorId) continue;
             owned++;
             if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
         }
-        var entry = new HallowingFlameEntry(player, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
+        var entry = new HallowingFlameEntry(player, actorId, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
             Stat.PhysicalDamagePctToAddAsLightningDamagePerHallowingFlameConsumedByAllyUpTo80Pct) > 0);
         if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
         else list.Add(entry);
@@ -1225,7 +1254,8 @@ public static partial class Game
         return chosen.Pct;
     }
 
-    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
+    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now,
+        uint? actor = null)
     {
         if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return null;
         list.RemoveAll(e => e.Until <= now);
@@ -1233,7 +1263,7 @@ public static partial class Game
         for (int i = 0; i < list.Count; i++)
         {
             var e = list[i];
-            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer)) continue;
+            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer) && e.Actor == (actor ?? attackingPlayer.Id)) continue;
             if (bestIdx < 0 || e.Pct > list[bestIdx].Pct || (e.Pct == list[bestIdx].Pct && e.Until < list[bestIdx].Until))
                 bestIdx = i;
         }
@@ -1270,11 +1300,11 @@ public static partial class Game
     }
 
     static HallowingFlameEntry? AddHallowingFlameDamageLocked(Player attacker, SpawnedMonster m,
-        ref DamagePacket rolled, double now, bool isMinion = false)
+        ref DamagePacket rolled, double now, bool isMinion = false, uint? actor = null)
     {
         if (m.HallowingFlameUntil <= now || rolled[DamageType.Physical].Min is not (> 0 and var flamePhys))
             return null;
-        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now);
+        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now, actor);
         if (chosen is null || chosen.Pct <= 0) return null;
         double flameFire = flamePhys * chosen.Pct / 100.0;
         rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
@@ -1696,9 +1726,10 @@ public static partial class Game
     {
         int pct = mergedStats.GetValueOrDefault(modifier);
         if (pct <= 0) return 0;
-        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true);
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true, quoteOnly: true);
         if (lifeCost <= 0) return 0;
-        uint maxUnreservedLife = LifeCap(player);
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
         // Paying a life cost cannot reduce life to 0, so the maximum payable life cost is maxUnreservedLife - 1.
         if ((uint)lifeCost >= maxUnreservedLife) return 0;
         int code = (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
@@ -1712,6 +1743,21 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0 ? 150
             : stats.GetValueOrDefault(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? 100 : 0);
 
+    // Sanguine Bargain (Reclaimed Malevolence): "Attacks gain 1% more damage for each 2% of your Maximum Life they cost
+    // if Life Cost is not higher than the maximum you could spend".
+    static double SanguineBargainMore(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
+        IReadOnlyDictionary<uint, int> mergedStats, bool attack)
+    {
+        if (!attack || mergedStats.GetValueOrDefault(Stat.ReclaimedMalevolenceNotableAbyssMurderous) == 0) return 1;
+        SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _,
+            allowDead: true, quoteOnly: true);
+        uint maxLife = player.PlayerMaxLife;
+        uint maxUnreservedLife = (uint)Math.Max(0, SkillDynamic.RecordInt(SkillDynamicKey.UnreservedLife,
+            LifeReservationFor(player, player.Auras.Values).Unreserved));
+        if (lifeCost <= 0 || maxLife == 0 || (uint)lifeCost >= maxUnreservedLife) return 1;
+        return 1 + (50L * lifeCost / maxLife) / 100d;
+    }
+
     // Whether the skill's cost includes Life: a Life cost, or a Mana cost paid as Life (Blood Magic, Lifetap, a Life share,
     // Petrified Blood). A cost paid with Energy Shield instead costs no Life.
     static bool SkillCostsLife(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats, bool attack)
@@ -1719,7 +1765,7 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0) return false;
         if (stats.GetValueOrDefault(Stat.LifeCost) > 0) return true;
         if (stats.GetValueOrDefault(Stat.ManaCost) is var manaCost && manaCost <= 0) return false;
-        return Lifetap.ConvertsCostToLife(gem.Stats, stats)
+        return Lifetap.ConvertsCostToLife(gem.Stats, stats, attack)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
                 && !CriticalOnLowLife(player, stats)
@@ -1762,6 +1808,10 @@ public static partial class Game
         var tracker = BuildScopeOf(player)?.CurrentTracker;
         var caster = FinalStatsCopyUntracked(player);
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Death triggers can release before the next player-stat frame. Read the actual life at damage capture.
+        bool dead = player.PlayerLife == 0;
+        if (dead && MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) is int whileDead and not 0)
+            caster[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, caster.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -2126,7 +2176,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (double)frenzyMore * Get(Stat.CurrentFrenzyCharges) / 100));
         // Manaforged Arrows: "Supported Skills deal 1% more Damage with Hits and Ailments per 1 Mana Cost".
         if (Get(Stat.SupportManaforgedArrowsDamagePlusPctFinalPerManaSpent) is int manaforgedPerMana and not 0
-            && !Lifetap.ConvertsCostToLife(gem.Stats, stats)
+            && !Lifetap.ConvertsCostToLife(gem.Stats, stats, attack)
             && !NoManaCostFor(player, Get(Stat.NoManaCost)))
         {
             int manaCost = Math.Max(0, Get(Stat.ManaCost));
@@ -2138,6 +2188,8 @@ public static partial class Game
             if (manaCost > 0)
                 raw = raw.Scale(Math.Max(0, 1 + (double)manaforgedPerMana * manaCost / 100.0));
         }
+        if (SanguineBargainMore(player, gem.Effect, ownCostStats, stats, attack) is var sanguineMore && sanguineMore != 1)
+            raw = raw.Scale(sanguineMore);
         if (IsDischarge(skills.EffectId(gem.Effect)) && Get(Stat.DischargeDamagePlusPctFinal) is int dischargeMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + dischargeMore / 100d));
         if (skills.EffectId(gem.Effect) is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
@@ -2148,7 +2200,6 @@ public static partial class Game
         if (skills.IsVaal(gem.Effect) && Get(Stat.SoulRipperVaalSkillDamagePlusPctFinal) is int vaalMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + vaalMore / 100d));
         var modifiers = new List<(uint Id, int Value)>();
-        bool dead = player.PlayerLife == 0;
         foreach (var support in gem.Supports)
             foreach (var s in support.Stats)
                 if (dead || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
@@ -2226,8 +2277,8 @@ public static partial class Game
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         DamageRange addedPhysical, long additionalIncreased = 0, TargetContact contact = default)
     {
-        var raw = addedPhysical.IsZero ? inputs.Raw : inputs.Raw.Add(DamageType.Physical,
-            addedPhysical.Scale(inputs.AddedDamageEffectiveness));
+        var raw = addedPhysical.IsZero ? inputs.Raw : AddRetyped(inputs.Raw, DamageType.Physical,
+            addedPhysical.Scale(inputs.AddedDamageEffectiveness), inputs.Get);
         int HitStat(uint key) => TargetHitStat(key, inputs.Get(key), contact);
         var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, HitStat), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
             melee: inputs.Melee, area: inputs.Area, projectile: inputs.Projectile,

@@ -48,7 +48,10 @@ public static partial class Game
         double now, uint life, uint maxLife, int extraChains = 0)
     {
         int percent = Math.Max(0, skillStats.GetValueOrDefault(global::Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage));
-        int chains = Math.Max(0, skillStats.GetValueOrDefault(global::Stat.NumberOfChains)) + extraChains;
+        var stats = CharacterPlayerStats(player);
+        int chains = FinalChainCount((long)skillStats.GetValueOrDefault(global::Stat.NumberOfChains) + extraChains
+            + stats.GetValueOrDefault(global::Stat.NumberOfChains),
+            skillStats.GetValueOrDefault(global::Stat.SupportChainCountPlusPctFinal));
         var skeletons = player.Summons.Fighters.Values
             .Where(g => g.Definition.Kind is ("Skeleton" or "VaalSkeleton") && GolemCurrent(player, g)
                 && !g.Monster.Dead && g.Monster.Life > 0)
@@ -56,7 +59,8 @@ public static partial class Game
         var blasts = new List<((int X, int Y) At, int Sacrificed, uint Skeleton)>();
         foreach (var blast in DarkBargainChain(
             [.. skeletons.Values.Select(g => (g.Id, g.Monster.Walk.Position(now), g.Monster.Life, g.Monster.MaxLife))],
-            aim, casterAt, percent, chains))
+            aim, casterAt, percent, chains, ArcChainRange(DarkBargainChainRadius,
+                (long)skillStats.GetValueOrDefault(global::Stat.ChainingRangePlusPct) + stats.GetValueOrDefault(global::Stat.ChainingRangePlusPct))))
         {
             var m = skeletons[blast.Skeleton].Monster;
             if (blast.Sacrificed > 0)
@@ -120,7 +124,6 @@ public static partial class Game
         int Stat(uint k) => skillStats.GetValueOrDefault(k);
         int percent = Math.Max(0, Stat(global::Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage));
         var beidat = CastingBeidatSpell(player, skillId);
-        int chains = Math.Max(0, Stat(global::Stat.NumberOfChains)) + (beidat?.Chains ?? 0);
         List<((int X, int Y) At, int Sacrificed, uint Skeleton)> blasts;
         bool self;
         int epoch = player.ProjectileEpoch;
@@ -142,7 +145,7 @@ public static partial class Game
         int radius = SkillRadius(player, areaStats, true, gem.Effect);
         string ao = self ? DarkBargainPlayerAo : DarkBargainSkeletonAo;
         Console.WriteLine($"[gateway] {player.Connection.Remote} dark bargain: {(self ? "own life" : $"{blasts.Count} skeleton(s)")}, "
-            + $"sacrificed [{string.Join(", ", blasts.Select(b => b.Sacrificed))}] ({percent}%), chains {chains}, radius {radius}, more x{more:0.##}");
+            + $"sacrificed [{string.Join(", ", blasts.Select(b => b.Sacrificed))}] ({percent}%), radius {radius}, more x{more:0.##}");
         // The art is drawn at MiscAnimated __col4 world units at scale 1 (SkeletalChainsExplodePlayer 200,
         // SkeletalChainsExplode 120): scale it to the blast's radius.
         float scale = (float)(radius * (250.0 / 23) / (Art.ArtRadius(ao) ?? (self ? 200 : 120)));
@@ -269,7 +272,12 @@ public static partial class Game
     // then number_of_chains jumps, each to the nearest skeleton not yet used within the chain radius. Empty: none in reach.
     public static List<((int X, int Y) At, int Sacrificed, uint Skeleton)> DarkBargainChain(
         IReadOnlyList<(uint Id, (int X, int Y) At, uint Life, uint MaxLife)> skeletons, (int X, int Y) aim,
-        (int X, int Y) player, int percent, int chains)
+        (int X, int Y) player, int percent, int chains) =>
+        DarkBargainChain(skeletons, aim, player, percent, chains, DarkBargainChainRadius);
+
+    public static List<((int X, int Y) At, int Sacrificed, uint Skeleton)> DarkBargainChain(
+        IReadOnlyList<(uint Id, (int X, int Y) At, uint Life, uint MaxLife)> skeletons, (int X, int Y) aim,
+        (int X, int Y) player, int percent, int chains, int chainRange)
     {
         var used = new HashSet<uint>();
         (uint Id, (int X, int Y) At, uint Life, uint MaxLife)? Nearest((int X, int Y) point, int reach) =>
@@ -281,7 +289,7 @@ public static partial class Game
         {
             used.Add(skeleton.Id);
             blasts.Add((skeleton.At, DarkBargainLifePaid(skeleton.Life, skeleton.MaxLife, percent), skeleton.Id));
-            next = Nearest(skeleton.At, DarkBargainChainRadius);
+            next = Nearest(skeleton.At, chainRange);
         }
         return blasts;
     }

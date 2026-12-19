@@ -72,7 +72,43 @@ public static class GemSources
         return false;
     }
 
+    /// <summary>The support gems a skill gem can be imbued with, by BaseItemTypes Id: their IndexableSupportGems index
+    /// (<see cref="GameServer.Core.Protocol.Instance.Item.SupportGemIndex"/>).</summary>
+    public static IReadOnlyDictionary<string, int> ImbuedSupports(ItemCatalog items)
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!ClientTables.Has("IndexableSupportGems") || !ClientTables.Has("SkillGems")) return result;
+        var gems = ClientTables.Table("SkillGems");
+        foreach (var row in ClientTables.Table("IndexableSupportGems"))
+            if (row.IntOrNull("SupportGem") is int gem && gem >= 0 && gem < gems.Count && row.IntOrNull("Index") is int index and > 0
+                && gems[gem].IntOrNull("BaseItemTypesKey") is int baseRow && items.Row(baseRow) is { Supported: true } type)
+                result.TryAdd(type.Id, index);
+        return result;
+    }
+
+    sealed class PoolCache
+    {
+        public (long Catalog, long Gems) Version;
+        public IReadOnlySet<int>? Rows;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, PoolCache> Pools = new();
+
     public static IReadOnlySet<int> DropPool(ItemCatalog items, string folder = "data")
+    {
+        if (folder != "data") return BuildPool(items, folder);
+        var cache = Pools.GetOrCreateValue(items);
+        lock (cache)
+        {
+            var version = (items.Revision, Revision);
+            if (cache.Rows is not null && version == cache.Version) return cache.Rows;
+            var rows = BuildPool(items, folder);
+            cache.Version = version;
+            return cache.Rows = rows;
+        }
+    }
+
+    static IReadOnlySet<int> BuildPool(ItemCatalog items, string folder)
     {
         var pool = new HashSet<int>();
         foreach (var offer in QuestRewardCatalog.Load(folder).Offers)

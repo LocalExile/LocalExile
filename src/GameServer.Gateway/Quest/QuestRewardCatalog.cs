@@ -41,7 +41,7 @@ public sealed class QuestRewardCatalog
         HashSet<int> supportRows = [];
         if (!supportGems)
             supportRows = ClientTables.Table("SkillGems").Where(r => r.Bool("IsSupport"))
-                .Select(r => r.Int("BaseItemTypesKey")).ToHashSet();
+                .Select(r => r.IntOrNull("BaseItemTypesKey") ?? -1).Where(item => item >= 0).ToHashSet();
         // Pinned 3.29 QuestRewards column16: 0 shared, 1 regular-only, 2 HardMode-only.
         // This selects the Uncarved Gemstone/gear alternatives rather than normal supports or movement gems.
         var byOffer = choices.Where(r => (!r.Has("__col16")

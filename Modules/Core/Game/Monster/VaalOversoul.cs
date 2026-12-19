@@ -157,7 +157,7 @@ public static partial class VaalOversoul
         readonly List<(double At, (int X, int Y) Aim, int Effect, double Radius, int? Generation)> hits = [];
         readonly List<(uint Id, (int X, int Y) At, double Ends)> cold = [];
         readonly Dictionary<uint, double> minionDotCarry = [];
-        double readyAt, surfaceAt, nextSummon, nextGround;
+        double readyAt, surfaceAt, nextSummon, nextGround, nextChaseAt;
         double lastTick;
         int stance = 1, pending, laserLeft;
         bool rising, burrowing, stopped, dead, exitOpened;
@@ -222,7 +222,14 @@ public static partial class VaalOversoul
 
         public async Task Step(Player runner, double now, bool lostTwin)
         {
-            if (stopped || !CurrentGameWork || runner.Paused || dead && (vessel || exitOpened)) return;
+            if (stopped || !CurrentGameWork || dead && (vessel || exitOpened)) return;
+            if (runner.Paused)
+            {
+                bool anyUnpaused = false;
+                foreach (var p in players)
+                    if (!p.Closed && !p.LeavingArea && !p.Paused && p.PlayerLife > 0) { anyUnpaused = true; break; }
+                if (!anyUnpaused) return;
+            }
             if (!rising && !burrowing && boss.BusyUntil > lastTick)
             {
                 double shift = Math.Max(0, now - lastTick) * (1 - MonsterActionFactor(boss, now));
@@ -270,15 +277,30 @@ public static partial class VaalOversoul
             }
             if (rising && double.IsNaN(readyAt))
             {
-                var opener = vessel ? players.FirstOrDefault(p => p.PlayerLife > 0 && !InGracePeriod(p) && Awake(p)
-                    && Distance(centre, p.Walk.Position(now)) <= 60) : runner;
-                if (opener is null) return;
+                // Vessel altars are woken by any living awake player in the arena, not only one inside 60 of the
+                // fixed altar point; the plain Oversoul can use its living action actor.
+                Player? opener = null;
+                double openerDist = double.PositiveInfinity;
+                foreach (var p in players)
+                {
+                    if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Paused || InGracePeriod(p) || !Awake(p)) continue;
+                    double d = Distance(centre, p.Walk.Position(now));
+                    if (d < openerDist) { openerDist = d; opener = p; }
+                }
+                if (vessel)
+                {
+                    if (opener is null) return;
+                }
+                else if (opener is null)
+                    opener = CampaignBossHelpers.ActionActor(runner);
+                if (opener is null || opener.PlayerLife == 0) return;
                 await Basic(opener, 0x0101, now, 27);
                 readyAt = now + 27;
                 Console.WriteLine($"[gateway] {Label}: 27 s awakening");
             }
-            await Events(runner, now);
-            await LandHits(runner, now);
+            var actionActor = CampaignBossHelpers.ActionActor(runner);
+            await Events(actionActor, now);
+            await LandHits(actionActor, now);
             await Ground(now);
             if (rising)
             {
@@ -301,17 +323,33 @@ public static partial class VaalOversoul
                 Console.WriteLine($"[gateway] {Label}: re-emerged at {destination}");
             }
             if (now < readyAt || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
-            if (vessel && !runner.AiEnabled) return;
+            if (vessel)
+            {
+                bool anyAi = false;
+                foreach (var p in players)
+                    if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0 && p.AiEnabled) { anyAi = true; break; }
+                if (!anyAi) return;
+            }
             boss.EntranceGrace = false;
             var pos = boss.Walk.Position(now);
-            var target = players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p))
+            var target = players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.AiEnabled && !InGracePeriod(p) && Awake(p))
                 .MinBy(p => Distance(pos, p.Walk.Position(now)));
-            if (target is null || Distance(pos, target.Walk.Position(now)) > 105) return;
+            if (target is null) return;
             boss.Target = target; boss.Aggro = true;
             if (!boss.BossBarShown)
             {
                 boss.BossBarShown = true;
                 await ShowBossLifeBar(id, boss, target);
+            }
+            var targetPos = target.Walk.Position(now);
+            if (Distance(pos, targetPos) > 60 && now >= nextChaseAt)
+            {
+                nextChaseAt = now + 0.8;
+                if (await Act6To8Driver.MoveToward(runner, id, boss, targetPos, now, stopRange: 24, requireArrival: true))
+                {
+                    readyAt = now + 0.55;
+                    return;
+                }
             }
             if (pending != 0) { int effect = pending; pending = 0; if (effect == Laser) laserLeft = 2; await Cast(target, effect, now); return; }
             if (laserLeft > 0) { laserLeft--; await Cast(target, Laser, now); return; }
@@ -336,22 +374,25 @@ public static partial class VaalOversoul
         }
         async Task Basic(Player c, ushort skill, double now, double seconds)
         {
+            var actor = CampaignBossHelpers.ActionActor(c);
             int generation;
-            generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + seconds;
-            await SendMonsterAction(c, id, boss, generation, () =>
-            { var p = boss.Walk.Position(AreaTime(c)); return [.. InstanceProtocol.ActionStarted(id, p.X, p.Y, p.X, p.Y, skill, c.NextActionSequence(), 0x0408), .. InstanceProtocol.ActionEnded(id)]; },
+            generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + seconds + actor.LockstepActionTail;
+            ushort seq = NextMonsterMoveSequence(actor, boss);
+            await SendMonsterAction(actor, id, boss, generation, () =>
+            { var p = boss.Walk.Position(AreaTime(actor)); return [.. InstanceProtocol.ActionStarted(id, p.X, p.Y, p.X, p.Y, skill, seq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)]; },
                 $"[{Label}] basic 0x{skill:x4}, stance {stance}");
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y)? overrideAim = null)
         {
-            var attack = Move(c, effect);
+            var actor = CampaignBossHelpers.ActionActor(c);
+            var attack = Move(actor, effect);
             var pos = boss.Walk.Position(now); var aim = overrideAim ?? c.Walk.Position(now);
             int generation;
-            generation = ++boss.ActionGeneration; boss.BusyUntil = now + attack.Seconds + .2; boss.SwingGeneration = null;
-            ushort sequence = c.NextActionSequence();
-            await SendMonsterAction(c, id, boss, generation, () =>
-                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), sequence, 0x0408), .. InstanceProtocol.ActionEnded(id)],
-                $"[{Label}] {Game.SkillsFor(c).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");
+            generation = ++boss.ActionGeneration; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.SwingGeneration = null;
+            ushort sequence = NextMonsterMoveSequence(actor, boss);
+            await SendMonsterAction(actor, id, boss, generation, () =>
+                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), sequence, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
+                $"[{Label}] {Game.SkillsFor(actor).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");
             if (effect != Travel) await All(ModelScale(), true);
             if (effect == Laser)
                 events.Add((now + attack.Seconds * LaserContactFraction, generation, Laser, aim, 0));
@@ -499,7 +540,7 @@ public static partial class VaalOversoul
                 foreach (var minion in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).ToArray())
                     if (!minion.Monster.Dead && Contains(minion.Monster.Walk.Position(now))) GolemTakeHitLocked(p, minion, id, boss, minionAttack, now, area: true);
                 if (p.PlayerLife == 0 || !Contains(p.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), from, false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), from, false, p.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, id, outcome);

@@ -200,16 +200,21 @@ public static partial class Game
         bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill, uint killerId)
     {
         var player = session.Player;
+        using var statScope = new PlayerStatScope(player);
+        BeginPortTransition(player, id, monster);
+        bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
+        monster.RecordRitualTributeAtDeath(player, now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
-        var gravebindRecipient = GravebindPartyRecipient(player, id, position, now);
+        var gravebindRecipient = sharedWorldMonster && !creditedByGravebind
+            ? GravebindPartyRecipient(player, id, position, now) : null;
         bool personalKill = playerKill && gravebindRecipient is null;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
@@ -279,7 +284,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares, now, gravebindRecipient);
+        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -310,8 +315,9 @@ public static partial class Game
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
             SporeguardOnKillLocked(player, position, now);
-            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, killSkill))
-                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, killSkill));
+            var explosionSkill = creditedByGravebind ? null : killSkill;
+            if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, explosionSkill))
+                session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, explosionSkill));
         }
         else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
@@ -372,23 +378,22 @@ public static partial class Game
         // Loot rolling is catalogue work (ItemDrops.Roll); doing it under the projectile runtime's Monsters lock held
         // that lock 100-200 ms on a pack kill, and the stat sends and input handlers wait for the same lock. The session's
         // output task runs after it, behind the hits queued with it (EnqueueLater).
-        session.EnqueueLater(() =>
-        {
-            CommitProjectileLoot(session, monster, position, firstBossKill);
-            return Task.CompletedTask;
-        });
+        session.EnqueueLater(() => CommitProjectileLoot(session, monster, position, firstBossKill));
     }
 
-    static void CommitProjectileLoot(ProjectileSession session, SpawnedMonster monster, (int X, int Y) position, bool firstBossKill = false)
+    static async Task CommitProjectileLoot(ProjectileSession session, SpawnedMonster monster, (int X, int Y) position, bool firstBossKill = false)
     {
         var player = session.Player;
         if (!session.Active) return;
         var random = AreaRng(player);
+        bool animate = AnimateMapWeaponDrops(player, monster);
         var stacked = RollKillLoot(player, monster, position, random, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, position, random);
+            if (animate && drop.Type.Components.Contains("Weapon")
+                && await MapStrongboxes.SpawnAnimatedReward(player.Instance, player, drop, (x, y), monster.Level)) continue;
             AddProjectileGroundItem(session, new(x, y, drop.Item));
         }
     }

@@ -84,6 +84,7 @@ public static partial class Game
                 : StanceCatalog.IsStance(a.EffectId) ? StanceSelection(a, selected) : a).ToArray();
         aura = proposedAuras.Single(a => a.SkillId == skillId);
         long otherMana = (long)PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood)
+            + CraftedAspectsReservedMana(player, player.Pools)
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         long currentMana = AuraCatalog.RequiredMana(player.Pools, player.Auras.Values) + otherMana;
@@ -126,7 +127,7 @@ public static partial class Game
             EndReservationRuntimeLocked(player, old);
         foreach (var aura in proposed.Where(a => StanceCatalog.IsStance(a.EffectId))) player.Auras[aura.SkillId] = aura;
         var committed = player.Auras[skillId];
-        player.Stance = plan.Aura.Stance ?? StanceCatalog.Selected(proposed);
+        player.SelectStance(plan.Aura.Stance ?? StanceCatalog.Selected(proposed));
         player.PlayerMana = plan.ManaAfter;
         player.PlayerLife = plan.LifeAfter;
         if (plan.Changed)
@@ -164,7 +165,7 @@ public static partial class Game
         bool owned = player.Auras.Values.Any(a => StanceCatalog.IsStance(a.EffectId));
         var stance = owned ? StanceCatalog.Selected(player.Auras.Values) : StanceCatalog.BloodSelection;
         bool changed = player.Stance != stance;
-        player.Stance = stance;
+        player.SelectStance(stance);
         if (changed) SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodAndSand);
         if (persist) CharacterSaves.SetActiveStance(CharacterName(player), owned ? player.Stance : null);
     }

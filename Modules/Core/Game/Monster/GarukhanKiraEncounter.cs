@@ -30,6 +30,8 @@ internal sealed class GarukhanKiraEncounter : IEncounter
     // Verified GrantedEffects rows on Garukhan[6103] in client.db:
     const int MeleeEffect = 406;
     const int ComboEffect = 7857;            // GarukhanComboAttack
+    const int GarukhanTornadoEffect = 8441;   // GarukhanTornado
+    const int GarukhanTornadoForCascadeEffect = 8443;   // GarukhanTornadoForCascade
     const int TornadoCascadeEffect = 8445;   // GarukhanTornadoCascade
     const int AmbushEffect = 8456;           // GarukhanAmbush
     const int GrowingSandstormEffect = 6229; // GarukhanGrowingSandstorm
@@ -178,10 +180,10 @@ internal sealed class GarukhanKiraEncounter : IEncounter
 
         (int X, int Y) arenaCenter;
         uint garukhanId, kiraId;
-        bool gatesInit, gatesLocked, kiraSpawned, kiraDefeated;
+        bool gatesInit, gatesLocked, kiraSpawned, kiraDefeated, sawGarukhan;
         bool initialized, cleaned, stopped, sandstormActive;
         double safeRadius = 46;
-        double nextSpecial, nextTornado, nextAddWave, nextTornadoStep, nextStormTick;
+        double nextSpecial, nextTornado, nextAddWave, lastTornadoStep, nextTornadoStep, nextStormTick, nextKiraSpawnAt;
         int rotation;
 
         public Fight(GarukhanKiraEncounter encounter, Player owner)
@@ -228,11 +230,6 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             await ExpireEffects(runner, effects, now);
             await StepSweeps(runner, now);
 
-            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Garukhan);
-            if (entry.Value is not { } boss) return;
-            uint bossId = entry.Key;
-            garukhanId = bossId;
-
             if (!gatesInit)
             {
                 gatesInit = true;
@@ -240,6 +237,16 @@ internal sealed class GarukhanKiraEncounter : IEncounter
                     if (await CreateGate(runner, SandwallGateType, gp, startLocked: false, GateLockedState, GateUnlockedState) is { } g)
                         Gates.Add(g);
             }
+
+            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Garukhan);
+            if (entry.Value is not { } boss)
+            {
+                if (sawGarukhan && !cleaned) await Cleanup(runner);
+                return;
+            }
+            uint bossId = entry.Key;
+            garukhanId = bossId;
+            sawGarukhan = true;
 
             if (!Alive(boss))
             {
@@ -255,32 +262,46 @@ internal sealed class GarukhanKiraEncounter : IEncounter
 
             // Spawn Kira in boss_garukhan.arm when players enter the arena (unless already slain).
             var target = NearestLivingTarget(runner, arenaCenter, now, maxRange: 140, awakeId: bossId);
-            if (target is null)
+
+            // Phase transitions at 66% / 33% must progress even if the target leaves range.
+            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
             {
-                if (gatesLocked)
-                {
-                    gatesLocked = false;
-                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
-                }
-                return;
+                int idx = phases.Completed;
+                safeRadius = idx == 0 ? 33 : 23;
+                var phaseAim = target?.Walk.Position(now) ?? pos;
+                await CastAction(runner, bossId, boss, GarukhanEffects, GrowingSandstormEffect, arenaCenter, now, DamageType.Physical, 0.8, 22, "Garukhan");
+                await SpawnSandWave(runner, bossId, boss.Level, idx == 0 ? 3 : 4);
+                await SpawnTornadoCascade(runner, bossId, boss, phaseAim, now);
+                MarkPhaseCompleted(runner.Instance, PhaseKey, idx);
+                phases.Finish();
+                Console.WriteLine($"[gateway] Garukhan phase {phases.Completed}/2: sandstorm safe radius shrunk to {safeRadius}");
             }
 
-            if (!kiraSpawned)
+            if (!kiraSpawned && target is not null && now >= nextKiraSpawnAt)
             {
-                kiraSpawned = true;
                 bool alreadyKilled = ActivePlayers(runner).All(p => Game.ClientHasQuestFlag(p, KilledKiraFlag));
-                if (!alreadyKilled)
+                if (alreadyKilled)
+                {
+                    kiraSpawned = true;
+                    kiraDefeated = true;
+                }
+                else
                 {
                     var kSpot = kiraPlacement ?? RingSpot(runner, arenaCenter, 1.2, 16);
                     await SpawnTimedEffect(runner, effects, kSpot, KiraEmergeArt, now + 2.0, scale: 1.1f);
                     // Do NOT track Kira in adds: killing Garukhan first must leave Kira alive and fightable for a9q2-KilledKira.
                     kiraId = await SpawnAdd(runner, Kira, boss.Level, kSpot, bossId, track: null,
                         rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped);
-                    Console.WriteLine($"[gateway] Quarry arena: spawned Kira 0x{kiraId:x} alongside Garukhan 0x{bossId:x}");
-                }
-                else
-                {
-                    kiraDefeated = true;
+                    if (kiraId != 0)
+                    {
+                        kiraSpawned = true;
+                        Console.WriteLine($"[gateway] Quarry arena: spawned Kira 0x{kiraId:x} alongside Garukhan 0x{bossId:x}");
+                    }
+                    else
+                    {
+                        nextKiraSpawnAt = now + 2.0;
+                        Console.WriteLine($"[gateway] Quarry arena: Kira spawn failed alongside Garukhan 0x{bossId:x}; retrying");
+                    }
                 }
             }
             else if (!kiraDefeated && kiraId != 0 && (!runner.Area.Monsters.TryGetValue(kiraId, out var km) || !Alive(km)))
@@ -288,6 +309,18 @@ internal sealed class GarukhanKiraEncounter : IEncounter
                 kiraDefeated = true;
                 await GrantKiraKilledFlags(runner);
                 Console.WriteLine("[gateway] Kira defeated in Quarry; a9q2-KilledKira granted");
+            }
+
+            if (target is null)
+            {
+                await StepTornadoes(runner, bossId, boss, now);
+                await StepSandstorm(runner, bossId, boss, now);
+                if (gatesLocked)
+                {
+                    gatesLocked = false;
+                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
+                }
+                return;
             }
 
             if (!gatesLocked)
@@ -306,24 +339,11 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             {
                 initialized = true;
                 sandstormActive = true;
-                safeRadius = phases.Completed >= 2 ? 24 : phases.Completed == 1 ? 34 : 44;
+                if (safeRadius == 46) safeRadius = phases.Completed >= 2 ? 24 : phases.Completed == 1 ? 34 : 44;
                 nextSpecial = now + 2.5;
                 nextTornado = now + 5.5;
                 nextAddWave = now + 9.0;
                 await SpawnTimedEffect(runner, effects, arenaCenter, SandstormArt, now + 600, scale: 1.6f);
-            }
-
-            // Phase transitions at 66% / 33%: shrink GarukhanGrowingSandstorm[6229] safe zone & summon Sand Warrior/Goliath wave.
-            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                int idx = phases.Completed;
-                safeRadius = idx == 0 ? 33 : 23;
-                await CastAction(runner, bossId, boss, GarukhanEffects, GrowingSandstormEffect, arenaCenter, now, DamageType.Physical, 0.8, 22, "Garukhan");
-                await SpawnSandWave(runner, bossId, boss.Level, idx == 0 ? 3 : 4);
-                await SpawnTornadoCascade(runner, bossId, boss, target.Walk.Position(now), now);
-                MarkPhaseCompleted(runner.Instance, PhaseKey, idx);
-                phases.Finish();
-                Console.WriteLine($"[gateway] Garukhan phase {phases.Completed}/2: sandstorm safe radius shrunk to {safeRadius}");
             }
 
             await StepTornadoes(runner, bossId, boss, now);
@@ -332,7 +352,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             if (now >= nextTornado && tornadoes.Count < 4)
             {
                 nextTornado = now + 7.5;
-                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now);
+                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now, speed: TornadoSpeed(runner, GarukhanTornadoEffect, boss.Level));
             }
 
             if (now >= nextAddWave)
@@ -400,11 +420,11 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             {
                 double angle = facing + i * 0.42;
                 var dirGoal = (pos.X + (int)Math.Round(Math.Cos(angle) * 40), pos.Y + (int)Math.Round(Math.Sin(angle) * 40));
-                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: 12.0);
+                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: TornadoSpeed(runner, GarukhanTornadoForCascadeEffect, boss.Level));
             }
         }
 
-        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double duration = 9.0, double speed = 9.0)
+        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double speed, double duration = 9.0)
         {
             double angle = Math.Atan2(toward.Y - start.Y, toward.X - start.X);
             uint fxId = await SpawnTimedEffect(runner, effects, start, TornadoArt, now + 1.6, scale: 1.15f);
@@ -418,7 +438,8 @@ internal sealed class GarukhanKiraEncounter : IEncounter
         async Task StepTornadoes(Player runner, uint bossId, SpawnedMonster boss, double now)
         {
             if (tornadoes.Count == 0 || now < nextTornadoStep) return;
-            double dt = nextTornadoStep == 0 ? 0.25 : Math.Clamp(now - nextTornadoStep, 0.05, 0.5);
+            double dt = lastTornadoStep == 0 ? 0.25 : Math.Clamp(now - lastTornadoStep, 0.05, 0.5);
+            lastTornadoStep = now;
             nextTornadoStep = now + 0.25;
 
             var atk = BuildAttack(runner, boss, GarukhanEffects, TornadoCascadeEffect, DamageType.Physical, 0.85, 9, forceSpell: true);

@@ -350,8 +350,10 @@ public static partial class Game
 
     /// <summary>Occultist Unhallowed Rite: Spirit Infusion's more damage for a channelling spell's hit (GameEvents.SpellHit).</summary>
     internal static DamagePacket SpiritInfusionSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes) =>
-        get(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) is int more and not 0 && skillTypes.Contains(47)
-            ? hit.Scale(Math.Max(0, 1 + more / 100.0)) : hit;
+        skillTypes.Contains(47) && SpiritInfusionDamageFactor(get) is not 1 and var factor ? hit.Scale(factor) : hit;
+
+    internal static double SpiritInfusionDamageFactor(Func<uint, int> get) =>
+        Math.Max(0, 1 + get(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) / 100d);
 
     /// <summary>GameEvents.DerivedStats: Fury of Nature's hidden Ranger stat ("more effect of Non-Damaging Elemental
     /// Ailments"; every non-damaging ailment is elemental) feeds the generic final multiplier the ailment calculations read.</summary>

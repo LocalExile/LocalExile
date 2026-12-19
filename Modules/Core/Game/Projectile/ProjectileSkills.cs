@@ -20,10 +20,9 @@ public static partial class Game
         const string lightningSlash = "Metadata/Projectiles/LightningSlash";
         definitions[VaalLightningStrikeEffect] = SkillProjectileDefinition(VaalLightningStrikeEffect, lightningSlash,
             SkillProjectileParameters(VaalLightningStrikeEffect, lightningSlash));
-        const string holyFlameProjectile = "Metadata/Projectiles/TotemHolyFireSpray";
         foreach (string effect in new[] { "HolyFlameTotem", "HolyFlameTotemAltX", "HolyFlameTotemRoyale" })
-            definitions[effect] = SkillProjectileDefinition(effect, holyFlameProjectile,
-                SkillProjectileParameters(effect, holyFlameProjectile));
+            definitions[effect] = SkillProjectileDefinition(effect, HolyFlameTotemProjectile,
+                SkillProjectileParameters(effect, HolyFlameTotemProjectile));
         const string lightningTrap = "Metadata/Projectiles/LightningTrap";
         definitions["VaalLightningTrap"] = SkillProjectileDefinition("VaalLightningTrap", lightningTrap,
             SkillProjectileParameters("VaalLightningTrap", lightningTrap));

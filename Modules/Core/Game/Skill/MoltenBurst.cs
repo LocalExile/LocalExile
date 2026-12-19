@@ -38,17 +38,7 @@ public static partial class Game
         if (gem.WornGrant is { } grant && grant.Host != hostId) return false;
         if (GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
         var payload = (skillId, gem.Effect, "Molten Burst", gem.Level, gem.Quality, 0u);
@@ -59,7 +49,7 @@ public static partial class Game
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y, sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Molten Burst triggered on melee hit"));
+        PublishItemTrigger(player, session, action, "0x01ce Molten Burst triggered on melee hit");
         return true;
     }
 }

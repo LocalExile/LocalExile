@@ -989,7 +989,9 @@ public static class CampaignChests
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
         if (rolled.Count == 0) return [];
         // "Found Items have X% chance to drop Corrupted in Area" counts chest finds too.
-        if (MapModsOf(player)?.Get(Stat.MapItemsDropCorruptedPct) is > 0 and var corrupted) CorruptDrops(player, rolled, Math.Min(100, corrupted), rng);
+        int corrupted = PlayerStatValues(player).GetValueOrDefault(Stat.PlayerFoundItemsAreCorrupted) > 0
+            ? 100 : MapModsOf(player)?.Get(Stat.MapItemsDropCorruptedPct) ?? 0;
+        if (corrupted > 0) CorruptDrops(player, rolled, Math.Min(100, corrupted), rng);
         return ItemDrops.Stacked(rolled);
     }
 

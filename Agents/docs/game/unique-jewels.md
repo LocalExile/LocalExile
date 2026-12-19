@@ -561,21 +561,21 @@ counts. The other unique cluster jewels below add a keystone node, and each keys
 | **The Siege** | Small Cluster Jewel | - | Adds Kineticism | Cluster; keystone works |
 | **Voices** | Large Cluster Jewel | - | Adds 3 Jewel Socket Passive Skills<br>Adds 1 Small Passive Skill which grants nothing<br>Adds 3 Small Passive Skills which grant nothing<br>Adds 5 Small Passive Skills which grant nothing<br>Adds 7 Small Passive Skills which grant nothing | Cluster; implemented: 3 sockets + 1/3/5/7 empty passives (dev `/voices`) |
 
-## Abyss unique jewels (out of scope)
+## Abyss unique jewels
 
-Abyss jewels go into abyss sockets on items, not into the passive tree. They are listed so the catalogue is complete.
+Abyss jewels go into passive tree jewel sockets and abyss sockets on items. They are listed so the catalogue is complete.
 
 | Jewel | Base | Radius | Mods | Status |
 |---|---|---|---|---|
-| **Amanamu's Gaze** | Ghastly Eye Jewel | - | +(5-10) to all Attributes<br>Minions have +6% to Damage over Time Multiplier per<br>Ghastly Eye Jewel affecting you, up to a maximum of +30% | Abyss; out of scope |
-| **Baleful Dominion** | Hypnotic Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Kurgal<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; Historic substitutions (unmodelled markers keep original stats) |
-| **Destructive Aspiration** | Ghastly Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Amanamu<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; Historic substitutions (unmodelled markers keep original stats) |
-| **Extinguishing Grasp** | Searching Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Ulaman<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; Historic substitutions (unmodelled markers keep original stats) |
-| **Festering Vengeance** | Murderous Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Tecrod<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; Historic substitutions (unmodelled markers keep original stats) |
-| **Kurgal's Gaze** | Hypnotic Eye Jewel | - | +(10-20) to Intelligence<br>8% increased Effect of Arcane Surge on you per<br>Hypnotic Eye Jewel affecting you, up to a maximum of 40% | Abyss; out of scope |
-| **Reclaimed Malevolence** | Assembled Eye Jewel | - | Binding (100-8000) souls to phylacteries to sustain Zorath<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; Historic substitutions (Searching range only; unmodelled markers keep original stats) |
-| **Tecrod's Gaze** | Murderous Eye Jewel | - | +(10-20) to Strength<br>20% increased Main Hand Critical Strike Chance per<br>Murderous Eye Jewel affecting you, up to a maximum of 200%<br>40% increased Main Hand Critical Strike Chance per<br>Murderous Eye Jewel affecting you, up to a maximum of 200%<br>+10% to Off Hand Critical Strike Multiplier per<br>Murderous Eye Jewel affecting you, up to a maximum of +100%<br>+20% to Off Hand Critical Strike Multiplier per<br>Murderous Eye Jewel affecting you, up to a maximum of +100% | Abyss; out of scope |
-| **Ulaman's Gaze** | Searching Eye Jewel | - | +(10-20) to Dexterity<br>Projectiles have 4% chance to be able to Chain when colliding with terrain per<br>Searching Eye Jewel affecting you, up to a maximum of 20% | Abyss; out of scope |
+| **Amanamu's Gaze** | Ghastly Eye Jewel | - | +(5-10) to all Attributes<br>Minions have +6% to Damage over Time Multiplier per<br>Ghastly Eye Jewel affecting you, up to a maximum of +30% | Abyss; works (`JewelRound5Mechanics`) |
+| **Baleful Dominion** | Hypnotic Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Kurgal<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; works (Historic substitutions + Reconstructed Essence keystone) |
+| **Destructive Aspiration** | Ghastly Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Amanamu<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; works (Historic substitutions + The Loyal Few keystone) |
+| **Extinguishing Grasp** | Searching Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Ulaman<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; works (Historic substitutions + Weighted Exchange keystone) |
+| **Festering Vengeance** | Murderous Eye Jewel | - | Subjugating (100-8000) souls in the thrall of Tecrod<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; works (Historic substitutions + Overwhelming Hate keystone) |
+| **Kurgal's Gaze** | Hypnotic Eye Jewel | - | +(10-20) to Intelligence<br>8% increased Effect of Arcane Surge on you per<br>Hypnotic Eye Jewel affecting you, up to a maximum of 40% | Abyss; works (`JewelRound5Mechanics`) |
+| **Reclaimed Malevolence** | Assembled Eye Jewel | - | Binding (100-8000) souls to phylacteries to sustain Zorath<br>Passives affected are Conquered by the Abyssal<br>Historic | Abyss; works (Historic path + all 4 Ascendancy notables) |
+| **Tecrod's Gaze** | Murderous Eye Jewel | - | +(10-20) to Strength<br>20% increased Main Hand Critical Strike Chance per<br>Murderous Eye Jewel affecting you, up to a maximum of 200%<br>40% increased Main Hand Critical Strike Chance per<br>Murderous Eye Jewel affecting you, up to a maximum of 200%<br>+10% to Off Hand Critical Strike Multiplier per<br>Murderous Eye Jewel affecting you, up to a maximum of +100%<br>+20% to Off Hand Critical Strike Multiplier per<br>Murderous Eye Jewel affecting you, up to a maximum of +100% | Abyss; works (`JewelRound5Mechanics`) |
+| **Ulaman's Gaze** | Searching Eye Jewel | - | +(10-20) to Dexterity<br>Projectiles have 4% chance to be able to Chain when colliding with terrain per<br>Searching Eye Jewel affecting you, up to a maximum of 20% | Abyss; works (`JewelRound5Mechanics`) |
 
 ## Catalogue gap check (poewiki, 2026-10-29)
 
@@ -629,4 +629,4 @@ unless it is already allocated. Notables that grant a skill only add their stats
 - **Node-modifying jewels** (for example Lioneye's Fall, Elegant Hubris) need modifier flags or alternate stat rows; Lioneye's Fall converts the stat families with native bow counterparts. Might of the Meek's passive-effect and notable-suppression override is implemented in the radius pilot.
 - **Granted keystone/notable** jewels need to add a passive node or a special stat that is not on the graph; the tree allocated list is currently the source of truth.
 - **Conditional stats** need conditions evaluated at the point of use (per allocated node, per item, per recent kill, low life, charges, and so on), not at login.
-- **Timeless jewels** need the legion seed, the alternate passive graph and the keystone substitution rules.
+- **Timeless jewels** (Legion versions 1–6 and Abyss Historic versions 7–11) are implemented in `TimelessJewelEngine` and `TimelessJewelCatalog`, including all 27 keystones and 4 Reclaimed Malevolence ascendancy notables.

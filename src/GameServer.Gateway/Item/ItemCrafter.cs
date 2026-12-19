@@ -44,7 +44,8 @@ public static class ItemCrafter
     /// <summary>
     /// One JSON object per line: "class" (ItemClasses Id and name), "pool" (mod Ids), "mod" (every mod a pool or base
     /// names), "base" (with its pools: affixes, per influence, crafted, corruption and Eldritch implicits; a cluster
-    /// jewel also with its enchantments and its themes, <see cref="Cluster"/>), "desc" (the stat descriptions of those
+    /// jewel also with its enchantments and its themes, <see cref="Cluster"/>), "quality" (the quality types of
+    /// catalysts and chisels), "desc" (the stat descriptions of those
     /// mods' stats and of what the themes grant) and "word" (rare name words, lists 1 and 2). Affix pools are
     /// <see cref="ItemRolls.Pool(ItemCatalog.BaseType, int, ItemInfluence)"/> at item level 100: a tool hides what
     /// needs a higher item level by each mod's "level".
@@ -72,9 +73,28 @@ public static class ItemCrafter
             return id;
         }
 
+        var passives = new SortedDictionary<ushort, IReadOnlyList<string>>();
+        var enchantingByBase = new Dictionary<string, string>(StringComparer.Ordinal);
+        JsonArray Enchanting(Item item, ItemCatalog.BaseType type)
+        {
+            var list = new JsonArray();
+            foreach (var method in ItemEnchantings.For(items, item, type))
+            {
+                var entry = new JsonObject { ["name"] = method.Name, ["pool"] = Pool(method.Mods) };
+                if (method.Maximum > 1) entry["max"] = method.Maximum;
+                if (method.Passives is { } allocated)
+                {
+                    entry["passives"] = true;
+                    foreach (var (graphId, oils) in allocated) passives.TryAdd(graphId, oils);
+                }
+                list.Add((JsonNode)entry);
+            }
+            return list;
+        }
+
         var crafted = bench.All.Where(r => r.Mod is { Domain: 9 }).ToList();
         var implicitMods = items.Mods.All.Where(m => m.GenerationType is CorruptedImplicit or ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit).ToList();
-        // Stats no mod has but a tool words too: what a cluster jewel's themes grant.
+        // Stats no mod has but a tool words too: what a cluster jewel's themes and the anointed passives grant.
         var themeStats = new List<string>();
         // Bases with the same domain, class and tags have the same pools.
         var byShape = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -118,6 +138,11 @@ public static class ItemCrafter
                 ["implicits"] = new JsonArray([.. (t.Implicits ?? []).Select(m => { mods.TryAdd(m.Id, m); return JsonValue.Create(m.Id); })]),
             };
             foreach (var (key, value) in shared) line[key] = value?.DeepClone();
+            if (AlternateQuality.Of(t).Select(k => (JsonNode)k.Id).ToArray() is { Length: > 0 } qualities) line["qualityTypes"] = new JsonArray(qualities);
+            var withImplicits = created with { Mods = [.. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, new Random(0)))] };
+            var enchanting = Enchanting(withImplicits, t);
+            if (enchanting.Count > 0) line["enchanting"] = enchanting;
+            enchantingByBase[t.Id] = enchanting.ToJsonString();
             if (t.Cluster is { } cluster)
             {
                 foreach (var mod in cluster.Sockets.Values.Prepend(cluster.Passives)) mods.TryAdd(mod.Id, mod);
@@ -184,6 +209,8 @@ public static class ItemCrafter
                             };
                             if (option.Weight != 1) optionLine["weight"] = option.Weight;
                             if (option.Label is not null) optionLine["label"] = option.Label;
+                            if (option.Excludes.Count > 0)
+                                optionLine["excludes"] = new JsonArray([.. option.Excludes.Select(id => JsonValue.Create(id))]);
                             options.Add(optionLine);
                         }
                         var rollLine = new JsonObject
@@ -193,6 +220,7 @@ public static class ItemCrafter
                         };
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
                         if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
+                        if (pool.Repeats) rollLine["repeats"] = true;
                         rollLine["options"] = options;
                         rollLines.Add(rollLine);
                     }
@@ -265,6 +293,10 @@ public static class ItemCrafter
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    var uniqueEnchanting = Enchanting(template, type);
+                    if (uniqueEnchanting.ToJsonString() != enchantingByBase.GetValueOrDefault(type.Id, "[]")) uniqueLine["enchanting"] = uniqueEnchanting;
+                    int maximumQuality = CurrencyEffects.MaximumQualityOf(template, items.Mods);
+                    if (maximumQuality != CurrencyEffects.MaximumQuality) uniqueLine["maxQuality"] = maximumQuality;
                     uniqueLines.Add(uniqueLine);
                 }
             }
@@ -295,6 +327,37 @@ public static class ItemCrafter
                     ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max, ["scalable"] = s.Scalable,
                 })]),
             };
+        foreach (var kind in AlternateQuality.All)
+        {
+            var quality = new JsonObject { ["type"] = "quality", ["id"] = kind.Id, ["name"] = kind.Name };
+            if (kind.ItemRow is int row && items.Row(row) is { } currency) quality["item"] = currency.Name;
+            if (kind.Rule is { } rule)
+            {
+                quality["tags"] = new JsonArray([.. rule.Tags.Select(tag => JsonValue.Create(tag))]);
+                quality["raises"] = new JsonArray([.. new[] { (rule.Implicit, "implicit"), (rule.Prefix, "prefix"), (rule.Suffix, "suffix"),
+                    (rule.OtherExplicit, "explicit"), (rule.Enchant, "enchant") }.Where(r => r.Item1).Select(r => JsonValue.Create(r.Item2))]);
+            }
+            yield return quality;
+        }
+        if (passives.Count > 0)
+        {
+            var tree = new PassiveTree(folder);
+            var statNames = new StatCatalog().Names;
+            foreach (var (graphId, oils) in passives)
+            {
+                if (tree.Find(graphId) is not { } node) continue;
+                var granted = node.BaseStats.Where(s => s.Key > 0 && s.Key <= statNames.Count).Select(s => (Id: statNames[(int)s.Key - 1], s.Value)).ToList();
+                themeStats.AddRange(granted.Select(s => s.Id));
+                yield return new JsonObject
+                {
+                    ["type"] = "passive",
+                    ["value"] = graphId,
+                    ["name"] = node.Name,
+                    ["oils"] = new JsonArray([.. oils.Select(o => JsonValue.Create(o))]),
+                    ["stats"] = new JsonArray([.. granted.Select(s => (JsonNode)new JsonObject { ["id"] = s.Id, ["value"] = s.Value })]),
+                };
+            }
+        }
         foreach (var b in baseLines) yield return b;
         foreach (var u in uniqueLines) yield return u;
         var described = new HashSet<StatDescriptions.Description>(ReferenceEqualityComparer.Instance);
@@ -509,7 +572,15 @@ public static class ItemCrafter
         public string? Unique { get; init; }
         /// <summary>Marks the created unique Foulborn (the unique must have a Foulborn version).</summary>
         public bool? Foulborn { get; init; }
+        /// <summary>The AlternateQualityTypes Id of <see cref="Quality"/>; null for ordinary quality.</summary>
+        public string? QualityType { get; init; }
+        /// <summary>The level, variant and imbued support when <see cref="Base"/> is a gem.</summary>
+        public SpecGem? Gem { get; init; }
     }
+
+    /// <param name="Variant">The gem's variant (0 the ordinary gem, others transfigured), as the catalog's "gem" lines list it.</param>
+    /// <param name="Imbued">The BaseItemTypes Id of the support a skill gem is imbued with.</param>
+    public sealed record SpecGem(int Level = 1, int Variant = 0, string? Imbued = null);
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -539,6 +610,7 @@ public static class ItemCrafter
         List<ItemMod> mods;
         if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
+            if (spec.Gem is not null) { error = "gem only applies to a gem base"; return null; }
             if (spec.Rarity is { } uniqueRarityText)
             {
                 if (!Enum.TryParse(uniqueRarityText, true, out ItemRarity requestedRarity) || !Enum.IsDefined(requestedRarity))
@@ -578,6 +650,9 @@ public static class ItemCrafter
         else
         {
             if (items.Find(spec.Base!) is not { } baseType) { error = $"No item type \"{spec.Base}\""; return null; }
+            if (items.Gem(baseType) is { } gem)
+                return GemCrafting.Build(items, baseType, gem, spec, out error) is { } made ? WithStates(made, spec.States, out error) : null;
+            if (spec.Gem is not null) { error = "gem only applies to a gem base"; return null; }
             if (!Craftable(items, baseType)) { error = $"{baseType.Name} is not a craftable item"; return null; }
             type = baseType;
             var rarity = ItemRarity.Normal;
@@ -601,9 +676,16 @@ public static class ItemCrafter
                 NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
             };
         }
-        foreach (string state in spec.States ?? [])
-            if (On(item, state) is { } changed) item = changed;
-            else { error = $"no state {state}"; return null; }
+        if (!string.IsNullOrWhiteSpace(spec.QualityType))
+        {
+            if (AlternateQuality.Of(type).FirstOrDefault(k => k.Id.Equals(spec.QualityType, StringComparison.OrdinalIgnoreCase)) is not { } kind)
+            { error = $"{type.Name} cannot have the quality type {spec.QualityType}"; return null; }
+            // Ixchel's Temptation reaches 200%.
+            byte amount = (byte)Math.Clamp(spec.Quality ?? 0, 0, byte.MaxValue);
+            item = item with { Quality = amount, AlternateQualityType = amount > 0 ? kind.Row : null };
+        }
+        if (WithStates(item, spec.States, out error) is not { } stated) return null;
+        item = stated;
         if (spec.Sockets is { } layout)
         {
             if (string.IsNullOrWhiteSpace(layout)) item = item with { Sockets = [], Links = null };
@@ -690,6 +772,15 @@ public static class ItemCrafter
                 : UniqueCatalog.RollOwn(mod, section, m.Values ?? [], random, stat => UniqueCatalog.RollOf(unique, mod, section, stat)));
         }
         return true;
+    }
+
+    static Item? WithStates(Item item, IReadOnlyList<string>? states, out string? error)
+    {
+        error = null;
+        foreach (string state in states ?? [])
+            if (On(item, state) is { } changed) item = changed;
+            else { error = $"no state {state}"; return null; }
+        return item;
     }
 
     /// <summary>The item with a state of /item_state's on (a state named twice stays on), or null for no such state.</summary>

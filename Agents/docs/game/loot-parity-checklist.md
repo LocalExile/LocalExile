@@ -125,7 +125,7 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Created by module code: Mercenaries, Blight chests, Warband strongboxes, Simulacrum, Machinarium, Sanctum (Lycia's relic uniques), Velka (Stormblood), Waxen Soul (Nameless Ritual), vendor recipes, Vaal corruption, fishing, Replica unique maps | module literal lists | 31 | built (no world.db row) |
 | Labyrinth treasure chests: Emperor's Cunning, Winds of Change, Xirgil's Crank | `Rules.IzaroChests` drops a rich chest's roll | 3 | not built: Izaro chest themes |
 | Temple of Atzoatl rooms: Apep's Supremacy, Fate of the Vaal, Mask of the Stitched Demon | — | 3 | not built |
-| Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege | — | 3 | not built |
+| Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege, Natural Affinity, The Interrogation, The Front Line, One With Nothing | `DeliriumMirrorEncounter.OnDrop` (boss branch) | 7 | built (Small cluster uniques only, 12-19) |
 | Ritual: Qotra's Regulator (tier-2 reward) | `RitualFavours` uses the global roll | 1 | not built |
 | Mirage Astral monsters: Saresh's Darkness | — | 1 | not built |
 | Recipes and upgrades: Arborix, Cameria's Avarice, Lost Unity, Magna Eclipsis, Star of Wraeclast, The Goddess Scorned, Reckless Defence, Reclaimed Malevolence, The Utmost | — | 9 | not built |

@@ -57,6 +57,9 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Eater pack/altar follow-ups:** Tentacle Mass/Livewire, Thrall and Arthropod combos, Regurgitated Relics,
+  general influenced item rolls, and live checks of pack counts, altar limits and HardMode pools.
+- Check shared Eater progress across invitation milestones with multiple eligible accounts.
 - **Atlas balance**. Compare pit odds, Natural Selection, guard sulphite, Doomed Spirits, Mortal fragments
   and improved Offering weights against recorded runs. Weapon and Hypnotic Eye Jewel troves belong to
   Kurgal's faction. His own boss room is in Delve, so the split between the two Depths bosses is an estimate.
@@ -142,6 +145,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,
   puzzle-grid assembly and Harbinger Scroll upgrades);
   `An Audience With The King` opens the Crux; Simulacrum has arena selection and a wave controller.
-  Simulacrum's native reward/fog presentation, specialised boss behaviour and full clear need verification.
+  Simulacrum's native reward/fog presentation, specialised boss behaviour and full clear need verification (reward
+  pacing now uses one reward per active type per full wave).
   Personal template selection and login to the selected home are implemented (see Status).
 - **Done when:** the hideout looks like the real one, can be edited and saved, and maps can be run from its device.

@@ -4,11 +4,20 @@ using static Game;
 static class DropBearAmbush
 {
     internal const int Effect = 3764;
+    static bool IsFall(int effect) => effect is Effect or 3765 or 3766;
     internal const double ClipSeconds = 1.266;
     const double ContactFraction = 633d / 1266;
 
-    internal static bool IsUrsa(MonsterCatalog.Variety? variety) => variety?.Row == 6645;
-    internal static bool Handles(MonsterCatalog.Variety variety, int effect) => IsUrsa(variety) && effect == Effect;
+    internal static bool IsUrsa(MonsterCatalog.Variety? variety)
+    {
+        if (variety?.GrantedEffects is not { } granted) return false;
+        for (int i = 0; i < granted.Count; i++)
+            if (IsFall(granted[i])) return true;
+        return false;
+    }
+
+    internal static bool Handles(MonsterCatalog.Variety variety, int effect) =>
+        IsFall(effect) && IsUrsa(variety);
 
     internal static async Task Fall(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) from, double seconds)
@@ -36,7 +45,10 @@ static class DropBearAmbush
         {
             double now = AreaTime(player);
             started = now;
-            landing = ArenaHazards.Landing(player, monster, from, StagedAttack.Eligible(target, instance) ? target.Walk.Position(now) : from);
+            bool fallOnTarget = attack.Effect is int eff
+                && GolemData.Skill(SkillsFor(player), eff, monster.Level).Stats.GetValueOrDefault(Stat.DropBearFallOnTarget) != 0;
+            landing = ArenaHazards.Landing(player, monster, from,
+                fallOnTarget && StagedAttack.Eligible(target, instance) ? target.Walk.Position(now) : from);
             monster.BusyUntil = Math.Max(monster.BusyUntil, now + seconds);
             EmergeStartsLocked(player, monster, seconds);
             byte state = MonsterEmerge.RisenState(variety);

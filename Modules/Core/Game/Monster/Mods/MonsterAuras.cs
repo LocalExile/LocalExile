@@ -93,6 +93,7 @@ public static partial class Game
         AltarHinder = 1 << 22,
         EmpireBanner = 1 << 23,
         Spider = 1 << 24,
+        MercenaryEnfeeble = 1 << 25,
     }
 
     sealed class MonsterAuraState
@@ -101,6 +102,8 @@ public static partial class Game
         public GameArea? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
+        public int AppliedConsecratedRegen;
+        public bool AppliedConsecrationCurseImmunity;
         public bool HasTemporalShield;
         public bool HasEncounterShield;
         public double NextRecoveryChargeAt;
@@ -109,6 +112,31 @@ public static partial class Game
         public double NextConsecrateAt;
         public double? ConsecrateAt;
         public MonsterSpiderAura? Spider;
+        public MercenaryEnfeebleAura? Enfeeble;
+    }
+
+    internal const ushort MercenaryEnfeebleEffect = 1189;
+
+    sealed record MercenaryEnfeebleAura(double End, double Radius, IReadOnlyDictionary<uint, int> Stats);
+
+    internal static void StartMercenaryEnfeebleAuraLocked(Player player, SpawnedMonster source)
+    {
+        if (NativeMonsterSkillStats(SkillsFor(player), MercenaryEnfeebleEffect, source.Level) is not { } native
+            || native.GetValueOrDefault(Stat.CurseApplyAsAura) == 0) return;
+        double duration = SkillDurationModifiers.Seconds(native.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => source.Effects[key], native.GetValueOrDefault);
+        if (duration <= 0) return;
+        int Get(uint key) => native.GetValueOrDefault(key) + source.Effects[key];
+        int AreaStat(uint key) => key == SkillArea.BaseIncreased
+            ? Get(key) + Get(Stat.CurseAreaOfEffectPlusPct) + Get(Stat.CurseAuraSkillAreaOfEffectPlusPct)
+            : Get(key);
+        double radius = SkillArea.Radius(22, AreaStat, spell: true) * source.Effects.AreaScaleFactor;
+        var stats = new Dictionary<uint, int>
+        {
+            [Stat.AccuracyRatingPlusPct] = native.GetValueOrDefault(Stat.AccuracyRatingPlusPct),
+            [Stat.EnfeebleDamagePlusPctFinal] = native.GetValueOrDefault(Stat.EnfeebleDamagePlusPctFinal),
+        };
+        MonsterAuraStates.GetOrCreateValue(source).Enfeeble = new(AreaTime(player) + duration, radius, stats);
     }
 
     sealed record MonsterSpiderAura(double Radius, double Interval, double Duration, int MaxWebs,
@@ -189,6 +217,8 @@ public static partial class Game
         public readonly object TotemSlowHolder = new();
         public uint TemporalChainsCaster;
         public readonly object TemporalChainsHolder = new();
+        public uint MercenaryEnfeebleCaster;
+        public readonly object MercenaryEnfeebleHolder = new();
         public SpawnedMonster? SiphonSource;
         // Whether the published stats carry the siphon's mana recovery block (mana_recovery_per_minute 0, ClientStats).
         public bool SiphonBlockPublished;
@@ -361,6 +391,13 @@ public static partial class Game
         return false;
     }
 
+    sealed class AlliedAuraCoverage
+    {
+        public readonly Dictionary<uint, MonsterAuraFlags> Received = [];
+        public readonly List<EntityId> Near = [];
+    }
+    static readonly Store<GameArea, AlliedAuraCoverage> AuraCoverage = new();
+
     /// <summary>Steps allied monster auras and player-affecting monster aura debuffs/siphon once per recovery tick.</summary>
     public static void StepMonsterAurasLocked(GameArea area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now) =>
         StepMonsterAurasForPlayersLocked(area, frames.Players(), living, seconds, now);
@@ -369,6 +406,7 @@ public static partial class Game
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
         StepMonsterCastShieldsLocked(area, players, now);
+        StepMercenaryDecoyTotemsLocked(area, players, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)
@@ -405,6 +443,11 @@ public static partial class Game
             // Altars may grant their aura after the monster's original carrier flags were cached.
             if (AltarHinderPct(m) < 0) flags |= MonsterAuraFlags.AltarHinder;
             if (st?.Spider is not null && !m.WorldHidden) flags |= MonsterAuraFlags.Spider;
+            if (st?.Enfeeble is { } enfeeble)
+            {
+                if (now >= enfeeble.End) st.Enfeeble = null;
+                else if (!m.WorldHidden) flags |= MonsterAuraFlags.MercenaryEnfeeble;
+            }
             if (flags != MonsterAuraFlags.None)
                 (carriers ??= []).Add((id, m, m.Walk.Position(now), flags));
         }
@@ -414,7 +457,7 @@ public static partial class Game
             for (int i = grounds.Count - 1; i >= 0; i--)
             {
                 var ground = grounds[i];
-                if (now < ground.Ends) continue;
+                if (ground.Active(area, now)) continue;
                 if (ground.Visual != 0)
                 {
                     area.Delta.Add(ground.Visual, InstanceEntities.GroundEffectUpdate(ground.Visual, 0, 0f));
@@ -436,32 +479,21 @@ public static partial class Game
             | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35
             | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
             | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner | MonsterAuraFlags.EmpireBanner;
-        for (int i = 0; i < living.Count; i++)
-        {
-            var (id, m) = living[i];
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null)
+        var coverage = AuraCoverage.GetOrCreateValue(area);
+        coverage.Received.Clear();
+        if (carriers is not null)
+            foreach (var carrier in carriers)
             {
-                if (MonsterAuraStates.TryGetValue(m, out var inactive) && inactive.BannerArea is not null)
-                    ClearEmpireBanner(area, m, inactive);
-                continue;
-            }
-            var received = MonsterAuraFlags.None;
-            if (carriers is not null || grounds is { Count: > 0 })
-            {
-                var at = m.Walk.Position(now);
-                if (grounds is { Count: > 0 })
-                    foreach (var ground in grounds)
-                    {
-                        if (!ground.Covers(at)) continue;
-                        received |= MonsterAuraFlags.Consecrated;
-                        break;
-                    }
-                for (int c = 0; carriers is not null && c < carriers.Count; c++)
+                var cf = carrier.Flags & alliedMask;
+                if (cf == MonsterAuraFlags.None) continue;
+                coverage.Near.Clear();
+                area.Grid.NearWalkers(carrier.At, (int)Math.Ceiling(Math.Max(60, HatredBannerRadius)) + GameArea.WalkSlack, coverage.Near);
+                foreach (var key in coverage.Near)
                 {
-                    var carrier = carriers[c];
-                    var cf = carrier.Flags & alliedMask;
-                    // Self already owns Speed/Damage/AccuracyCrit/ES stats from its own mod.
-                    if (cf == MonsterAuraFlags.None || ReferenceEquals(carrier.Monster, m)) continue;
+                    if (!area.Monsters.TryGetValue(key.Value, out var m) || ReferenceEquals(carrier.Monster, m)
+                        || !m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null) continue;
+                    var at = m.Walk.Position(now);
+                    var received = MonsterAuraFlags.None;
                     double dx = at.X - carrier.At.X, dy = at.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (d2 <= AlliedAuraRadius * AlliedAuraRadius)
@@ -478,15 +510,46 @@ public static partial class Game
                         && m.Variety is { } recipient
                         && ImperialAllies.Value.Contains(recipient.Row))
                         received |= MonsterAuraFlags.EmpireBanner;
+                    if (received != MonsterAuraFlags.None)
+                        coverage.Received[key.Value] = coverage.Received.GetValueOrDefault(key.Value) | received;
+                }
+            }
+        // Apply in the original living order, including everyone who lost their last carrier.
+        for (int i = 0; i < living.Count; i++)
+        {
+            var (id, m) = living[i];
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null)
+            {
+                if (MonsterAuraStates.TryGetValue(m, out var inactive) && inactive.BannerArea is not null)
+                    ClearEmpireBanner(area, m, inactive);
+                continue;
+            }
+            var received = coverage.Received.GetValueOrDefault(id);
+            int consecratedRegen = 0;
+            bool consecrationCurseImmunity = false;
+            if (grounds is { Count: > 0 })
+            {
+                var at = m.Walk.Position(now);
+                foreach (var ground in grounds)
+                {
+                    if (!ground.Covers(at)) continue;
+                    received |= MonsterAuraFlags.Consecrated;
+                    consecratedRegen = Math.Max(consecratedRegen, ground.RegenPerMinute);
+                    if (ground.GrantsCurseImmunity) consecrationCurseImmunity = true;
                 }
             }
 
             bool hasState = MonsterAuraStates.TryGetValue(m, out var state);
             MonsterAuraFlags prev = hasState ? state!.AppliedAlliedFlags : MonsterAuraFlags.None;
-            if (received == prev) continue;
+            bool changedRegen = consecratedRegen != (state?.AppliedConsecratedRegen ?? 0);
+            bool changedCurseImmunity = consecrationCurseImmunity != (state?.AppliedConsecrationCurseImmunity ?? false);
+            if (received == prev && !changedRegen && !changedCurseImmunity) continue;
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
-            ApplyAlliedAuraStatsLocked(area, id, m, received);
+            state.AppliedConsecratedRegen = consecratedRegen;
+            state.AppliedConsecrationCurseImmunity = consecrationCurseImmunity;
+            ApplyAlliedAuraStatsLocked(area, id, m, received, consecratedRegen);
+            if (changedCurseImmunity) m.PresentationChanged?.Invoke();
             if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
             {
                 state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;
@@ -496,10 +559,11 @@ public static partial class Game
                     area.Buffs.Clear(id, EmpireBannerBuff);
                 m.PresentationChanged?.Invoke();
             }
-            if (((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
+            if (changedRegen || ((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
             {
                 if ((received & MonsterAuraFlags.Consecrated) != 0)
-                    area.Buffs.Keep(id, BuffRows.Spec(FlaskGrounds.ConsecratedBuffRow, 0, MonsterConsecratedGroundStats));
+                    area.Buffs.Keep(id, BuffRows.Spec(FlaskGrounds.ConsecratedBuffRow, 0, consecratedRegen == ConsecratedGroundRegen
+                        ? MonsterConsecratedGroundStats : new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = consecratedRegen }));
                 else
                     area.Buffs.Clear(id, FlaskGrounds.ConsecratedBuffRow);
             }
@@ -522,8 +586,11 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
-            int damageTakenPct = 0, hinderPct = 0;
+            var (hinderCaster, hinderPct) = MercenaryTornadoHinder(area, player, now);
+            uint temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
+            int damageTakenPct = 0;
+            uint enfeebleCaster = 0;
+            MercenaryEnfeebleAura? enfeeble = null;
             IReadOnlyDictionary<uint, int>? hazardStats = null;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
             SpawnedMonster? siphonSource = null;
@@ -537,7 +604,7 @@ public static partial class Game
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.AltarHinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
                         | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard
-                        | MonsterAuraFlags.Executioner | MonsterAuraFlags.Spider)) == 0) continue;
+                        | MonsterAuraFlags.Executioner | MonsterAuraFlags.Spider | MonsterAuraFlags.MercenaryEnfeeble)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if ((carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius
@@ -554,6 +621,12 @@ public static partial class Game
                             1 + PlayerStat(player, Stat.HinderEffectOnSelfPlusPct) / 100d));
                         if (spiderHinder < hinderPct) (hinderCaster, hinderPct) = (carrier.Id, spiderHinder);
                     }
+                    if ((carrier.Flags & MonsterAuraFlags.MercenaryEnfeeble) != 0 && carrier.Monster.CanFight(player)
+                        && MonsterAuraStates.TryGetValue(carrier.Monster, out var curseState) && curseState.Enfeeble is { } curse
+                        && d2 <= curse.Radius * curse.Radius
+                        && (enfeeble is null || curse.Stats.GetValueOrDefault(Stat.EnfeebleDamagePlusPctFinal)
+                            < enfeeble.Stats.GetValueOrDefault(Stat.EnfeebleDamagePlusPctFinal)))
+                        (enfeebleCaster, enfeeble) = (carrier.Id, curse);
                     if (smotheredCaster == 0 && (carrier.Flags & MonsterAuraFlags.Smothered) != 0
                         && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
                         && d2 <= (double)smothered.Radius * smothered.Radius)
@@ -598,7 +671,7 @@ public static partial class Game
             if (exp?.PrideSources is { Count: > 0 } prideSources)
                 foreach (var (source, contact) in prideSources)
                     if (contact.Seen != now) prideSources.Remove(source);
-            if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0
+            if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0 && enfeebleCaster == 0
                 && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && executionerCaster == 0 && siphonSource is null && exp is null)
                 continue;
             exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
@@ -693,6 +766,7 @@ public static partial class Game
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder));
             }
             StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
+            StepMercenaryEnfeebleAura(player, exp, enfeebleCaster, enfeeble, now);
             exp.SiphonSource = player.Immune ? null : siphonSource;
             PublishManaSiphonBlock(player, exp);
             if (exp.SiphonSource is { } siphoner && seconds > 0)
@@ -738,6 +812,25 @@ public static partial class Game
         });
     }
 
+    static void StepMercenaryEnfeebleAura(Player player, PlayerAuraExposure exposure, uint caster,
+        MercenaryEnfeebleAura? aura, double now)
+    {
+        if (caster != 0 && (player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)
+            || PlayerCurseImmunityAt(player, now, PlayerStatValues(player).GetValueOrDefault)
+            || IsGluttonyOfElementsActive(player)))
+            caster = 0;
+        uint previous = exposure.MercenaryEnfeebleCaster;
+        if (previous == caster && (caster == 0 || DebuffsOf.TryGetValue(player, out var debuffs)
+            && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.MercenaryEnfeebleHolder)))) return;
+        exposure.MercenaryEnfeebleCaster = caster;
+        _ = AreaFrames.Start(async () =>
+        {
+            if (previous != 0 && previous != caster) await ReleasePlayerDebuff(player, exposure.MercenaryEnfeebleHolder);
+            if (caster != 0 && aura is not null && exposure.MercenaryEnfeebleCaster == caster)
+                await HoldPlayerDebuff(player, exposure.MercenaryEnfeebleHolder, CurseCatalog.All["Enfeeble"].Buff, caster, aura.Stats);
+        });
+    }
+
     static bool InMonsterPrideRange(double distanceSquared) =>
         distanceSquared <= AuraCatalog.BaseRadius * AuraCatalog.BaseRadius;
 
@@ -776,9 +869,40 @@ public static partial class Game
     readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius)
 
     {
+        public SpawnedMonster? Source { get; init; }
+        public bool GrantsCurseImmunity { get; init; }
+        public int RegenPerMinute { get; init; } = ConsecratedGroundRegen;
+        public bool Active(GameArea area, double now) => now < Ends && (Source is not { } source
+            || source is { Hostile: true, Dead: false, Life: > 0 } && now < source.ExpiresAt
+                && (ReferenceEquals(area.Monsters.GetValueOrDefault(source.ObjectId), source)
+                    || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(source.ObjectId), source)));
         public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
     }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
+
+    static void PlaceMonsterHolyFlameGroundLocked(Player player, SpawnedMonster source)
+    {
+        double now = AreaTime(player);
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryHolyFlameTotem, source.Level).Stats;
+        var effects = source.Effects;
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + effects[key]);
+        int radius = HolyFlameTotemGroundRadius(Get);
+        if (radius <= 0 || source.ExpiresAt <= now) return;
+        var area = player.Area;
+        var ground = CreateMonsterConsecrationLocked(area, [player], source.Walk.Position(now), now,
+            radius, source.ExpiresAt - now);
+        MonsterConsecratedGrounds.GetOrCreateValue(area).Add(ground with
+        {
+            Source = source, GrantsCurseImmunity = Get(Stat.ConsecratedGroundImmuneToCurses) != 0,
+        });
+    }
+
+    static bool MonsterConsecrationBlocksCurses(GameArea area, SpawnedMonster target, double now)
+    {
+        if (!target.Hostile || !MonsterConsecratedGrounds.TryGetValue(area, out var grounds)) return false;
+        var at = target.Walk.Position(now);
+        return grounds.Any(ground => ground.GrantsCurseImmunity && ground.Active(area, now) && ground.Covers(at));
+    }
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
     {
@@ -889,11 +1013,11 @@ public static partial class Game
         state.BannerArea = null;
         state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
         area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
-        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags, state.AppliedConsecratedRegen);
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
+    static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags, int consecratedRegen)
     {
         if (flags == MonsterAuraFlags.None)
         {
@@ -934,8 +1058,7 @@ public static partial class Game
                 : (flags & MonsterAuraFlags.EnergyShield35) != 0 ? 35 : 0;
             if (esPct > 0)
                 stats[Stat.MaximumLifePctToAddAsMaximumEnergyShield] = esPct;
-            int regenPerMin = 0;
-            if ((flags & MonsterAuraFlags.Consecrated) != 0) regenPerMin += ConsecratedGroundRegen;
+            int regenPerMin = consecratedRegen;
             if ((flags & MonsterAuraFlags.TotemRegen) != 0) regenPerMin += 150;
             if (regenPerMin > 0)
                 stats[Stat.LifeRegenerationRatePerMinutePct] = regenPerMin;
@@ -990,6 +1113,7 @@ public static partial class Game
         if (exp.HazardCaster != 0) { exp.HazardCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HazardHolder)); }
         if (exp.Executioner) { exp.Executioner = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder)); }
         StepTemporalChainsTotem(player, exp, 0, null, 0);
+        StepMercenaryEnfeebleAura(player, exp, 0, null, 0);
         exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
@@ -1015,6 +1139,8 @@ public static partial class Game
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
+        bool releaseEnfeeble = exp.MercenaryEnfeebleCaster != 0;
+        exp.MercenaryEnfeebleCaster = 0;
         exp.HinderPct = 0;
         exp.Temporal = false;
         exp.TotemSlowed = false;
@@ -1031,6 +1157,7 @@ public static partial class Game
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
         if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);
+        if (releaseEnfeeble) await ReleasePlayerDebuff(player, exp.MercenaryEnfeebleHolder);
     }
 
     /// <summary>Enables or clears an encounter-owned proximity shield (e.g. Dominus Ascendant Blood Rain safe bubble)

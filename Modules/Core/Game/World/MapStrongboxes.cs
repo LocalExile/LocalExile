@@ -79,6 +79,7 @@ public static partial class MapStrongboxes
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public volatile List<Box>? Boxes;
+        public volatile GuardWave? Spawning;
         // Each box as the area's clients were last shown it (its object is the area's, created once per change).
         public readonly Dictionary<uint, Box> Shown = [];
         /// <summary>The closed glow each box wears (box id → effect id and art): the object is the area's, created once
@@ -150,8 +151,24 @@ public static partial class MapStrongboxes
     /// <summary>The CoreLeagues row of strongboxes ("Ambush"), or −1.</summary>
     static int AmbushRow = -1;
 
+    static IDisposable? flushWaves;
+    static volatile bool retired;
+
+    internal static void RetireWaves()
+    {
+        retired = true;
+        foreach (var (_, area) in Areas)
+            lock (area) area.Spawning?.Dispose();
+        flushWaves?.Dispose();
+        flushWaves = null;
+    }
+
     internal static void LoadGameData()
     {
+        flushWaves ??= GameEvents.BeforeSaveFlush.Add("Game", () =>
+        {
+            foreach (var (_, area) in Areas) area.Spawning?.Flush();
+        });
         AmbushRow = -1;
         foreach (var row in ClientTables.TableOrEmpty("CoreLeagues"))
             if (row.Text("Id") == "Ambush") { AmbushRow = row.Index; break; }
@@ -290,7 +307,12 @@ public static partial class MapStrongboxes
         return result;
     }
 
-    static void Keep(Player player, Area area) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Boxes);
+    static void Keep(Player player, Area area)
+    {
+        lock (area)
+            if (!retired && Areas.TryGetValue(player.Instance, out var current) && ReferenceEquals(area, current))
+                player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Boxes);
+    }
 
     static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
         .Prepend(player)
@@ -1253,6 +1275,71 @@ public static partial class MapStrongboxes
 
     public static bool ClosesAgain(int chance, Random random) => random.Next(100) < chance;
 
+    // The area gate serializes waves, but a final save may run while a birth is awaiting output.
+    // Commit each guard and its cursor together. Only a checkpoint compacts the queue.
+    sealed class GuardWave(InstanceState owner, Area area, Box box) : IDisposable
+    {
+        int consumed;
+        bool closed;
+
+        public bool Current(Player player) => !retired && !closed && ReferenceEquals(player.Instance, owner);
+
+        // The admission callback runs synchronously inside the create. Retirement cannot
+        // observe the new monster without its guard id and the corresponding pending cursor.
+        public bool Admit(Action add)
+        {
+            lock (area)
+            {
+                if (retired || closed) return false;
+                add();
+                return true;
+            }
+        }
+
+        public bool Next(out AreaPopulation.Spawn spawn)
+        {
+            lock (area)
+            {
+                if (!retired && !closed && consumed < box.Pending.Count) { spawn = box.Pending[consumed]; return true; }
+                spawn = default!;
+                return false;
+            }
+        }
+
+        public void Commit(uint id = 0, bool pirate = false)
+        {
+            lock (area)
+            {
+                if (closed) return;
+                if (id != 0) box.Guards.Add(id);
+                if (pirate) box.WeylamGuards?.Add(id);
+                consumed++;
+            }
+        }
+
+        public void Flush()
+        {
+            lock (area)
+            {
+                if (closed || consumed == 0) return;
+                box.Pending.RemoveRange(0, consumed);
+                consumed = 0;
+                owner.ContentState[SaveKey] = JsonSerializer.Serialize(area.Boxes);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (area)
+            {
+                if (closed) return;
+                Flush();
+                closed = true;
+                if (ReferenceEquals(area.Spawning, this)) area.Spawning = null;
+            }
+        }
+    }
+
     static async Task SpawnPending(Player player, Area area, Box box)
     {
         byte level = (byte)AreaLevel(player);
@@ -1269,48 +1356,58 @@ public static partial class MapStrongboxes
         }.Where(e => e.Value != 0).ToDictionary(e => e.Key, e => e.Value);
         var extraMods = effects.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(effects));
         int quantity = Both(Stat.MapStrongboxMonstersItemQuantityPlusPct, Stat.StrongboxMonstersItemQuantityPlusPct);
-        while (box.Pending.Count > 0 && !player.Closed && !player.LeavingArea)
+        using var wave = new GuardWave(player.Instance, area, box);
+        lock (area)
         {
-            var spawn = box.Pending[0];
+            if (retired) return;
+            area.Spawning = wave;
+        }
+        while (!player.Closed && !player.LeavingArea && wave.Next(out var spawn))
+        {
             if (spawn.Pack == "ChestSummonTormentContinous")
             {
-                await MapTorment.SpawnSpiritsAt(player, [(spawn.X, spawn.Y)], level);
-                box.Pending.RemoveAt(0);
-                Keep(player, area);
+                // Torment can restore a saved waiting spirit even before its birth completes.
+                bool consumed = false;
+                await MapTorment.SpawnSpiritsAt(player, [(spawn.X, spawn.Y)], level, save => wave.Admit(() =>
+                {
+                    save();
+                    wave.Commit();
+                    consumed = true;
+                }));
+                if (!consumed && wave.Current(player)) wave.Commit();
                 continue;
             }
             if (Monsters.Find(spawn.Variety.ToString()) is not { } variety)
             {
                 // A guard the catalog does not have can never be spawned: the box must not wait for it for ever
                 // (Tick holds the drop while anything is pending).
-                box.Pending.RemoveAt(0);
-                Keep(player, area);
+                wave.Commit();
                 Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard variety {spawn.Variety} is not in the catalog, skipped");
                 continue;
             }
             if (player.Closed || player.LeavingArea) break;
-            uint id = await SpawnMonster(player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, extraMods: extraMods, owned: (_, monster) =>
+            bool pirate = box.WeylamGuards is not null && WeylamPirates(spawn);
+            uint id = await SpawnPackMonster(0, player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
+                unrisen: false, alone: false, extraMods: extraMods, ownedCurrent: () => wave.Current(player),
+                admit: wave.Admit, owned: (guard, monster) =>
                 {
+                    wave.Commit(guard, pirate);
                     monster.Aggro = true;
                     // Item quantity of the guards' own drops, as the Sulphite enrage's (UtilityFlasks.ItemQuantityFactor).
                     if (quantity != 0) monster.EncounterStats = new Dictionary<uint, int> { [MapSulphite.EnragedQuantity] = quantity * 100 };
                 });
             if (id == 0)
             {
-                // Transient disconnect/area-leave: preserve Pending[0] for the next live tick/member instead of discarding it.
+                if (!wave.Current(player)) break;
+                // Transient disconnect/area-leave: preserve the current guard for the next live tick/member instead of discarding it.
                 if (player.Closed || player.LeavingArea) break;
                 // Permanent spawn refusal while the player is still active: skip so the box does not wait forever.
-                box.Pending.RemoveAt(0);
-                Keep(player, area);
+                wave.Commit();
                 Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard {variety.Id} was not spawned, skipped");
                 continue;
             }
+            if (!wave.Current(player)) break;
             await SummonEffect(player, spawn.X, spawn.Y);
-            lock (box.Guards) box.Guards.Add(id);
-            if (box.WeylamGuards is { } pirates && WeylamPirates(spawn)) pirates.Add(id);
-            box.Pending.RemoveAt(0);
-            Keep(player, area);
         }
     }
 
@@ -1380,6 +1477,7 @@ public static partial class MapStrongboxes
                     Keep(player, area);
                 }
                 if (prior.Pending.Count > 0) await SpawnPending(player, area, prior);
+                if (retired) return;
                 // The drop waits for every guard to die (chest_delay_drops_until_daemons_finish): no branch drops
                 // while a wave is still unspawned, a spawn still pending, or a guard still standing. DropAtTicks is
                 // only an extra minimum floor on top of that gate.
@@ -1477,7 +1575,7 @@ public static partial class MapStrongboxes
         return groundItems;
     }
 
-    static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
+    internal static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
         (int X, int Y) at, byte level)
     {
         var viewer = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
@@ -1535,6 +1633,7 @@ public static partial class MapStrongboxes
 
     public static void Leave(Player player)
     {
+        if (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)) area.Spawning?.Flush();
         Presented.Remove(player);
         LeaveZones(player);
     }

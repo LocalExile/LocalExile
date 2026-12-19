@@ -57,7 +57,14 @@ sealed class LegionFormation
     readonly double _frontGap;
     // random groups: a spatial hash of the placed bodies (cell = the biggest minimum distance, so a neighbour test reads 3x3 cells)
     readonly double _hashCell;
-    readonly Dictionary<(int, int), List<(int X, int Y, int Body)>> _placed = [];
+    // A fixed table avoids hashing tuples on every ring probe. Distant cells may share a bucket,
+    // but the exact squared-distance test below always decides spacing.
+    const int Side = 64;
+    readonly List<(int X, int Y, int Body)>?[] _placed = new List<(int, int, int)>[Side * Side];
+    static int Bucket(int x, int y) => (x & (Side - 1)) + (y & (Side - 1)) * Side;
+    readonly Dictionary<(int X, int Y, int Walk), (int Radius, int Offset)> _searches = [];
+    IReadOnlySet<(int X, int Y)>? _barrier;
+    AreaLayout? _layout;
     readonly int[] _cursor;   // per row: the next column slot to try (middle outwards)
     readonly int _rows, _cols;
 
@@ -151,11 +158,37 @@ sealed class LegionFormation
     {
         var (cx, cy) = At((from + to) / 200.0 * _depth, 0);
         int max = (int)Math.Max(_width, _depth) + (int)_pitch;
-        for (int r = 0; r <= max; r += 2)
-            for (int i = -r; i <= r; i += 2)
-                foreach (var (x, y) in r == 0 ? new[] { (cx, cy) } : new[] { (cx + i, cy - r), (cx + i, cy + r), (cx - r, cy + i), (cx + r, cy + i) })
-                    if (Open(x, y, walk) && !Crowded(x, y, body)) { Remember(x, y, body); return (x, y); }
+        // Placed bodies only accumulate. For the same centre and size every rejected cell stays
+        // rejected until walkability changes. Resume at the last quartet, preserving the tie order.
+        if (!ReferenceEquals(_barrier, _player.Barrier) || !ReferenceEquals(_layout, _player.Layout))
+        {
+            _barrier = _player.Barrier;
+            _layout = _player.Layout;
+            _searches.Clear();
+        }
+        (int X, int Y) found = default;
+        var key = (cx, cy, walk);
+        var (start, offset) = _searches.GetValueOrDefault(key);
+        for (int r = start; r <= max; r += 2)
+            for (int i = r == start ? offset : -r; i <= r; i += 2)
+            {
+                if (TryNearest(cx + i, cy - r) || TryNearest(cx + i, cy + r)
+                    || TryNearest(cx - r, cy + i) || TryNearest(cx + r, cy + i))
+                {
+                    _searches[key] = (r, i);
+                    return found;
+                }
+            }
+        _searches[key] = (max + 1, 0);
         return null;
+
+        bool TryNearest(int x, int y)
+        {
+            if (!Open(x, y, walk) || Crowded(x, y, body)) return false;
+            Remember(x, y, body);
+            found = (x, y);
+            return true;
+        }
     }
 
     (int X, int Y) At(double along, double lateral) =>
@@ -237,7 +270,7 @@ sealed class LegionFormation
         var (gx, gy) = CellOf(x, y);
         for (int i = gx - 1; i <= gx + 1; i++)
             for (int j = gy - 1; j <= gy + 1; j++)
-                if (_placed.TryGetValue((i, j), out var list))
+                if (_placed[Bucket(i, j)] is { } list)
                     foreach (var p in list)
                     {
                         double min = _orderly ? _pitch * GridOverlapFraction : factor * Math.Max(LooseSpacingMin, (body + p.Body) / 2.0 * LooseSpacingPerBody);
@@ -249,8 +282,7 @@ sealed class LegionFormation
 
     void Remember(int x, int y, int body)
     {
-        var cell = CellOf(x, y);
-        if (!_placed.TryGetValue(cell, out var list)) _placed[cell] = list = [];
-        list.Add((x, y, body));
+        var (gx, gy) = CellOf(x, y);
+        (_placed[Bucket(gx, gy)] ??= []).Add((x, y, body));
     }
 }

@@ -18,6 +18,7 @@ public sealed class MonsterElementalAilments
         ShockChill? _chillOnShock;
         uint _source;
         ulong? _auraSource;
+        internal object? Attachment { get; init; }
 
         public Effect(Kind Kind, double From, double Until, double Magnitude)
         {
@@ -778,7 +779,7 @@ public sealed class MonsterElementalAilments
                     && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
                     && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
                     && (kind != Kind.Chill || e.Source == effect.Source)
-                    && e.AuraSource == effect.AuraSource)
+                    && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                     effects.RemoveAt(i);
             }
         }
@@ -943,15 +944,30 @@ public sealed class MonsterElementalAilments
                 attacker(Stat.ShockMinimumDamageTakenIncreasePct)))
                 { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
         // Coursing Current: "inflict the equivalent Shock on inflicting Chill with Hits" and the reverse; the same
-        // magnitude, on the same hit. Take both inputs before adding either derived ailment.
+        // magnitude (clamped to each ailment's cap), on the same hit. Take both inputs before adding either derived ailment.
         var naturalShock = added.LastOrDefault(e => e.Kind == Kind.Shock);
         if (added.LastOrDefault(e => e.Kind == Kind.Chill) is { } chill
             && attacker(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0
             && !CannotInflict("shock", attacker))
-            Add(new(Kind.Shock, now, now + ShockBaseSeconds, chill.Magnitude) { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
-        if (naturalShock is { } shock && chillOnShock is not null)
-            Add(new(Kind.Chill, now, now + ChillBaseSeconds, shock.Magnitude)
-                { ColdTaken = chillIncreasesColdTaken, Spread = chillSpread ?? SpreadRadius(Kind.Chill, attacker, area) });
+        {
+            double shockSeconds = ShockBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillShockDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
+            int shockCap = rules.Shock.MagnitudeLimit > 0 ? rules.Shock.MagnitudeLimit : ShockCap(attacker);
+            Add(new(Kind.Shock, now, now + shockSeconds, Math.Min(chill.Magnitude, shockCap))
+                { Spread = shockSpread ?? SpreadRadius(Kind.Shock, attacker, area) });
+        }
+        if (naturalShock is { } shock && chillOnShock is { } derivedChill)
+        {
+            double chillSeconds = ChillBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillChillDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
+            Add(new(Kind.Chill, now, now + chillSeconds, Math.Min(shock.Magnitude, derivedChill.Limit))
+            {
+                MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
+                ColdTaken = derivedChill.ColdTaken,
+                LessDealt = derivedChill.LessDealt,
+                Spread = chillSpread ?? SpreadRadius(Kind.Chill, attacker, area),
+            });
+        }
     }
 
     public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
@@ -1123,8 +1139,13 @@ public sealed class MonsterElementalAilments
 
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area, int? stated, ShockRules rules) =>
+        WithoutDamage(kind, seconds, now, attacker, target, area, stated, rules, attachment: null);
+
+    public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
+        double area, int? stated, ShockRules rules, object? attachment) =>
         Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
             {
+                Attachment = attachment,
                 Spread = SpreadRadius(kind, attacker, area),
                 ColdTaken = kind == Kind.Chill && attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
             }, attacker, target, new(rules, default));
@@ -1207,6 +1228,12 @@ public sealed class MonsterElementalAilments
     {
         for (int i = effects.Count - 1; i >= 0; i--)
             if (effects[i].Kind == kind && effects[i].AuraSource == source) effects.RemoveAt(i);
+    }
+
+    public void RemoveAttachedChill(object? attachment)
+    {
+        if (attachment is null) return;
+        effects.RemoveAll(e => e.Kind == Kind.Chill && ReferenceEquals(e.Attachment, attachment));
     }
 
     // Chill and shock without damage: 10% and 15% base unless the source states its own (wiki Chill and Shock), through
@@ -1413,7 +1440,7 @@ public sealed class MonsterElementalAilments
                     && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
                     && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
                     && (kind != Kind.Chill || e.Source == effect.Source)
-                    && e.AuraSource == effect.AuraSource)
+                    && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                     effects.RemoveAt(i);
             }
         }

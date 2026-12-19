@@ -1,7 +1,62 @@
 namespace GameServer.Core.Projectiles;
 
+/// <summary>Optional broad phase for a world with its own spatial index. A sweep needs all actors whose
+/// motion can enter the supplied circle, expanded by their own radius (or size times the size factor).
+/// Return false without writing to request ordinary collection. Positions must be stable within a single Take.</summary>
+public interface IProjectileSweepWorld : IOrderedProjectileWorld
+{
+    ProjectileRuntime Runtime { get; }
+    bool CollectSweepActors(long from, long until, ProjectileVector centre, double radius, double sizeFactor,
+        List<ProjectileActor> actors);
+}
+
 public sealed partial class ProjectileRuntime
 {
+    /// <summary>Skip acquiring a search for an empty interval. A due command or pending ledger cleanup
+    /// must still run, including commands scheduled for the current instant.</summary>
+    public bool TryAdvanceIdleTo(long until)
+    {
+        if (until < Now || moving.Count != 0 || activeSearch is not null || removals != prunedAt && ledger.Count != 0
+            || scheduled.TryPeek(out _, out var next) && next.At <= until) return false;
+        Now = until;
+        return true;
+    }
+
+    // Bound the union of flight segments, including both endpoints. A square contact can reach a
+    // corner sqrt(2) times as far as its half-width. Continuations that search around another actor,
+    // walls and repeat contacts (which also forget distant actors) retain the full ordered snapshot.
+    bool CollectSweep(IProjectileSweepWorld host, long from, long until, List<ProjectileActor> actors)
+    {
+        if (Interactions.Count != 0 || areaInteractions is { Count: > 0 }) return false;
+        double left = double.PositiveInfinity, top = left, right = double.NegativeInfinity, bottom = right;
+        double factor = 1;
+        double seconds = (until - from) / (double)QuantaPerSecond;
+        foreach (var p in moving)
+        {
+            if (p.Split > 0 || p.Chain > 0 || DirectHitRule(p).Repeat != ProjectileRepeat.Once) return false;
+            if (p.WaitUntil > from || !p.Profile.DirectDamage || p.Profile is { Lobbed: true, LobbedEnemyContacts: false })
+                continue;
+            double reach = p.Profile.Radius;
+            if (p.Profile.ContactCells is int cells)
+            {
+                if (cells < 0) return false;
+                factor = Math.Sqrt(2);
+                reach = (cells + .5) * factor;
+            }
+            var start = p.Position;
+            var end = start + p.Direction * Math.Min(p.Remaining, TravelDistance(p, seconds));
+            left = Math.Min(left, Math.Min(start.X, end.X) - reach);
+            right = Math.Max(right, Math.Max(start.X, end.X) + reach);
+            top = Math.Min(top, Math.Min(start.Y, end.Y) - reach);
+            bottom = Math.Max(bottom, Math.Max(start.Y, end.Y) + reach);
+        }
+        if (left == double.PositiveInfinity) return true;
+        var centre = new ProjectileVector((left + right) * .5, (top + bottom) * .5);
+        double radius = new ProjectileVector(right - left, bottom - top).Length * .5 + ContactSearch.Slack;
+        return double.IsFinite(radius) && double.IsFinite(centre.X) && double.IsFinite(centre.Y)
+            && host.CollectSweepActors(from, until, centre, radius, factor, actors);
+    }
+
     /// <summary>
     /// One simulation step's actors where they are at its start and at its horizon, in the order contacts are decided in
     /// (id, then generation), and a grid over them so that a flight looks only at the actors it can reach. Every flight
@@ -19,10 +74,15 @@ public sealed partial class ProjectileRuntime
         public const double Slack = .01;
 
         readonly List<ProjectileActor> orderedActors = [];
+        bool stablePositions;
         public IReadOnlyList<ProjectileActor> Actors(IProjectileWorld world, long from, long until)
         {
             if (world is not IOrderedProjectileWorld ordered) return world.Actors(from, until);
             orderedActors.Clear();
+            stablePositions = ordered is IProjectileSweepWorld;
+            if (ordered is IProjectileSweepWorld host && ReferenceEquals(host.Runtime.activeSearch, this)
+                && host.Runtime.CollectSweep(host, from, until, orderedActors))
+                return orderedActors;
             ordered.CollectActors(from, until, orderedActors);
             return orderedActors;
         }
@@ -143,7 +203,8 @@ public sealed partial class ProjectileRuntime
 
             void TakeActor(int i, ProjectileActor actor)
             {
-                var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
+                var from = actor.Position(now);
+                var taken = new ActorMotion(actor, from, stablePositions && now == horizon ? from : actor.Position(horizon));
                 // Most bodies hold still through thousands of consecutive hits. Keep asking each
                 // time, but avoid rewriting the record and its actor reference when identical.
                 ref readonly var prior = ref Motion[i];

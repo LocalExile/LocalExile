@@ -168,7 +168,7 @@ public static class DoedreSewers
         uint cauldronId;
         int phase = -1;
         bool started, draining, finished, stopped, sceneBroadcast;
-        double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove;
+        double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove, nextChase;
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
             id = objectId; boss = monster; area = c.Area; speed = boss.Walk.Speed;
@@ -336,6 +336,11 @@ public static class DoedreSewers
         public async Task Turn(Player c, double now)
         {
             if (stopped || finished || draining || boss.Dead || boss.Life == 0 || ValveId == 0) return;
+            await Begin(c, now);
+        }
+        async Task Begin(Player c, double now)
+        {
+            if (stopped || finished || draining || boss.Dead || boss.Life == 0) return;
             draining = true;
             boss.EntranceGrace = true; boss.ActionGeneration++; boss.SwingGeneration = null;
             CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
@@ -377,7 +382,13 @@ public static class DoedreSewers
                 }
                 return;
             }
-            if (!started) return;
+            if (!started)
+            {
+                // A missing valve placement must not leave Doedre permanently invulnerable and dormant.
+                if (ValveId == 0 && Present.Any(p => p.PlayerLife > 0 && !p.Paused && Awake(p)))
+                    await Begin(c, now);
+                return;
+            }
             if (draining)
             {
                 if (now < ready) return;
@@ -404,24 +415,37 @@ public static class DoedreSewers
             if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var pos = boss.Walk.Position(now);
             var target = Present.Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p)).MinBy(p => Distance(pos, p.Walk.Position(now)));
-            if (target is null || Distance(pos, target.Walk.Position(now)) > 110) return;
+            if (target is null) return;
             boss.Target = target; boss.Aggro = true;
             if (!boss.BossBarShown)
             { boss.BossBarShown = true; await ShowBossLifeBar(id, boss, target); }
-            int effect = now >= nextWarp ? Warp : now >= nextBurst ? Burst : Distance(pos, target.Walk.Position(now)) < 10 && AreaRng(c).Next(3) == 0 ? Melee : Wand;
+            var targetPos = target.Walk.Position(now);
+            double distance = Distance(pos, targetPos);
+            if (distance > 110)
+            {
+                if (now >= nextChase)
+                {
+                    nextChase = now + 0.75;
+                    await Act6To8Driver.MoveToward(c, id, boss, targetPos, now, stopRange: 30, requireArrival: true);
+                }
+                return;
+            }
+            int effect = now >= nextWarp ? Warp : now >= nextBurst ? Burst : distance < 10 && AreaRng(c).Next(3) == 0 ? Melee : Wand;
             if (effect == Warp) nextWarp = now + 9;
             if (effect == Burst) nextBurst = now + 5;
-            await Cast(target, effect, now, target.Walk.Position(now));
+            await Cast(target, effect, now, targetPos);
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y) aim)
         {
-            var attack = Attack(c, boss.Variety!, boss.Level, effect, Math.Max(0, phase));
+            var actor = CampaignBossHelpers.ActionActor(c);
+            var attack = Attack(actor, boss.Variety!, boss.Level, effect, Math.Max(0, phase));
             var pos = boss.Walk.Position(now);
-            int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + attack.Seconds + .2; boss.Walk.Order(pos.X, pos.Y, now);
+            int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.Walk.Order(pos.X, pos.Y, now);
             uint? targetObject = effect is Drain or Emerge && cauldronId != 0 ? cauldronId : null;
-            await SendMonsterAction(c, id, boss, generation, () =>
-                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), c.NextActionSequence(), 0x0408, targetObjectId: targetObject), .. InstanceProtocol.ActionEnded(id)],
-                $"[Doedre] {Game.SkillsFor(c).EffectId(effect)}");
+            ushort seq = NextMonsterMoveSequence(actor, boss);
+            await SendMonsterAction(actor, id, boss, generation, () =>
+                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags, targetObjectId: targetObject), .. InstanceProtocol.ActionEnded(id)],
+                $"[Doedre] {Game.SkillsFor(actor).EffectId(effect)}");
             if (effect is Drain or Emerge) return;
             if (effect == Melee) contacts.Add(new(now + attack.Seconds * .4, generation, effect, pos, aim, 9));
             else if (effect == Warp)
@@ -471,7 +495,7 @@ public static class DoedreSewers
                     if (!g.Monster.Dead && Contains(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, boss, attack with { Damage = attack.Damage.Scale(.6) }, now, area: true);
                 if (p.PlayerLife == 0 || !Contains(p.Walk.Position(now))) return null;
                 if (hit.Effect == Warp) attack = attack with { AreaRadius = hit.Radius };
-                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), hit.From, false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), hit.From, false, p.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, id, outcome);

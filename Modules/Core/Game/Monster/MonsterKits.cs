@@ -68,10 +68,11 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (SkillCatalog.ActionTypeId(effect) == "SuicideExplosion") return true;
         if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
-        if (variety.Row == 9561 && effect == 2332) return false;
+        if (effect == 2332 && variety.Row is 9559 or 9561) return false;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
@@ -79,7 +80,8 @@ public static class MonsterKits
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
         if (Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
-            || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+            || (BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0
+                && !MonsterSkills.TargetsMonsterAlly(effect)) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
         if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;
@@ -545,7 +547,7 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
-                    if (effect != MonsterCandidateCues.SewerCascade)
+                    if (effect != MonsterCandidateCues.SewerCascade && !MonsterCandidateCues.IsSentinelCascade(effect))
                         comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
                     continue;
@@ -784,8 +786,9 @@ public static class MonsterKits
 
     // ---- CastsOnDeath resolution & execution -------------------------------------------------------------------------
 
-    static bool IsKamikazeSuicideEffect(string? id) =>
-        id is not null && id.Contains("SuicideExplosion", StringComparison.Ordinal)
+    static bool IsKamikazeSuicideEffect(int effect, string? id) =>
+        id is not null && (id.Contains("SuicideExplosion", StringComparison.Ordinal)
+            || SkillCatalog.ActionTypeId(effect) == "SuicideExplosion")
         && !id.Contains("SuicideExplosionSelf", StringComparison.Ordinal)
         && !id.Contains("Daemon", StringComparison.Ordinal)
         && !id.Contains("Support", StringComparison.Ordinal);
@@ -796,6 +799,8 @@ public static class MonsterKits
     static readonly Dictionary<string, string> DeathDaemons = new()
     {
         ["Metadata/Monsters/SkeletonSoldier/SkeletonSoldierSwordShieldBloodChampion"] = "Metadata/Monsters/Daemon/SkeletonSoldierBloodProjectileDaemon",
+        // Eater of Worlds Consuming Phantasm: the shock ground daemon (12191) stays where the phantasm bursts.
+        ["Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasm"] = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/ConsumePhantasmGroundDaemon",
     };
 
     static IReadOnlyList<DeathSkillSpec> BuildDeathSkills(Player player, SkillCatalog catalog, MonsterCatalog.Variety variety,
@@ -846,7 +851,7 @@ public static class MonsterKits
             bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
             bool hellionSpark = variety.Row == 8552 && effect == 955;
             bool castsOnDeath = hellionSpark || daemon || maliceDeath || catalog.CastsOnDeath(effect);
-            bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
+            bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(effect, id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
                 || id.Contains("Support", StringComparison.Ordinal))

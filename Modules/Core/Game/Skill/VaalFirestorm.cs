@@ -5,8 +5,6 @@ public static partial class Game
 {
     const string VaalFirestormEffect = "VaalFirestorm";
     const int VaalFirestormSpread = 25;
-    const string VaalFirestormImpact = "Metadata/Effects/Spells/meteor_shower/meteor_aoe.ao";
-    const string VaalFirestormSmallImpact = "Metadata/Effects/Spells/meteor_shower/meteor_aoe_shards.ao";
 
     // Shared Vaal Firestorm release for direct, totem and placed proxies: the meteor ring sprays from the caster's
     // origin direction toward the aim, with a burning ground under every impact.
@@ -15,7 +13,7 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim, Func<bool> current,
         IReadOnlyDictionary<uint, int> caster, double damageMore,
         Action<(int X, int Y), int, double> hit, bool proxy, TotemState.Totem? totem = null,
-        bool mine = false, bool trap = false)
+        bool mine = false, bool trap = false, int? artVariation = null)
     {
         if (!session.Active || !current()) return;
         var area = player.Area;
@@ -35,6 +33,10 @@ public static partial class Game
         double dps = FireSpellGroundDps(player, source.Stats, caster, areaStats, duration,
             Own(Stat.BaseFireDamageToDealPerMinute), mine: mine, trap: trap, totem: totem is not null) * damageMore;
         var loot = KillLootSupport.Read(source.Stats);
+        int variation = artVariation ?? SentSkillStat(player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+            ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem),
+                Own(Stat.SkillArtVariation));
+        var art = ProjectileSession.FirestormArt(variation);
         long spacing = Math.Max(1, ProjectileRuntime.Time(interval));
         long start = session.Runtime.Now;
         double direction = Math.Atan2((double)aim.Y - from.Y, (double)aim.X - from.X);
@@ -48,7 +50,7 @@ public static partial class Game
                 Y: aim.Y + (int)Math.Round(distance * Math.Sin(angle)));
             session.ScheduleContact(start + spacing * (i + 1), () => current() && ReferenceEquals(player.Area, area), () =>
             {
-                session.Effect(point.X, point.Y, last ? VaalFirestormImpact : VaalFirestormSmallImpact,
+                session.Effect(point.X, point.Y, last ? art.Large : art.Small,
                     ProjectileRuntime.Time(.4), radius);
                 session.PlaceDamageGround(ProjectileSession.Vector(point), radius, duration, DamageType.Fire, dps,
                     session.Runtime.Now, loot: loot, proxy: proxy, totem: totem);
@@ -69,6 +71,8 @@ public static partial class Game
             var source = SupportedSkill(Player, gem.Id);
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
+            int variation = SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+                ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem));
             bool CurrentStorm() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
                 && RetainedVaalPaymentCurrent(Player, paid, gem.Id, gem.Effect) && sacrifice.Current
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
@@ -80,7 +84,7 @@ public static partial class Game
                             sequence: sequence, hitAndAilmentMore: more, radiusOverride: radius,
                             criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: CurrentStorm,
                             triggeredSpellSource: source, savedVaalPayment: paid));
-                    }, proxy: false));
+                    }, proxy: false, artVariation: variation));
             return true;
         }
     }

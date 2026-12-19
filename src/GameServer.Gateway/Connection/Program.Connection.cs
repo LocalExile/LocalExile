@@ -38,6 +38,8 @@ public partial class Program
             HardcoreDeathPersistence.RetryPending(Saves.Db);
             CharacterSaves.SaveExperience();
             PlayerInventories.SaveAllUnsaved();
+            foreach (var subscriber in GameEvents.BeforeSaveFlush.Snapshot)
+                GameEventOwners.Guard(subscriber.Owner, nameof(GameEvents.BeforeSaveFlush), subscriber.Run);
             Saves.FlushAll();
             if (why is not null) Console.WriteLine($"[gateway] unsaved progress saved ({why})");
         }
