@@ -232,21 +232,30 @@ public sealed class AnarchyModule : IModule
     static void Drops(DropRoll roll)
     {
         var player = roll.Player;
-        var stats = AreaLeagueStats(player);
+        var stats = player.Instance?.KeptAreaStats is { } kept && MapRunOf(player) is not null
+            ? kept : AreaLeagueStats(player);
         int S(uint name) => stats.GetValueOrDefault(name);
+        Exile? exile = null;
+        Placed? placed = null;
+        if (player.Instance is { } instance && PlacedExiles.TryGetValue(instance, out placed))
+            lock (placed)
+                if (placed.Exiles.TryGetValue(roll.Monster.ObjectId, out var found) && found.VarietyId == roll.Monster.VarietyId)
+                    exile = found;
+        bool scarabs = S(Stat.MapDisableScarabDrops) <= 0;
+        int chance = S(Stat.ChancePctToDropAdditionalScarabAnarchy);
+        int bossDrops = roll.Monster.Rarity == MonsterRarity.Unique ? S(Stat.MapBossDropsXAdditionalScarabsAnarchy) : 0;
+        if (exile is null && (!scarabs || chance <= 0 && bossDrops <= 0)) return;
+
         var rng = new Random(HashCode.Combine(roll.Monster.X, roll.Monster.Y, roll.Monster.VarietyId, player.Seed));
-        // Any monster: the altar's and the map's chance of an additional Anarchy scarab; a map boss its scarabs.
-        if (S(Stat.MapDisableScarabDrops) <= 0)
+        if (scarabs)
         {
-            if (rng.Next(100) < S(Stat.ChancePctToDropAdditionalScarabAnarchy)) roll.Items.Add(AnarchyScarab(rng));
-            if (roll.Monster.Rarity == MonsterRarity.Unique && Monsters.Find(roll.Monster.VarietyId) is { BossHealthBar: true } boss
+            // Even a zero chance consumes this draw before the seeded boss and exile rewards.
+            if (rng.Next(100) < chance) roll.Items.Add(AnarchyScarab(rng));
+            if (bossDrops > 0 && Monsters.Find(roll.Monster.VarietyId) is { BossHealthBar: true } boss
                 && !RogueExiles.Current.IsExile(boss.Id))
-                for (int i = S(Stat.MapBossDropsXAdditionalScarabsAnarchy); i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
+                for (int i = bossDrops; i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
         }
-        if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
-        Exile? exile;
-        lock (placed)
-            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
+        if (exile is null || placed is null) return;
         roll.OnAward(() =>
         {
             lock (placed) placed.Exiles.Remove(exile.Id);

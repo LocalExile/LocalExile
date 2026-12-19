@@ -89,6 +89,9 @@ public static partial class MapTorment
         /// <summary>The living spirits' monsters, so a kill finds its spirit without the gate.</summary>
         public readonly HashSet<uint> SpiritMonsters = [];
         public readonly HashSet<uint> Checked = [];
+        public GameArea? SightArea;
+        public int SightVersion = -1;
+        public readonly List<(uint Id, SpawnedMonster Monster)> Unchecked = [];
         public readonly ConcurrentQueue<Payout> Payouts = new();
         public int Version;
         public bool MarksChanged;
@@ -417,7 +420,9 @@ public static partial class MapTorment
                 // What it passes through: a rare or unique it goes into, else the normal and magic monsters it touches.
                 // Speaker of the Dead: it goes into a player it reaches, and into no monster.
                 if (speaker) targetPlayer = PlayerContact(player, spirit, at);
-                foreach (var (id, other) in player.Area.Monsters)
+                // Enclose the entire swept segment, then test the exact point-to-segment distance.
+                var middle = ((from.X + at.X) * .5, (from.Y + at.Y) * .5);
+                foreach (var (id, other) in player.Area.MonstersNear(middle, Distance(from, at) * .5 + ContactRange))
                 {
                     if (targetPlayer is not null) break;
                     if (!Touchable(other) || Passed(from, at, other.Walk.Position(now)) > Contact(other)) continue;
@@ -498,12 +503,21 @@ public static partial class MapTorment
             // No step since the last order: the walk stops short of that target, so it goes away from the players instead.
             bool stuck = s.SteeredFrom == at;
             s.SteeredFrom = at;
-            var near = player.Area.Monsters.Values.Where(o => Touchable(o) && Distance(o.Walk.Position(now), at) <= SeekRange)
-                .Select(o => (Monster: o, At: o.Walk.Position(now))).ToArray();
-            var target = stuck ? null : near.Where(o => !speaker && o.Monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique).OrderBy(o => Distance(o.At, at))
-                .Select(o => ((int, int)?)o.At).FirstOrDefault()
-                ?? (s.Touches < TouchLimit ? near.Where(o => !TormentCatalog.Has(o.Monster.Mods, grip: false)).OrderBy(o => Distance(o.At, at))
-                    .Select(o => ((int, int)?)o.At).FirstOrDefault() : null);
+            (int, int)? possess = null, touch = null;
+            double bestPossess = double.PositiveInfinity, bestTouch = double.PositiveInfinity;
+            if (!stuck)
+                foreach (var (_, other) in player.Area.MonstersNear(at, SeekRange))
+                {
+                    if (!Touchable(other)) continue;
+                    var pos = other.Walk.Position(now);
+                    double distance = Distance(pos, at);
+                    if (distance > SeekRange) continue;
+                    if (!speaker && other.Rarity is MonsterRarity.Rare or MonsterRarity.Unique && distance < bestPossess)
+                        (possess, bestPossess) = (pos, distance);
+                    if (s.Touches < TouchLimit && distance < bestTouch && !TormentCatalog.Has(other.Mods, grip: false))
+                        (touch, bestTouch) = (pos, distance);
+                }
+            var target = possess ?? touch;
             // A monster moves: while it chases one it is ordered again every tick.
             if (target is not null) s.NextOrderAt = now;
             if (target is null && players.Length > 0)
