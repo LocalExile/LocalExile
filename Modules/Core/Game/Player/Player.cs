@@ -3249,6 +3249,11 @@ public static partial class Game
             messages.Add(($"0x0018 You have entered {player.Layout.Id} (WorldAreas row {enteredArea.Index})",
                 InstanceProtocol.EnteredAreaMessage(enteredArea.Index)));
         messages.Add((creationLabel, []));
+        // Enumerating the Atlas restore updates the Map Device slot flags. Build it before the
+        // inventory restrictions, but keep the presets and progress after inventories on the wire.
+        var atlasMessages = AtlasPresetMessages(player, "player").ToList();
+        if (ExtraPlayerMessages is { } extra)
+            atlasMessages.AddRange(extra(player));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
@@ -3281,10 +3286,7 @@ public static partial class Game
                 messages.Add(($"0x00bf inventory {invId} row {slot.Row} blocked rect ({bl},{bt},{br},{bb})",
                     InstanceItems.InventoryChange(invId, items.NextRevision(slot.Row), [], [], 0, mapDeviceBlocked)));
         }
-        messages.AddRange(AtlasPresetMessages(player, "player"));
-        if (ExtraPlayerMessages is { } extra)
-            foreach (var (log, message) in extra(player))
-                messages.Add((log, message));
+        messages.AddRange(atlasMessages);
         messages.AddRange(GameEvents.RunBeforeEnterMessages(player));
         foreach (var (owner, run) in GameEvents.BeforeEnterObject.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(GameEvents.BeforeEnterObject), () =>
