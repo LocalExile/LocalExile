@@ -319,9 +319,6 @@ public static class BreachTables
     /// <summary>The Initiator's components and StateMachine (kept for backward compatibility).</summary>
     public static (IReadOnlyList<string> Components, StateMachineData States, byte Index)? Initiator { get; private set; }
 
-    /// <summary>The MinimapIcons wire id (row + 1) of the Hive Fortress core's larger BreachBoss icon, or 0.</summary>
-    public static ushort FortressCoreMinimapIcon { get; private set; }
-
     /// <summary>All preloaded Breach object specs keyed by metadata path.</summary>
     public static IReadOnlyDictionary<string, ObjectSpec> Objects { get; private set; } = new Dictionary<string, ObjectSpec>(StringComparer.Ordinal);
 
@@ -504,10 +501,6 @@ public static class BreachTables
             specs.TryAdd(StabiliserFortressType, new ObjectSpec(StabiliserFortressType, fortressCoreComponents,
                 new StateMachineData([0, 0], 0, ["interaction_state", "bomb_defence"]),
                 5, -1, -1, 4, -1, false, true, 5));
-        // The core's Breach icon is MinimapIcons 'Breach' (radius 2); the Hive Fortress landmark uses the larger
-        // BreachBoss row (radius 3), sent as a MinimapIcon override.
-        FortressCoreMinimapIcon = ClientTables.TableOrEmpty("MinimapIcons")
-            .FirstOrDefault(r => r.TextOrNull("Id") == "BreachBoss") is { } bossIcon ? (ushort)(bossIcon.Index + 1) : (ushort)0;
         // The Fortress's hands are tile objects the extracted object_types leaves out: their components as
         // breachtower_armblockage.ot declares them (Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage;
         // Render client-only), object_size 4. TowerBlockageIcon has no Positioned, so the server cannot make it.
@@ -587,7 +580,7 @@ public static class BreachTables
     public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
         float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
         byte transitionState = 1, string? log = null, float scale = 1, float? height = null, bool flipped = false,
-        ushort minimapIcon = 0, params (string Name, int Value)[] states)
+        params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return false;
         // Chests must be sent with a concrete Chests.dat Id (BreachBoxChest01..04), not the abstract parent BrequelChestBase.
@@ -602,14 +595,8 @@ public static class BreachTables
         }
         if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, scale, height, flipped, states) is not { } obj) return false;
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(wireType), obj.Blob());
-        int iconIndex = minimapIcon > 0 ? spec.Components.ToList().IndexOf("MinimapIcon") : -1;
-        Func<IReadOnlyList<byte[]>?>? after = iconIndex >= 0 ? () =>
-        [
-            InstanceEntities.ComponentUpdate(id, (byte)iconIndex,
-                [0x01, (byte)minimapIcon, (byte)(minimapIcon >> 8)]),
-        ] : null;
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
-            wake: true, awaitBirth: false, afterCreation: after);
+            wake: true, awaitBirth: false);
         if (blocked && spec.Size > 0)
             player.SetObjectBlocker(id, x, y, spec.Size, false);
         return true;
