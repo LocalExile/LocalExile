@@ -173,7 +173,7 @@ static partial class QuestobjectsRules
         return (MonsterSkills.CursePlayerStats(filtered), seconds);
     }
 
-    static async Task ApplyIzaroFontCurse(Player player, GameArea area, ushort row, uint casterId,
+    static async Task ApplyIzaroFontCurse(Player player, World area, ushort row, uint casterId,
         IReadOnlyDictionary<uint, int> stats, double seconds, Func<bool> active)
     {
         var viewers = IzaroClients(player)

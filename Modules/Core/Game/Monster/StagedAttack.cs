@@ -5,12 +5,12 @@ using static Game;
 // area so a departing target cannot strand a burrow, an effect or a summoned pod.
 internal sealed class StagedAttack : IDisposable
 {
-    static readonly RuleTable<GameArea, HashSet<StagedAttack>> Active = new();
-    readonly GameArea area;
+    static readonly RuleTable<World, HashSet<StagedAttack>> Active = new();
+    readonly World area;
     readonly HashSet<StagedAttack> active;
-    readonly Action<GameArea> end;
+    readonly Action<World> end;
 
-    internal StagedAttack(GameArea area, Action<GameArea> end)
+    internal StagedAttack(World area, Action<World> end)
     {
         this.area = area;
         this.end = end;
@@ -25,7 +25,7 @@ internal sealed class StagedAttack : IDisposable
         else Finish(area);
     }
 
-    void Finish(GameArea world)
+    void Finish(World world)
     {
         lock (active) if (!active.Remove(this)) return;
         end(world);
@@ -35,7 +35,7 @@ internal sealed class StagedAttack : IDisposable
     {
         foreach (var (area, attacks) in Active)
         {
-            void Clear(GameArea world)
+            void Clear(World world)
             {
                 StagedAttack[] copy;
                 lock (attacks) copy = [.. attacks];
@@ -89,7 +89,7 @@ internal sealed class StagedAttack : IDisposable
     internal void ExpireAfter(Player player, double seconds) =>
         After(player, seconds, () => { Dispose(); return Task.CompletedTask; });
 
-    internal static StagedAttack Effects(GameArea area, List<CampaignBossHelpers.TimedEffect> effects) =>
+    internal static StagedAttack Effects(World area, List<CampaignBossHelpers.TimedEffect> effects) =>
         new(area, world => ArenaHazards.RetireObjects(world, [.. effects.Select(effect => effect.Id)]));
 
     internal static async Task HitPlayers(InstanceState instance, uint id, SpawnedMonster source, MonsterAttack attack,
@@ -116,7 +116,7 @@ internal sealed class StagedAttack : IDisposable
         && peer.PendingTransfer is null && !peer.RageRetired;
 
     // A departing target can still be in the instance snapshot while a guest is playing.
-    internal static Player? Viewer(Player target, InstanceState instance, GameArea area)
+    internal static Player? Viewer(Player target, InstanceState instance, World area)
     {
         if (Present(target, instance) && ReferenceEquals(target.Area, area)) return target;
         foreach (var peer in instance.PlayersSnapshot)

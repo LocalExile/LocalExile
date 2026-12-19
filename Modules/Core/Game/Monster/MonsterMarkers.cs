@@ -19,14 +19,14 @@ public static partial class Game
         public readonly Dictionary<uint, PendingStrike> Markers = [];
         public readonly Dictionary<uint, double> Impacts = [];
     }
-    static readonly RuleTable<GameArea, AreaMarkers> MonsterMarkers = new();
+    static readonly RuleTable<World, AreaMarkers> MonsterMarkers = new();
 
     internal static void RemoveMonsterMarkersOnUnload()
     {
         DefiledExtractorSawblade.RemoveOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
-            void Remove(GameArea world)
+            void Remove(World world)
             {
                 foreach (uint id in placed.Impacts.Keys)
                     world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
@@ -42,9 +42,9 @@ public static partial class Game
     }
 
     // A pod or flare belongs to its source in this area, including after the AI target leaves.
-    static void RetireCastVisual(GameArea area, uint id, SpawnedMonster owner, StagedAttack visual, double seconds)
+    static void RetireCastVisual(World area, uint id, SpawnedMonster owner, StagedAttack visual, double seconds)
     {
-        area.Timers.Every(area.Frame, 1, timer =>
+        area.Callbacks.Every(area.Frame, 1, timer =>
         {
             if (owner.Life > 0 && !owner.Dead && !StagedAttack.HeldGeneral(owner)
                 && ReferenceEquals(area.Monsters.GetValueOrDefault(id), owner)) return;
@@ -181,7 +181,7 @@ public static partial class Game
         }
     }
 
-    static Task StrikeMarker(Player peer, GameArea area, PendingStrike pending)
+    static Task StrikeMarker(Player peer, World area, PendingStrike pending)
     {
         var (marker, sequence, hitOnce) = pending;
         bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
@@ -193,7 +193,7 @@ public static partial class Game
             sequence ?? peer.NextActionSequence(), Owner, pathFrom: null, reaveFrom: null, hitOnce));
     }
 
-    static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
+    static bool MarkerOwnerPresent(World area, MonsterPlacedObjects.Marker marker) =>
         ReferenceEquals(area.Monsters.GetValueOrDefault(marker.Owner), marker.Monster)
         && !marker.Monster.Dead && marker.Monster.Life > 0 && !StagedAttack.HeldGeneral(marker.Monster);
     static (int X, int Y)? MonsterMarkerPulseTarget(Player player, MonsterPlacedObjects.Marker marker, double now)
@@ -229,7 +229,7 @@ public static partial class Game
     /// <paramref name="endRadius"/> differs from <paramref name="startRadius"/> and <paramref name="scaleSeconds"/>
     /// is positive, attaches the native <c>ScaleOverTime</c> (0xe6d1, 3.29.3c <c>0x141fdff50</c>) task so the client
     /// smoothly interpolates Positioned scale in place without restarting the effect's animation or sound loop.</summary>
-    internal static async Task<uint> SpawnMonsterAreaEffect(Player player, GameArea area, uint ownerId, SpawnedMonster owner,
+    internal static async Task<uint> SpawnMonsterAreaEffect(Player player, World area, uint ownerId, SpawnedMonster owner,
         (int X, int Y) at, string art, double startRadius, double fallbackSeconds,
         double endRadius = 0, double scaleSeconds = 0)
     {
@@ -264,7 +264,7 @@ public static partial class Game
     /// <summary>Atomically removes a previously spawned monster area effect and optionally creates a scaled
     /// replacement/impact effect in the same world batch, returning the new effect's object ID (or 0 if none was
     /// created).</summary>
-    internal static async Task<uint> FinishMonsterAreaEffect(Player player, GameArea area, uint removeId,
+    internal static async Task<uint> FinishMonsterAreaEffect(Player player, World area, uint removeId,
         (int X, int Y)? impactAt, string? impactArt, double impactRadius, double impactSeconds,
         uint endActionActorId = 0)
     {
@@ -305,7 +305,7 @@ public static partial class Game
         // expiry onto the area frame so AreaMarkers.Impacts is never mutated concurrently off-frame.
         if (!sent && removeId != 0)
         {
-            void Expire(GameArea targetArea)
+            void Expire(World targetArea)
             {
                 if (MonsterMarkers.TryGetValue(targetArea, out var leftover)
                     && leftover.Impacts.ContainsKey(removeId))

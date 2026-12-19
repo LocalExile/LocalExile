@@ -60,6 +60,7 @@ public static class BlightTowers
     sealed record PlayerAuraState(int Tier, ushort BuffInstance, ushort BuffRow, uint SourceTowerId,
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
+    static int _playerAuraCount;
     static readonly object ImbuingOnslaughtBuff = new();
     static readonly IReadOnlyDictionary<uint, int> ImbuingOnslaughtStats = new Dictionary<uint, int>
     {
@@ -70,7 +71,7 @@ public static class BlightTowers
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
     sealed class MonsterZoneAuraState
     {
-        public GameArea? Area;
+        public World? Area;
         public int SmotheringTier = -1;
         public int SmotheringKey;
         public int TemporalSlow;
@@ -387,7 +388,7 @@ public static class BlightTowers
     /// <summary>GameEvents.PlayerStatSources: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
     public static void ApplyPlayerImbuement(Player player, Dictionary<uint, int> stats)
     {
-        if (_playerAuras.IsEmpty || !_playerAuras.TryGetValue(player, out var state)) return;
+        if (Volatile.Read(ref _playerAuraCount) == 0 || !_playerAuras.TryGetValue(player, out var state)) return;
         static void Add(Dictionary<uint, int> s, uint stat, int delta)
         {
             if (delta != 0) s[stat] = s.GetValueOrDefault(stat) + delta;
@@ -412,7 +413,8 @@ public static class BlightTowers
     /// <summary>Clears a player's Imbuing/Temporal Tower aura (when leaving an area or on encounter finish / unload).</summary>
     public static async Task ClearPlayerImbuement(Player player)
     {
-        if (!_playerAuras.TryRemove(player, out var prev)) return;
+        if (Volatile.Read(ref _playerAuraCount) == 0 || !_playerAuras.TryRemove(player, out var prev)) return;
+        Interlocked.Decrement(ref _playerAuraCount);
         if (prev.GrantsOnslaught)
             player.Area.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
@@ -433,10 +435,11 @@ public static class BlightTowers
     /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
     public static void ClearAllImbuements()
     {
-        Dictionary<GameArea, List<Player>>? playersByArea = null;
+        Dictionary<World, List<Player>>? playersByArea = null;
         foreach (var (player, _) in _playerAuras)
         {
             if (!_playerAuras.TryRemove(player, out var state)) continue;
+            Interlocked.Decrement(ref _playerAuraCount);
             if (state.GrantsOnslaught) player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
             if (player.Closed || player.LeavingArea) continue;
             if (player.Area is { } area)
@@ -459,7 +462,7 @@ public static class BlightTowers
                 else area.Defer(_ => Mark());
             }
         }
-        Dictionary<GameArea, List<SpawnedMonster>>? monstersByArea = null;
+        Dictionary<World, List<SpawnedMonster>>? monstersByArea = null;
         List<SpawnedMonster>? unownedMonsters = null;
         foreach (var (m, state) in MonsterZoneAuras)
         {
@@ -503,6 +506,7 @@ public static class BlightTowers
             }
         }
         _playerAuras.Clear();
+        Volatile.Write(ref _playerAuraCount, 0);
         MonsterZoneAuras.Clear();
     }
 
@@ -1511,7 +1515,9 @@ public static class BlightTowers
                 if (inst == 0) inst = member.NextBuff++;
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
+            bool added = cur is null && !_playerAuras.ContainsKey(member);
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, grantOnslaught, grantStun, actionMinus);
+            if (added) Interlocked.Increment(ref _playerAuraCount);
             if (grantOnslaught != (cur?.GrantsOnslaught ?? false))
             {
                 if (grantOnslaught) member.Area.SetStatBuff(new EntityId(member.Id), ImbuingOnslaughtBuff, ImbuingOnslaughtStats);

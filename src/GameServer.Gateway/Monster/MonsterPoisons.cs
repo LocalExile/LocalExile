@@ -29,6 +29,7 @@ public sealed class MonsterPoisons
                 if (blocks[i].Until > now)
                     blocks[i] = (blocks[i].From, RecipientEffectTime.RetimedDeadline(blocks[i].Until, now, expiryRate, clamped));
         expiryRate = clamped;
+        RecomputeBounds();
     }
     /// <param name="WeaponChance">The attacking weapon's own local_poison_on_hit_% ("X% chance to Poison on Hit" on
     /// it), which the panel's chance counts for that hand's attacks.</param>
@@ -171,6 +172,10 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
+    public static bool Prohibited(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill) =>
+        (playerStats.GetValueOrDefault(Stat.NeverDamagingAilments) + (skill is not null ? skill.GetValueOrDefault(Stat.NeverDamagingAilments) : 0)) != 0
+        || DamageStats.Prohibited(DamageType.Chaos, playerStats, skill);
+
     public readonly record struct DurationInputs(int BaseIncreased, int PoisonIncreased, int AllAilmentsIncreased,
         int AdditionalIncreased, double Faster, double Multiplier, int SkillFinal, int PerPoison, double VolkuurFactor = 1)
     {
@@ -212,10 +217,39 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
+    public static double SelfDuration(MonsterModEffects target) =>
+        IncomingDamagingAilments.SelfDuration(target, bleed: false);
+
     readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
     readonly List<Poison> active = [];
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
+    double activeMaxFrom = double.NegativeInfinity;
+    double activeMinUntil = double.PositiveInfinity;
+    double activeMaxUntil;
+
+    void RecomputeBounds()
+    {
+        int n = active.Count;
+        if (n == 0)
+        {
+            activeMaxFrom = double.NegativeInfinity;
+            activeMinUntil = double.PositiveInfinity;
+            activeMaxUntil = 0;
+            return;
+        }
+        double maxF = active[0].From, minU = active[0].Until, maxU = minU;
+        for (int i = 1; i < n; i++)
+        {
+            var p = active[i];
+            if (p.From > maxF) maxF = p.From;
+            if (p.Until < minU) minU = p.Until;
+            if (p.Until > maxU) maxU = p.Until;
+        }
+        activeMaxFrom = maxF;
+        activeMinUntil = minU;
+        activeMaxUntil = maxU;
+    }
 
     /// <summary>The native <c>poison</c> buff instance on the monster (BuffDefinitions row 10).</summary>
     /// <summary>The row of the buff that shows the set (its source: BuffSource), null while none (Game.ShowDot).</summary>
@@ -229,6 +263,7 @@ public sealed class MonsterPoisons
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.RecomputeBounds();
         target.lifeRegenerationBlocks = lifeRegenerationBlocks;
         lifeRegenerationBlocks = null;
         target.last = last;
@@ -239,6 +274,7 @@ public sealed class MonsterPoisons
         target.Buff = null;
 
         active.Clear();
+        RecomputeBounds();
         last = 0;
         carry = 0;
         expiryRate = 1;
@@ -251,13 +287,19 @@ public sealed class MonsterPoisons
 
     public bool Idle => active.Count == 0 && Buff is null;
 
-    public double Until => active.Count == 0 ? 0 : active.Max(p => p.Until);
+    public double Until => active.Count == 0 ? 0 : activeMaxUntil;
 
     public int Stacks(double now)
     {
+        int n = active.Count;
+        if (n == 0) return 0;
+        if (now >= activeMaxFrom && now < activeMinUntil) return n;
         int count = 0;
-        foreach (var p in active)
+        for (int i = 0; i < n; i++)
+        {
+            var p = active[i];
             if (p.From <= now && now < p.Until) count++;
+        }
         return count;
     }
 
@@ -302,7 +344,19 @@ public sealed class MonsterPoisons
             until = Quantities.OfDouble("poison_effective_until", until, EffectiveUntilInputs, [now, seconds, expiryRate]);
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
-        if (active.Count == 0) { last = now; carry = 0; }
+        if (active.Count == 0)
+        {
+            last = now; carry = 0;
+            activeMaxFrom = now;
+            activeMinUntil = until;
+            activeMaxUntil = until;
+        }
+        else
+        {
+            if (now > activeMaxFrom) activeMaxFrom = now;
+            if (until < activeMinUntil) activeMinUntil = until;
+            if (until > activeMaxUntil) activeMaxUntil = until;
+        }
         active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
@@ -345,36 +399,71 @@ public sealed class MonsterPoisons
         IEnumerable<double>? boundaries, Func<double, double>? factorAt)
     {
         lastDamageAt = null;
-        if (active.Count == 0 || !(until > last)) return 0;
+        int n = active.Count;
+        if (n == 0 || !(until > last)) return 0;
         advancedDeath = null;
-        var deadlines = active.SelectMany(p => new[] { p.From, p.Until });
-        if (boundaries is not null) deadlines = deadlines.Concat(boundaries);
-        var cuts = deadlines.Where(t => last < t && t < until).Append(last).Append(until).Distinct().Order().ToArray();
         double damage = carry;
-        for (int k = 1; k < cuts.Length; k++)
+        // Fast path (99%+ of ticks): no external boundaries/factor callback and no stack starts or ends strictly inside (last, until).
+        if (boundaries is null && factorAt is null && activeMaxFrom <= last && activeMinUntil >= until)
         {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double sumDps = active.Where(p => p.From <= mid && mid < p.Until).Sum(p => p.DamagePerSecond);
-            double seconds = cuts[k] - cuts[k - 1];
-            double segFactor = Math.Max(0, factorAt?.Invoke(mid) ?? factor);
+            double mid = (last + until) * 0.5;
+            double sumDps = 0;
+            for (int i = 0; i < n; i++) sumDps += active[i].DamagePerSecond;
+            double seconds = until - last;
+            double segFactor = Math.Max(0, factor);
             double mitigated = sumDps * segFactor;
             if (Quantities.HasOverrides && sumDps > 0)
                 mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
                     [sumDps, segFactor]));
-            if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
-
+            if (mitigated > 0 && seconds > 0) lastDamageAt = until;
             double stepDamage = mitigated * seconds;
-            // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
-            // run after the step and cannot recover that state from the live list.
-            if (advancedDeath is null && lifeAtStart is > 0 && mitigated > 0 && damage + stepDamage >= lifeAtStart.Value)
+            if (lifeAtStart is > 0 && mitigated > 0 && damage + stepDamage >= lifeAtStart.Value)
             {
-                double at = cuts[k - 1] + Math.Clamp((lifeAtStart.Value - damage) / mitigated, 0, seconds);
+                double at = last + Math.Clamp((lifeAtStart.Value - damage) / mitigated, 0, seconds);
                 advancedDeath = CaptureDeath(at, mid);
             }
             damage += stepDamage;
         }
+        else
+        {
+            var deadlines = active.SelectMany(p => new[] { p.From, p.Until });
+            if (boundaries is not null) deadlines = deadlines.Concat(boundaries);
+            var cuts = deadlines.Where(t => last < t && t < until).Append(last).Append(until).Distinct().Order().ToArray();
+            for (int k = 1; k < cuts.Length; k++)
+            {
+                double mid = (cuts[k - 1] + cuts[k]) / 2;
+                double sumDps = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var p = active[i];
+                    if (p.From <= mid && mid < p.Until) sumDps += p.DamagePerSecond;
+                }
+                double seconds = cuts[k] - cuts[k - 1];
+                double segFactor = Math.Max(0, factorAt?.Invoke(mid) ?? factor);
+                double mitigated = sumDps * segFactor;
+                if (Quantities.HasOverrides && sumDps > 0)
+                    mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
+                        [sumDps, segFactor]));
+                if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
+
+                double stepDamage = mitigated * seconds;
+                // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
+                // run after the step and cannot recover that state from the live list.
+                if (advancedDeath is null && lifeAtStart is > 0 && mitigated > 0 && damage + stepDamage >= lifeAtStart.Value)
+                {
+                    double at = cuts[k - 1] + Math.Clamp((lifeAtStart.Value - damage) / mitigated, 0, seconds);
+                    advancedDeath = CaptureDeath(at, mid);
+                }
+                damage += stepDamage;
+            }
+        }
         last = until;
-        active.RemoveAll(p => p.Until <= until);
+        if (activeMinUntil <= until)
+        {
+            for (int i = active.Count - 1; i >= 0; i--)
+                if (active[i].Until <= until) active.RemoveAt(i);
+            RecomputeBounds();
+        }
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
         return whole;
@@ -382,7 +471,7 @@ public sealed class MonsterPoisons
 
     public void Clear()
     {
-        active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        active.Clear(); RecomputeBounds(); lifeRegenerationBlocks = null; carry = 0;
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
 
@@ -390,7 +479,7 @@ public sealed class MonsterPoisons
     {
         cleared = (poisonDeath ? advancedDeath : null) ?? cleared
             ?? CaptureDeath(now, now);
-        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        DiedPoisoned = cleared is not null; active.Clear(); RecomputeBounds(); lifeRegenerationBlocks = null; carry = 0;
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>

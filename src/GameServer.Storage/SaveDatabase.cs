@@ -350,6 +350,7 @@ public sealed class SaveDatabase : IDisposable
             _preparedRead = null; // A nested read needs its own command while this reader is open.
             try
             {
+                OnCommand?.Invoke(sql);
                 command.Transaction = _tx;
                 bool prepare = command.CommandText != sql;
                 if (prepare) command.CommandText = sql;
@@ -372,10 +373,14 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
+    /// <summary>Optional diagnostic hook invoked when a SQLite command executes on this database.</summary>
+    public Action<string>? OnCommand { get; set; }
+
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or
     /// <see cref="Atomically{T}"/>, which hold the connection's lock.</summary>
     public SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
     {
+        OnCommand?.Invoke(sql);
         EnsureTransaction();
         var c = _db.CreateCommand();
         c.CommandText = sql;

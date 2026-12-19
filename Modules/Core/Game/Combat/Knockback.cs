@@ -99,7 +99,7 @@ static partial class Game
                 Y: (int)Math.Round(landing.Y + dy / directionLength * separation));
             if (to == at || !player.Layout.WalkableFor(to.X, to.Y, size) || player.Barrier.Contains(to)) continue;
             KnockbackCommitLocked(m, to, now, player.Area);
-            player.Area.Grid.Set(new(id), to, m.StopRange);
+            player.Area.SpatialGrid.Set(new(id), to, m.StopRange);
         }
     }
 
@@ -110,10 +110,10 @@ static partial class Game
         CommitKnockback(m, to, now, area: null);
 
     /// <summary>The ordinary path: a known area also releases the executor and cadence the interrupted action owns.</summary>
-    internal static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, GameArea area) =>
+    internal static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, World area) =>
         CommitKnockback(m, to, now, area);
 
-    static void CommitKnockback(SpawnedMonster m, (int X, int Y) to, double now, GameArea? area)
+    static void CommitKnockback(SpawnedMonster m, (int X, int Y) to, double now, World? area)
     {
         m.Walk.Teleport(to.X, to.Y, now);
         m.KnockbackPending = (to.X, to.Y);
@@ -195,7 +195,6 @@ static partial class Game
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
         bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true)
     {
-        if (!KnockbackAllowed(m, now)) return false;
         int Stat(uint name)
         {
             if (!(name is var key)) return 0;
@@ -207,7 +206,8 @@ static partial class Game
             + extraChance + (spell ? Stat(global::Stat.SpellsChanceToKnockbackOnHitPct) : 0));
         if (!guaranteed && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
             chance = ActorScale.Saturate((long)chance + Stat(global::Stat.AreaSkillKnockbackChancePct));
-        if (Stat(global::Stat.GlobalKnockback) == 0 && !RandomRolls.Chance(chance, 100, random)) return false;
+        if (Stat(global::Stat.GlobalKnockback) == 0 && (chance <= 0 || !KnockbackAllowed(m, now) || !RandomRolls.Chance(chance, 100, random))) return false;
+        if (!KnockbackAllowed(m, now)) return false;
         var at = m.Walk.Position(now);
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;

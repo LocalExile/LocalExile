@@ -12,7 +12,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<GolemState.Golem, SpectrePassiveAuras> SpectrePassiveAuraStates = new();
-    static readonly RuleTable<Player, GameArea> SpectreOnslaughtPlayers = new();
+    static readonly RuleTable<Player, World> SpectreOnslaughtPlayers = new();
     static Dictionary<int, PlayerMinions.Aura[]> SpectrePassiveAurasByVariety = [];
 
     static void LoadSpectrePassiveAuras()

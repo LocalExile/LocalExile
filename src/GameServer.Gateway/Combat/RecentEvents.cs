@@ -110,7 +110,7 @@ public sealed class RecentEvents
     }
 
     // Keep the event and its window together during each read and write. Notify stat consumers after releasing the gate.
-    readonly object gate = new();
+    readonly Lock gate = new();
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
     readonly Dictionary<string, double> windows = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(double At, long Amount)>> amounts = new(StringComparer.Ordinal);
@@ -166,6 +166,23 @@ public sealed class RecentEvents
         return false;
     }
 
+    [ThreadStatic] static HashSet<string>? _recordingEvents;
+    [ThreadStatic] static HashSet<string>? _recordingAmounts;
+    [ThreadStatic] static RecentEvents? _recordingTarget;
+
+    public static (RecentEvents? PrevTarget, HashSet<string>? PrevEvents, HashSet<string>? PrevAmounts) BeginReadTracking(
+        RecentEvents target, HashSet<string> events, HashSet<string> amounts)
+    {
+        var prev = (_recordingTarget, _recordingEvents, _recordingAmounts);
+        _recordingTarget = target;
+        _recordingEvents = events;
+        _recordingAmounts = amounts;
+        return prev;
+    }
+
+    public static void EndReadTracking((RecentEvents? PrevTarget, HashSet<string>? PrevEvents, HashSet<string>? PrevAmounts) prev) =>
+        (_recordingTarget, _recordingEvents, _recordingAmounts) = prev;
+
     // Amounts are recorded only at one authoritative commit per counted operation. Boolean observations may be
     // repeated by existing consumers without accidentally counting the same kill or payment twice.
     public void RecordAmount(string key, double now, long amount = 1)
@@ -179,7 +196,7 @@ public sealed class RecentEvents
             entries.RemoveAll(e => !Recent(e.At, now, WindowSeconds));
             entries.Add((now, amount));
         }
-        if (changed) Changed?.Invoke();
+        if (changed) { Changed?.Invoke(); KeyChanged?.Invoke(key); }
         AmountChanged?.Invoke(key);
     }
 
@@ -188,12 +205,17 @@ public sealed class RecentEvents
     /// <see cref="NextExpiry"/> tells.)</summary>
     public Action? Changed;
 
+    /// <summary>Key-specific change notification for consumers that track exactly which recent-event keys they read.
+    /// A null key means all events were cleared.</summary>
+    public Action<string?>? KeyChanged;
+
     /// <summary>A counted recent amount increased for the given key; consumers only dirty cached stats that actually
     /// read that key's count.</summary>
     public Action<string>? AmountChanged;
 
     public long Amount(string key, double now)
     {
+        if (ReferenceEquals(_recordingTarget, this)) _recordingAmounts?.Add(key);
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -242,17 +264,53 @@ public sealed class RecentEvents
         return expiry;
     }
 
+    /// <summary>The next time any watched recent event or recent amount leaves its window.</summary>
+    public double? NextExpiryFor(double now, Func<string, bool> eventFilter, Func<string, bool> amountFilter)
+    {
+        double? expiry = null;
+        lock (gate)
+        {
+            foreach (var (key, at) in last)
+            {
+                if (!eventFilter(key)) continue;
+                double window = Window(key);
+                double candidate = at + window;
+                if (Recent(at, now, window) && (expiry is null || candidate < expiry)) expiry = candidate;
+            }
+            foreach (var (key, entries) in amounts)
+            {
+                if (!amountFilter(key)) continue;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var entry = entries[i];
+                    double candidate = entry.At + WindowSeconds;
+                    if (Recent(entry.At, now, WindowSeconds) && (expiry is null || candidate < expiry)) expiry = candidate;
+                }
+            }
+        }
+        return expiry;
+    }
+
     /// <summary>Records that the event happened now. Most recent events use PoE's four-second window; a data id that
     /// explicitly says eight seconds supplies that duration instead.</summary>
     public void Record(string key, double now, double? seconds = null)
     {
         bool changed;
         lock (gate) changed = RecordLocked(key, now, seconds);
-        if (changed) Changed?.Invoke();
+        if (changed) { Changed?.Invoke(); KeyChanged?.Invoke(key); }
     }
 
     bool RecordLocked(string key, double now, double? seconds)
     {
+        if (last.TryGetValue(key, out double prev) && prev == now)
+        {
+            if (seconds is null)
+            {
+                if (!windows.ContainsKey(key)) return false;
+            }
+            else if (seconds.Value > 0 && windows.TryGetValue(key, out double w) && w == seconds.Value)
+                return false;
+        }
         bool happened = HappenedLocked(key, now);
         last[key] = now;
         if (seconds is double duration && duration > 0) windows[key] = duration;
@@ -275,23 +333,60 @@ public sealed class RecentEvents
 
     public void RecordHit(double now, bool critical, bool attack)
     {
-        Record(StatConditions.HitEnemy, now);
-        RecordCriticalOutcome(now, critical, attack);
+        bool hitChanged, critChanged, crit8Changed = false;
+        string critKey = critical ? StatConditions.Crit : StatConditions.NonCrit;
+        lock (gate)
+        {
+            hitChanged = RecordLocked(StatConditions.HitEnemy, now, null);
+            critChanged = RecordLocked(critKey, now, null);
+            if (critical)
+            {
+                crit8Changed = RecordLocked(StatConditions.Crit8Seconds, now, EightSecondWindow);
+                if (attack)
+                {
+                    TrimAttackCriticals(now);
+                    (attackCriticals ??= new()).Enqueue(now);
+                }
+            }
+        }
+        if (hitChanged || critChanged || crit8Changed)
+        {
+            Changed?.Invoke();
+            if (KeyChanged is { } kc)
+            {
+                if (hitChanged) kc(StatConditions.HitEnemy);
+                if (critChanged) kc(critKey);
+                if (crit8Changed) kc(StatConditions.Crit8Seconds);
+            }
+        }
     }
 
     public void RecordCriticalOutcome(double now, bool critical) => RecordCriticalOutcome(now, critical, attack: false);
 
     public void RecordCriticalOutcome(double now, bool critical, bool attack)
     {
-        Record(critical ? StatConditions.Crit : StatConditions.NonCrit, now);
-        if (!critical) return;
-        Record(StatConditions.Crit8Seconds, now, EightSecondWindow);
-        if (attack)
+        bool critChanged, crit8Changed = false;
+        string critKey = critical ? StatConditions.Crit : StatConditions.NonCrit;
+        lock (gate)
         {
-            lock (gate)
+            critChanged = RecordLocked(critKey, now, null);
+            if (critical)
             {
-                TrimAttackCriticals(now);
-                (attackCriticals ??= new()).Enqueue(now);
+                crit8Changed = RecordLocked(StatConditions.Crit8Seconds, now, EightSecondWindow);
+                if (attack)
+                {
+                    TrimAttackCriticals(now);
+                    (attackCriticals ??= new()).Enqueue(now);
+                }
+            }
+        }
+        if (critChanged || crit8Changed)
+        {
+            Changed?.Invoke();
+            if (KeyChanged is { } kc)
+            {
+                if (critChanged) kc(critKey);
+                if (crit8Changed) kc(StatConditions.Crit8Seconds);
             }
         }
     }
@@ -337,6 +432,7 @@ public sealed class RecentEvents
     /// <summary>Whether the event happened within its window.</summary>
     public bool Happened(string key, double now)
     {
+        if (ReferenceEquals(_recordingTarget, this)) _recordingEvents?.Add(key);
         lock (gate) return HappenedLocked(key, now);
     }
 
@@ -344,20 +440,113 @@ public sealed class RecentEvents
 
     public (double From, double Until)? LastWindow(string key)
     {
+        if (ReferenceEquals(_recordingTarget, this)) _recordingEvents?.Add(key);
         lock (gate) return last.TryGetValue(key, out double at) ? (at, at + Window(key)) : null;
+    }
+
+    /// <summary>Single-lock snapshot of active events, next expiry, recent amounts, and the last totem-summon window
+    /// for <c>EquipmentStatSources</c> / <c>ItemConditionFlags</c>.</summary>
+    public readonly record struct ConditionCapture(
+        IReadOnlySet<string> Active,
+        double? NextExpiry,
+        Dictionary<string, long> Amounts,
+        (double From, double Until)? SummonedTotemWindow);
+
+    static readonly IReadOnlySet<string> EmptyActive =
+        System.Collections.Frozen.FrozenSet<string>.Empty;
+
+    public ConditionCapture CaptureForConditions(double now)
+    {
+        HashSet<string>? set = null;
+        double? expiry = null;
+        Dictionary<string, long> totals;
+        (double From, double Until)? totemWindow = null;
+        lock (gate)
+        {
+            if (last.Count > 0)
+            {
+                foreach (var (key, at) in last)
+                {
+                    double window = Window(key);
+                    if (Recent(at, now, window))
+                    {
+                        (set ??= new HashSet<string>(last.Count, StringComparer.Ordinal)).Add(key);
+                        double candidate = at + window;
+                        if (expiry is null || candidate < expiry) expiry = candidate;
+                    }
+                    if (key == StatConditions.SummonedTotem)
+                        totemWindow = (at, at + window);
+                }
+            }
+            totals = new Dictionary<string, long>(amounts.Count + 16, StringComparer.Ordinal);
+            if (amounts.Count > 0)
+            {
+                foreach (var (key, entries) in amounts)
+                {
+                    entries.RemoveAll(e => !Recent(e.At, now, WindowSeconds));
+                    long total = 0;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        var (at, amount) = entries[i];
+                        if (at <= now && Recent(at, now, WindowSeconds))
+                        {
+                            total = amount > long.MaxValue - total ? long.MaxValue : total + amount;
+                            double candidate = at + WindowSeconds;
+                            if (expiry is null || candidate < expiry) expiry = candidate;
+                        }
+                    }
+                    totals[key] = total;
+                }
+            }
+        }
+        return new(set ?? EmptyActive, expiry, totals, totemWindow);
+    }
+
+    /// <summary>Zero-allocation check whether the currently active recent-event set equals <paramref name="expected"/>.</summary>
+    public bool MatchesActiveSet(double now, IReadOnlySet<string> expected)
+    {
+        lock (gate)
+        {
+            int activeCount = 0;
+            foreach (var (key, at) in last)
+            {
+                if (!Recent(at, now, Window(key))) continue;
+                if (!expected.Contains(key)) return false;
+                activeCount++;
+            }
+            return activeCount == expected.Count;
+        }
+    }
+
+    /// <summary>Zero-allocation read of one recent-amount sum within the 4-second window.</summary>
+    public long AmountFast(string key, double now)
+    {
+        lock (gate)
+        {
+            if (!amounts.TryGetValue(key, out var entries) || entries.Count == 0) return 0;
+            long total = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var (at, amount) = entries[i];
+                if (at <= now && Recent(at, now, WindowSeconds))
+                    total = amount > long.MaxValue - total ? long.MaxValue : total + amount;
+            }
+            return total;
+        }
     }
 
     /// <summary>Every key that happened within the window, for a <c>StatConditions.Subject</c>. A key whose event never
     /// happened, or whose last one has aged out, is absent, which is what a "not X recently" stat reads as true.</summary>
     public IReadOnlySet<string> Snapshot(double now)
     {
-        var set = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? set = null;
         lock (gate)
         {
             foreach (var (key, at) in last)
-                if (Recent(at, now, Window(key))) set.Add(key);
+                if (Recent(at, now, Window(key)))
+                    (set ??= new HashSet<string>(last.Count, StringComparer.Ordinal)).Add(key);
         }
-        return set;
+        return set ?? EmptyActive;
     }
 
     /// <summary>Removes the pending event and its window data when an admitted skill consumes it.</summary>
@@ -379,7 +568,7 @@ public sealed class RecentEvents
                     amounts.Remove(w.DerivedKey);
                 }
         }
-        if (removed) Changed?.Invoke();
+        if (removed) { Changed?.Invoke(); KeyChanged?.Invoke(key); }
     }
 
     /// <summary>Forgets every event (a new area, a death, a login).</summary>
@@ -394,5 +583,6 @@ public sealed class RecentEvents
             indexed?.Clear();
         }
         Changed?.Invoke();
+        KeyChanged?.Invoke(null);
     }
 }

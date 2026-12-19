@@ -78,7 +78,12 @@ public static partial class Game
 
         public string? OpenWindowOwner => player.ModuleWindow;
 
-        public Task RefreshStats() => SendCharacterStats(player, PlayerStatChange.Build);
+        public Task RefreshStats()
+        {
+            if (!player.Closed && !player.LeavingArea && player.Pools.Level > 0)
+                RebuildPools(player);
+            return SendCharacterStats(player, PlayerStatChange.Build);
+        }
 
         public async Task<bool> TravelTo(string areaId, string reason)
         {

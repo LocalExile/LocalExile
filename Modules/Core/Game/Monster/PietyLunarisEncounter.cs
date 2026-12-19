@@ -90,7 +90,7 @@ public static class PietyLunarisEncounter
     sealed class Fight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<PortalSlot> portals = [];
         readonly HashSet<uint> adds = [];
@@ -101,7 +101,7 @@ public static class PietyLunarisEncounter
         Form form = Form.Normal;
         double formEndsAt, nextTransformAt, nextFormActionAt;
 
-        public Fight(GameArea area, uint seed)
+        public Fight(World area, uint seed)
         {
             this.area = area;
             var placements = LoadAreaPlacements(Area, seed);

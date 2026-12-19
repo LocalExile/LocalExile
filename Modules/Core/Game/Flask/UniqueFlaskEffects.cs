@@ -10,7 +10,7 @@ public static partial class Game
 
     sealed class DivinationBuffState
     {
-        public GameArea? Area;
+        public World? Area;
         public UtilityFlasks.DivinationBuffEntry? Active;
         public double Until;
         public ushort Tag;
@@ -18,7 +18,7 @@ public static partial class Game
 
     sealed class FlaskUniqueResourceState
     {
-        public GameArea? Area;
+        public World? Area;
         public readonly List<(double Until, double RatePerSecond)> ZerphiInstances = [];
         public readonly List<(double Until, double RatePerSecond)> CoruscatingInstances = [];
         public double VaalSoulCarry;
@@ -26,7 +26,7 @@ public static partial class Game
         public int DegradingElapsed = -1;
         public bool PendingVaalSoulsPublish;
 
-        public void Reset(GameArea? area)
+        public void Reset(World? area)
         {
             Area = area;
             ZerphiInstances.Clear();
@@ -234,7 +234,7 @@ public static partial class Game
         return rows;
     }
 
-    sealed record RecoveryUniqueBuff(GameArea Area, ushort Tag, ushort Row, Flasks.Effect[] Effects);
+    sealed record RecoveryUniqueBuff(World Area, ushort Tag, ushort Row, Flasks.Effect[] Effects);
     static readonly RuleTable<Player, List<RecoveryUniqueBuff>> RecoveryUniqueBuffs = new();
 
     /// <summary>A life, mana or hybrid unique flask's own buffs (Blood of the Karui, Divination Distillate): on the

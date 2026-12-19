@@ -48,7 +48,7 @@ public static partial class Game
                 sources[key] = (int)Math.Clamp((long)sources.GetValueOrDefault(key) + added, int.MinValue, int.MaxValue);
         }
         Add(FortificationSession.AttackSpeed, value.IncreasedAttackSpeedPercent(session.SpeedPerStack));
-        AddFortificationCounts(new PlainStatMap(sources), value);
+        AddFortificationCounts(new StatsScratchMap(sources), value);
         return FortificationAllyPlayerStats(player, sources);
     }
 
@@ -121,7 +121,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> sources)
     {
         var recovery = new Dictionary<uint, int>(sources);
-        AddItemUtilityFlaskRawStats(new PlainStatMap(recovery),
+        AddItemUtilityFlaskRawStats(new StatsScratchMap(recovery),
             player.UtilityFlaskEffects.Stats().Concat(player.FlaskGrounds.PlayerStats()), Stats);
         if (MapModsOf(player) is { } map)
         {

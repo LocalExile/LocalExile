@@ -23,26 +23,45 @@ public static partial class Game
         ItemConditionFlags(player, now, activeItems, out reservationSnapshot, wardNow: now);
 
     static IReadOnlyDictionary<string, bool> ItemConditionFlags(Player player, double now,
-        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow)
+        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow,
+        RecentEvents.ConditionCapture? recentCapture = null, IReadOnlySet<string>? affectingAuraSet = null,
+        IReadOnlyList<(byte Row, InventoryItem Item)>? equipmentSnapshot = null)
     {
         // The active items are worked out once: every check below would otherwise ask each worn item again.
-        activeItems = activeItems?.ToArray() ?? EquipmentForStats(player)
-            .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
+        var equipment = equipmentSnapshot ?? EquipmentForStats(player);
+        Item[] activeArray;
+        if (activeItems is Item[] existingArray)
+            activeArray = existingArray;
+        else if (activeItems is not null)
+            activeArray = activeItems.ToArray();
+        else
+        {
+            int activeCount = 0;
+            for (int i = 0; i < equipment.Count; i++)
+                if (!IsInactive(player, equipment[i].Item.Id)) activeCount++;
+            activeArray = activeCount == 0 ? [] : new Item[activeCount];
+            int at = 0;
+            for (int i = 0; i < equipment.Count; i++)
+                if (!IsInactive(player, equipment[i].Item.Id)) activeArray[at++] = equipment[i].Item.Item;
+        }
+        activeItems = activeArray;
         var ailments = player.ElementalAilments.Snapshot(now);
         var leech = LeechOf(player).Active(now);
         bool moving = player.Walk.Moving(now), alive = player.PlayerLife > 0;
-        var lifeReservation = LifeReservationForConditions(player, activeItems, out reservationSnapshot);
+        var lifeReservation = LifeReservationForConditions(player, activeArray, out reservationSnapshot);
         long manaRequired = (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values)
             + PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood)
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         int manaReserved = (int)Math.Min(player.Pools.Mana, Math.Min(int.MaxValue, manaRequired));
-        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now);
+        var lowLifeSources = SelfCurseConditionInputs(player, activeArray, conditionTime: now);
         bool lowLife = alive && CriticalOnLowLife(player, lowLifeSources);
         var physicalAegis = PhysicalAegisStatus(player, now);
         string stance = StanceCatalog.Selected(player.Auras.Values);
         bool blood = stance == StanceCatalog.BloodSelection, sand = stance == StanceCatalog.SandSelection;
-        bool changedStance = player.RecentEvents.Happened(StatConditions.ChangedStance, now);
+        bool changedStance = recentCapture is { } rc
+            ? rc.Active.Contains(StatConditions.ChangedStance)
+            : player.RecentEvents.Happened(StatConditions.ChangedStance, now);
         bool catAspect = CatAspectRootActiveLocked(player);
         bool catsStealth = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Stealth;
         bool catsAgility = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Agility;
@@ -50,9 +69,13 @@ public static partial class Game
         var flags = new ConditionFlags
         {
             [RecentSavageHitItemFlag] = alive && !player.Closed && !player.LeavingArea
-                && player.RecentEvents.Happened(StatConditions.TakenSavageHit, now),
+                && (recentCapture is { } rcSavage
+                    ? rcSavage.Active.Contains(StatConditions.TakenSavageHit)
+                    : player.RecentEvents.Happened(StatConditions.TakenSavageHit, now)),
             [RecentlyDamagedByHitItemFlag] = alive && !player.Closed && !player.LeavingArea
-                && player.RecentEvents.Happened(DamagedByHitEvent, now),
+                && (recentCapture is { } rcDamaged
+                    ? rcDamaged.Active.Contains(DamagedByHitEvent)
+                    : player.RecentEvents.Happened(DamagedByHitEvent, now)),
             ["_while_on_full_life"] = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, lowLifeSources),
             ["_while_on_low_life"] = lowLife,
             ["_while_not_low_life"] = alive && !lowLife,
@@ -94,9 +117,7 @@ public static partial class Game
             ["_while_es_leeching"] = alive && leech.EnergyShield,
             ["_while_leeching"] = alive && (leech.Life || leech.Mana || leech.EnergyShield),
         };
-        var activeRings = activeItems?.ToArray() ?? EquipmentForStats(player)
-            .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
-        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
+        foreach (var (key, value) in ConditionalRings(equipment, activeArray).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
@@ -167,9 +188,11 @@ public static partial class Game
         flags["_if_you_have_beast_minion"] = HasSourceValidBeastMinion(player);
         flags["_if_golem_summoned_in_past_8_seconds"] =
             GolemSummonedInPastEightSeconds(player, AreaTime(player));
+        var totemWindow = recentCapture is { } rcTotem
+            ? rcTotem.SummonedTotemWindow
+            : player.RecentEvents.LastWindow(StatConditions.SummonedTotem);
         flags["_if_havent_summoned_totem_in_past_2_seconds"] =
-            !(player.RecentEvents.LastWindow(StatConditions.SummonedTotem) is { } totemWindow
-                && now >= totemWindow.From && now - totemWindow.From < 2.0);
+            !(totemWindow is { } tw && now >= tw.From && now - tw.From < 2.0);
         flags["_in_blood_stance"] = flags["_while_in_blood_stance"] = blood;
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;
@@ -202,11 +225,12 @@ public static partial class Game
             SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Minimum, limits.Maximum,
                 charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
-        var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
+        var equipmentFlags = QualifiedEquipmentItemFlags(flags, equipment, ItemsFor(player), activeArray);
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
-            RequalifyHerEmbrace(player, equipmentFlags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
-        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, player.RecentEvents.Snapshot(now),
-            StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
+            RequalifyHerEmbrace(player, equipmentFlags, activeArray, lowLifeSources), lowLifeSources, activeArray), lowLifeSources, activeArray);
+        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources,
+            recentCapture?.Active ?? player.RecentEvents.Snapshot(now),
+            affectingAuraSet ?? StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
         // Sealed: whoever keeps it may pass it to a requalifying step again, which must copy it then.
         if (result is ConditionFlags own) own.Open = false;
         return result;
@@ -592,8 +616,11 @@ public static partial class Game
                 state.CheckedGod = god;
                 state.HasConditionalPools = current.HasConditionalPassives
                     || state.HasConditionalWorn
-                    || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
-                    || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
+                    || (current.Key.Flags is ReadFlags rf
+                        ? rf.TryGetValueUnrecorded(StatConditions.CelestialBossInPresence, out _)
+                          || rf.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out _)
+                        : current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
+                          || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true)
                     || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
                     || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
                     || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;

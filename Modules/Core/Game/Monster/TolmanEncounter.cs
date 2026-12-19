@@ -99,7 +99,7 @@ internal sealed class TolmanEncounter : IEncounter
     sealed class Fight
     {
         readonly TolmanEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         BossCombat Combat => encounter.Combat;

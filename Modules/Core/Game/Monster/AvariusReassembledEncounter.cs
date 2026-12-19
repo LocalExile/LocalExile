@@ -110,7 +110,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
         EncounterMath Formulas => encounter.Formulas;
         BossCombat Combat => encounter.Combat;
         EncounterRng Rng => encounter.Rng;
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedAttack> attacks = [];
         readonly HashSet<uint> boundBosses = [];

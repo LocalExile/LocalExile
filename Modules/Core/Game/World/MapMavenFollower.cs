@@ -47,7 +47,7 @@ public static partial class Game
 
         sealed class Encounter(Player first)
         {
-            readonly GameArea area = first.Area;
+            readonly World area = first.Area;
             readonly InstanceState instance = first.Instance;
             readonly List<Orb> orbs = [];
             readonly List<TimedEffect> effects = [];
@@ -432,7 +432,7 @@ public static partial class Game
                 else RetireEntities(area, actors, extraIds, fallback);
             }
 
-            void RetireEntities(GameArea world, Actor[] actors, uint[] extraIds, Player? fallback)
+            void RetireEntities(World world, Actor[] actors, uint[] extraIds, Player? fallback)
             {
                 foreach (var entry in actors)
                 {

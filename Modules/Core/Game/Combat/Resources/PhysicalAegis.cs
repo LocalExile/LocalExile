@@ -126,11 +126,17 @@ public static partial class Game
     /// </summary>
     public static bool PhysicalAegisBlinds(Player player, uint monster)
     {
+        var aegis = player.PhysicalAegis;
+        if (!aegis.Active && !aegis.CheckedHasGrant
+            && aegis.CheckedOwner is not null && ReferenceEquals(aegis.CheckedOwner, player.ResourceEffectsState)
+            && ReferenceEquals(aegis.CheckedStatSources, player.StatSourcesCache)
+            && aegis.CheckedInventoryMutations == ItemsOfUnread(player).Mutations)
+            return false;
+        if (player.PlayerLife == 0 || player.Paused || player.LeavingArea) return false;
         if (!player.Area.Monsters.TryGetValue(monster, out var target)) return false;
         double now = ResourceEffectsTime(player);
         var state = PhysicalAegisAt(player, now, advance: false);
-        if (!state.Active || player.PlayerLife == 0 || player.Paused || player.LeavingArea
-            || !PhysicalAegisHasBlind(player, state)
+        if (!state.Active || !PhysicalAegisHasBlind(player, state)
             || target is not { Hostile: true, Dead: false, Life: > 0 }
             || target.Mods.Effects[Stat.CannotBeBlinded] != 0) return false;
         return Dist(target.Walk.Position(now), player.Walk.Position(now)) <= PhysicalAegisRadius(player, state);

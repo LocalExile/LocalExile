@@ -13,9 +13,9 @@ public static partial class Game
     const byte SoulrendCoordinatorDetach = 255;
     const long SoulrendTargetInterval = ProjectileRuntime.QuantaPerSecond / 5;
     const long SoulrendTurnInterval = ProjectileRuntime.QuantaPerSecond / 10;
-    static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> SoulrendDots = new();
+    static readonly RuleTable<World, Dictionary<uint, AreaChaosDot>> SoulrendDots = new();
 
-    static bool HasSoulrendDamage(GameArea area) => SoulrendDots.TryGetValue(area, out var dots) && dots.Count > 0;
+    static bool HasSoulrendDamage(World area) => SoulrendDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
     static ProjectileUse SoulrendRelease(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense shot,
         Func<uint, int> areaStat)
@@ -167,7 +167,7 @@ public static partial class Game
         ShowDot(player, id, ref dot.Buff, ref dot.BuffSource, new(SoulrendBuffRow, active.Cast.Caster?.Id ?? 0));
     }
 
-    static void RetimeSoulrendDamage(GameArea area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
+    static void RetimeSoulrendDamage(World area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
     {
         if (SoulrendDots.TryGetValue(area, out var dots) && dots.TryGetValue(id, out var state) && state.Monster == monster)
             state.Damage.RetimeExpiry(now, oldRate, rate);

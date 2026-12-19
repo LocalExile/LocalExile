@@ -445,7 +445,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             }
         }
 
-        void Retire(GameArea area)
+        void Retire(World area)
         {
             if (!area.Objects.Has(box.Id)) return;
             area.Delta.Add(box.Id, InstanceProtocol.DestroyObject(box.Id, InstanceProtocol.WorldOrderKey(box.Id), 0x2000));

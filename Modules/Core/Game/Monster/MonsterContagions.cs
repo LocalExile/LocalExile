@@ -17,13 +17,13 @@ static partial class Game
 
     sealed record AreaChaosDot(SpawnedMonster Monster, MonsterContagion Damage);
 
-    static DegenLootSource? EarliestChaosDebuffLootAt(GameArea area, SpawnedMonster monster, double at)
+    static DegenLootSource? EarliestChaosDebuffLootAt(World area, SpawnedMonster monster, double at)
     {
         var earliest = DegenLootSource.Earliest(monster.Bane?.EarliestLootAt(at), FromArea(SoulrendDots));
         earliest = DegenLootSource.Earliest(earliest, FromArea(DarktongueKissDots));
         return DegenLootSource.Earliest(earliest, FromArea(PestilentDots));
 
-        DegenLootSource? FromArea(RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> index) =>
+        DegenLootSource? FromArea(RuleTable<World, Dictionary<uint, AreaChaosDot>> index) =>
             index.TryGetValue(area, out var dots) && dots.TryGetValue(monster.ObjectId, out var entry)
             && ReferenceEquals(entry.Monster, monster) ? entry.Damage.EarliestLootAt(at) : null;
     }
@@ -125,21 +125,22 @@ static partial class Game
         int affected = 0;
         int radius = cast.Radius;
         double now = ProjectileWorldTime(player);
-        foreach (var (_, m) in player.Area.Monsters)
+        foreach (var (id, m) in player.Area.Monsters)
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
-                ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
+                ApplyRecipientChaosDebuff(player.Area, id, m, m.Contagion, now, cast);
                 affected++;
             }
         Console.WriteLine($"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
             $"{cast.DamagePerSecond:0.#}/s for {cast.Seconds:0.##} s");
     }
 
-    static void ApplyRecipientChaosDebuff(SpawnedMonster monster, MonsterContagion effect, double now, MonsterContagion.Cast cast)
+    static void ApplyRecipientChaosDebuff(World area, uint targetId, SpawnedMonster monster, MonsterContagion effect, double now, MonsterContagion.Cast cast)
     {
         var recipient = monster.Effects;
         effect.SetExpiryRate(now, RecipientEffectTime.Rate(2, stat => recipient[stat]));
         effect.Apply(now, cast);
+        area.ActiveChaosDebuffs[targetId] = monster;
     }
 
     /// <summary>The art played where a Contagion spreads from: MiscAnimated <c>ContagionCast</c>, the cast's own circle,
@@ -202,6 +203,7 @@ static partial class Game
     /// spread by Contagion"). Returns where it spread from, the radius and the art; null when the monster was not affected.</summary>
     internal static ((int X, int Y) At, int Radius, string Ao)? SpreadContagion(Player player, uint id, SpawnedMonster m)
     {
+        if (m.Contagion.Idle) return null;
         int spread = 0;
         (int X, int Y) at;
         MonsterContagion.Cast? cast;
@@ -255,8 +257,12 @@ static partial class Game
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
-                ApplyRecipientChaosDebuff(other, other.Contagion, now, next);
-                if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
+                ApplyRecipientChaosDebuff(player.Area, otherId, other, other.Contagion, now, next);
+                if (drain is not null)
+                {
+                    other.EssenceDrain.ApplySpread(now, drain);
+                    player.Area.ActiveEssenceDrains[otherId] = other;
+                }
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }
@@ -300,7 +306,7 @@ static partial class Game
 
     internal static async Task TickContagions(Player player)
     {
-        if (!MonsterContagion.AnyApplied && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
+        if (player.Area.ActiveChaosDebuffs.Count == 0 && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
             && !HasDarktongueKissDamage(player.Area) && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area)
             && !HasScorchingRayDamage(player.Area) && !HasBloodSpellDamage(player.Area)) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner, string Effect)>();
@@ -308,15 +314,18 @@ static partial class Game
         {
             if (player.Closed || player.LeavingArea) return;
             double now = ProjectileWorldTime(player);
-            if (MonsterContagion.AnyApplied)
-                foreach (var (id, m) in player.Area.Monsters)
+            var chaos = player.Area.ActiveChaosDebuffs;
+            if (chaos.Count != 0)
+                foreach (var (id, m) in chaos)
                 {
+                    if (player.Area.Monsters.GetValueOrDefault(id) != m) { chaos.Remove(id); continue; }
                     Tick(id, m, m.Contagion, "Contagion", ContagionBuffRow);
                     if (m.Bane is { } bane)
                     {
                         Tick(id, m, bane, "Bane");
                         if (bane.Idle) m.Bane = null;
                     }
+                    if (m.Contagion.Idle && m.Bane is null) chaos.Remove(id);
                 }
             if (PestilentDots.TryGetValue(player.Area, out var pestilent))
                 TickIndexed(pestilent, "Pestilent Strike", PestilentStrikeDamageRow);

@@ -110,7 +110,8 @@ public static class MonsterKits
         var catalog = SkillsFor(player);
         var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, byte, int, int), CachedKit>());
         var key = (variety.Row, level, MonsterKitHooks.EffectFilterVersion, MonsterKitHooks.ComboProviderVersion);
-        return map.GetOrAdd(key, _ => BuildTemplate(player, catalog, variety, level));
+        return map.GetOrAdd(key, static (k, args) => BuildTemplate(args.player, args.catalog, args.variety, k.Item2),
+            (player, catalog, variety));
     }
 
     /// <summary>Returns the actor's <see cref="GrantedSkill"/> list for an ordinary kit, reusing pre-built base skills
@@ -964,6 +965,19 @@ public static class MonsterKits
     /// <summary>Executes all <c>CastsOnDeath</c> skills carried by <paramref name="m"/> (Porcupine Goliath spine nova,
     /// death explosions, chilled/caustic ground, on-death curses) once on death, safely guarded against retired/invalid
     /// states and running on the area clock.</summary>
+    public static bool HasDeathSkills(Player player, SpawnedMonster m)
+    {
+        if (m.DeathSkillsTriggered || !m.Hostile || m.CreatedAsCorpse || m.CorpseConsumed
+            || m.Variety is not { } variety || BossMods.NoRewards(variety))
+            return false;
+        if (variety.Row == 10658
+            || m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] > 0
+            || m.Effects[Stat.ShockedGroundOnDeathPct] > 0
+            || m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] > 0)
+            return true;
+        return TemplateFor(player, variety, m.Level).DeathSkills.Count > 0;
+    }
+
     public static async Task ExecuteDeathSkills(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
     {
         if (m.DeathSkillsTriggered) return;
@@ -1133,10 +1147,10 @@ public static class MonsterKits
     /// <summary>When a hostile monster dies, nearby living kin carrying <c>monster_gain_frenzy_charge_on_kin_death</c>
     /// (Dread Primates / Chieftain apes / Maternal Rhex) or <c>monster_gain_power_charge_on_kin_death</c> (Undying
     /// Grapplers) gain their respective charges. A death-side Frenzy grant can reach any nearby hostile ally.</summary>
-    public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now) =>
+    public static void GrantKinDeathChargesLocked(World area, uint deadId, SpawnedMonster dead, double now) =>
         GrantKinDeathChargesLocked(area, deadId, dead, now, null);
 
-    public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer)
+    public static void GrantKinDeathChargesLocked(World area, uint deadId, SpawnedMonster dead, double now, Player? killer)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, killer, now);
         if (dead.Hostile && killer is not null)
@@ -1159,29 +1173,35 @@ public static class MonsterKits
         string deadFolder = dead.Variety is { } deadVariety ? FolderOf(deadVariety.Id) : "";
 
         int searchRadius = (int)Math.Max(KinDeathChargeRadiusCells, frenzyRadius) + 4;
-        foreach (var (allyId, ally) in area.MonstersNear(origin, searchRadius))
-        {
-            if (allyId == deadId || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
-            var at = ally.Walk.Position(now);
-            double dx = at.X - origin.X, dy = at.Y - origin.Y;
-            double distanceSquared = dx * dx + dy * dy;
-            if (frenzyRadius > 0 && distanceSquared <= frenzyR2)
-                GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
+        var kinState = (Area: area, DeadId: deadId, Dead: dead, Origin: origin, Now: now,
+            FrenzyRadius: frenzyRadius, R2: r2, FrenzyR2: frenzyR2, DeadPack: deadPack, DeadType: deadType, DeadFolder: deadFolder);
+        area.ForEachMonsterNear(origin, searchRadius, ref kinState,
+            static (uint allyId, SpawnedMonster ally,
+                ref (World Area, uint DeadId, SpawnedMonster Dead, (int X, int Y) Origin, double Now,
+                    int FrenzyRadius, double R2, double FrenzyR2, int DeadPack, int DeadType, string DeadFolder) s) =>
+            {
+                if (allyId == s.DeadId || !ally.Hostile || ally.Dead || ally.Life == 0) return true;
+                var at = ally.Walk.Position(s.Now);
+                double dx = at.X - s.Origin.X, dy = at.Y - s.Origin.Y;
+                double distanceSquared = dx * dx + dy * dy;
+                if (s.FrenzyRadius > 0 && distanceSquared <= s.FrenzyR2)
+                    GrantMonsterChargeLocked(s.Area, allyId, ally, ChargeType.Frenzy, s.Now);
 
-            if (distanceSquared > r2 || dead.Variety is null || ally.Variety is not { } allyVariety) continue;
-            int frenzyOnKin = ally.Effects[Stat.MonsterGainFrenzyChargeOnKinDeath];
-            int powerOnKin = ally.Effects[Stat.MonsterGainPowerChargeOnKinDeath];
-            if (frenzyOnKin <= 0 && powerOnKin <= 0) continue;
+                if (distanceSquared > s.R2 || s.Dead.Variety is null || ally.Variety is not { } allyVariety) return true;
+                int frenzyOnKin = ally.Effects[Stat.MonsterGainFrenzyChargeOnKinDeath];
+                int powerOnKin = ally.Effects[Stat.MonsterGainPowerChargeOnKinDeath];
+                if (frenzyOnKin <= 0 && powerOnKin <= 0) return true;
 
-            // Kin match: same pack, same MonsterType, or same variety folder (e.g. Monkeys / Grappler).
-            bool sameKin = (deadPack > 0 && ally.PackId == deadPack)
-                || (deadType >= 0 && allyVariety.MonsterType == deadType)
-                || (deadFolder.Length > 0 && FolderOf(allyVariety.Id).Equals(deadFolder, StringComparison.OrdinalIgnoreCase));
-            if (!sameKin) continue;
+                // Kin match: same pack, same MonsterType, or same variety folder (e.g. Monkeys / Grappler).
+                bool sameKin = (s.DeadPack > 0 && ally.PackId == s.DeadPack)
+                    || (s.DeadType >= 0 && allyVariety.MonsterType == s.DeadType)
+                    || (s.DeadFolder.Length > 0 && FolderOf(allyVariety.Id).Equals(s.DeadFolder, StringComparison.OrdinalIgnoreCase));
+                if (!sameKin) return true;
 
-            if (frenzyOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
-            if (powerOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Power, now);
-        }
+                if (frenzyOnKin > 0) GrantMonsterChargeLocked(s.Area, allyId, ally, ChargeType.Frenzy, s.Now);
+                if (powerOnKin > 0) GrantMonsterChargeLocked(s.Area, allyId, ally, ChargeType.Power, s.Now);
+                return true;
+            });
     }
 
     static string FolderOf(string id)

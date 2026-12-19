@@ -92,47 +92,129 @@ public static partial class Game
     // Whether a player's shared aura reaches the entity.
     static bool SharedAuraReaches(Player player, uint owner, ushort skill, uint id) => InZone(player, owner, SharedAuraZones, skill, id);
 
+    static readonly List<AuraCatalog.Aura> EmptyAffectingAuras = [];
+
     // Several copies of one aura do not stack. External snapshots retain the caster's effect,
     // never the receiving player's aura-effect modifier; Generosity still reaches nearby allies.
-    public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
-        .Concat(player.Pools.ImmuneToAllyBuffAuras ? [] : player.ReceivedAuras.Values).ToList();
+    public static List<AuraCatalog.Aura> AffectingAuras(Player player)
+    {
+        bool includeReceived = !player.Pools.ImmuneToAllyBuffAuras && player.ReceivedAuras.Count > 0;
+        if (player.Auras.Count == 0 && !includeReceived) return EmptyAffectingAuras;
+        var list = new List<AuraCatalog.Aura>(player.Auras.Count + (includeReceived ? player.ReceivedAuras.Count : 0));
+        foreach (var aura in player.Auras.Values)
+            if (aura.AffectsSelf) list.Add(aura);
+        if (includeReceived)
+            foreach (var aura in player.ReceivedAuras.Values)
+                list.Add(aura);
+        return list;
+    }
+
+    // SharedAura is an immutable publication. All receivers see the same projection.
+    static readonly RuleTable<SharedAura, AuraCatalog.Aura> ReceivedProjections = new();
+    static AuraCatalog.Aura ReceivedProjection(SharedAura shared) =>
+        ReceivedProjections.GetValue(shared, static a => a.Aura with
+        {
+            SourceBuff = null, AffectsSelf = true, ExternalEffectPct = a.Effect,
+        });
 
     // Buff instance IDs change on renewal. The record's other fields and every skill stat determine its effect.
     static bool SameAuraEffect(AuraCatalog.Aura old, AuraCatalog.Aura next) =>
-        next with { Buff = old.Buff, SourceBuff = old.SourceBuff, SkillStats = old.SkillStats } == old
+        ReferenceEquals(old, next) || next with { Buff = old.Buff, SourceBuff = old.SourceBuff, SkillStats = old.SkillStats } == old
         && (ReferenceEquals(next.SkillStats, old.SkillStats)
             || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats));
 
+    // Zero-alloc check of whether proximity changed the set of peer auras reaching this player, so walking a cell
+    // does not trigger full WithOwnAuraRecords / SendWorldRecords when ReceivedAuras is already up to date.
+    static bool ReceivedAurasNeedReconcile(Player player)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras || player.Instance is not { } inst)
+            return player.ReceivedAuras.Count > 0;
+        var snap = inst.PlayersSnapshot;
+        int matched = 0;
+        for (int i = 0; i < snap.Length; i++)
+        {
+            var p = snap[i];
+            if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0 || p.SharedAuras.Count == 0) continue;
+            var shared = p.SharedAuras;
+            for (int j = 0; j < shared.Count; j++)
+            {
+                var a = shared[j];
+                if (!SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id)) continue;
+                if (!player.ReceivedAuras.TryGetValue((p.Id, a.Aura.SkillId), out var old))
+                    return true;
+                var candidate = ReceivedProjection(a);
+                if (candidate.SourceBuff != old.SourceBuff || !SameAuraEffect(old, candidate))
+                    return true;
+                matched++;
+            }
+        }
+        return matched != player.ReceivedAuras.Count;
+    }
+
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
-        var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
-            ? [] : player.Instance.PlayersExcept(player.Id)
-            .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
-                .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
-                    AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
-        var packets = new List<byte[]>();
-        var previousAvian = player.ReceivedAuras.Values.Select(a => a.EffectId).ToHashSet();
-        bool changed = false;
-        foreach (var (key, old) in player.ReceivedAuras.ToArray())
+        Dictionary<(uint, ushort), AuraCatalog.Aura>? desired = null;
+        if (player.PlayerLife > 0 && !InTown(player) && !player.Pools.ImmuneToAllyBuffAuras && player.Instance is { } inst)
         {
-            // Peer snapshots can recreate the stat array without changing the received effect.
-            if (desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
-                continue;
-            if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
-            player.ReceivedAuras.Remove(key); changed = true;
+            var snap = inst.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var p = snap[i];
+                if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0 || p.SharedAuras.Count == 0) continue;
+                var shared = p.SharedAuras;
+                for (int j = 0; j < shared.Count; j++)
+                {
+                    var a = shared[j];
+                    if (!SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id)) continue;
+                    (desired ??= [])[(p.Id, a.Aura.SkillId)] = ReceivedProjection(a);
+                }
+            }
         }
-        foreach (var (key, candidate) in desired)
+        if ((desired is null || desired.Count == 0) && player.ReceivedAuras.Count == 0)
+            return [];
+
+        HashSet<string>? previousAvian = null;
+        foreach (var a in player.ReceivedAuras.Values)
+            if (a.EffectId is "AvianMightShared" or "AvianFlightShared")
+                (previousAvian ??= []).Add(a.EffectId);
+
+        var packets = new List<byte[]>();
+        bool changed = false;
+        if (player.ReceivedAuras.Count > 0)
         {
-            if (player.ReceivedAuras.ContainsKey(key)) continue;
-            player.ReceivedAuras[key] = candidate; changed = true;
-            // A received buff has no cancellation association with an unrelated local skill id; its source is the caster.
-            if (candidate.BuffRow != 0) player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
+            List<(uint, ushort)>? toRemove = null;
+            foreach (var (key, old) in player.ReceivedAuras)
+            {
+                // Peer snapshots can recreate the stat array without changing the received effect.
+                if (desired is not null && desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
+                    continue;
+                if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
+                (toRemove ??= []).Add(key);
+            }
+            if (toRemove is not null)
+            {
+                for (int i = 0; i < toRemove.Count; i++) player.ReceivedAuras.Remove(toRemove[i]);
+                changed = true;
+            }
+        }
+        if (desired is not null)
+        {
+            foreach (var (key, candidate) in desired)
+            {
+                if (player.ReceivedAuras.ContainsKey(key)) continue;
+                player.ReceivedAuras[key] = candidate; changed = true;
+                // A received buff has no cancellation association with an unrelated local skill id; its source is the caster.
+                if (candidate.BuffRow != 0) player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
+            }
         }
         if (changed)
         {
-            foreach (string gained in player.ReceivedAuras.Values.Select(a => a.EffectId).Distinct()
-                         .Where(id => id is "AvianMightShared" or "AvianFlightShared" && !previousAvian.Contains(id)))
-                QueueTwisterGainLocked(player);
+            foreach (var a in player.ReceivedAuras.Values)
+                if (a.EffectId is "AvianMightShared" or "AvianFlightShared" && (previousAvian is null || !previousAvian.Contains(a.EffectId)))
+                {
+                    QueueTwisterGainLocked(player);
+                    (previousAvian ??= []).Add(a.EffectId);
+                }
             player.AuraStatsDirty = true;
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             MarkPlayerStats(player, PlayerStatStep.Auras);

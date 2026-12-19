@@ -147,10 +147,18 @@ public static partial class Game
     public static void SetSelectedAtlasLayout(Player player, string layoutId) =>
         PersonalStashOf(player).ChangeModuleData(AtlasSelectedLayoutKey, _ => layoutId);
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Account, string League), byte> MigratedAccountLeagues = new();
+
     /// <summary>One-way idempotent migration from legacy per-character Atlas maps/passives into the shared
     /// per-account + per-league stash (<see cref="PersonalStashOf"/>).</summary>
     public static void EnsureAccountAtlasMigrated(Player player)
     {
+        if (!player.HasClient) return;
+        string? acct = player.Character.Account;
+        string? lg = player.Character.League;
+        if (!string.IsNullOrWhiteSpace(acct) && !string.IsNullOrWhiteSpace(lg)
+            && MigratedAccountLeagues.ContainsKey((acct, lg)))
+            return;
         string? currentName = CharacterName(player);
         var candidates = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -166,7 +174,12 @@ public static partial class Game
         var stash = PersonalStashOf(player);
         var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
         var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
-        if (pending.Count == 0) return;
+        if (pending.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(acct) && !string.IsNullOrWhiteSpace(lg))
+                MigratedAccountLeagues.TryAdd((acct, lg), 0);
+            return;
+        }
 
         Saves.Atomically(() =>
         {
@@ -328,6 +341,8 @@ public static partial class Game
             }
             stash.ChangeModuleData(AtlasMigratedCharsKey, _ => string.Join(',', migrated.Order(StringComparer.OrdinalIgnoreCase)));
         });
+        if (!string.IsNullOrWhiteSpace(acct) && !string.IsNullOrWhiteSpace(lg))
+            MigratedAccountLeagues.TryAdd((acct, lg), 0);
     }
 
     static HashSet<string> ReadCsvSet(string? raw, StringComparer comparer) =>

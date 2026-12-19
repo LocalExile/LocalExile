@@ -229,7 +229,7 @@ public static partial class Game
         public readonly ImpaleState Stacks = new();
         public int ShownStacks;
         public double ShownUntil = double.NegativeInfinity;
-        public GameArea? ShownArea;
+        public World? ShownArea;
     }
 
     static void SyncIncomingImpaleBuff(Player player, IncomingImpale state, double now)

@@ -378,10 +378,16 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
 
 public sealed record SpawnedNpc(NpcCatalog.Npc Npc, int X, int Y)
 {
+    /// <summary>Native PoE <see cref="Entity"/> backing this NPC in its <see cref="World"/>.</summary>
+    public Entity? Entity { get; set; }
+    /// <summary>Canonical native <see cref="PositionedComponent"/> owned by this NPC.</summary>
+    public PositionedComponent PositionedComp { get; } = new(X, Y, size: 2, SpatialGrid.RankStatic);
+    /// <summary>Canonical native <see cref="TransitionableComponent"/> owned by this NPC.</summary>
+    public TransitionableComponent TransitionComp { get; } = new(Npc.TransitionState);
     /// <summary>Interaction footprint when this NPC is registered on an existing monster body.</summary>
     public int? MonsterBodySize { get; init; }
-    /// <summary>Its Transitionable state as the client has it (NPCTalk scripts step it: Game.StepNpcTransition).</summary>
-    public byte State { get; set; } = Npc.TransitionState;
+    /// <summary>Its Transitionable state backed directly by <see cref="TransitionComp"/>.</summary>
+    public byte State { get => TransitionComp.Flag1; set => TransitionComp.Flag1 = value; }
 }
 
 // An open sell window: the NPC, the two offer inventories (manager 1), the offered items and the NPC's offer.
@@ -435,14 +441,30 @@ public sealed record MonsterMovement
     public double? ReorderSeconds { get; init; }
 }
 
-public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
+public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife) : IHasComponents
 {
     public uint ObjectId { get; set; }
+    /// <summary>O(1) extension component table shared directly with <see cref="Entity.Components"/>.</summary>
+    public Components Components { get; } = new();
+    /// <summary>Native PoE <see cref="Entity"/> backing this monster inside its <see cref="World"/>.</summary>
+    public Entity? Entity { get; set; }
+
+    /// <summary>Canonical native PoE components owned by this monster (single source of truth; attached directly to <see cref="Entity"/>).</summary>
+    public readonly PositionedComponent PositionedComp = new(0, 0, stopRange, SpatialGrid.RankBlockingActor, walk: walk);
+    public readonly StatsComponent StatsComp = new();
+    public readonly LifeComponent LifeComp = new(maxLife);
+    public readonly BuffsComponent BuffsComp = new();
+    public readonly ActorComponent ActorComp = new();
+    public readonly PathfindingComponent PathfindingComp = new();
+    public readonly MovementComponent MovementComp = new();
+    public readonly ObjectMagicPropertiesComponent MagicPropsComp = new();
+    public readonly MonsterAiComponent AiComp = new();
+
     /// <summary>What the players are shown of it changed: a timed debuff, a quest threshold reached. Set by whoever spawns
     /// it.</summary>
     public Action? PresentationChanged;
     public MadnessExplosion? MadnessExplosion;
-    public readonly SpiderWebState SpiderWebs = new();
+    public SpiderWebState SpiderWebs => BuffsComp.SpiderWebs;
 
     /// <summary>How it moves where its variety's row does not say (SpawnMonster's <c>movement</c>).</summary>
     public MonsterMovement Movement { get; init; } = MonsterMovement.Default;
@@ -452,34 +474,25 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double RecipientDebuffRate = 1;
     /// <summary>Final tower multiplier for a minion spawned by a Blight tower.</summary>
     public double? BlightTowerDamageMore { get; set; }
-    /// <summary>Sent out of the wake zone (S→C 0x1aa): the client no longer ticks it.</summary>
-    public bool Asleep;
+    /// <summary>Sent out of the wake zone (S→C 0x1aa): backed directly by <see cref="AiComp"/>.</summary>
+    public bool Asleep { get => AiComp.Asleep; set => AiComp.Asleep = value; }
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
     public bool WorldHidden;
-    /// <summary>The action it takes now. A boss with a kit of its own swaps this for the chosen skill of that kit each
-    /// AI pass (BossKits.Choose); everything downstream — the walk-up, the swing's clip, its hit — reads this one.</summary>
-    public MonsterAttack? Attack { get; set; }
-    /// <summary>The rest of a boss's skills (BossKits): the effect each one comes from, its action and its cooldown.
-    /// Empty for every monster that swings one attack.</summary>
-    public IReadOnlyList<MonsterKitSkill> Kit { get; init; } = [];
-    public MonsterKitSource? KitSource { get; init; }
+    /// <summary>The action it takes now: backed directly by <see cref="ActorComp"/>.</summary>
+    public MonsterAttack? Attack { get => ActorComp.MonsterAttack; set => ActorComp.MonsterAttack = value; }
+    public IReadOnlyList<MonsterKitSkill> Kit { get => ActorComp.MonsterKit; init => ActorComp.MonsterKit = value; }
+    public MonsterKitSource? KitSource { get => ActorComp.MonsterKitSource; init => ActorComp.MonsterKitSource = value; }
     public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
-    /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
-    /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
-    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
-    /// <summary>When each kit skill is ready again, by granted effect (Clock seconds), in the area's frame.</summary>
-    public readonly Dictionary<int, double> KitReadyAt = [];
-    /// <summary>Slot-indexed mirror of <see cref="KitReadyAt"/> aligned with <see cref="Kit"/> for O(1) zero-hash AI selection.</summary>
-    public double[]? KitReadyAtSlot;
-    /// <summary>Shared cooldown group expiry times (<see cref="MonsterKitSkill.CooldownGroup"/> → ready Clock seconds).</summary>
-    public Dictionary<int, double>? KitCooldownGroupReadyAt;
+    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get => ActorComp.MonsterSkillIds; set => ActorComp.MonsterSkillIds = value; }
+    public Dictionary<int, double> KitReadyAt => ActorComp.MonsterKitReadyAt;
+    public double[]? KitReadyAtSlot { get => ActorComp.MonsterKitReadyAtSlot; set => ActorComp.MonsterKitReadyAtSlot = value; }
+    public Dictionary<int, double>? KitCooldownGroupReadyAt { get => ActorComp.MonsterKitCooldownGroupReadyAt; set => ActorComp.MonsterKitCooldownGroupReadyAt = value; }
     /// <summary>Most recent Clock time a cooldown skill (special) or zero-cooldown skill (plain) was consumed from <see cref="Kit"/>.</summary>
     public double LastSpecialAt;
     public double LastPlainAt;
     /// <summary>True once per-monster kit state (teleport opener, ranged burst streak, or melee walk-up timer) is attached.</summary>
     public bool HasKitState;
-    /// <summary>The damage taken toward each kit trigger on damage taken since it was last cast, by granted effect.</summary>
-    public readonly Dictionary<int, double> KitDamageTaken = [];
+    public Dictionary<int, double> KitDamageTaken => ActorComp.MonsterKitDamageTaken;
     bool originallyHostile = true;
     public bool OriginallyHostile => originallyHostile;
     public bool Hostile { get => originallyHostile && !TemporarilyAllied; init => originallyHostile = value; }
@@ -490,9 +503,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get; init; }
-    /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
-    /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    /// <summary>Non-blocking actor (e.g. Mirage Warrior): backed directly by <see cref="PositionedComponent.NonBlocking"/>.</summary>
+    public bool NonBlocking { get => PositionedComp.NonBlocking; set => PositionedComp.NonBlocking = value; }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }
@@ -517,7 +529,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>True when this allied companion is a permanent follower (eligible for permanent-companion passives and links).</summary>
     public bool IsPermanentCompanion;
     public int Overkill;
-    public readonly MonsterIgnites HeraldBurns = new();
+    public MonsterIgnites HeraldBurns => BuffsComp.MonsterHeraldBurns;
     public double SummonReadyAt;
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
@@ -559,14 +571,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public MonsterRarity Rarity { get; init; }
     /// <summary>The share of the avoidance stat resolved separately for each damage type.</summary>
     public int PerTypeHitAvoidancePct { get; set; }
-    // Its mods (MonsterMods.cs): the rarity's own and the rolled affixes, with what they change. Kept with the instance.
-    public MonsterModSet Mods { get => mods; set { mods = value; MarkStats(ModsLayer); } }
-    MonsterModSet mods = MonsterModSet.None;
-    // A curse put on or taken off changes its stats.
-    public MonsterCurses Curses => curses ??= new(() => MarkStats(CursesLayer));
-    public bool HasCurses => curses is not null && (curses.All.Count > 0 || curses.Presented.Count > 0 || curses.PresentedVersion != curses.Version);
-    public MonsterCurses? ExistingCurses => curses;
-    MonsterCurses? curses;
+    // Its mods (MonsterMods.cs): backed directly by MagicPropsComp (ObjectMagicPropertiesComponent).
+    public MonsterModSet Mods { get => MagicPropsComp.ModSet; set { MagicPropsComp.ModSet = value; MarkStats(ModsLayer); } }
+    // A curse put on or taken off changes its stats (backed directly by BuffsComp).
+    public MonsterCurses Curses => BuffsComp.MonsterCurses ??= new(() => MarkStats(CursesLayer));
+    public bool HasCurses => BuffsComp.MonsterCurses is { } c && (c.All.Count > 0 || c.Presented.Count > 0 || c.PresentedVersion != c.Version);
+    public MonsterCurses? ExistingCurses => BuffsComp.MonsterCurses;
     /// <summary>Stats an encounter's script gives it for a while (Izaro's statues' buffs), on top of its mods: they add to
     /// its hits (<see cref="MonsterModEffects.AddedTo"/>) and to what it takes.</summary>
     public IReadOnlyDictionary<uint, int>? EncounterStats { get => encounterStats; set { encounterStats = value; MarkStats(EncounterLayer); } }
@@ -574,39 +584,36 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>What its own buffs grant while they last (MonsterSkills.cs: a war cry's, a buff skill's).</summary>
     public IReadOnlyDictionary<uint, int>? BuffStats { get => buffStats; set { buffStats = value; MarkStats(BuffLayer); } }
     IReadOnlyDictionary<uint, int>? buffStats;
+    static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> EmptyTemporaryStats =
+        new Dictionary<string, IReadOnlyDictionary<uint, int>>(StringComparer.Ordinal);
     /// <summary>Independent temporary sources, removed by their owner without restoring stale encounter snapshots.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> TemporaryStats => temporaryStats;
-    readonly Dictionary<string, IReadOnlyDictionary<uint, int>> temporaryStats = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> TemporaryStats => temporaryStats ?? EmptyTemporaryStats;
+    Dictionary<string, IReadOnlyDictionary<uint, int>>? temporaryStats;
     public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats)
     {
-        temporaryStats[key] = stats;
+        (temporaryStats ??= new(StringComparer.Ordinal))[key] = stats;
         MarkStats(TemporaryLayer(key));
     }
     public bool RemoveTemporaryStats(string key)
     {
-        bool removed = temporaryStats.Remove(key);
-        if (removed) MarkStats(TemporaryLayer(key));
-        return removed;
+        if (temporaryStats is null || !temporaryStats.Remove(key)) return false;
+        MarkStats(TemporaryLayer(key));
+        return true;
     }
 
-    // Its stats (Effects) are a stat graph (StatGraph.cs): a layer per source (the mods, the encounter's stats, its buffs,
-    // the curses, each temporary source, made on its first use), and a change marks only its own. The area's Stats phase
-    // steps the graph once a frame (StatsByFrame, set by that phase), adding up again only the stats the marked layers
-    // changed; until then reads see the last step. Outside an area's frames (tests, tools) a read after a change steps at once.
     const int ModsLayer = 0, EncounterLayer = 1, BuffLayer = 2, CursesLayer = 3;
-    readonly Dictionary<string, int> temporaryLayers = new(StringComparer.Ordinal);
-    StatGraph? statGraph;
+    Dictionary<string, int>? temporaryLayers;
     StatGraph Graph
     {
         get
         {
-            if (statGraph is { } made) return made;
+            if (StatsComp.Graph is { } made) return made;
             var g = new StatGraph();
-            g.AddLayer(into => AddStats(into, mods.Effects.Ids));
+            g.AddLayer(into => AddStats(into, MagicPropsComp.ModSet.Effects.Ids));
             g.AddLayer(into => { if (encounterStats is { } e) AddStats(into, e); });
             g.AddLayer(into => { if (buffStats is { } b) AddStats(into, b); });
-            g.AddLayer(into => { if (curses is { } c) AddStats(into, c.Stats); });
-            return statGraph = g;
+            g.AddLayer(into => { if (BuffsComp.MonsterCurses is { } c) AddStats(into, c.Stats); });
+            return StatsComp.Graph = g;
         }
     }
     static void AddStats(StatWriter into, IReadOnlyDictionary<uint, int> stats)
@@ -618,17 +625,18 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         var graph = Graph;
         lock (graph)
         {
+            temporaryLayers ??= new(StringComparer.Ordinal);
             if (temporaryLayers.TryGetValue(key, out int layer)) return layer;
-            layer = graph.AddLayer(into => { if (temporaryStats.TryGetValue(key, out var t)) AddStats(into, t); });
+            layer = graph.AddLayer(into => { if (temporaryStats is not null && temporaryStats.TryGetValue(key, out var t)) AddStats(into, t); });
             temporaryLayers[key] = layer;
             return layer;
         }
     }
-    void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
+    void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsComp.Dirty = true; StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
-    public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
+    public (long Steps, long Layers) StatWork => StatsComp.Graph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
     MonsterModEffects? effects;
     public bool StatsDirty { get; private set; } = true;
     public bool StatsByFrame { get; set; }
@@ -653,7 +661,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         var before = effects ?? MonsterModEffects.None;
         StatsDirty = false;
         var graph = Graph;
-        if (graph.Step() || effects is null) effects = new MonsterModEffects(graph.Values);
+        if (graph.Step() || effects is null)
+        {
+            effects = new MonsterModEffects(graph.Values);
+            StatsComp.UpdateFromSorted(graph.ValuesMap.OwnSpan);
+        }
         if (afterRebuild.Count == 0) return;
         var then = afterRebuild.ToArray();
         afterRebuild.Clear();
@@ -661,10 +673,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     // The client's speed roll for this object in percent (MonsterSpeedRoll.cs); Walk's speed already includes it.
     public int SpeedRoll { get; init; }
-    // Damage over time not yet applied (fractions of a point between ticks).
-    public double Burn;
-    // Life regeneration not yet applied (fractions of a point between ticks; RegenerateMonsters).
-    public double Regen;
+    // Damage over time and regeneration fractional accumulators live directly on LifeComp (single source of truth).
+    public double Burn { get => LifeComp.BurnFractional; set => LifeComp.BurnFractional = value; }
+    public double Regen { get => LifeComp.RegenFractional; set => LifeComp.RegenFractional = value; }
     public double? PeriodicLifeRegenStarted;
     // When the player last hit it (Clock seconds): "enemies you've Hit Recently". Reset at the player's death.
     public double PlayerHitAt = double.NegativeInfinity;
@@ -676,13 +687,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Impales retained for consumption/expiry, including on a corpse (Impale.cs).
     public readonly ImpaleState Impale = new();
     // The player's ignites on it (MonsterIgnites.cs), in the area's frame.
-    public readonly MonsterIgnites Ignites = new();
+    public MonsterIgnites Ignites => BuffsComp.MonsterIgnites;
     // The player's bleeds on it, in the area's frame: the same rules as ignites (wiki Bleeding: only the strongest
     // deals damage, each keeps its own expiry).
-    public readonly MonsterIgnites Bleeds = new();
+    public MonsterIgnites Bleeds => BuffsComp.MonsterBleeds;
     // The player's poisons on it (MonsterPoisons.cs), in the area's frame.
-    public readonly MonsterPoisons Poisons = new();
-    public readonly MonsterIgnites Decay = new();
+    public MonsterPoisons Poisons => BuffsComp.MonsterPoisons;
+    public MonsterIgnites Decay => BuffsComp.MonsterDecay;
     // The player's Contagion on it (MonsterContagion.cs), in the area's frame.
     public readonly MonsterContagion Contagion = new();
     public MonsterContagion? Bane;
@@ -694,9 +705,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int OverpoweredPercent;
     public double OverpoweredUntil;
     // The chill, freeze and shock the player's hits have put on it (MonsterElementalAilments); kept on the corpse.
-    public readonly MonsterElementalAilments Ailments = new();
+    public MonsterElementalAilments Ailments => BuffsComp.MonsterAilments;
     // The ailments of kinds the rules define (RuleAilments); kept on the corpse.
-    public readonly RuleAilments RuleAilments = new();
+    public RuleAilments RuleAilments => BuffsComp.RuleAilments;
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = new();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
@@ -890,26 +901,24 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     static int ElapsedSeconds((double EnteredAt, double Accumulated) t, double now) =>
         (int)Math.Floor(t.Accumulated + (double.IsNaN(t.EnteredAt) ? 0 : Math.Max(0, now - t.EnteredAt)));
-    // Fleeing (MonsterFlee): from a hit's roll until its walk to the flee point ends; FleeTo is the point until the AI
-    // orders that walk.
-    public bool Fleeing;
-    public (int X, int Y)? FleeTo;
+    // Fleeing / aggro / anchor / targeting backed directly by AiComp (single source of truth).
+    public bool Fleeing { get => AiComp.Fleeing; set => AiComp.Fleeing = value; }
+    public (int X, int Y)? FleeTo { get => AiComp.FleeTo; set => AiComp.FleeTo = value; }
     public string Label => label;
-    public PlayerWalk Walk { get; set; } = walk;
+    public PlayerWalk Walk { get => PositionedComp.Walk!; set => PositionedComp.Walk = value; }
     public int AggroRange => aggroRange;
-    public int StopRange => stopRange;
-    public uint MaxLife { get; set; } = maxLife;
+    public int StopRange => PositionedComp.Size;
+    public uint MaxLife { get => LifeComp.Life.Max; set => LifeComp.Life.Max = value; }
     public uint? MaxLifeWithoutParty { get; set; }
-    uint life = maxLife;
-    /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
+    /// <summary>Its life (backed directly by <see cref="LifeComp"/>); a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
     {
-        get => life;
+        get => LifeComp.Life.Current;
         set
         {
             value = ClampToUnreservedLife(value);
-            if (life == value) return;
-            life = value;
+            if (LifeComp.Life.Current == value) return;
+            LifeComp.SetLife(value, GameServer.Core.Protocol.Instance.InstanceProtocol.LifeReasonHit, clampToUnreserved: false);
             LifeChanged?.Invoke();
         }
     }
@@ -917,51 +926,44 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         LifeReservedPct > 0 && value > 0 && MaxLife > 0
             ? Math.Min(value, Math.Max(1u, (uint)(MaxLife * (long)(100 - LifeReservedPct) / 100)))
             : value;
-    /// <summary>Share of its maximum Life a nearby player reserves (0..99%); no recovery goes above the rest.</summary>
+    /// <summary>Share of its maximum Life a nearby player reserves (0..99%); backed directly by <see cref="LifeComp"/>.</summary>
     public int LifeReservedPct
     {
-        get;
+        get => LifeComp.Life.ReservedPercentBp / 100;
         set
         {
             value = Math.Clamp(value, 0, 99);
-            if (field == value) return;
-            field = value;
-            life = ClampToUnreservedLife(life);
+            ushort bp = (ushort)(value * 100);
+            if (LifeComp.Life.ReservedPercentBp == bp) return;
+            LifeComp.Life.ReservedPercentBp = bp;
+            uint clamped = ClampToUnreservedLife(LifeComp.Life.Current);
+            if (clamped != LifeComp.Life.Current)
+                LifeComp.SetLife(clamped, GameServer.Core.Protocol.Instance.InstanceProtocol.LifeReasonClamp, clampToUnreserved: false);
             if (!Dead) LifeReservedChanged?.Invoke();
         }
     }
     internal Action? LifeChanged;
     internal Action? LifeReservedChanged;
-    public double? LastLifeEndedAt { get; internal set; }
+    public double? LastLifeEndedAt { get => LifeComp.LastLifeEndedAt; internal set => LifeComp.LastLifeEndedAt = value; }
     // Until when its last flinch plays (Clock seconds; HitReaction): no new action or flinch before.
     // Owned by the area's frame.
     public double FlinchUntil = double.NegativeInfinity;
     // A boss cannot be stunned again until then (HitReaction). Owned by the area's frame.
     public double StunImmuneUntil = double.NegativeInfinity;
-    public bool Aggro, Dead;
+    public bool Aggro { get => AiComp.Aggro; set => AiComp.Aggro = value; }
+    public bool Dead { get => LifeComp.Dead; set => LifeComp.Dead = value; }
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
-    /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.
-    /// default = no leash return.</summary>
-    public (int X, int Y) SpawnAnchor { get => spawnAnchor; init => spawnAnchor = value; }
-    (int X, int Y) spawnAnchor;
-    /// <summary>Drops the leash: the monster no longer walks back to <see cref="SpawnAnchor"/> (a Blight lane monster
-    /// has no home). SpawnAnchor stays init-only for compiled mods.</summary>
-    public void ForgetSpawnAnchor() => spawnAnchor = default;
-    /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>
-    public bool ReturningHome;
-    /// <summary>Earliest area time a ranged monster may perform another MinimumAttackDistance backoff move.</summary>
-    public double NextBackoffAt = double.NegativeInfinity;
-    /// <summary>Area time when a pack-triggered buried/lurking monster should emerge (NaN when not scheduled).</summary>
-    public double ScheduledEmergeAt = double.NaN;
-    /// <summary>One-shot guards so on-death skills and kin-death charges execute at most once per monster.</summary>
+    /// <summary>Original spawn cell backed directly by <see cref="AiComp"/>.</summary>
+    public (int X, int Y) SpawnAnchor { get => AiComp.SpawnAnchor; init => AiComp.SpawnAnchor = value; }
+    public void ForgetSpawnAnchor() => AiComp.SpawnAnchor = default;
+    public bool ReturningHome { get => AiComp.ReturningHome; set => AiComp.ReturningHome = value; }
+    public double NextBackoffAt { get => AiComp.NextBackoffAt; set => AiComp.NextBackoffAt = value; }
+    public double ScheduledEmergeAt { get => AiComp.ScheduledEmergeAt; set => AiComp.ScheduledEmergeAt = value; }
     public bool DeathSkillsTriggered, KinDeathChargesGranted;
-    /// <summary>The player the instance's monster acts for now (its chase, swings and damage run on that player's
-    /// connection: SharedMonsters.cs MonsterTargetsLocked); null while it has none.</summary>
-    public Player? Target;
-    /// <summary>The player whose hit landed on it last: an ignite, bleed or poison that kills it is theirs (SharedKills.cs).</summary>
-    public Player? LastHitBy;
+    public Player? Target { get => AiComp.Target; set => AiComp.Target = value; }
+    public Player? LastHitBy { get => AiComp.LastHitBy; set => AiComp.LastHitBy = value; }
     // Its corpse was consumed (a kill explosion, the Kitava tattoo, a Devour-supported killing blow) and its object
     // removed. Owned by the area's frame.
     public bool CorpseConsumed;
@@ -1176,8 +1178,23 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The client's connection that controls this player.</summary>
     public Connection Connection => connection ??= new(this);
     Connection? connection;
+    /// <summary>Native PoE <see cref="Entity"/> backing this player inside its current <see cref="World"/>.</summary>
+    public Entity? Entity { get; set; }
+    /// <summary>Canonical native PoE components owned by this player (single source of truth; attached directly to <see cref="Entity"/>).</summary>
+    public readonly PositionedComponent PositionedComp = new(0, 0, size: 2, SpatialGrid.RankBlockingActor);
+    public readonly StatsComponent StatsComp = new();
+    public readonly LifeComponent LifeComp = new(50, 40, 0, initialLife: 0);
+    public readonly BuffsComponent BuffsComp = new();
+    public readonly ActorComponent ActorComp = new();
+    public readonly PathfindingComponent PathfindingComp = new();
+    public readonly MovementComponent MovementComp = new();
     /// <summary>What modules keep on this player (their stores).</summary>
     public Components Components { get; } = new();
+    /// <summary>Direct hot-path component slots on the player entity.</summary>
+    public object? FrameStatsComponent;
+    public object? PresentingComponent;
+    public object? ReservationInputsComponent;
+    public object? EffectLivesComponent;
 
     /// <summary>The hand-over for a change of what the player's stats are built from: the game sets it and marks what reads
     /// the input. An input the framework holds marks itself when it changes (its setter).</summary>
@@ -1229,12 +1246,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // The other "recently" events (issue #504): what happened in the last four seconds, for the stats that ask.
     public RecentEvents RecentEvents => recentEvents ??= new() { Changed = () => MarkStatsDirty(StatInput.RecentEvents) };
     RecentEvents? recentEvents;
-    public readonly PlayerElementalAilments ElementalAilments = new();
+    public PlayerElementalAilments ElementalAilments => BuffsComp.PlayerElementalAilments;
     // The player's ailments of kinds the rules define (RuleAilments), cleared with the elemental ones.
-    public readonly RuleAilments RuleAilments = new();
-    // Incoming bleeding and poison from monster contacts, reflected outgoing ailments and traps. This
-    // is the sole state/damage owner and is advanced by the player recovery writer.
-    public readonly IncomingDamagingAilments IncomingAilments = new();
+    public RuleAilments RuleAilments => BuffsComp.RuleAilments;
+    // Incoming bleeding and poison from monster contacts, reflected outgoing ailments and traps.
+    public IncomingDamagingAilments IncomingAilments => BuffsComp.IncomingAilments;
     // The King in the Mists' Portent Vapors: stacks taken from his Mystic Fetishes and when they expire. The server
     // applies the increased damage taken to his hits; the buff icon and count are presentation.
     public int KingPortentStacks;
@@ -1380,16 +1396,15 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         // A buffered input cannot rewrite motion in history already consumed by projectile collision.
         return Math.Max(at, ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
     }
-    // The server's copy of the client-predicted walk (reported in each 0x1ab): the client's own pathfinder and stepping.
-    public PlayerWalk Walk => _walk ??= WithMarks(NewPlayerWalk());
+    // The server's copy of the client-predicted walk (backed directly by PositionedComp.Walk).
+    public PlayerWalk Walk => PositionedComp.Walk ??= WithMarks(NewPlayerWalk());
     PlayerWalk WithMarks(PlayerWalk walk) { walk.Changed = () => MarkStatsDirty(StatInput.Walk); return walk; }
-    PlayerWalk? _walk;
 
     /// <summary>Switches to a layout with a walk map (before the player exists).</summary>
     public void Use(AreaLayout better)
     {
         Layout = better;
-        _walk = WithMarks(NewPlayerWalk());
+        PositionedComp.Walk = WithMarks(NewPlayerWalk());
         ApplyMovementSpeed();
     }
 
@@ -1429,15 +1444,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 foreach (var (id, m) in CollisionMonsters)
                     if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
             }
-            // Another player stands where its own walk has it.
-            var peers = Instance?.PlayersExcept(Id);
-            if (peers is { Length: > 0 })
-                foreach (var peer in peers)
-                    if (peer.PlayerLife > 0)
+            // Another player stands where its own walk has it (zero-allocation snapshot loop).
+            if (Instance is { } inst)
+            {
+                var snap = inst.PlayersSnapshot;
+                for (int i = 0; i < snap.Length; i++)
+                {
+                    var peer = snap[i];
+                    if (peer.Id != Id && InstancePresence.IsInGame(peer) && peer.PlayerLife > 0)
                     {
                         var at = peer.Walk.Position(now);
                         list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
                     }
+                }
+            }
             if (list.Count == fixedOnes.Count)
             {
                 keptPlayerBlockers = null;
@@ -1679,7 +1699,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The passive self buffs published on the player: BuffDefinitions row → buff instance (PassiveBuffAuras).</summary>
     public readonly Dictionary<ushort, ushort> PassiveBuffs = [];
     // Transient Rage belongs to this connection until its destination ticket takes ownership; owned by the area's frame.
-    public readonly RageState Rage = new();
+    public RageState Rage => BuffsComp.Rage;
     public bool RageRetired;
     public ushort RageBuff;
     public RageState.Value? SentRage;
@@ -1691,44 +1711,34 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // Shared Vaal row budgets and native presentation belong to this connection; owned by the area's frame.
     public readonly VaalSoulState VaalSouls = new();
     public bool VaalSoulsRetired;
-    public readonly Dictionary<uint, VaalSoulBudget> SentVaalSouls = [];
-    // Running auras by skill id, with their buff instances and reservation. Owned by the area's frame.
-    public readonly Dictionary<ushort, AuraCatalog.Aura> Auras = [];
-    public bool AuraStatsDirty { get => auraStatsDirty; set { auraStatsDirty = value; if (value) AuraStatsDirtied?.Invoke(); } }
-    bool auraStatsDirty;
-    /// <summary>The auras' stats need publishing again (the aura presentation follows).</summary>
-    public Action? AuraStatsDirtied;
-    /// <summary>The stance the next Flesh and Stone activation starts in ("Blood" or "Sand"): the skill alternates on each
-    /// use, and the stance flips when the aura starts (Game.ToggleAura), not when it ends.</summary>
-    public string Stance = "Blood";
-    // When each skill with a cooldown (GrantedEffects row) may be used again, in Clock seconds. Owned by the area's frame.
-    public readonly Dictionary<int, double> SkillReadyAt = [];
-    // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
-    public readonly Dictionary<int, SingleUseCooldownState> SingleUseCooldowns = [];
-    // The skill ids the client has on this connection's player (SendPlayer, SendSkills): the 0x40 skill list only adds,
-    // so the ones that leave are removed by id.
-    public HashSet<ushort> ClientSkillIds = [];
-    // The PlayerSkills build reused for a few frames: Headhunter, Rage, Fortification and charge stat changes call it
-    // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
-    // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.
-    public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
-    public double PlayerSkillsAt;
-    // The character's level and the pools that follow from it and the class (CharacterStats).
-    public EnergyShield EnergyShield => energyShield ??= new()
+    public Dictionary<uint, VaalSoulBudget> SentVaalSouls => ActorComp.SentVaalSouls;
+    // Running auras, stance, cooldowns, and skill cache backed directly by ActorComp (single source of truth).
+    public Dictionary<ushort, AuraCatalog.Aura> Auras => ActorComp.Auras;
+    public bool AuraStatsDirty { get => ActorComp.AuraStatsDirty; set => ActorComp.AuraStatsDirty = value; }
+    public Action? AuraStatsDirtied { get => ActorComp.AuraStatsDirtied; set => ActorComp.AuraStatsDirtied = value; }
+    public string Stance { get => ActorComp.Stance; set => ActorComp.Stance = value; }
+    public Dictionary<int, double> SkillReadyAt => ActorComp.SkillReadyAt;
+    public Dictionary<int, SingleUseCooldownState> SingleUseCooldowns => ActorComp.SingleUseCooldowns;
+    public HashSet<ushort> ClientSkillIds { get => ActorComp.ClientSkillIds; set => ActorComp.ClientSkillIds = value; }
+    public IReadOnlyList<GrantedSkill>? PlayerSkillsCache { get => ActorComp.PlayerSkillsCache; set => ActorComp.PlayerSkillsCache = value; }
+    public double PlayerSkillsAt { get => ActorComp.PlayerSkillsAt; set => ActorComp.PlayerSkillsAt = value; }
+    // The character's level and the pools that follow from it and the class (CharacterStats); ES & Pools backed directly by LifeComp.
+    public EnergyShield EnergyShield => energyShield ??= new(LifeComp)
     {
         ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
         Changed = () => Frames.Area?.Life.ChangedPool(this),
         RechargeStarted = at => RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at),
     };
     EnergyShield? energyShield;
-    CharacterStats.Pools pools = new(1, 50, 40, 2, 0);
     public CharacterStats.Pools Pools
     {
-        get { StatGraph.ReadInput((int)StatInput.Pools); return pools; }
+        get { StatGraph.ReadInput((int)StatInput.Pools); return LifeComp.Pools; }
         set
         {
-            bool changed = !Equals(pools, value);
-            pools = value;
+            bool changed = !Equals(LifeComp.Pools, value);
+            LifeComp.Pools = value;
+            LifeComp.Life.Max = value.Life;
+            LifeComp.Mana.Max = value.Mana;
             EnergyShield.SetMaximum(value.EnergyShield);
             if (changed) MarkStatsDirty(StatInput.Pools);
         }
@@ -1751,25 +1761,19 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // /god: takes no damage and loses no life or energy shield to enemies or the area (only its own costs), so cannot
     // die; only with God.
     public bool Immune;
-    public readonly GracePeriod EntryProtection = new();
+    public GracePeriod EntryProtection => BuffsComp.EntryProtection;
     public RighteousFireState? RighteousFire;
     public BladefallTrarthusState? BladefallTrarthus;
     public readonly List<BladefallTrarthusState> LingeringBladeSources = [];
     /// <summary>The hands' part of the player model last sent (Program.HandsKey): null until the area's first model.</summary>
     public string? ModelHands;
-    /// <summary>The flasks recovering life and mana (C→S 0x70), applied by the player tick.</summary>
-    public Flasks.Effects FlaskEffects => flaskEffects ??= new() { AnyChanged = () => MarkStatsDirty(StatInput.FlaskEffects) };
-    Flasks.Effects? flaskEffects;
-    /// <summary>The utility flasks whose effect runs (UtilityFlasks); their stats count in the pools until they end.</summary>
-    public UtilityFlasks.Effects UtilityFlaskEffects { get; } = new();
-    /// <summary>The tinctures active/lingering on the flask belt, with shared Mana Burn / Weeping Wounds and cooldown.</summary>
-    public Tinctures.Effects TinctureEffects { get; } = new();
-    /// <summary>Life, mana and hybrid flasks' "during effect" mods while their recovery runs.</summary>
-    public UtilityFlasks.RecoveryDuringEffects RecoveryFlaskStats { get; } = new();
-    /// <summary>Ignited corpses consumed since the flask-charge loop last paid them (Cinderswallow Urn's recharge).</summary>
+    /// <summary>The flasks recovering life and mana (backed directly by BuffsComp).</summary>
+    public Flasks.Effects FlaskEffects => BuffsComp.FlaskEffects ??= new() { AnyChanged = () => MarkStatsDirty(StatInput.FlaskEffects) };
+    public UtilityFlasks.Effects UtilityFlaskEffects => BuffsComp.UtilityFlaskEffects;
+    public Tinctures.Effects TinctureEffects => BuffsComp.TinctureEffects;
+    public UtilityFlasks.RecoveryDuringEffects RecoveryFlaskStats => BuffsComp.RecoveryFlaskStats;
     public int IgnitedCorpsesConsumed;
-    /// <summary>What Headhunter took from slain rares (StolenMods).</summary>
-    public StolenMods StolenMods { get; } = new();
+    public StolenMods StolenMods => BuffsComp.StolenMods;
     /// <summary>The Headhunter buff on the client, 0 for none (the area's frame).</summary>
     public ushort StolenModsBuff, InspiredLearningBuff;
     /// <summary>The flask buffs Mageblood has on the client, by flask item id (Program.StepMagebloodBuffs; Monsters lock).</summary>
@@ -1813,11 +1817,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>
-    public int PlayerLifeCap { get; set; } = int.MaxValue;
+    public int PlayerLifeCap { get => LifeComp.PlayerLifeCap; set => LifeComp.PlayerLifeCap = value; }
     /// <summary>The last qualified item percentage. The qualification stage supplies this neutral value.</summary>
     public int QualifiedItemLifeReservationPercent { get; set; }
-    public int TemporarySkillLifeReserved { get; set; }
-    public int DissolutionLifeReserved { get; set; }
+    public int TemporarySkillLifeReserved { get => LifeComp.TemporarySkillLifeReserved; set => LifeComp.TemporarySkillLifeReserved = value; }
+    public int DissolutionLifeReserved { get => LifeComp.DissolutionLifeReserved; set => LifeComp.DissolutionLifeReserved = value; }
     public uint PlayerReservedLife
     {
         get
@@ -1844,20 +1848,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             return LifeReservation.Of(Pools, itemPercent, Auras.Values, additionalSkillReserved);
         }
     }
-    // The player's life as the server keeps it (PlayerObject's Life, full on creation); 0 = dead.
+    // The player's life/mana backed directly by LifeComp (single source of truth).
     public bool AuraDeathHandled;
-    /// <summary>Life the client predicted was not written (AreaLife.LifePredicted): the last written value is behind.</summary>
-    public bool LifeAheadOfWire;
-    uint playerLife;
-    public double? LastLifeEndedAt { get; private set; }
-    public uint PreviousLife { get; private set; }
+    /// <summary>Life the client predicted was not written (AreaLife.LifePredicted): backed by <see cref="LifeComp"/>.</summary>
+    public bool LifeAheadOfWire { get => LifeComp.LifeAheadOfWire; set => LifeComp.LifeAheadOfWire = value; }
+    public double? LastLifeEndedAt { get => LifeComp.LastLifeEndedAt; private set => LifeComp.LastLifeEndedAt = value; }
+    public uint PreviousLife { get => LifeComp.PreviousLife; private set => LifeComp.PreviousLife = value; }
     public uint PlayerLife
     {
-        get => playerLife;
+        get => LifeComp.Life.Current;
         set
         {
+            uint cur = LifeComp.Life.Current;
             // Resource loss belongs to the actual death transition, never a delayed death notification.
-            if (playerLife > 0 && value == 0)
+            if (cur > 0 && value == 0)
             {
                 LastLifeEndedAt = Frames.Now(this);
                 TemporarySkillLifeReserved = 0;
@@ -1867,18 +1871,28 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
-            PreviousLife = playerLife;
-            bool changed = playerLife != value;
-            playerLife = value;
+            PreviousLife = cur;
+            bool changed = cur != value;
+            LifeComp.Life.Current = value;
+            LifeComp.Dead = value == 0;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }
         }
     }
     // Defaults to the original shared stream; an isolated connection may supply deterministic critical draws.
     public Random CriticalRandom { get; init; } = Random.Shared;
     public Random AttackAccuracyRandom { get; set; } = Random.Shared;
-    // The player's mana as the server keeps it: spent by gem skills (mana_cost), regenerated by RunPlayerTick.
-    public uint PlayerMana { get => playerMana; set { if (playerMana == value) return; playerMana = value; MarkStatsDirty(StatInput.Mana); Frames.Area?.Life.ChangedPool(this); } }
-    uint playerMana;
+    // The player's mana backed directly by LifeComp (single source of truth).
+    public uint PlayerMana
+    {
+        get => LifeComp.Mana.Current;
+        set
+        {
+            if (LifeComp.Mana.Current == value) return;
+            LifeComp.Mana.Current = value;
+            MarkStatsDirty(StatInput.Mana);
+            Frames.Area?.Life.ChangedPool(this);
+        }
+    }
     // When the server last sent the pool back after an attack-move, whose use the client pays for but the server only walks.
     public double LastManaResyncAt = double.NegativeInfinity;
     // The previous recovery tick's states of the once-per-transition Loyalty triggers (Energy Shield Recharge started,
@@ -1895,7 +1909,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The degeneration on the player from what is around them (a trial's trap, an encounter's pool, a ground or a
     /// debuff), points a second, energy shield first: StartResourceRecovery deals the total, and while any runs the client is
     /// sent no recovery rates to predict a rise with. In the area's frame.</summary>
-    public PlayerDegens Degens { get; } = new();
+    public PlayerDegens Degens => BuffsComp.Degens;
     /// <summary>The total of <see cref="Degens"/>.</summary>
     public double TrapDegenPerSecond => Degens.Total;
     // (MonsterVarieties row, level) pairs already registered with 0x20 on this connection.
@@ -2042,9 +2056,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     /// <summary>The 0x8f entries' model byte (/map_portal sets it for experiments).</summary>
     public byte MapPortalStyle;
-    /// <summary>The area the player is in: its instance's (every connection in it sees and hits the same monsters), else
-    /// the player's own (a test's, a tool's). The area owns the monsters, not the player.</summary>
-    public GameArea Area => Frames.World(this);
+    /// <summary>The <see cref="World"/> the player is in: its instance's (every connection in it sees and hits the same
+    /// entities), else the player's own.</summary>
+    public World Area => Frames.EnsureWorld(this);
     // Last byte delivered to this client's monsters-remaining overlay, -1 before its first count. In the area's frame.
     public int SentMonstersRemaining = -1;
     // A shared dormant body enters this client's collision view with its admitted create, not merely with the
@@ -2054,7 +2068,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The monsters that stand in paths, the dormant ones too (the area's movement reads them). In the area's frame.</summary>
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonstersView => CollisionMonsters;
 
-    IEnumerable<KeyValuePair<uint, SpawnedMonster>> Merged(SortedDictionary<uint, SpawnedMonster> awake, SortedDictionary<uint, SpawnedMonster> dormant)
+    IEnumerable<KeyValuePair<uint, SpawnedMonster>> Merged(IEnumerable<KeyValuePair<uint, SpawnedMonster>> awake, IEnumerable<KeyValuePair<uint, SpawnedMonster>> dormant)
     {
         using var others = dormant.GetEnumerator();
         bool NextBody()

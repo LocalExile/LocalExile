@@ -70,7 +70,7 @@ public static partial class Game
             // The player argument only supplies the wait's ordering within the shared frame.
             var watch = frames.Running ? CancellationTokenSource.CreateLinkedTokenSource(stopping) : null;
             var driverEnd = watch is null ? null : frames.Wait(player, PlayerUpdateRole.MonsterAction, int.MaxValue, watch.Token);
-            AreaTimer? timer = null;
+            ScheduledCallback? timer = null;
             bool Current() => Active() && !ended.Task.IsCompleted && driverEnd?.IsCompleted != true;
             if (driverEnd is null)
                 area.Defer(_ => Warn());
@@ -97,7 +97,7 @@ public static partial class Game
                     area.Delta.Add(id, create, warning, AreaDelta.Kind.Create, only: viewer);
                     area.Delta.Add(id, clip, only: viewer);
                 }
-                timer = area.Timers.After(area.Frame, FramesUntil(FlaskMeteorContactSeconds), _ => OnImpact(), source: owner);
+                timer = area.Callbacks.After(area.Frame, FramesUntil(FlaskMeteorContactSeconds), _ => OnImpact(), source: owner);
             }
 
             static long FramesUntil(double seconds) => Math.Max(1, (long)Math.Ceiling(seconds / FrameSeconds));
@@ -105,7 +105,7 @@ public static partial class Game
             void OnImpact()
             {
                 if (!Current() || Viewers().Length == 0) { Finish(); return; }
-                timer = area.Timers.After(area.Frame, FramesUntil(afterContact), _ => Finish(), source: owner);
+                timer = area.Callbacks.After(area.Frame, FramesUntil(afterContact), _ => Finish(), source: owner);
                 _ = Strike(Current);
             }
 

@@ -1019,7 +1019,7 @@ static class AtlasBosses
 
     /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
     /// encounter never strips debuffs or shields from unrelated active areas.</summary>
-    internal static void ClearAreaPlayerEffects(GameArea area)
+    internal static void ClearAreaPlayerEffects(World area)
     {
         foreach (var pair in PlayerEffects)
             if (ReferenceEquals(pair.Key.Area, area)) ClearPlayerEffects(pair.Key);

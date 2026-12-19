@@ -115,7 +115,7 @@ internal sealed class AbberathEncounter : IEncounter
     sealed class Fight
     {
         readonly AbberathEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;

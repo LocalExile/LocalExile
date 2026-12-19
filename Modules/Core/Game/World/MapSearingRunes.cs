@@ -56,7 +56,7 @@ public static partial class MapAmbushes
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
 
-        public void Retire(Field field, GameArea world)
+        public void Retire(Field field, World world)
         {
             foreach (var peer in field.Present) Leave(peer);
             foreach (var rune in runes)

@@ -8,15 +8,19 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class ForbiddenPassives
 {
+    sealed record MemoSnapshot(
+        PlayerInventories Items,
+        long Mutations,
+        PassiveTree Tree,
+        object Mods,
+        int ClassRow,
+        int Allocation,
+        bool NoPairPossible,
+        ushort? Node);
+
     sealed class Memo
     {
-        public PlayerInventories? Items;
-        public long Mutations;
-        public PassiveTree? Tree;
-        public object? Mods;
-        public int ClassRow;
-        public int Allocation;
-        public ushort? Node;
+        public MemoSnapshot? Current;
     }
 
     static readonly RuleTable<Player, Memo> Memos = new();
@@ -25,27 +29,26 @@ public static class ForbiddenPassives
     {
         var items = Game.ItemsOf(player);
         long mutations = items.Mutations;
+        var memo = Memos.GetOrCreateValue(player);
+        var snap = Volatile.Read(ref memo.Current);
+        // Fast lock-free path: when the player has < 2 passive jewels and inventory has not mutated,
+        // no Forbidden pair is possible regardless of passive allocation (skips hashing all ~100 passives!).
+        if (snap is not null && snap.NoPairPossible && ReferenceEquals(snap.Items, items) && snap.Mutations == mutations)
+            return null;
+
         var tree = Game.PassivesFor(player);
         var mods = Game.ItemsFor(player).Mods;
         int classRow = player.Character.ClassRow;
         int allocation = AllocationHash(player.Character);
-        var memo = Memos.GetOrCreateValue(player);
-        lock (memo)
-            if (ReferenceEquals(memo.Items, items) && memo.Mutations == mutations && ReferenceEquals(memo.Tree, tree)
-                && ReferenceEquals(memo.Mods, mods) && memo.ClassRow == classRow && memo.Allocation == allocation)
-                return memo.Node;
+        if (snap is not null && ReferenceEquals(snap.Items, items) && snap.Mutations == mutations
+            && ReferenceEquals(snap.Tree, tree) && ReferenceEquals(snap.Mods, mods)
+            && snap.ClassRow == classRow && snap.Allocation == allocation)
+            return snap.Node;
+
         // Read before computing: an inventory change during the scan leaves a stale count, so the next call recomputes.
-        ushort? node = Compute(player, items, tree, mods);
-        lock (memo)
-        {
-            memo.Items = items;
-            memo.Mutations = mutations;
-            memo.Tree = tree;
-            memo.Mods = mods;
-            memo.ClassRow = classRow;
-            memo.Allocation = allocation;
-            memo.Node = node;
-        }
+        bool noPairPossible = items.Items(PlayerInventories.PassiveJewels).Count < 2;
+        ushort? node = noPairPossible ? null : Compute(player, items, tree, mods);
+        Volatile.Write(ref memo.Current, new MemoSnapshot(items, mutations, tree, mods, classRow, allocation, noPairPossible, node));
         return node;
     }
 

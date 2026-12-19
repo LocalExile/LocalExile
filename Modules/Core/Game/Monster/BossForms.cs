@@ -52,7 +52,7 @@ public static class BossForms
                 bool activeInArea = !active.Closed && !active.LeavingArea && ReferenceEquals(active.Area, area);
                 if (!CurrentGameWork || !activeInArea || boss.Dead || boss.Life == 0) break;
                 if (AreaTime(active) >= until && !active.Paused) break;
-                await AreaWait(PlayerUpdateRole.MonsterAction, 50);
+                await AreaDelay(active, 0.05);
             }
         }
         catch (OperationCanceledException) { }
@@ -86,7 +86,7 @@ public static class BossForms
                 bool activeInArea = !active.Closed && !active.LeavingArea && ReferenceEquals(active.Area, area);
                 if (!CurrentGameWork || !activeInArea) break;
                 if (AreaTime(active) >= until && !active.Paused) break;
-                await AreaWait(PlayerUpdateRole.MonsterAction, 50);
+                await AreaDelay(active, 0.05);
             }
         }
         catch (OperationCanceledException) { }

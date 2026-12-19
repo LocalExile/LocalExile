@@ -43,13 +43,13 @@ public static class CosmeticFinishers
     }
 
     // The area owns the visual, including replay for new viewers. Leaving the party does not cancel it.
-    internal static void ScheduleFade(GameArea area, uint id, ushort row, double seconds, IModuleLifetime lifetime)
+    internal static void ScheduleFade(World area, uint id, ushort row, double seconds, IModuleLifetime lifetime)
     {
-        void Arm(GameArea world)
+        void Arm(World world)
         {
             if (!lifetime.IsActive || world.Monsters.GetValueOrDefault(id) is not { Dead: true, CorpseConsumed: false } corpse) return;
             long frames = Math.Max(1, (long)Math.Ceiling(seconds * 1000 / Program.FrameMs));
-            world.Timers.After(world.Frame, frames, _ =>
+            world.Callbacks.After(world.Frame, frames, _ =>
             {
                 if (lifetime.IsActive && corpse.Dead && !corpse.CorpseConsumed
                     && ReferenceEquals(world.Monsters.GetValueOrDefault(id), corpse))

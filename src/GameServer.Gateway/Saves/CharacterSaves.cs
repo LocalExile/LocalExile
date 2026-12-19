@@ -531,13 +531,16 @@ public static class CharacterSaves
         return s with { SkillCosmetics = skills.Count == 0 ? null : skills };
     });
 
+    static readonly IReadOnlyDictionary<string, SavedCosmetic> EmptySkillCosmetics = new Dictionary<string, SavedCosmetic>();
+    static readonly IReadOnlyDictionary<byte, SavedCosmetic> EmptyCosmetics = new Dictionary<byte, SavedCosmetic>();
+
     /// <summary>The character's skill cosmetics by <see cref="SkillCosmeticKey"/>; empty when none are saved.</summary>
     public static IReadOnlyDictionary<string, SavedCosmetic> SkillCosmetics(string character) =>
-        Look(character)?.SkillCosmetics ?? new Dictionary<string, SavedCosmetic>();
+        Look(character)?.SkillCosmetics ?? EmptySkillCosmetics;
 
     /// <summary>The character's worn cosmetics by MicrotransactionSlot Id; empty when none are saved.</summary>
     public static IReadOnlyDictionary<byte, SavedCosmetic> Cosmetics(string character) =>
-        Look(character)?.Cosmetics ?? new Dictionary<byte, SavedCosmetic>();
+        Look(character)?.Cosmetics ?? EmptyCosmetics;
 
     /// <summary>The character's portal cosmetic, 0 (the base effect) when none is saved.</summary>
     public static ushort PortalCosmetic(string character) => Look(character)?.PortalCosmetic ?? 0;

@@ -120,7 +120,7 @@ public static partial class Game
         return affected;
     }
 
-    static void ScheduleVoidGazeCleanup(Player player, GameArea area, uint monsterId, SpawnedMonster target,
+    static void ScheduleVoidGazeCleanup(Player player, World area, uint monsterId, SpawnedMonster target,
         VoidGazeState state, ulong gen, double delaySeconds)
     {
         if (delaySeconds <= 0) return;

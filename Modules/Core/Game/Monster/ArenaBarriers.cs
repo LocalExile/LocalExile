@@ -204,7 +204,7 @@ public static class ArenaBarriers
             lock (Given) all = [.. Given];
             foreach (var (player, given) in all)
             {
-                void Run(GameArea _) { lock (Given) Strip(player, given); }
+                void Run(World _) { lock (Given) Strip(player, given); }
                 var area = player.Area;
                 if (area is null || area.Owned || !area.Driven) Run(area!);
                 else area.Defer(Run);

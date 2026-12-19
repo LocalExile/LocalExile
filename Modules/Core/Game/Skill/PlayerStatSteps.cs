@@ -84,9 +84,7 @@ public static partial class Game
         // The character's own stats (BaseStats): every stat of the allocated passives and the active items, summed.
         Step(PlayerStatStep.Sources, (player, stats, outputs) =>
         {
-            List<ushort> nodes;
-            nodes = [.. player.Character.Passives];
-            var sources = CharacterStatSources(player, nodes).Stats;
+            var sources = CharacterStatSources(player).Stats;
             outputs.Sources = sources;
             foreach (var (k, v) in sources)
                 stats[k] = v;
@@ -318,7 +316,7 @@ public static partial class Game
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
-            if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (runningFrame is null && player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
             {
                 var elemental = player.ElementalAilments.Snapshot(now);
@@ -361,6 +359,7 @@ public static partial class Game
         Step(PlayerStatStep.PanelDefaults, (player, stats, _) =>
         {
             ApplyConvergenceStats(player, stats);
+            if (!player.HasClient) return;
             foreach (var (stat, value) in PanelStatDefaults.Compute(name => GetIn(stats, name)))
                 if (stat is var key) stats[key] = value;
         });
@@ -800,7 +799,11 @@ public static partial class Game
                 StatsChangeIn(active ? 4 - cycle : 10 - cycle);
             }
         });
-        Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
+        Step(PlayerStatStep.TailPanels, (player, stats, _) =>
+        {
+            if (player.HasClient) ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels);
+            else foreach (var (stat, value) in ChargeMaxima.Compute(k => GetIn(stats, k))) stats[stat] = value;
+        });
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
@@ -825,7 +828,7 @@ public static partial class Game
                 if (player.ElementalAilments.NextChangeAt(now) is double elemental) StatsChangeIn(elemental - now);
                 if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             }
-            ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
+            if (player.HasClient) ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>
         {
@@ -837,7 +840,7 @@ public static partial class Game
             ApplyElementalAilmentAvoidanceTransfers(player, stats, now);
             var spellDefences = SpellDefences(player);
             stats[Stat.ChanceToDodgeSpellsPct] = spellDefences.Dodge;
-            ComputeStatSnapshotTail(PlayerTailInputs(player, stats) with
+            if (player.HasClient) ComputeStatSnapshotTail(PlayerTailInputs(player, stats) with
             {
                 Ailments = [ailments.Ignite ? 1 : 0, ailments.Chill > 0 ? 1 : 0, ailments.Freeze ? 1 : 0, ailments.Shock > 0 ? 1 : 0],
                 ActionFactor = PlayerActionFactorFrom(player, Get),
@@ -845,7 +848,7 @@ public static partial class Game
             }, StatSnapshotStage.Critical);
         });
         Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
-        Step(PlayerStatStep.AuraRestriction, (player, stats, _) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player));
+        Step(PlayerStatStep.AuraRestriction, (player, stats, outputs) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player, outputs.Sources));
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {
             if (GetIn(stats, Stat.GlobalAlwaysHit) == 0) return;
@@ -877,7 +880,7 @@ public static partial class Game
     // The tail's inputs as a step reads them: the stats before it and the state it reads.
     static StatSnapshotTailInputs PlayerTailInputs(Player player, StatMap stats)
     {
-        var (mainLocal, offLocal) = HandLocalStats(player);
+        var (mainLocal, offLocal) = HandLocalStatValues(player);
         bool moving = player.Walk.Moving(AreaTime(player));
         var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0, moving);
         var (_, lifeRegenerationToEnergyShield) = PanelStats.LifeRegeneration(
@@ -918,13 +921,13 @@ public static partial class Game
     {
         // Snapshots made inside a graph step belong to the outer measurement.
         long statProbe = StatGraph.InRule ? 0 : ConnectionPerformance.ProbeStart();
-        var stats = new PlainStatMap();
+        var stats = new StatsScratchMap(new Dictionary<uint, int>(512));
         var outputs = new PlayerStepOutputs();
         panelSources = null;
         for (int i = 0; i < PlayerSteps.Length; i++)
         {
             if (capturePanelSources && (PlayerStatStep)i == PlayerStatStep.TailPanels)
-                panelSources = PanelSources(player, stats.Stats.ToFrozenDictionary());
+                panelSources = PanelSources(player, StatsMap.From(stats.Stats));
             PlayerSteps[i](player, stats, outputs);
         }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
@@ -934,11 +937,11 @@ public static partial class Game
         return stats.Stats;
     }
 
-    // The panel's sources: the stats before the tail, and the hands'.
+    // The panel's sources: the stats before the tail, and the hands' cached FlatStatTables (0 alloc).
     static PanelSourceSnapshot PanelSources(Player player, IReadOnlyDictionary<uint, int> raw)
     {
-        var (mainLocal, offLocal) = HandLocalStats(player);
-        return new(raw, player.Pools.Level, mainLocal.ToFrozenDictionary(), offLocal.ToFrozenDictionary(),
+        var (mainLocal, offLocal) = HandLocalStatValues(player);
+        return new(raw, player.Pools.Level, mainLocal, offLocal,
             WeaponIn(player, ActiveMainHand(player)) is not null, OffhandWeaponFor(player) is not null);
     }
 }

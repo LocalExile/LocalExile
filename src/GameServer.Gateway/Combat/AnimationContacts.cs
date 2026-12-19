@@ -50,7 +50,11 @@ public sealed class AnimationContacts
 
     private sealed record ActorAnimations(Dictionary<string, AnimationClip> Clips,
         Dictionary<string, AnimationClip> AllClips, Dictionary<string, DefaultAttackClip[]> AttackPools,
-        Dictionary<(string Stance, string Skill), string> SkillClips, ActTables Act);
+        Dictionary<(string Stance, string Skill), string> SkillClips, ActTables Act)
+    {
+        public readonly string[] ClipNames = Clips.Keys.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        public readonly string[] AllClipNames = AllClips.Keys.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
     /// <summary>The class ACT's own entries (animation_act_*) and the .ao chain's views and Melee damage windows.</summary>
     private sealed record ActTables(Dictionary<string, string?> StanceParents,
@@ -245,11 +249,22 @@ public sealed class AnimationContacts
         // strike reads the same weapon-combination variant (for example doublestrike_sword_claw), not merely the main-hand
         // suffix variant that the generic resolver would otherwise choose.
         if (anims.TryGetValue(skillClip, out var exact) && exact.Length > 0) return (skillClip, exact);
-        if (anims.TryGetValue($"{skillClip}_{WeaponSuffix(weapon) ?? "unarmed"}", out var stance) && stance.Length > 0)
-            return ($"{skillClip}_{WeaponSuffix(weapon) ?? "unarmed"}", stance);
-        foreach (string prefix in (string[])[skillClip + "_", "attack_" + skillClip])
-            foreach (var (name, clip) in anims.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
-                if (clip.Length > 0 && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return (name, clip);
+        string stanceName = $"{skillClip}_{WeaponSuffix(weapon) ?? "unarmed"}";
+        if (anims.TryGetValue(stanceName, out var stance) && stance.Length > 0)
+            return (stanceName, stance);
+        var names = includeWithoutContact ? actor.AllClipNames : actor.ClipNames;
+        // Preserve ordinal fallback order without sorting the whole rig at every release.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            string prefix = pass == 0 ? skillClip + "_" : "attack_" + skillClip;
+            int start = Array.BinarySearch(names, prefix, StringComparer.OrdinalIgnoreCase);
+            if (start < 0) start = ~start;
+            for (int i = start; i < names.Length && names[i].StartsWith(prefix, StringComparison.OrdinalIgnoreCase); i++)
+            {
+                var clip = anims[names[i]];
+                if (clip.Length > 0) return (names[i], clip);
+            }
+        }
         return null;
     }
 

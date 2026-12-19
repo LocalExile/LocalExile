@@ -306,7 +306,7 @@ public sealed class ApparitionEffect : IShrineEffect
             var retired = body;
             var bytes = InstanceProtocol.RemoveObject(removed);
             BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-            void Retire(GameArea a)
+            void Retire(World a)
             {
                 if (retired is not null) { retired.Dead = true; retired.Life = 0; retired.ActionGeneration++; }
                 a.Monsters.Remove(removed);

@@ -33,10 +33,13 @@ public static partial class Game
 
         ApplyWeaponAreaTriggerHitLocked(player, session, skillId, gem, hitAt, baseRadius: 22, now, hand, "Fiery Impact");
 
-        var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
-            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Fiery Impact triggered on melee hit"));
+        if (player.HasClient || player.ClientSkillIds.Contains(skillId))
+        {
+            var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,
+                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Fiery Impact triggered on melee hit"));
+        }
         return true;
     }
 }

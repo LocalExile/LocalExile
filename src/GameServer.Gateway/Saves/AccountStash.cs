@@ -277,6 +277,8 @@ public sealed partial class AccountStash
     static AccountStash Create(string account, ItemCatalog catalog, uint firstInventoryId, uint firstItemId, SavedTab[] starter) =>
         ByAccount.GetOrAdd(account, name =>
         {
+            if (World.Current is not null)
+                Console.WriteLine($"[stash-in-frame] Create({name})");
             var stash = new AccountStash(name) { _mods = catalog.Mods, _rules = catalog.Stash, _firstInventoryId = firstInventoryId, _firstItemId = firstItemId };
             var save = Load(name);
             stash._moduleData = save?.ModuleData is { } saved ? new(saved) : [];
@@ -290,6 +292,7 @@ public sealed partial class AccountStash
             var added = save is null ? [] : starter.Where(s => s.Type is not (0 or 1 or 2 or 7) ? headers.All(h => h.Type != s.Type)
                 : s.Type == 0 && headers.All(h => h.Type != 0 || h.Name != s.Name)).ToList();
             if (added.Count > 0) headers = [.. headers, .. added];
+            var allTabItems = save is null ? null : Saves.LoadAllStashTabs(name, headers.Count);
             for (int i = 0; i < headers.Count; i++)
             {
                 // A merchant tab is always Public (retail); one saved before that rule gets the flag here.
@@ -299,7 +302,8 @@ public sealed partial class AccountStash
                 var tab = new TabState(header);
                 // Each tab's items are a row of their own; a stash saved before that (imported) keeps them in its header,
                 // and its first save gives every tab its row.
-                var items = Saves.LoadStashTab(name, i);
+                List<CharacterSaves.SavedPlacement>? items = allTabItems is null ? null
+                    : allTabItems.TryGetValue(i, out var found) ? found : [];
                 if (items is null && headers[i].Items.Count > 0) stash._itemsInHeader = true;
                 foreach (var p in items ?? headers[i].Items)
                 {
@@ -401,6 +405,11 @@ public sealed partial class AccountStash
     public bool IsShownTab(int tab)
     {
         lock (_lock) return tab >= 0 && tab < _tabs.Count && _tabs[tab].Saved is { UniqueCategory: 0, Hidden: false };
+    }
+
+    public bool HasItems(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count && _tabs[tab].Items.Count > 0;
     }
 
     /// <summary>Appends <paramref name="count"/> tabs of one type and saves the header (the new tabs have no items, so no

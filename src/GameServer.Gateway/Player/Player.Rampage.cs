@@ -17,7 +17,7 @@ public sealed partial class Player
     public int ElusiveMovementPct;
     // The effect percentage last put in the buff's +0x82, -1 while no buff is shown.
     public int ElusiveEffectPercent = -1;
-    public bool IsElusive => ElusiveUntil > Clock.Elapsed.TotalSeconds;
+    public bool IsElusive => ElusiveUntil > 0 && ElusiveUntil > Clock.Elapsed.TotalSeconds;
     public bool SourcePhasing;
     public bool IsPhasing => SourcePhasing || Phasing || (PhasingUntil > 0 && PhasingUntil > Clock.Elapsed.TotalSeconds) || Reservations.CatPhasing;
     public ITransientCombatState? OwnedCombatState;
@@ -28,9 +28,6 @@ public sealed partial class Player
     // while current_rampage_stacks (every kill) goes as one partial stat update.
     public (int Active, int Damage, int Movement, int Rarity, int Area, int AttackSpeed)? SentRampageStat;
     public int SentRampageStacks;
-    // Explosion art budget: a burst of kill explosions should not create an effect object for every corpse.
-    public double ExplosionArtWindow;
-    public int ExplosionArtCount;
     public ushort RampageBuff { get; set; }
     public double? RampageTransferAt;
     public double VaalPreventionUntil
@@ -82,8 +79,6 @@ public sealed partial class Player
         SentRampage = default;
         SentRampageStat = null;
         SentRampageStacks = 0;
-        ExplosionArtWindow = 0;
-        ExplosionArtCount = 0;
         // Soul Eater's souls end with the area (a new one starts empty) and at death (its buff is CancelOnDeath).
         SoulEater.Buff = 0;
         SoulEater.AuraBuff = 0;

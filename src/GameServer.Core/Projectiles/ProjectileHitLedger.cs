@@ -23,9 +23,13 @@ public sealed class ProjectileHitLedger
     {
         if (!CanHit(group, phase, stage, target, at, origin, rule)) return false;
         if (commit is not null && !commit()) return false;
-        hits[(group, phase, stage, target)] = at;
+        Record(group, phase, stage, target, at);
         return true;
     }
+
+    internal void Record(long group, int phase, string stage, ProjectileActorKey target, long at) =>
+        hits[(group, phase, stage, target)] = at;
+
     public int Count => hits.Count;
     public void Clear() => hits.Clear();
     readonly List<(long Group, int Phase, string Stage, ProjectileActorKey Target)> stale = [];

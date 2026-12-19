@@ -166,6 +166,9 @@ public static partial class Game
         bool chaosImmune, double dotTakenFactor) =>
         AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, null);
 
+    static bool HasActivePlayerDecay(Player player) =>
+        Decays.TryGetValue(player, out var state) && state.Damage.Burning;
+
     static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
         bool chaosImmune, double dotTakenFactor, double[]? observationWeights)
     {

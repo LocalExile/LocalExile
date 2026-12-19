@@ -231,8 +231,9 @@ public static partial class Game
         SendWorldCreate(player, id, () => bytes, log, still);
 
     // World output already batches at the frame boundary. Preserve the tick's projection order when it mixes
-    // World and immediate records; predictive retains its existing one-write send batch.
-    static Task<bool> SendPlayerTickBatch(Player player, Func<Task<bool>> body) => player.Connection.LockstepClient ? body()
+    // World and immediate records; predictive retains its existing one-write send batch. Headless actors have no socket.
+    static Task<bool> SendPlayerTickBatch(Player player, Func<Task<bool>> body) =>
+        player.Connection.LockstepClient || !player.HasClient ? body()
             : Program.SendBatched(player, body);
 
     // The caller declares one complete World record and its target. Opaque sends retain their original path.

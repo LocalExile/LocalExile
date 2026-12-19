@@ -201,7 +201,7 @@ public static partial class Game
         {
             if (player.ProjectileRuntime is not { Active: true } session) return;
             var area = player.Area;
-            void Strike(GameArea _)
+            void Strike(World _)
             {
                 using (ProjectileMutation(player, advance: false))
                     if (session.Active) session.CommitPlacedStormCallStrike(marker, placed, removeMarker);

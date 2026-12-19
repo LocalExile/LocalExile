@@ -180,7 +180,7 @@ public static partial class Game
     sealed record TrapShockedGroundSpec(Player Player, double Radius, double DurationSeconds, int BaseMagnitude,
         IReadOnlyDictionary<uint, int> CasterStats);
 
-    static readonly RuleTable<GameArea, List<PlayerShockedGround>> PlayerShockedGrounds = new();
+    static readonly RuleTable<World, List<PlayerShockedGround>> PlayerShockedGrounds = new();
     static readonly RuleTable<object, TrapShockedGroundSpec> TrapShockedGroundCallbacks = new();
 
     /// <summary>

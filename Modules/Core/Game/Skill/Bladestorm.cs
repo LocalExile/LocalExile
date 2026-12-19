@@ -65,7 +65,7 @@ public static partial class Game
     static int SandstormBlindLess(SpawnedMonster monster) =>
         SandstormBlinds.TryGetValue(monster, out var blind) ? blind.Less : 0;
 
-    static void SetMonsterAreaBlind(GameArea area, Player player, SpawnedMonster enemy, object source, int less, ushort tag,
+    static void SetMonsterAreaBlind(World area, Player player, SpawnedMonster enemy, object source, int less, ushort tag,
         ushort row = FlaskGrounds.BlindedBuffRow)
     {
         if (less > 0) SandstormBlinds.GetOrCreateValue(enemy).Set(source, less);
@@ -95,7 +95,7 @@ public static partial class Game
 
         List<Bladestorm>? bladestorms;
         internal (bool Blood, int MoveIncreased) BladestormOwnerBonuses { get; private set; }
-        GameArea? sandBlindArea;
+        World? sandBlindArea;
         Dictionary<SpawnedMonster, int>? stormBlind, sandTargets;
         long nextSandBlindUpdate;
         internal bool HasBladestormBlind => stormBlind is { Count: > 0 };
@@ -232,7 +232,7 @@ public static partial class Game
             prior.Clear();
         }
 
-        void SetStormBlind(GameArea area, SpawnedMonster enemy, int less, object? source = null,
+        void SetStormBlind(World area, SpawnedMonster enemy, int less, object? source = null,
             ushort row = FlaskGrounds.BlindedBuffRow, ushort tag = (ushort)BuffTag.BladestormBlind)
             => SetMonsterAreaBlind(area, Player, enemy, source ?? this, less, tag, row);
 

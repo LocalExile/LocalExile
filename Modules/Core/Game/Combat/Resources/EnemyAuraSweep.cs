@@ -54,7 +54,7 @@ public static partial class Game
     }
 
     /// <summary>Takes back everything <see cref="SweepEnemyAuras"/> gave and forgets it.</summary>
-    public static void ReleaseEnemyAuras(GameArea area, string key, Dictionary<uint, EnemyAuraRecipient> state)
+    public static void ReleaseEnemyAuras(World area, string key, Dictionary<uint, EnemyAuraRecipient> state)
     {
         foreach (var (id, old) in state)
         {

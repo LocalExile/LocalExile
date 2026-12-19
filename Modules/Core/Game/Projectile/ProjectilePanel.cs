@@ -4,14 +4,14 @@ public static partial class Game
 {
     // These are native description inputs, projected only onto the outgoing skill record.
     // Never put final counts back into supported/raw stats and resolve quantity modifiers twice.
-    public static void ApplyProjectilePanelStats(int effect, Dictionary<uint, int> stats) =>
+    public static void ApplyProjectilePanelStats(int effect, IDictionary<uint, int> stats) =>
         ApplyProjectilePanelStats(effect, stats, stats.TryGetValue(Stat.MainHandWeaponType, out int hand)
             ? hand : ArrowsForSkill(effect) ? WeaponTypeStats.Bow : WeaponTypeStats.EmptyHand);
 
-    public static void ApplyProjectilePanelStats(int effect, Dictionary<uint, int> stats, int mainHandType)
+    public static void ApplyProjectilePanelStats(int effect, IDictionary<uint, int> stats, int mainHandType)
     {
         if (ResolveProjectilePanelParameters(effect) is not { } parameters) return;
-        int Get(uint key) => key == Stat.MainHandWeaponType ? mainHandType : stats.GetValueOrDefault(key);
+        int Get(uint key) => key == Stat.MainHandWeaponType ? mainHandType : (stats.TryGetValue(key, out int v) ? v : 0);
         ProjectileProfile profile;
         bool arrows = FiresArrows(effect, mainHandType, Get(Stat.SkillCanFireArrows));
         try { profile = parameters.Resolve(Get, 1, arrows); }

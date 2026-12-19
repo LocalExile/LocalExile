@@ -50,10 +50,10 @@ public static class ArenaHazards
             global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) : 1);
     }
 
-    internal static void RetireObjects(GameArea area, uint[] ids)
+    internal static void RetireObjects(World area, uint[] ids)
     {
         if (ids.Length == 0) return;
-        void Remove(GameArea world)
+        void Remove(World world)
         {
             foreach (uint objectId in ids)
                 world.Delta.RemoveSharedObject(objectId, InstanceProtocol.RemoveObject(objectId));

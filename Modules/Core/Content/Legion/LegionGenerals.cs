@@ -97,7 +97,7 @@ static class LegionGenerals
         public Saved Snapshot() => new() { Mounts = [.. Mounts.Values], Riders = [.. Riders.Values], Expiring = [.. Expiring], Pending = [.. Pending] };
     }
 
-    static readonly ConditionalWeakTable<GameArea, AreaGenerals> Areas = new();
+    static readonly ConditionalWeakTable<World, AreaGenerals> Areas = new();
     static IModuleContext? Module;
 
     public static void Register(IModuleContext module)

@@ -33,6 +33,7 @@ public static partial class Game
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
         internal DamagePacket? CapturedSpellBase { get; init; }
+        internal GrantedSupport[]? WireSupports;
     }
 
     public sealed record PlayerSkillSource(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem,
@@ -685,16 +686,56 @@ public static partial class Game
     /// (ActiveSkills) by skill and Blood Charge cost, the stats its use reads (cost, area, speed).</summary>
     public static IReadOnlyDictionary<uint, int> SupportedStats(Player player, ushort skillId)
     {
-        if (BuildScopeOf(player) is not { Building: true } && CurrentActiveSkills(player) is { } current)
+        var build = BuildScopeOf(player);
+        if (build is not { Building: true } && CurrentActiveSkills(player) is { } current)
         {
             return current.SkillGraphOf(player, skillId, SupportedSkill(player, skillId)).Stats;
         }
-        return SupportedStatsNow(player, skillId);
+        if (build is { Building: true })
+        {
+            if (build.MergedStats.TryGetValue(skillId, out var cached)) return cached;
+            IReadOnlyDictionary<uint, int> computed = build.FinalFlat is { } finalFlat && build.CurrentReadSet is { } readSet
+                ? SupportedStatsOverlay(player, skillId, finalFlat, readSet)
+                : SupportedStatsNow(player, skillId, build.FinalMap);
+            build.MergedStats[skillId] = computed;
+            return computed;
+        }
+        return SupportedStatsNow(player, skillId, null);
     }
 
-    static Dictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
+    static StatsOverlay SupportedStatsOverlay(Player player, ushort skillId, StatsMap finalFlat, HashSet<uint> readSet)
     {
-        var playerStats = FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        var overlay = new StatsOverlay();
+        overlay.Reset(finalFlat, readSet);
+        var skill = SupportedSkill(player, skillId);
+        var skills = SkillsFor(player);
+        var scope = SkillCostScopeFor(skills, skill);
+        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
+            AdditionalLifeCostPercent(scope, overlay, skill.Stats));
+        bool? shocked = LightningCostShock(player, scope, overlay, costStats);
+        MergeSkillStatsInto(overlay.GetValueOrDefault, (key, value) => overlay[key] = value,
+            costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, overlay);
+        return overlay;
+    }
+
+    static Dictionary<uint, int> SupportedStatsNow(Player player, ushort skillId, Dictionary<uint, int>? prebuiltFinal)
+    {
+        Dictionary<uint, int> playerStats;
+        if (prebuiltFinal is not null)
+        {
+            playerStats = new Dictionary<uint, int>(prebuiltFinal);
+        }
+        else
+        {
+            var src = FinalPlayerStatValues(player);
+            if (src is StatsMap flat)
+            {
+                playerStats = new Dictionary<uint, int>(flat.OwnCount);
+                flat.CopyTo(playerStats);
+            }
+            else playerStats = new Dictionary<uint, int>(src);
+        }
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
@@ -814,6 +855,22 @@ public static partial class Game
         return (Stat(global::Stat.NonCurseAuraEffectPlusPct) + Stat(global::Stat.AuraEffectPlusPct), affectsSelf);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, bool> SpellBaseReplaceCache = [];
+
+    static bool IsSkillReplaceStat(uint stat)
+    {
+        if (stat is Stat.BaseLifeCost or Stat.LifeCost or Stat.BaseEsCost or Stat.EsCost or Stat.ManaCost or Stat.BaseManaCost
+            or Stat.CastingSpell or Stat.VirtualBaseSpellCastTimeMs
+            or Stat.BaseSpellCastTimeMs or Stat.HundredTimesCastsPerSecond)
+            return true;
+        return SpellBaseReplaceCache.GetOrAdd(stat, static key =>
+        {
+            string name = Stats.Name(key);
+            return name.Contains("_base_", StringComparison.Ordinal)
+                && (name.StartsWith("spell_minimum", StringComparison.Ordinal) || name.StartsWith("spell_maximum", StringComparison.Ordinal));
+        });
+    }
+
     public static Dictionary<uint, int> MergeSkillStats(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
         bool? channelled = null, double costMore = 1) =>
         MergeSkillStats(player, own, channelled, costMore, SkillCostScope.None);
@@ -824,6 +881,14 @@ public static partial class Game
         var result = new Dictionary<uint, int>(player);
         MergeSkillStatsInto(result.GetValueOrDefault, (key, value) => result[key] = value, own, channelled, costMore, scope, shocked);
         return result;
+    }
+
+    static void MergeSkillStatsInto(Dictionary<uint, int> target, Dictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
+        bool? channelled, double costMore, SkillCostScope scope, bool? shocked = null)
+    {
+        target.Clear();
+        foreach (var (k, v) in player) target.Add(k, v);
+        MergeSkillStatsInto(target.GetValueOrDefault, (key, value) => target[key] = value, own, channelled, costMore, scope, shocked);
     }
 
     /// <summary>A skill's own stats over the player's: <paramref name="read"/> gives a stat as merged so far (the player's
@@ -837,12 +902,7 @@ public static partial class Game
     {
         foreach (var (key, value) in own)
         {
-            uint stat = key;
-            string name = Stats.Name(key);
-            bool replace = stat is Stat.BaseLifeCost or Stat.LifeCost or Stat.BaseEsCost or Stat.EsCost or Stat.ManaCost or Stat.BaseManaCost
-                or Stat.CastingSpell or Stat.VirtualBaseSpellCastTimeMs
-                or Stat.BaseSpellCastTimeMs or Stat.HundredTimesCastsPerSecond || name.Contains("_base_", StringComparison.Ordinal)
-                && (name.StartsWith("spell_minimum", StringComparison.Ordinal) || name.StartsWith("spell_maximum", StringComparison.Ordinal));
+            bool replace = IsSkillReplaceStat(key);
             write(key, replace ? value : ArcaneMight.IsGrant(key)
                 ? ArcaneMight.Combine(key, read(key), value) : read(key) + value);
         }
@@ -1246,7 +1306,8 @@ public static partial class Game
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
         bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false)
     {
-        var stats = new Dictionary<uint, int>(SupportedStats(player, skillId));
+        // Use a tiny parented overlay over SupportedStats so we never clone 450+ entries or trigger ReadsAll on StatsOverlay.
+        var stats = new StatsOverlay(SupportedStats(player, skillId), initialCapacity: 4);
         int Get(uint k) => stats.GetValueOrDefault(k);
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
@@ -1464,7 +1525,7 @@ public static partial class Game
     // rows, which apply their own buckets to the same raw packet and conversion. Null when the skill cannot hit.
     public sealed record SupportedHitInputs(GameServer.Core.World.DamagePacket Raw, Func<uint, int> Get,
         GameServer.Core.World.DamageConversion Conversion, bool Attack, bool Melee, bool Area, bool Projectile,
-        List<(uint Id, int Value)> Modifiers, HashSet<int> Types, SkillHitPlan Plan, Dictionary<uint, int> Caster,
+        List<(uint Id, int Value)> Modifiers, HashSet<int> Types, SkillHitPlan Plan, IReadOnlyDictionary<uint, int> Caster,
         bool WieldingWand = false, bool WieldingBow = false, bool Secondary = false, string? ActiveSkill = null)
     {
         public IReadOnlyDictionary<uint, int> FrozenStats { get; init; } = new Dictionary<uint, int>();
@@ -1528,14 +1589,16 @@ public static partial class Game
         bool strikeFollowup = gem.WildStrikeFollowupElement is not null;
         if (strikeFollowup) projectile = gem.WildStrikeFollowupElement == GameServer.Core.World.DamageType.Cold;
         if (wildStrike && !strikeFollowup) area ??= false;
-        var caster = FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+        var caster = FinalPlayerStatValues(player);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
         var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
             AdditionalLifeCostPercent(scope, caster, gem.Stats));
-        var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
+        var stats = new StatsOverlay(caster, Math.Max(32, ownCostStats.Count + 16));
+        MergeSkillStatsInto(stats.GetValueOrDefault, (key, value) => stats[key] = value,
+            ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
         if (skills.IsMovement(gem.Effect) && stats.GetValueOrDefault(Stat.DamagePlusPctWithMovementSkills) is int movementDamage and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), movementDamage);
@@ -1895,13 +1958,14 @@ public static partial class Game
         int burningWeaponModifier = attackWeapon is not null && !secondary && types.Contains(19) && !projectile
             && !totem && !placed.Trap && !placed.Mine && !skills.RequiresShield(gem.Effect)
             ? BurningWeaponMeleeModifier(attackWeapon) : 0;
+        var frozenCaster = caster is StatsReadView trackedCaster ? trackedCaster.Inner : caster;
         return new(raw, hitStats, conversion, attack,
             Melee: attack && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
                 : Get(Stat.IsAreaDamage) != 0,
-            Projectile: attack ? types.Contains(2) : Get(Stat.BaseIsProjectile) != 0, modifiers, types, plan, caster,
+            Projectile: attack ? types.Contains(2) : Get(Stat.BaseIsProjectile) != 0, modifiers, types, plan, frozenCaster,
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
         {
-            FrozenStats = new Dictionary<uint, int>(stats),
+            FrozenStats = stats.Freeze(),
             ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
@@ -2047,7 +2111,7 @@ public static partial class Game
         if (player.SupportGems.InspirationCharges > 0
             && Stat.CriticalStrikeChancePlusPctPerRighteousCharge is var chargeCrit)
             extraIncrease += (long)gem.Stats.GetValueOrDefault(chargeCrit) * player.SupportGems.InspirationCharges;
-        var playerStats = caster ?? FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+        var playerStats = caster ?? FinalPlayerStatValues(player);
         int Own(uint name) => release && IsCriticalProhibition(name) ? 0
             : gem.Stats.GetValueOrDefault(name);
         int Player(uint name) => release && IsCriticalProhibition(name) ? 0

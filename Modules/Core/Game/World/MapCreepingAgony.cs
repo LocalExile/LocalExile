@@ -25,7 +25,7 @@ public static partial class Game
         public bool Preparing;
     }
 
-    static readonly RuleTable<GameArea, CreepingAgony?> CreepingAgonyAreas = new();
+    static readonly RuleTable<World, CreepingAgony?> CreepingAgonyAreas = new();
 
     static void PrepareCreepingAgonyActor(uint _, SpawnedMonster actor)
     {

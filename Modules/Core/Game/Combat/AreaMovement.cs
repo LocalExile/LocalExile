@@ -38,21 +38,29 @@ public static partial class Game
         return false;
     }
 
-    /// <summary>Puts every living walker where it stands now in the area's grid (with its body), and drops the dead and
-    /// gone: true when one changed cell, came or went. In the area's frame.</summary>
-    public static bool PlaceWalkers(Player[] players, double now, AreaGrid grid)
+    /// <summary>Puts every living walker where it stands now in the area's spatial grid via its native intrusive
+    /// <see cref="PositionedComponent"/> (O(1) zero-hash intra-tile move), dropping the dead and gone.</summary>
+    public static bool PlaceWalkers(Player[] players, double now, SpatialGrid grid)
     {
+        grid.BeginPass();
         bool moved = false;
         var living = players[0].Area.SyncLivingMonsters();
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            moved |= grid.Set(new(id), m.Walk.Position(now), m.StopRange);
+            if (m.PositionedComp.Owner is not null)
+                moved |= m.PositionedComp.SyncFromWalk(now);
+            else
+                moved |= grid.Set(new(id), m.Walk.Position(now), m.StopRange, m, SpatialGrid.RankBlockingActor);
         }
         for (int i = 0; i < players.Length; i++)
         {
             var p = players[i];
-            if (p.Connection.PlayerSent) moved |= grid.Set(new(p.Id), p.Walk.Position(now));
+            if (!p.Connection.PlayerSent) continue;
+            if (p.PositionedComp.Owner is not null)
+                moved |= p.PositionedComp.SyncFromWalk(now);
+            else
+                moved |= grid.Set(new(p.Id), p.Walk.Position(now), 0, p, SpatialGrid.RankBlockingActor);
         }
         return grid.EndPass() | moved;
     }
@@ -88,7 +96,7 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (!ClientEntityGrid.Lists(first, id)) ClientEntityGrid.Stepped(first, id, m.Walk.Position(from));
+            if (!first.Area.SpatialGrid.Contains(new(id))) first.Area.SpatialGrid.MarkTileEntry(new(id), m.Walk.Position(from));
             if (LivingCollision.StepsWithBodies(m)) walks[id] = m.Walk;
         }
         if (anyCorpses)
@@ -101,7 +109,7 @@ public static partial class Game
                 {
                     if (walks.ContainsKey(id)) continue;
                     if (!first.Area.Monsters.TryGetValue(id, out var m)) continue;
-                    if (!ClientEntityGrid.Lists(first, id)) ClientEntityGrid.Stepped(first, id, m.Walk.Position(from));
+                    if (!first.Area.SpatialGrid.Contains(new(id))) first.Area.SpatialGrid.MarkTileEntry(new(id), m.Walk.Position(from));
                     if (p.CorpseWalks(id, m)) walks[id] = m.Walk;
                 }
             }
@@ -283,7 +291,7 @@ public static partial class Game
                 var (at, cell) = stepScratch[si];
                 if (blocks && !AreaStep(first, bodies, id, walk, at, cell))
                     return (InGoal(walk.Position(end)) ? WalkUpResult.Swings : WalkUpResult.Fails, timerFrom);
-                if (!blocks) ClientEntityGrid.Stepped(first, id, cell);
+                if (!blocks) first.Area.SpatialGrid.MarkTileEntry(new(id), cell);
                 if (walk.EndsPiece(at) && InGoal(cell))
                 {
                     walk.StopAfter(at);
@@ -335,7 +343,7 @@ public static partial class Game
                 return false;
             }
             bodies.Move(id, cell.X, cell.Y);
-            ClientEntityGrid.Stepped(first, id, cell);
+            first.Area.SpatialGrid.MarkTileEntry(new(id), cell);
             return true;
         }
         bool body = ClientPathfinder.ObjectBlocks(bodies.For(id), cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
@@ -346,7 +354,7 @@ public static partial class Game
         }
         if (!body) walk.WalksThrough = false;
         bodies.Move(id, cell.X, cell.Y);
-        ClientEntityGrid.Stepped(first, id, cell);
+        first.Area.SpatialGrid.MarkTileEntry(new(id), cell);
         return true;
     }
 

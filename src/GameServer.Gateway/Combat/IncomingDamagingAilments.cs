@@ -553,19 +553,50 @@ public sealed class IncomingDamagingAilments
     static bool PreventsPoison(Func<uint, int> get) =>
         get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0;
 
+    static uint _combinedSelfPoisonDurationPlusPctFinal;
+    static uint _pantheonShakariSelfBleedDurationPlusPctFinal;
+    static uint CombinedSelfPoisonDurationStat =>
+        _combinedSelfPoisonDurationPlusPctFinal != 0 ? _combinedSelfPoisonDurationPlusPctFinal
+            : (_combinedSelfPoisonDurationPlusPctFinal = Stat.Of("combined_self_poison_duration_+%_final"));
+    static uint PantheonShakariSelfBleedDurationStat =>
+        _pantheonShakariSelfBleedDurationPlusPctFinal != 0 ? _pantheonShakariSelfBleedDurationPlusPctFinal
+            : (_pantheonShakariSelfBleedDurationPlusPctFinal = Stat.Of("pantheon_shakari_self_bleed_duration_+%_final"));
+
     public static double SelfDuration(Func<uint, int>? get, bool bleed)
     {
         if (get is null) return 1;
         uint combined = bleed ? Stat.CombinedBleedingDurationOnSelfPlusPct : Stat.CombinedPoisonDurationOnSelfPlusPct;
         uint plain = bleed ? Stat.SelfBleedDurationPlusPct : Stat.SelfPoisonDurationPlusPct;
         uint final = bleed ? Stat.SelfBleedDurationPlusPctFinal : Stat.SelfPoisonDurationPlusPctFinal;
-        uint combinedFinal = bleed ? Stat.CombinedSelfBleedDurationPlusPctFinal : Stat.Of("combined_self_poison_duration_+%_final");
+        uint combinedFinal = bleed ? Stat.CombinedSelfBleedDurationPlusPctFinal : CombinedSelfPoisonDurationStat;
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
         increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        uint shakari = bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
+        uint shakari = bleed ? PantheonShakariSelfBleedDurationStat
             : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal;
         int finalPct = get(final), combinedFinalPct = get(combinedFinal), pantheonFinal = get(shakari);
+        double code = Math.Max(0, 1 + increased / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)
+            * Math.Max(0, 1 + combinedFinalPct / 100.0)
+            * Math.Max(0, 1 + pantheonFinal / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("self_damaging_ailment_duration_factor", code, s_selfDamagingAilmentDurationFactorInputs,
+                [increased, finalPct, combinedFinalPct, pantheonFinal]);
+    }
+
+    /// <summary>Zero-closure overload for monster mod effects on the per-hit hot path.</summary>
+    public static double SelfDuration(MonsterModEffects effects, bool bleed)
+    {
+        uint combined = bleed ? Stat.CombinedBleedingDurationOnSelfPlusPct : Stat.CombinedPoisonDurationOnSelfPlusPct;
+        uint plain = bleed ? Stat.SelfBleedDurationPlusPct : Stat.SelfPoisonDurationPlusPct;
+        uint final = bleed ? Stat.SelfBleedDurationPlusPctFinal : Stat.SelfPoisonDurationPlusPctFinal;
+        uint combinedFinal = bleed ? Stat.CombinedSelfBleedDurationPlusPctFinal : CombinedSelfPoisonDurationStat;
+        double increased = effects[combined];
+        if (increased == 0) increased = effects[plain];
+        increased += effects[Stat.BaseAllAilmentDurationOnSelfPlusPct];
+        uint shakari = bleed ? PantheonShakariSelfBleedDurationStat
+            : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal;
+        int finalPct = effects[final], combinedFinalPct = effects[combinedFinal], pantheonFinal = effects[shakari];
         double code = Math.Max(0, 1 + increased / 100.0)
             * Math.Max(0, 1 + finalPct / 100.0)
             * Math.Max(0, 1 + combinedFinalPct / 100.0)

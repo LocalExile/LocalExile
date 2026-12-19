@@ -210,7 +210,7 @@ public static class BlightChests
     /// <paramref name="layout"/> are the pump's, captured before the encounter's end awaited anything: the player who ended
     /// it may have left since. The burst is shown by that player while still there, else by another player in the area;
     /// with nobody left the items still land on the instance's ground (seen on re-entry).</summary>
-    public static async Task BurstPumpLoot(Player player, Defence d, GameArea area, InstanceState instance, AreaLayout layout)
+    public static async Task BurstPumpLoot(Player player, Defence d, World area, InstanceState instance, AreaLayout layout)
     {
         bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
         List<(Item Item, string? Killer)> banked;

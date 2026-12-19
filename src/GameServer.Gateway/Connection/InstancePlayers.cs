@@ -45,19 +45,46 @@ public sealed class InstancePresence
     public Player[] PlayersSnapshot => Volatile.Read(ref _playerSnapshot);
     /// <summary>Whether <paramref name="player"/> is currently active in game in this instance.</summary>
     public static bool IsInGame(Player player) => InGame(player);
-    /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
-    public Player[] PlayersExcept(uint id) =>
-        _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
-            ? []
-            : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
+    /// <summary>The players in game here now, but <paramref name="id"/> (lock-free via snapshot).</summary>
+    public Player[] PlayersExcept(uint id)
+    {
+        var snap = Volatile.Read(ref _playerSnapshot);
+        int len = snap.Length;
+        if (len == 0) return [];
+        if (len == 1)
+        {
+            var only = snap[0];
+            return only.Id == id || !InGame(only) ? [] : [only];
+        }
+        int count = 0;
+        for (int i = 0; i < len; i++)
+        {
+            var p = snap[i];
+            if (p.Id != id && InGame(p)) count++;
+        }
+        if (count == 0) return [];
+        var result = new Player[count];
+        int idx = 0;
+        for (int i = 0; i < len; i++)
+        {
+            var p = snap[i];
+            if (p.Id != id && InGame(p)) result[idx++] = p;
+        }
+        return result;
+    }
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
     /// <summary>Whether another player of this instance is in the middle of an area change: it is leaving, so the players
     /// in game do not list it, but the instance's shared clock must not be stopped under it (its transfer's timers and
     /// frame work run on that clock).</summary>
     public bool TransferInFlight(uint exceptId)
     {
-        foreach (var (_, p) in _players)
+        var snap = Volatile.Read(ref _playerSnapshot);
+        for (int i = 0; i < snap.Length; i++)
+        {
+            var p = snap[i];
             if (p.Id != exceptId && !p.Closed && p.LeavingArea) return true;
+        }
+        if (_transferring.IsEmpty) return false;
         foreach (var kv in _transferring)
         {
             if (kv.Value.Closed || !kv.Value.LeavingArea)
@@ -72,7 +99,9 @@ public sealed class InstancePresence
     /// <summary>The players in game here now, one by one (no array built; for per-drop loops).</summary>
     public IEnumerable<Player> InGamePlayers()
     {
-        foreach (var (_, p) in _players) if (InGame(p)) yield return p;
+        var snap = Volatile.Read(ref _playerSnapshot);
+        for (int i = 0; i < snap.Length; i++)
+            if (InGame(snap[i])) yield return snap[i];
     }
     static bool InGame(Player p) => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent;
 }

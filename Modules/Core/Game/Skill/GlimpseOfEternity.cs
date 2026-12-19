@@ -16,7 +16,7 @@ public static partial class Game
 
     sealed class TemporalAnomalyZone
     {
-        public required GameArea Area;
+        public required World Area;
         public required uint SourceId;
         public required ushort SkillId;
         public required (int X, int Y) Centre;

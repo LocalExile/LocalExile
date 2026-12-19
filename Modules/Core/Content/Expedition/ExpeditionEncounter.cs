@@ -131,7 +131,7 @@ public sealed class ExpeditionEncounter : IDisposable
         public string Owner = "";
         public bool Made, Failed;
         public Plan? Plan;
-        public GameArea? Area;
+        public World? Area;
         public Stage Stage = Stage.Hidden;
         public bool Revealed;
         public uint DetonatorId;

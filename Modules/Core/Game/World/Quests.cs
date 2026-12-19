@@ -457,7 +457,9 @@ public static partial class Game
     // The quest tables that run for this player: those of the modules its league lists (Quests.For; empty without
     // QuestObjects). The area's layout is the same for every league, so what the tables add or change there is decided
     // here, per player (TransitionShown).
-    public static Quests.RuleSet QuestsOf(Player player) => Quests.For(ModulesFor(player));
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, Quests.RuleSet> QuestRulesByLeague = new();
+    public static Quests.RuleSet QuestsOf(Player player) =>
+        QuestRulesByLeague.GetValue(LeagueFor(player), static league => Quests.For(league.Modules));
 
     /// <summary>Quest flags granted when <paramref name="varietyId"/> dies in <paramref name="player"/>'s area,
     /// excluding conflicting bandit kill flags when the player already allied with that bandit.</summary>

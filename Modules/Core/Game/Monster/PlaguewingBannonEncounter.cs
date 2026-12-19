@@ -120,7 +120,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
         EncounterMath Formulas => encounter.Formulas;
         BossCombat Combat => encounter.Combat;
         EncounterRng Rng => encounter.Rng;
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<CausticPool> pools = [];
         readonly List<DelayedAttack> attacks = [];

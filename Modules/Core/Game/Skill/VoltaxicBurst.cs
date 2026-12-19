@@ -22,7 +22,7 @@ public static partial class Game
     {
         public readonly Lock Gate = new();
         public readonly Dictionary<uint, VoltaxicBurstActorState> Actors = [];
-        public GameArea? Area;
+        public World? Area;
         public long NextCastId;
     }
 
@@ -136,7 +136,7 @@ public static partial class Game
     {
         if (!VoltaxicBursts.TryGetValue(player, out var state)) return;
         uint[]? actorIds = null;
-        GameArea? area;
+        World? area;
         lock (state.Gate)
         {
             area = state.Area;
@@ -295,7 +295,7 @@ public static partial class Game
             if (current != corpse || corpse.CorpseConsumed) return;
             var mark = death.Mark;
             double now = ProjectileWorldTime(Player);
-            if (Player.Connection.Connected && TakeExplosionArt(Player, now))
+            if (Player.Connection.Connected)
                 Effect(death.At.X, death.At.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), mark.Radius);
             var stats = CharacterPlayerStats(Player);
             int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));

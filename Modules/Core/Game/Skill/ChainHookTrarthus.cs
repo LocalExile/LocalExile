@@ -89,7 +89,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         List<TrarthusLink>? trarthusLinks;
-        GameArea? trarthusArea;
+        World? trarthusArea;
 
         internal void AttachTrarthus(TrarthusLink link, int maximum, double now)
         {

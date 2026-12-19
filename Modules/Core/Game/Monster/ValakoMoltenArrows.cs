@@ -10,7 +10,7 @@ sealed class ValakoMoltenArrows(Player initial, uint id, SpawnedMonster owner)
     const string Type = "Metadata/Monsters/LegionLeague/Karui/MoltenRockArrow";
     static readonly StateMachineData Idle = new([0], 0, ["status"]);
     readonly InstanceState instance = initial.Instance;
-    readonly GameArea area = initial.Area;
+    readonly World area = initial.Area;
     readonly List<Rock> rocks = [];
 
     sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent, StagedAttack Visual);

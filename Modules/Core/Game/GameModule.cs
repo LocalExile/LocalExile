@@ -98,6 +98,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.Uniques = new(Program.Items, implicitRolls: Program.Rolls);
         Rules.Essences = new(Program.Items, Program.Rolls);
         Rules.Drops = new(Program.Items, Program.Rolls, maps: Rules.MapDevices.Atlas, uniques: Rules.Uniques);
+        // Pre-warm drop-table pool loading and JIT ItemDrops.Roll at startup so the first kill never stalls.
+        try { _ = Rules.Drops.Roll(68, MonsterRarity.Normal, new Random(1)); } catch { }
         Rules.AtlasPassiveNodes = new();
         Rules.TimelessJewels = new();
         Rules.OrdinaryPassives = new();
@@ -180,7 +182,6 @@ public sealed class GameModule : IModule, IDisposable
         global::MapVaultMechanism.LoadGameData();
         global::MalachaiEncounter.LoadGameData();
         global::WeaponIdentity.LoadGameData();
-        global::GroundArt.LoadGameData();
         global::BeyondCatalog.LoadGameData();
         global::TormentCatalog.LoadGameData();
         global::HarbingerCatalog.LoadGameData();
@@ -196,6 +197,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadPauseData();
         global::Game.LoadSkillSpecificStatsData();
         Rules.LoadAchievementsData();
+        EffectRules.Warm();
+        _ = PassiveBuffAuras.AllyAurasFor([], false);
     }
 
     /// <inheritdoc/>
@@ -218,7 +221,7 @@ public sealed class GameModule : IModule, IDisposable
         // Read once, before any area system starts: areas created from now on take this mode, and running areas keep
         // the snapshot they started with (AiTimingOptions).
         Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
-        // The game's systems in each area's own world (GameArea).
+        // The game's systems in each area's own world (World).
         AreaSetup.Load(module);
         module.Lifetime.Own(Rules.InstallLifeReservationWire());
         Rules.RegisterPauseEvents(module.Manifest.Id);
@@ -632,6 +635,11 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.EnterMessages.Add(id, Rules.AchievementEnterMessages);
         GameEvents.PlayerEntered.Add(id, Rules.CheckAreaEntryAchievements);
         GameEvents.Kill.Add(id, Rules.OnMonsterKillAchievements);
+        // Pre-warm static fx lookup tables and drop pool index so first login/kill never stalls on-frame.
+        Rules.WarmItemLocalTable();
+        ItemStatAliases.Warm();
+        AttributeOffenceSources.Warm();
+        _ = Rules.Drops.PoolRevision;
     }
 }
 
@@ -721,6 +729,12 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         return true;
     }
 
+    public void WarmCharacterOffFrame(Player player)
+    {
+        Rules.EnsureAccountAtlasMigrated(player);
+        Rules.EnsureSpectreBankLoaded(player);
+    }
+
     public int PrepareCharacter(Player player, int level)
     {
         Rules.RefuseInterruptedHardcoreDeath(player);
@@ -728,6 +742,17 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         global::KitavaActTen.ConfigurePortal(player);
         // Restore mode vitals before any admitted-area send can fail and enter save cleanup.
         Rules.InitializeCharacterVitals(player);
+        // Pre-warm stat graph, skills, gem skill effects, skill bar, and relic tables off-frame so neither
+        // 0x007d SendPlayer nor the first StepPlayerStats / StartPlayerMinions stalls an area frame.
+        try
+        {
+            Rules.WarmStatGraphOffFrame(player);
+            _ = Rules.PlayerSkills(player);
+            _ = Rules.GemSkillEffects(player);
+            _ = Rules.SkillBarRecord(player);
+            _ = Rules.RelicTriggerOf(player);
+        }
+        catch { }
         return level;
     }
 

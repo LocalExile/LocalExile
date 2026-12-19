@@ -38,7 +38,7 @@ static class AbyssZorath
     sealed class Phase { public double Until; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, Phase> Running = new();
     sealed class BossId { public uint Id; }
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, BossId> BossIds = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, BossId> BossIds = new();
 
     /// <summary><see cref="GameEvents.MapOpening"/>: exactly the four different Eyes in the device (no map) open the
     /// Hollow. The device's check refuses them ("These items do not open an area"), so nothing else claims the opening.</summary>

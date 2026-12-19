@@ -157,7 +157,7 @@ public sealed class RitualEncounter
         public readonly HashSet<uint> Mine = [];
         public bool Done;
         public readonly SemaphoreSlim Gate = new(1, 1);
-        public GameArea? Area;
+        public World? Area;
     }
 
     readonly ConditionalWeakTable<InstanceState, State> _states = new();

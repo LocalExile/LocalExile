@@ -12,6 +12,7 @@ public sealed class LoginWriter
     private readonly List<byte> _b = [];
 
     public int Length => _b.Count;
+    internal void CopyTo(byte[] destination) => _b.CopyTo(destination);
     public byte[] ToArray() => [.. _b];
 
     public LoginWriter U8(byte v) { _b.Add(v); return this; }

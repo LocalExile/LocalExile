@@ -88,10 +88,10 @@ public static partial class Game
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
     /// and lasting 10 s, and immediately syncs its temporary stats and client charge buff (refreshing duration even
     /// when already at max stacks).</summary>
-    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
+    public static void GrantMonsterChargeLocked(World? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
         GrantMonsterChargeLocked(area, id, m, type, now, count, allowFriendly: false);
 
-    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly)
+    public static void GrantMonsterChargeLocked(World? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly)
     {
         if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
         if (m.Hostile && NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now)) return;
@@ -119,7 +119,7 @@ public static partial class Game
 
     /// <summary>Removes <paramref name="count"/> (or all when <paramref name="count"/> is at most 0) charges of
     /// <paramref name="type"/> from monster <paramref name="m"/>.</summary>
-    public static void LoseMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
+    public static void LoseMonsterChargeLocked(World? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
     {
         if (!MonsterCharges.TryGetValue(m, out var state)) return;
         int next;
@@ -183,7 +183,7 @@ public static partial class Game
             && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
     }
 
-    static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random, bool spell)
+    static void GainMonsterHitChargesLocked(World area, uint id, SpawnedMonster monster, double now, Random random, bool spell)
     {
         if (spell && monster.Effects[Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems] > 0)
             GrantEnemyBuff(area, id, monster, ArcaneSurgeBuffRow, ArcaneSurgeDurationMs / 1000d);
@@ -205,7 +205,7 @@ public static partial class Game
             GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
     }
 
-    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
+    static void GrantEnduranceOnSkillHitLocked(World area, uint id, SpawnedMonster source, double now)
     {
         GrantMonsterChargeLocked(area, id, source, ChargeType.Endurance, now);
         if (source.Effects[Stat.MonsterShareChargesWithPack] == 0) return;
@@ -237,7 +237,7 @@ public static partial class Game
             GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
     }
 
-    static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
+    static void GainFrenzyFromQuarterLifeLostLocked(World area, SpawnedMonster monster, uint before, uint after, double now)
     {
         if (after == 0 || after >= before || monster.MaxLife == 0) return;
         int perQuarter = monster.Effects[Stat.GainFrenzyChargeForEachQuarterLifeRemoved];
@@ -250,7 +250,7 @@ public static partial class Game
                 ActorScale.Saturate((long)perQuarter * (currentQuarter - previousQuarter)));
     }
 
-    static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
+    static (uint Life, bool StageStarts) TakeAreaDamageLocked(World area, SpawnedMonster monster, int damage, double now)
     {
         uint before = monster.Life;
         var result = TakeDamageLocked(monster, damage, area);
@@ -333,7 +333,7 @@ public static partial class Game
 
     /// <summary>Steps monster charge expiry and periodic generators (<c>of Endurance</c>, <c>Charged</c>,
     /// <c>Enraging</c>) once per recovery tick (every 0.5 s).</summary>
-    public static void StepMonsterChargesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now, Random rng)
+    public static void StepMonsterChargesLocked(World area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now, Random rng)
     {
         ushort chargedHash = _chargedModHash, enragingHash = _enragingModHash;
         for (int i = 0; i < living.Count; i++)
@@ -426,7 +426,7 @@ public static partial class Game
     }
 
     /// <summary>Clears monster charges, temporary stats, and charge buff icons (rows 27/28/29) on death.</summary>
-    public static void ClearMonsterChargesLocked(GameArea area, uint id, SpawnedMonster m)
+    public static void ClearMonsterChargesLocked(World area, uint id, SpawnedMonster m)
     {
         if (!MonsterCharges.TryGetValue(m, out var state)) return;
         bool hadEndurance = state.AppliedEndurance > 0 || state.Endurance > 0;
@@ -442,7 +442,7 @@ public static partial class Game
         if (hadPower) area.Buffs.ClearRow(id, PowerChargeBuffRow);
     }
 
-    static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
+    static void SyncMonsterChargeStatsLocked(World? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
     {
         bool countsChanged = state.Endurance != state.AppliedEndurance
             || state.Frenzy != state.AppliedFrenzy
@@ -496,7 +496,7 @@ public static partial class Game
             SyncChargeBuff(area, id, PowerChargeBuffRow, state.Power, hadPower, state.PowerUntil - now);
     }
 
-    static void SyncChargeBuff(GameArea area, uint id, ushort row, int count, bool had, double remaining)
+    static void SyncChargeBuff(World area, uint id, ushort row, int count, bool had, double remaining)
     {
         if (count > 0)
         {

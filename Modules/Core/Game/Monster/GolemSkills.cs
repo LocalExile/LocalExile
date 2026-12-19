@@ -987,6 +987,25 @@ public static partial class Game
         return ActorScale.Saturate((long)energyShield * percent / 100);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, bool> MinionGolemZombieStatCache = new();
+
+    static bool IsMinionGolemOrZombieStat(uint key) =>
+        MinionGolemZombieStatCache.GetOrAdd(key, static k =>
+        {
+            string? name = Stats.Name(k);
+            return name is not null && (name.Contains("minion", StringComparison.Ordinal)
+                || name.Contains("golem", StringComparison.Ordinal)
+                || name.Contains("zombie", StringComparison.Ordinal));
+        });
+
+    static void AddStatDictHash(ref HashCode hash, IReadOnlyDictionary<uint, int> dict)
+    {
+        int xor = 0;
+        foreach (var p in dict) xor ^= HashCode.Combine(p.Key, p.Value);
+        hash.Add(xor);
+        hash.Add(dict.Count);
+    }
+
     static void RefreshGolemLocked(Player player, GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null)
     {
         double now = at ?? AreaTime(player);
@@ -1049,10 +1068,16 @@ public static partial class Game
         }
         // The active-minion counts are published numbers, not inputs of a minion's abilities: counting them would rebuild
         // every minion's abilities each time a minion appears or dies.
-        foreach (var p in playerStats.Where(p => p.Key is not (Stat.NumberOfActiveMinions or Stat.NumberOfActivePermanentMinions or Stat.NumberOfActiveZombies)
-            && ((Stats.Name(p.Key) ?? "").Contains("minion", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("golem", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
+        int minionStatsXor = 0, minionStatsCount = 0;
+        foreach (var p in playerStats)
+        {
+            if (p.Key is Stat.NumberOfActiveMinions or Stat.NumberOfActivePermanentMinions or Stat.NumberOfActiveZombies) continue;
+            if (!IsMinionGolemOrZombieStat(p.Key)) continue;
+            minionStatsXor ^= HashCode.Combine(p.Key, p.Value);
+            minionStatsCount++;
+        }
+        hash.Add(minionStatsXor);
+        hash.Add(minionStatsCount);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
@@ -1073,10 +1098,10 @@ public static partial class Game
         int inheritedCoefficient = GolemStat(playerStats, Stat.MinionsGainXPercentOfYourResistances);
         GolemOwnerResistances? ownerResistances = inheritedCoefficient == 0 ? null : GolemOwnerResistancesFor(player);
         if (ownerResistances is { } resistanceHash) hash.Add(resistanceHash);
-        foreach (var p in golem.Own.OrderBy(p => p.Key)) hash.Add(p);
-        foreach (var p in golem.Auras.OrderBy(p => p.Key)) hash.Add(p);
-        foreach (var p in golem.Utility.OrderBy(p => p.Key)) hash.Add(p);
-        foreach (var p in golem.Gear.OrderBy(p => p.Key)) hash.Add(p);
+        AddStatDictHash(ref hash, golem.Own);
+        AddStatDictHash(ref hash, golem.Auras);
+        AddStatDictHash(ref hash, golem.Utility);
+        AddStatDictHash(ref hash, golem.Gear);
         int input = hash.ToHashCode();
         if (input == golem.InputHash) return;
         golem.InputHash = input;

@@ -365,7 +365,8 @@ public static partial class Game
         if (!player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             // A queued old-area calculation must not replace the new connection's qualification snapshot.
-            InactiveItems[CharacterName(player)] = inactive;
+            if (!ReferenceEquals(before, inactive))
+                InactiveItems[CharacterName(player)] = inactive;
             if (inactive.Count > 0 && (before is null || !before.SetEquals(inactive)))
                 Console.WriteLine($"[gateway] {CharacterName(player)}: inactive items (requirements not met): " +
                     string.Join(", ", worn.Where(w => inactive.Contains(w.Id)).Select(w =>
@@ -373,8 +374,10 @@ public static partial class Game
         }
         player.SourcePhasing = player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("source_phasing") == true;
         if (player.SourcePhasing)
-            foreach (uint key in new[] { Stat.PhaseThroughObjects, Stat.VirtualPhaseThroughObjects })
-                sources[key] = Math.Max(1, sources.GetValueOrDefault(key));
+        {
+            sources[Stat.PhaseThroughObjects] = Math.Max(1, sources.GetValueOrDefault(Stat.PhaseThroughObjects));
+            sources[Stat.VirtualPhaseThroughObjects] = Math.Max(1, sources.GetValueOrDefault(Stat.VirtualPhaseThroughObjects));
+        }
         foreach (var (key, value) in MadnessRawStatsLocked(player, sources))
             sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
         AddRetributionConfluxStats(player, sources);
@@ -399,7 +402,27 @@ public static partial class Game
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         int beforeOnslaughtBonus = sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
-        sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
+        sources = WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive));
+        if (GameEvents.PlayerStatSources.Any)
+        {
+            var beforeMods = AttributeModifiers.From(k => sources.GetValueOrDefault(k));
+            sources = GameEvents.WithPlayerStatSources(player, sources);
+            var afterMods = AttributeModifiers.From(k => sources.GetValueOrDefault(k));
+            if (afterMods != beforeMods)
+            {
+                attributes = attributes with
+                {
+                    Strength = attributes.Strength + (afterMods.Strength - beforeMods.Strength),
+                    Dexterity = attributes.Dexterity + (afterMods.Dexterity - beforeMods.Dexterity),
+                    Intelligence = attributes.Intelligence + (afterMods.Intelligence - beforeMods.Intelligence),
+                    StrengthPct = attributes.StrengthPct + (afterMods.StrengthPct - beforeMods.StrengthPct),
+                    DexterityPct = attributes.DexterityPct + (afterMods.DexterityPct - beforeMods.DexterityPct),
+                    IntelligencePct = attributes.IntelligencePct + (afterMods.IntelligencePct - beforeMods.IntelligencePct),
+                    ZeroIntelligence = attributes.ZeroIntelligence || afterMods.ZeroIntelligence,
+                };
+            }
+        }
+        sources = WithLinks(player, sources);
         if (sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught) - beforeOnslaughtBonus is int addedOnslaughtBonus and not 0
             && player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("_while_have_onslaught") == true)
         {
@@ -455,9 +478,11 @@ public static partial class Game
         double now = AreaTime(player);
         ApplyZombieDamageBonus(player, sources, now);
         int mapBuffTime = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
-        Func<uint, int> expiryStat = k => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
-            ? ActorScale.Saturate((long)sources.GetValueOrDefault(k) + mapBuffTime)
-            : sources.GetValueOrDefault(k);
+        Func<uint, int> expiryStat = mapBuffTime == 0
+            ? sources.GetValueOrDefault
+            : k => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
+                ? ActorScale.Saturate((long)sources.GetValueOrDefault(k) + mapBuffTime)
+                : sources.GetValueOrDefault(k);
         FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, expiryStat));
         if (player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, expiryStat))) PresentStats(player);
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, expiryStat));
@@ -483,65 +508,88 @@ public static partial class Game
         // A level change can trim the list while /set_stat builds pools outside the combat lock.
         // Mastery dictionaries are replaced as a whole, so retaining their current reference is safe.
         long probe = ConnectionPerformance.ProbeStart();   // Game_TRACE=lag: [latency-lookup]
+        if (nodes is null && afterConditionCapture is null
+            && TryFastEquipmentStatSourcesCacheHit(player, equipment, level, probe, out var fastHit))
+            return fastHit;
         IReadOnlyDictionary<ushort, ushort> masteries;
-        Dictionary<ushort, string> tattoos;
-        Dictionary<ushort, ushort> tattooKeystones;
         AscendancyFamily family;
         AscendancyIdentity? selection;
-        nodes = (nodes ?? player.Character.Passives).Concat(player.Character.MainAscendancy.Allocated).Concat(player.Character.DescendancyNodes).ToArray();
+        var basePassives = nodes is null ? player.Character.Passives : null;
+        var ascNodes = player.Character.MainAscendancy.Allocated;
+        var descNodes = player.Character.DescendancyNodes;
+        ushort[] nodeArray;
+        if (basePassives is not null)
+        {
+            nodeArray = new ushort[basePassives.Count + ascNodes.Count + descNodes.Count];
+            int ni = 0;
+            for (int i = 0; i < basePassives.Count; i++) nodeArray[ni++] = basePassives[i];
+            for (int i = 0; i < ascNodes.Count; i++) nodeArray[ni++] = ascNodes[i];
+            foreach (ushort d in descNodes) nodeArray[ni++] = d;
+        }
+        else
+        {
+            nodeArray = [.. nodes!, .. ascNodes, .. descNodes];
+        }
+        nodes = nodeArray;
         masteries = player.Character.MasteryEffects;
-        tattoos = new(player.Character.Tattoos);
-        tattooKeystones = new(player.Character.TattooKeystones);
         selection = player.Character.MainAscendancy.Selection;
         family = selection?.Family ?? AscendancyFamily.Normal;
         AscendancyPolicies.RequireAvailable(player, selection);
         var c = SkillsFor(player).ClassFor(player.Character.ClassRow);
         var items = ItemsOf(player);
-        var allocated = nodes.ToHashSet();
         var tree = PassivesFor(player);
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         var catalog = ItemsFor(player);
         var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
-        bool suppressOrdinaryJewels = SuppressOrdinaryJewels(player, tree, selection);
+        bool suppressOrdinaryJewels = socketedJewels.Count > 0 && SuppressOrdinaryJewels(player, tree, selection);
         IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
-        List<InventoryItem> treeJewels = [];
+        HashSet<ushort>? allocated = null;
+        List<InventoryItem>? treeJewels = null;
         List<InventoryItem>? clusterImplicits = null;
         List<InventoryItem>? charms = null;
-        foreach (var jewel in socketedJewels)
+        if (socketedJewels.Count > 0)
         {
-            if (IsCharm(jewel.Item))
+            allocated = new HashSet<ushort>(nodeArray);
+            treeJewels = [];
+            foreach (var jewel in socketedJewels)
             {
-                if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
-                    (charms ??= []).Add(jewel);
-                continue;
+                if (IsCharm(jewel.Item))
+                {
+                    if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
+                        (charms ??= []).Add(jewel);
+                    continue;
+                }
+                bool normal = IsNormalJewel(jewel.Item);
+                if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
+                bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
+                if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
+                if (normal)
+                {
+                    if (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(jewel.Item, catalog.Mods) is not null
+                        || RadiusJewelCatalogue.ReadConversion(jewel.Item, catalog.Mods) is { AllocateDisconnected: true })
+                        treeJewels.Add(jewel);
+                }
+                else (clusterImplicits ??= []).Add(jewel);
             }
-            bool normal = IsNormalJewel(jewel.Item);
-            if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
-            bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
-            if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
-            if (normal)
-            {
-                if (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(jewel.Item, catalog.Mods) is not null
-                    || RadiusJewelCatalogue.ReadConversion(jewel.Item, catalog.Mods) is { AllocateDisconnected: true })
-                    treeJewels.Add(jewel);
-            }
-            else (clusterImplicits ??= []).Add(jewel);
         }
 
         InventoryItem[] WornWithJewels()
         {
-            int adorned = AdornedPercent(treeJewels, catalog.Mods);
-            var result = new InventoryItem[equipment.Count + treeJewels.Count + (clusterImplicits?.Count ?? 0) + (charms?.Count ?? 0)];
+            int jewelCount = (treeJewels?.Count ?? 0) + (clusterImplicits?.Count ?? 0) + (charms?.Count ?? 0);
+            var result = new InventoryItem[equipment.Count + jewelCount];
             int index = 0;
             for (int i = 0; i < equipment.Count; i++) result[index++] = equipment[i].Item;
-            foreach (var jewel in treeJewels)
-            {
-                var scaled = AdornedJewel(jewel.Item, adorned, catalog);
-                result[index++] = ReferenceEquals(scaled, jewel.Item) ? jewel : jewel with { Item = scaled };
-            }
+            if (jewelCount == 0) return result;
+            int adorned = treeJewels is { Count: > 0 } ? AdornedPercent(treeJewels, catalog.Mods) : 0;
+            if (treeJewels is not null)
+                foreach (var jewel in treeJewels)
+                {
+                    var scaled = AdornedJewel(jewel.Item, adorned, catalog);
+                    result[index++] = ReferenceEquals(scaled, jewel.Item) ? jewel : jewel with { Item = scaled };
+                }
             // Explicit cluster mods belong to their passive nodes. Only the implicit view contributes here.
             if (clusterImplicits is not null)
                 foreach (var jewel in clusterImplicits)
@@ -565,10 +613,41 @@ public static partial class Game
         IReadOnlyDictionary<string, bool> conditionFlags;
         LifeReservationConditionSnapshot lifeReservationConditions;
         ReadAmounts recentAmounts;
-        auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId));
+        var affectingAuras = AffectingAuras(player);
+        IReadOnlySet<string> fullAuraEffects;
+        if (affectingAuras.Count == 0)
+        {
+            auraEffects = fullAuraEffects = StatConditions.AuraSet([]);
+        }
+        else
+        {
+            bool hasVulnerability = false;
+            for (int i = 0; i < affectingAuras.Count; i++)
+                if (affectingAuras[i].EffectId == "Vulnerability") { hasVulnerability = true; break; }
+            if (!hasVulnerability)
+            {
+                var names = new string[affectingAuras.Count];
+                for (int i = 0; i < affectingAuras.Count; i++) names[i] = affectingAuras[i].EffectId;
+                auraEffects = fullAuraEffects = StatConditions.AuraSet(names);
+            }
+            else
+            {
+                var allNames = new string[affectingAuras.Count];
+                var filteredNames = new List<string>(affectingAuras.Count);
+                for (int i = 0; i < affectingAuras.Count; i++)
+                {
+                    string eid = affectingAuras[i].EffectId;
+                    allNames[i] = eid;
+                    if (eid != "Vulnerability") filteredNames.Add(eid);
+                }
+                fullAuraEffects = StatConditions.AuraSet(allNames);
+                auraEffects = StatConditions.AuraSet(filteredNames);
+            }
+        }
         conditionNow = AreaTime(player);
-        recentEvents = player.RecentEvents.Snapshot(conditionNow);
-        recentExpiry = player.RecentEvents.NextExpiry(conditionNow);
+        var recentCapture = player.RecentEvents.CaptureForConditions(conditionNow);
+        recentEvents = recentCapture.Active;
+        recentExpiry = recentCapture.NextExpiry;
         // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
         // after the cache (charges, fortification, tinctures) or the previous rebuild itself changes them, and that alone
         // must not discard a sum that never read them (#1959). The attributes are not captured: the build derives them
@@ -577,11 +656,12 @@ public static partial class Game
             (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
-            wardNow: ResourceEffectsTime(player));
+            wardNow: ResourceEffectsTime(player), recentCapture: recentCapture,
+            affectingAuraSet: fullAuraEffects, equipmentSnapshot: equipment);
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
-            auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
+            auraEffects = StatConditions.AuraSet(affectingAuras.Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
-        var measured = player.RecentEvents.Amounts(conditionNow);
+        var measured = recentCapture.Amounts;
         measured.TryAdd(StatConditions.KilledEnemy, 0);
         measured.TryAdd(StatConditions.SpentMana, 0);
         measured.TryAdd(StatConditions.UsedWarcry, 0);
@@ -597,8 +677,11 @@ public static partial class Game
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
         long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
         var standingAttrs = StandingAttributeInputs(player);
-        var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
-            before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
+        ushort[] clusterPassivesSorted = player.Character.ClusterPassives.Count == 0
+            ? [] : [.. player.Character.ClusterPassives.Order()];
+        uint[] exemptionsSorted = exemptions.Count == 0 ? [] : [.. exemptions.Order()];
+        var sourcesKey = new StatSourcesKey(nodeArray, masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
+            before, clusterPassivesSorted, player.Character.TattooRevision, exemptionsSorted,
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
@@ -614,6 +697,10 @@ public static partial class Game
             return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
+        var tattoos = new Dictionary<ushort, string>(player.Character.Tattoos);
+        var tattooKeystones = new Dictionary<ushort, ushort>(player.Character.TattooKeystones);
+        allocated ??= new HashSet<ushort>(nodeArray);
+        treeJewels ??= [];
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
@@ -1409,6 +1496,8 @@ public static partial class Game
             ["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr,
         };
         var phaseInputs = curseInputs;
+        auraEffects = new ReadSet(auraEffects);
+        recentEvents = new ReadSet(recentEvents);
         conditionFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
             RequalifyHerEmbrace(player, conditionFlags, active, phaseInputs), phaseInputs, active), phaseInputs, active);
         conditionFlags = RequalifySourcePhasing(player, conditionFlags, phaseInputs, recentEvents, auraEffects, conditionNow);
@@ -1444,6 +1533,7 @@ public static partial class Game
         {
             Flags = conditionFlags,
             Auras = auraEffects,
+            Recent = recentEvents,
             QualifiedItemLifeReservationPercent = qualifiedItemReservationPercent,
         };
         // A stat whose id carries a condition only counts while that condition holds (issue #504). The subject answers
@@ -1791,6 +1881,7 @@ public static partial class Game
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
             StandingAttributes = standingAttrs,
+            SocketedJewelsSnapshot = socketedJewels,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -1966,22 +2057,42 @@ public static partial class Game
             && ReferenceEquals(Catalog, o.Catalog)
             && ReferenceEquals(Masteries, o.Masteries)
             && Nodes.AsSpan().SequenceEqual(o.Nodes) && ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives)
-            && Worn.Length == o.Worn.Length && Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id
-                && p.First.X == p.Second.X && (ReferenceEquals(p.First.Item, p.Second.Item)
-                    || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
+            && SameWornItems(Worn, o.Worn, Catalog)
             // Moving a ring or weapon between slots preserves its id and X but changes its conditional stats.
             && RingIds == o.RingIds && HandIds == o.HandIds
-            && (Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>())
+            && SameInactiveSet(Before, o.Before)
             && RunItems.AsSpan().SequenceEqual(o.RunItems)
-            // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
-            // drops an expired event, which invalidates this cache at the actual boundary.
-            && Auras.SetEquals(o.Auras) && Recent.SetEquals(o.Recent)
+            // A refreshed deadline does not change the resolver's boolean "recently" inputs. ReadSet compares only
+            // the specific aura/recent keys that this character's items and passives actually queried.
+            && SetMatches(Auras, o.Auras) && SetMatches(Recent, o.Recent)
             && MaximumPools.ReadSame(o.MaximumPools)
             // The poison count is not compared: nothing in the sources sum reads it, and the poison
             // regeneration is applied after the cache, so a poison gained or lost alone keeps the hit.
             && FlagsMatch(Flags, o.Flags)
             && (Amounts?.Count ?? 0) == (o.Amounts?.Count ?? 0)
             && (Amounts is null || o.Amounts is not null && Amounts.ReadSame(o.Amounts));
+
+        static bool SameWornItems(InventoryItem[] a, InventoryItem[] b, ItemCatalog? catalog)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                var x = a[i]; var y = b[i];
+                if (x.Id != y.Id || x.X != y.X) return false;
+                if (!ReferenceEquals(x.Item, y.Item) && (catalog is null || !SameSkillItem(x.Item, y.Item, catalog)))
+                    return false;
+            }
+            return true;
+        }
+
+        static bool SameInactiveSet(IReadOnlySet<uint>? a, IReadOnlySet<uint>? b)
+        {
+            int ca = a?.Count ?? 0, cb = b?.Count ?? 0;
+            if (ca != cb) return false;
+            if (ca == 0) return true;
+            foreach (uint id in a!) if (!b!.Contains(id)) return false;
+            return true;
+        }
 
         /// <summary>The first input in which <paramref name="o"/> differs, in Matches' order, for the lag probe's
         /// [latency-lookup] line: why a lookup built its result again.</summary>
@@ -2001,8 +2112,8 @@ public static partial class Game
                 || RingIds != o.RingIds || HandIds != o.HandIds ? "worn items"
             : !(Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>()) ? "inactive items"
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
-            : !Auras.SetEquals(o.Auras) ? "auras"
-            : !Recent.SetEquals(o.Recent) ? "recent event " + (o.Recent.Except(Recent).FirstOrDefault() is { } began ? "+" + began : "-" + Recent.Except(o.Recent).FirstOrDefault())
+            : !SetMatches(Auras, o.Auras) ? "auras"
+            : !SetMatches(Recent, o.Recent) ? "recent event " + (o.Recent.Except(Recent).FirstOrDefault() is { } began ? "+" + began : "-" + Recent.Except(o.Recent).FirstOrDefault())
             : !MaximumPools.ReadSame(o.MaximumPools) ? "pools"
             : FlagDifference(Flags, o.Flags) is { } flagDiff ? flagDiff
             : Amounts is not null && o.Amounts is not null && !Amounts.ReadSame(o.Amounts) ? "recent amounts"
@@ -2014,6 +2125,9 @@ public static partial class Game
         /// answer never changes for callers that do not record reads. Only the cached-to-fresh direction is
         /// used in production (the lookup at the top of EquipmentStatSources), and only that direction can
         /// use the read set: the fresh key carries a plain map whose read set is empty.</summary>
+        static bool SetMatches(IReadOnlySet<string> mine, IReadOnlySet<string> other) =>
+            mine is ReadSet read ? read.ReadSame(other) : mine.SetEquals(other);
+
         static bool FlagsMatch(IReadOnlyDictionary<string, bool>? mine, IReadOnlyDictionary<string, bool>? other) =>
             mine is null ? (other?.Count ?? 0) == 0
             : other is null ? false
@@ -2031,6 +2145,69 @@ public static partial class Game
 
     /// <summary>The maximum life, mana and energy shield one stat-sources build saw, remembering which of them it read
     /// (#1959): one small object per lookup, where a <see cref="ReadAmounts"/> would allocate two dictionaries.</summary>
+    /// <summary>An <see cref="IReadOnlySet{T}"/> wrapper for <see cref="StatSourcesKey.Auras"/> and
+    /// <see cref="StatSourcesKey.Recent"/> that records which keys the stat-sources build actually tested via
+    /// <see cref="Contains"/>, mirroring <see cref="ReadFlags"/> and <see cref="ReadAmounts"/>.</summary>
+    public sealed class ReadSet(IReadOnlySet<string> values) : IReadOnlySet<string>
+    {
+        readonly IReadOnlySet<string> values = values;
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> read = new(StringComparer.Ordinal);
+        volatile bool readAll;
+        int readVersion;
+        (string Key, bool Was)[]? fastSnapshot;
+        int fastSnapshotVersion = -1;
+        public bool ReadAll => readAll;
+        public bool HasReads => Volatile.Read(ref readVersion) != 0;
+        public bool WasRead(string key) => readAll || read.ContainsKey(key);
+        public bool Contains(string item)
+        {
+            bool present = values.Contains(item);
+            if (!read.ContainsKey(item) && read.TryAdd(item, present))
+                Interlocked.Increment(ref readVersion);
+            return present;
+        }
+        public int Count { get { readAll = true; return values.Count; } }
+        public bool IsProperSubsetOf(IEnumerable<string> other) { readAll = true; return values.IsProperSubsetOf(other); }
+        public bool IsProperSupersetOf(IEnumerable<string> other) { readAll = true; return values.IsProperSupersetOf(other); }
+        public bool IsSubsetOf(IEnumerable<string> other) { readAll = true; return values.IsSubsetOf(other); }
+        public bool IsSupersetOf(IEnumerable<string> other) { readAll = true; return values.IsSupersetOf(other); }
+        public bool Overlaps(IEnumerable<string> other) { readAll = true; return values.Overlaps(other); }
+        public bool SetEquals(IEnumerable<string> other) { readAll = true; return values.SetEquals(other); }
+        public IEnumerator<string> GetEnumerator() { readAll = true; return values.GetEnumerator(); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public bool ReadSame(IReadOnlySet<string> other)
+        {
+            if (readAll) return values.SetEquals(other);
+            int ver = Volatile.Read(ref readVersion);
+            if (ver == 0) return true;
+            var snap = GetSnapshot(ver);
+            for (int i = 0; i < snap.Length; i++)
+                if (other.Contains(snap[i].Key) != snap[i].Was) return false;
+            return true;
+        }
+        public bool ReadSameWith(Func<string, bool> currentContains)
+        {
+            if (readAll) return false;
+            int ver = Volatile.Read(ref readVersion);
+            if (ver == 0) return true;
+            var snap = GetSnapshot(ver);
+            for (int i = 0; i < snap.Length; i++)
+                if (currentContains(snap[i].Key) != snap[i].Was) return false;
+            return true;
+        }
+        (string Key, bool Was)[] GetSnapshot(int ver)
+        {
+            var snap = fastSnapshot;
+            if (snap is not null && fastSnapshotVersion == ver) return snap;
+            var list = new List<(string Key, bool Was)>(ver);
+            foreach (var (k, w) in read) list.Add((k, w));
+            snap = list.ToArray();
+            fastSnapshot = snap;
+            fastSnapshotVersion = ver;
+            return snap;
+        }
+    }
+
     public sealed class ReadPools(int life, int mana, int energyShield)
     {
         readonly int life = life, mana = mana, energyShield = energyShield;
@@ -2051,6 +2228,13 @@ public static partial class Game
             return ((r & 1) == 0 || life == other.life) && ((r & 2) == 0 || mana == other.mana)
                 && ((r & 4) == 0 || energyShield == other.energyShield);
         }
+
+        public bool MatchesValues(int curLife, int curMana, int curEs)
+        {
+            int r = Volatile.Read(ref read);
+            return ((r & 1) == 0 || life == curLife) && ((r & 2) == 0 || mana == curMana)
+                && ((r & 4) == 0 || energyShield == curEs);
+        }
     }
 
     /// <summary>The named amounts of one stat-sources build (kills and mana spent recently, living minions and totems),
@@ -2062,9 +2246,19 @@ public static partial class Game
         readonly Dictionary<string, long> values = values;
         // A resolver kept by a later consumer may read on another thread.
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> read = new();
-        public bool TryGetValue(string key, out long value) { read[key] = true; return values.TryGetValue(key, out value); }
+        int readVersion;
+        (string Key, bool HasMine, long Mine)[]? fastSnapshot;
+        int fastSnapshotVersion = -1;
+
+        void Record(string key)
+        {
+            if (!read.ContainsKey(key) && read.TryAdd(key, true))
+                Interlocked.Increment(ref readVersion);
+        }
+
+        public bool TryGetValue(string key, out long value) { Record(key); return values.TryGetValue(key, out value); }
         public bool WasRead(string key) => read.ContainsKey(key);
-        public long this[string key] { get { read[key] = true; return values[key]; } }
+        public long this[string key] { get { Record(key); return values[key]; } }
         // Every amount is always present (zero when nothing happened), so asking whether one is reads no value.
         public bool ContainsKey(string key) => values.ContainsKey(key);
         public int Count => values.Count;
@@ -2072,7 +2266,7 @@ public static partial class Game
         public IEnumerable<long> Values => All().Select(p => p.Value);
         public IEnumerator<KeyValuePair<string, long>> GetEnumerator() => All().GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-        Dictionary<string, long> All() { foreach (string key in values.Keys) read[key] = true; return values; }
+        Dictionary<string, long> All() { foreach (string key in values.Keys) Record(key); return values; }
         /// <summary>Whether every amount this build read has the same value in <paramref name="other"/>.</summary>
         public bool ReadSame(ReadAmounts other)
         {
@@ -2081,6 +2275,88 @@ public static partial class Game
                 if (values.TryGetValue(key, out long mine) != other.values.TryGetValue(key, out long theirs) || mine != theirs)
                     return false;
             return true;
+        }
+
+        public bool HasReads => Volatile.Read(ref readVersion) != 0;
+        public bool TryMatchDirect(Player player, double now)
+        {
+            int ver = Volatile.Read(ref readVersion);
+            if (ver == 0) return true;
+            var snap = fastSnapshot;
+            if (snap is null || fastSnapshotVersion != ver)
+            {
+                var list = new List<(string Key, bool HasMine, long Mine)>(read.Count);
+                foreach (var (key, _) in read)
+                {
+                    bool has = values.TryGetValue(key, out long mine);
+                    list.Add((key, has, mine));
+                }
+                snap = list.ToArray();
+                fastSnapshot = snap;
+                fastSnapshotVersion = ver;
+            }
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var (key, hasMine, mine) = snap[i];
+                if (key == StatConditions.ActiveNonVaalSkillMinionCount)
+                {
+                    if (!hasMine || ActiveNonVaalSkillMinionCountLocked(player, now) != mine) return false;
+                }
+                else if (key is StatConditions.KilledEnemy or StatConditions.SpentMana or StatConditions.UsedWarcry
+                    or StatConditions.UsedSkill or StatConditions.DetonatedMine or StatConditions.TriggeredTrap
+                    or StatConditions.SuppressedSpell or StatConditions.ConsumedCorpse or StatConditions.TakenFireHitDamage)
+                {
+                    long cur = player.RecentEvents.AmountFast(key, now);
+                    if (hasMine ? cur != mine : cur != 0) return false;
+                }
+                else if (key == OwnedCountItemStats.Totems)
+                {
+                    long cur = player.Closed || player.LeavingArea || player.PlayerLife == 0 ? 0 : CountLivingTotems(player, now);
+                    if (!hasMine || cur != mine) return false;
+                }
+                else if (key == OwnedCountItemStats.TrapsAndMines)
+                {
+                    long cur = player.Closed || player.LeavingArea || player.PlayerLife == 0 ? 0 : player.Placed.All.Count;
+                    if (!hasMine || cur != mine) return false;
+                }
+                else if (key is OwnedCountItemStats.Skeletons or OwnedCountItemStats.RagingSpirits
+                    or OwnedCountItemStats.Zombies or OwnedCountItemStats.Spectres or OwnedCountItemStats.Phantasms)
+                {
+                    long cur = player.Closed || player.LeavingArea || player.PlayerLife == 0 ? 0 : CountLivingMinionsByKey(player, now, key);
+                    if (!hasMine || cur != mine) return false;
+                }
+                else return false;
+            }
+            return true;
+        }
+
+        static long CountLivingTotems(Player player, double now)
+        {
+            long n = 0;
+            foreach (var _ in player.Totems.Living(now)) n++;
+            return n;
+        }
+
+        static long CountLivingMinionsByKey(Player player, double now, string key)
+        {
+            string kind = key switch
+            {
+                OwnedCountItemStats.Skeletons => "Skeleton",
+                OwnedCountItemStats.RagingSpirits => "RagingSpirit",
+                OwnedCountItemStats.Zombies => "Zombie",
+                OwnedCountItemStats.Spectres => "Spectre",
+                OwnedCountItemStats.Phantasms => "Phantasm",
+                _ => "",
+            };
+            long n = 0;
+            foreach (var minion in player.Minions.All)
+            {
+                if (minion.Kind != kind || minion.Monster.Dead || minion.Monster.Life == 0 || now >= minion.Until
+                    || !player.Area.Monsters.TryGetValue(minion.Id, out var held) || !ReferenceEquals(held, minion.Monster))
+                    continue;
+                n++;
+            }
+            return n;
         }
     }
 
@@ -2098,21 +2374,39 @@ public static partial class Game
     /// cached key by other decisions, and <c>_if_left_ring_is_magic_item</c> and
     /// <c>_if_right_ring_is_magic_item</c> are read because the ring-slot conditions are answered
     /// through the equipment list, never through this map; their flips must still miss the cache.</summary>
-    public sealed class ReadFlags(IReadOnlyDictionary<string, bool> values, System.Collections.Concurrent.ConcurrentDictionary<string, bool>? sharedRead = null) : IReadOnlyDictionary<string, bool>
+    public sealed class ReadFlags : IReadOnlyDictionary<string, bool>
     {
-        readonly IReadOnlyDictionary<string, bool> values = values;
-        // A resolver kept by a later consumer may read on another thread. Shared with re-wraps: the charge
-        // loop replaces the flag map, and the new map must keep the reads recorded before the replacement.
-        readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> read = sharedRead ?? new();
-        public bool TryGetValue(string key, out bool value) { read[key] = true; return values.TryGetValue(key, out value); }
-        public bool WasRead(string key) => read.ContainsKey(key);
+        sealed class SharedReads
+        {
+            public readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Map = new();
+            public int Version;
+            public void Record(string key)
+            {
+                if (!Map.ContainsKey(key) && Map.TryAdd(key, true))
+                    Interlocked.Increment(ref Version);
+            }
+        }
+
+        readonly IReadOnlyDictionary<string, bool> values;
+        readonly SharedReads shared;
+
+        public ReadFlags(IReadOnlyDictionary<string, bool> values) : this(values, new SharedReads()) { }
+
+        ReadFlags(IReadOnlyDictionary<string, bool> values, SharedReads shared)
+        {
+            this.values = values;
+            this.shared = shared;
+        }
+
+        public bool TryGetValue(string key, out bool value) { shared.Record(key); return values.TryGetValue(key, out value); }
+        public bool WasRead(string key) => shared.Map.ContainsKey(key);
         /// <summary>Read <paramref name="key"/> without recording it: for comparisons that check
         /// whether a requalification changed anything, not for values the build consumes. A
         /// comparison that recorded would mark every flag it touches as read, even ones no stat uses.</summary>
         public bool TryGetValueUnrecorded(string key, out bool value) => values.TryGetValue(key, out value);
         /// <summary>Mark <paramref name="key"/> read without reading its value: for flags other decisions
         /// consume from the cached key, whose flips must still miss the cache.</summary>
-        public void MarkRead(string key) => read[key] = true;
+        public void MarkRead(string key) => shared.Record(key);
         // A comparison reads the other map without recording into it.
         static bool Peek(IReadOnlyDictionary<string, bool> other, string key, out bool value) =>
             other is ReadFlags recorded ? recorded.TryGetValueUnrecorded(key, out value) : other.TryGetValue(key, out value);
@@ -2121,21 +2415,21 @@ public static partial class Game
         public Dictionary<string, bool> CopyUnrecorded() => new(values);
         /// <summary>A new wrapper over <paramref name="values"/> sharing this read set, for when the build
         /// replaces the flag map (the charge requalification loop).</summary>
-        public ReadFlags Rewrap(IReadOnlyDictionary<string, bool> values) => new(values, read);
-        public bool this[string key] { get { read[key] = true; return values[key]; } }
+        public ReadFlags Rewrap(IReadOnlyDictionary<string, bool> values) => new(values, shared);
+        public bool this[string key] { get { shared.Record(key); return values[key]; } }
         // Presence is an input (see the class summary), so asking whether a flag is present reads it.
-        public bool ContainsKey(string key) { read[key] = true; return values.ContainsKey(key); }
+        public bool ContainsKey(string key) { shared.Record(key); return values.ContainsKey(key); }
         public int Count => values.Count;
         public IEnumerable<string> Keys => values.Keys;
         public IEnumerable<bool> Values => All().Select(p => p.Value);
         public IEnumerator<KeyValuePair<string, bool>> GetEnumerator() => All().GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-        Dictionary<string, bool> All() { foreach (string key in values.Keys) read[key] = true; return values.ToDictionary(p => p.Key, p => p.Value); }
+        Dictionary<string, bool> All() { foreach (string key in values.Keys) shared.Record(key); return values.ToDictionary(p => p.Key, p => p.Value); }
         /// <summary>Whether every flag this build read has the same value in <paramref name="other"/>.</summary>
         public bool ReadSame(IReadOnlyDictionary<string, bool> other)
         {
             // Enumerated in place: ConcurrentDictionary.Keys takes every lock and copies (4% of a lookup).
-            foreach (var (key, _) in read)
+            foreach (var (key, _) in shared.Map)
                 if (values.TryGetValue(key, out bool mine) != Peek(other, key, out bool theirs) || mine != theirs)
                     return false;
             return true;
@@ -2143,12 +2437,470 @@ public static partial class Game
         /// <summary>The first flag this build read whose value differs in <paramref name="other"/>, if any.</summary>
         public string? ReadDifference(IReadOnlyDictionary<string, bool> other)
         {
-            foreach (var (key, _) in read)
+            foreach (var (key, _) in shared.Map)
                 if (values.TryGetValue(key, out bool mine) != Peek(other, key, out bool theirs) || mine != theirs)
                     return key;
             return null;
         }
+
+        (string Key, bool Present, bool Value)[]? fastSnapshot;
+        int fastSnapshotVersion = -1;
+
+        public (string Key, bool Present, bool Value)[] FastSnapshot()
+        {
+            int ver = Volatile.Read(ref shared.Version);
+            if (fastSnapshot is not null && fastSnapshotVersion == ver) return fastSnapshot;
+            if (ver == 0)
+            {
+                fastSnapshotVersion = 0;
+                return fastSnapshot = [];
+            }
+            var list = new List<(string Key, bool Present, bool Value)>(ver);
+            foreach (var (key, _) in shared.Map)
+            {
+                bool present = values.TryGetValue(key, out bool mine);
+                list.Add((key, present, mine));
+            }
+            fastSnapshotVersion = ver;
+            return fastSnapshot = list.ToArray();
+        }
     }
+
+    static int fastMissLog;
+
+    // Zero-allocation fast-path cache validation before building ItemConditionFlags (256-entry Dictionary<string, bool>),
+    // LifeReservationForConditions, SelfCurseConditionInputs, EvaluateFortificationLocked, and StatSourcesKey.
+    // Any unverified/rare flag returns false and falls through to the exact full EquipmentStatSources path.
+    static bool TryFastEquipmentStatSourcesCacheHit(Player player, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        int? level, long probe,
+        out (Dictionary<uint, int> Sources, AttributeModifiers Attributes, HashSet<uint> Inactive, List<ItemModStats.Worn> Worn) result)
+    {
+        result = default;
+        if (player.StatSourcesCache is not { } cached || cached.Key.Flags is not ReadFlags cachedFlags) return false;
+        static bool Fail(string why)
+        {
+            if (GameServer.Core.Diagnostics.ServerTrace.Budget && Interlocked.Increment(ref fastMissLog) <= 12)
+                Console.WriteLine($"[fast-cache-miss] {why}");
+            return false;
+        }
+        var key = cached.Key;
+        long extraModsRev = GameEvents.ItemExtraMods.Revision;
+        long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
+        if (cached.ItemExtraModsRevision != extraModsRev
+            || cached.GrantedPassivesRevision != grantedPassivesRev
+            || cached.RequirementAttributeRevision != reqAttrRev) return Fail("rev");
+        int targetLevel = level ?? player.Pools.Level;
+        var ch = player.Character;
+        if (key.ClassRow != ch.ClassRow || key.God != player.God || key.Level != targetLevel
+            || key.TattooRevision != ch.TattooRevision
+            || key.WorldRevision != GameData.Current.Revision
+            || key.FxOverlayRevision != GameData.OverlayRevision
+            || key.StatConditionsRevision != StatConditions.TableRevision
+            || key.QuantityRevision != Quantities.Version) return Fail("meta");
+        var catalog = ItemsFor(player);
+        if (!ReferenceEquals(key.Catalog, catalog) || !ReferenceEquals(key.Masteries, ch.MasteryEffects)) return Fail("cat/mast");
+
+        // Passives (ordinary + ascendancy + descendancy) match without allocating nodeArray.
+        var basePassives = ch.Passives;
+        var ascNodes = ch.MainAscendancy.Allocated;
+        var descNodes = ch.DescendancyNodes;
+        if (key.Nodes.Length != basePassives.Count + ascNodes.Count + descNodes.Count) return Fail("nodes-len");
+        int ni = 0;
+        for (int i = 0; i < basePassives.Count; i++) if (key.Nodes[ni++] != basePassives[i]) return Fail("nodes");
+        for (int i = 0; i < ascNodes.Count; i++) if (key.Nodes[ni++] != ascNodes[i]) return Fail("asc");
+        if (descNodes.Count > 0)
+            foreach (ushort d in descNodes) if (key.Nodes[ni++] != d) return Fail("desc");
+        if (ch.ClusterPassives.Count != key.ClusterPassives.Length) return Fail("cluster-len");
+        if (ch.ClusterPassives.Count > 0)
+        {
+            for (int i = 0; i < key.ClusterPassives.Length; i++)
+                if (!ch.ClusterPassives.Contains(key.ClusterPassives[i])) return Fail("cluster");
+        }
+
+        // Socketed jewels + worn equipment match without allocating WornWithJewels().
+        var items = ItemsOf(player);
+        var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
+        if (key.Worn.Length != equipment.Count + socketedJewels.Count) return Fail($"worn-len({key.Worn.Length}!={equipment.Count}+{socketedJewels.Count})");
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var cur = equipment[i].Item;
+            var prev = key.Worn[i];
+            if (cur.Id != prev.Id || cur.X != prev.X) return Fail("equip-id");
+            if (!ReferenceEquals(cur.Item, prev.Item))
+            {
+                if (!SameSkillItem(cur.Item, prev.Item, catalog)) return Fail("equip-item");
+                key.Worn[i] = cur;
+            }
+        }
+        if (socketedJewels.Count > 0)
+        {
+            if (cached.NgamahuJewels is not null && !ReferenceEquals(cached.NgamahuJewels, socketedJewels)) return Fail("ngamahu");
+            int offset = equipment.Count;
+            for (int i = 0; i < socketedJewels.Count; i++)
+            {
+                var cur = socketedJewels[i];
+                var prev = key.Worn[offset + i];
+                if (cur.Id != prev.Id || cur.X != prev.X) return Fail("jewel-id");
+                if (!ReferenceEquals(cur.Item, prev.Item))
+                {
+                    if (!SameSkillItem(cur.Item, prev.Item, catalog)) return Fail("jewel-item");
+                    key.Worn[offset + i] = cur;
+                }
+            }
+        }
+        if (EquipmentSlotIds(equipment, out var handIds) != key.RingIds || handIds != key.HandIds) return Fail("slot-ids");
+
+        // Exemptions & Inactive items match without allocating HashSet/uint[].
+        var exemptions = GameEvents.ExemptItems(player);
+        if (exemptions.Count != key.RunItems.Length) return Fail("exempt-len");
+        if (exemptions.Count > 0)
+        {
+            for (int i = 0; i < key.RunItems.Length; i++) if (!exemptions.Contains(key.RunItems[i])) return Fail("exempt");
+        }
+        var before = InactiveItems.GetValueOrDefault(CharacterName(player));
+        int beforeCount = before?.Count ?? 0, keyBeforeCount = key.Before?.Count ?? 0;
+        if (beforeCount != keyBeforeCount) return Fail($"before-len({beforeCount}!={keyBeforeCount})");
+        if (beforeCount > 0)
+            foreach (uint id in before!) if (!key.Before!.Contains(id)) return Fail("before");
+
+        // Standing attributes check.
+        var standingAttrs = StandingAttributeInputs(player);
+        if (!StandingAttributesMatch(cached.StandingAttributes, standingAttrs)) return Fail("standing-attrs");
+
+        // Maximum pools (only pools actually read!).
+        if (!key.MaximumPools.MatchesValues((int)player.Pools.Life, (int)player.Pools.Mana,
+            (int)Math.Min(int.MaxValue, player.Pools.EnergyShield))) return Fail("max-pools");
+
+        // Affecting auras check (zero alloc; O(1) skip when the cached build queried zero aura conditions).
+        bool cursedByVuln = cached.Sources.GetValueOrDefault(Stat.CursedByVulnerability) != 0;
+        if (cursedByVuln) return Fail("vuln"); // fall through for self-Vulnerability edge case
+        if (key.Auras is ReadSet auraReads && !auraReads.ReadAll)
+        {
+            if (auraReads.HasReads)
+            {
+                var affectingAuras = AffectingAuras(player);
+                bool AuraPresent(string statName)
+                {
+                    if (statName == "a_herald")
+                    {
+                        for (int i = 0; i < affectingAuras.Count; i++)
+                            if (StatConditions.StatNameOf(affectingAuras[i].EffectId) is { } sn
+                                && sn.StartsWith("herald_of_", StringComparison.Ordinal)) return true;
+                        return false;
+                    }
+                    for (int i = 0; i < affectingAuras.Count; i++)
+                    {
+                        string eid = affectingAuras[i].EffectId;
+                        if (eid != "Vulnerability" && StatConditions.StatNameOf(eid) == statName) return true;
+                    }
+                    return false;
+                }
+                if (!auraReads.ReadSameWith(AuraPresent)) return Fail("auras-read");
+            }
+        }
+        else
+        {
+            var affectingAuras = AffectingAuras(player);
+            if (affectingAuras.Count == 0)
+            {
+                if (key.Auras.Count != 0) return Fail("auras-empty");
+            }
+            else
+            {
+                int uniqueMatches = 0;
+                bool hasHerald = false;
+                for (int i = 0; i < affectingAuras.Count; i++)
+                {
+                    string eid = affectingAuras[i].EffectId;
+                    if (eid == "Vulnerability") return Fail("auras-vuln");
+                    if (StatConditions.StatNameOf(eid) is not { } sn) continue;
+                    if (!key.Auras.Contains(sn)) return Fail("auras-miss");
+                    bool dup = false;
+                    for (int j = 0; j < i; j++)
+                        if (StatConditions.StatNameOf(affectingAuras[j].EffectId) == sn) { dup = true; break; }
+                    if (!dup)
+                    {
+                        uniqueMatches++;
+                        if (sn.StartsWith("herald_of_", StringComparison.Ordinal)) hasHerald = true;
+                    }
+                }
+                if (hasHerald)
+                {
+                    if (!key.Auras.Contains("a_herald")) return Fail("auras-herald");
+                    uniqueMatches++;
+                }
+                if (uniqueMatches != key.Auras.Count) return Fail("auras-cnt");
+            }
+        }
+
+        // Recent events & read amounts (zero alloc; O(1) skip when cached build queried zero recent events).
+        double now = AreaTime(player);
+        if (key.Recent is ReadSet recentReads && !recentReads.ReadAll)
+        {
+            if (recentReads.HasReads && !recentReads.ReadSameWith(k => player.RecentEvents.Happened(k, now)))
+                return Fail("recent-read");
+        }
+        else if (!player.RecentEvents.MatchesActiveSet(now, key.Recent)) return Fail("recent-all");
+        if (key.Amounts is not null && !key.Amounts.TryMatchDirect(player, now)) return Fail("amounts");
+
+        // Condition flags: evaluate ONLY the specific flags this character's build actually read!
+        bool alive = player.PlayerLife > 0;
+        bool moving = player.Walk.Moving(now);
+        // Lazy-computed snapshots if any flag actually needs them.
+        bool hasAilments = false;
+        (bool Ignite, int Chill, bool Freeze, int Shock) ailments = default;
+        bool hasLeech = false;
+        (bool Life, bool Mana, bool EnergyShield) leech = default;
+        bool hasFlask = false;
+        bool anyFlask = false;
+
+        var flagSnap = cachedFlags.FastSnapshot();
+
+        for (int fi = 0; fi < flagSnap.Length; fi++)
+        {
+            var (flag, present, cachedValue) = flagSnap[fi];
+            if (!present)
+            {
+                // Absent keys in ItemConditionFlags (e.g. CelestialBossInPresence when no worn item carries the mod)
+                // stay absent while equipment, passives, and jewels are unchanged (already verified above).
+                continue;
+            }
+            bool known = true, current = false;
+            switch (flag)
+            {
+                case "_if_left_ring_is_magic_item":
+                case "_if_right_ring_is_magic_item":
+                case "_while_you_have_avatar_of_fire":
+                case "_while_unarmed":
+                case "_while_wielding_staff":
+                case "_while_holding_staff":
+                case "_while_wielding_sword":
+                case "_while_wielding_bow":
+                case "_while_holding_bow":
+                case "_while_wielding_wand":
+                case "_while_wielding_mace_sceptre_staff":
+                case "_while_do_not_have_iron_reflexes":
+                    current = cachedValue;
+                    break;
+                case "_while_in_her_embrace":
+                    if (!cachedValue && !HerEmbraceOf(player).EquipmentHasHerEmbrace) current = false;
+                    else known = false;
+                    break;
+                case "_while_affected_by_elusive":
+                case "_while_elusive":
+                case "_while_you_have_elusive":
+                    if (player.IsElusive == cachedValue && !cachedValue) current = false;
+                    else known = false;
+                    break;
+                case "source_phasing":
+                    if (!HasPhasingSourceStat(cached.Sources)) current = false;
+                    else known = false;
+                    break;
+                case "_while_phasing":
+                case "_while_you_have_phasing":
+                    current = player.IsPhasing;
+                    break;
+                case "_if_changed_stance_recently":
+                case "_while_changed_stance_recently":
+                    current = player.RecentEvents.Happened(StatConditions.ChangedStance, now);
+                    break;
+                case "source_onslaught":
+                case "independent_onslaught":
+                case "_while_onslaught_is_active":
+                case "_while_have_onslaught":
+                case "_during_onslaught":
+                    current = HasIndependentOnslaught(player);
+                    break;
+                case "_while_no_life_is_reserved":
+                    if (key.QualifiedItemLifeReservationPercent == 0 && !player.PetrifiedBlood.Active)
+                        current = player.PlayerReservedLife == 0 && AdditionalLifeReservation(player) == 0
+                            && AuraCatalog.RequiredLife(player.Pools, player.Auras.Values) == 0;
+                    else known = false;
+                    break;
+                case "_while_no_mana_reserved":
+                {
+                    long mr = (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values)
+                        + PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood)
+                        + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
+                        + CooldownTriggerReservation(player, life: false);
+                    current = mr == 0;
+                    break;
+                }
+                case "_while_moving":
+                    current = moving;
+                    break;
+                case "_while_stationary":
+                case "_while_not_moving":
+                    current = !moving;
+                    break;
+                case "_while_on_full_life":
+                case "_when_on_full_life":
+                    current = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, cached.Sources);
+                    break;
+                case "_while_on_low_life":
+                case "_when_on_low_life":
+                    current = alive && CriticalOnLowLife(player, cached.Sources);
+                    break;
+                case "_while_not_low_life":
+                case "_while_not_on_low_life":
+                case "_when_not_on_low_life":
+                    current = alive && !CriticalOnLowLife(player, cached.Sources);
+                    break;
+                case "_while_on_full_mana":
+                case "_when_on_full_mana":
+                    current = alive && player.Pools.Mana > 0 && player.PlayerMana >= player.Pools.Mana;
+                    break;
+                case "_while_on_low_mana":
+                case "_when_on_low_mana":
+                    current = alive && player.Pools.Mana > 0 && (long)player.PlayerMana * 2 <= player.Pools.Mana;
+                    break;
+                case "_while_not_low_mana":
+                case "_while_not_on_low_mana":
+                    current = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana);
+                    break;
+                case "_while_on_full_energy_shield":
+                case "_while_es_full":
+                case "_on_full_energy_shield":
+                    current = alive && player.EnergyShield.Full;
+                    break;
+                case "_while_no_energy_shield":
+                    current = player.EnergyShield.Current == 0;
+                    break;
+                case "_while_have_energy_shield":
+                    current = alive && player.EnergyShield.Current > 0;
+                    break;
+                case "_while_using_flask":
+                case "_during_flask_effect":
+                case StatConditions.DuringAnyFlaskEffect:
+                case "_if_affected_by_no_flasks":
+                {
+                    if (!hasFlask)
+                    {
+                        bool uf = (player.UtilityFlaskEffects.ActiveAt(now) || HasMagebloodActiveFlask(player, cached.Sources))
+                            && !UtilityFlasksDisabled(player, cached.Sources);
+                        anyFlask = player.FlaskEffects.Any || uf;
+                        hasFlask = true;
+                    }
+                    current = flag == "_if_affected_by_no_flasks" ? !anyFlask : anyFlask;
+                    break;
+                }
+                case "_while_affected_by_a_life_flask":
+                case "_during_life_flask_effect":
+                    current = alive && player.FlaskEffects.AnyLife;
+                    break;
+                case "_while_affected_by_a_mana_flask":
+                case "_during_mana_flask_effect":
+                    current = alive && player.FlaskEffects.AnyMana;
+                    break;
+                case "_while_under_effect_of_life_or_mana_flask":
+                    current = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
+                    break;
+                case "_while_on_consecrated_ground":
+                case "_on_consecrated_ground":
+                    current = player.FlaskGrounds.Consecrated;
+                    break;
+                case "_while_bleeding":
+                    current = player.IncomingAilments.Bleeding(now);
+                    break;
+                case "_while_poisoned":
+                    current = player.IncomingAilments.PoisonStacks(now) > 0;
+                    break;
+                case "_while_ignited":
+                case "_while_you_are_ignited":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = ailments.Ignite;
+                    break;
+                case "_while_chilled":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = ailments.Chill > 0;
+                    break;
+                case "_while_frozen":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = ailments.Freeze;
+                    break;
+                case "_while_chilled_or_frozen":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = ailments.Chill > 0 || ailments.Freeze;
+                    break;
+                case "_while_shocked":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = ailments.Shock > 0;
+                    break;
+                case "_while_not_ignited_frozen_shocked":
+                    if (!hasAilments) { ailments = player.ElementalAilments.Snapshot(now); hasAilments = true; }
+                    current = !ailments.Ignite && !ailments.Freeze && ailments.Shock == 0;
+                    break;
+                case "_while_life_leeching":
+                    if (!hasLeech) { leech = LeechOf(player).Active(now); hasLeech = true; }
+                    current = alive && leech.Life;
+                    break;
+                case "_while_mana_leeching":
+                    if (!hasLeech) { leech = LeechOf(player).Active(now); hasLeech = true; }
+                    current = alive && leech.Mana;
+                    break;
+                case "_while_energy_shield_leeching":
+                case "_while_leeching_energy_shield":
+                case "_while_es_leeching":
+                    if (!hasLeech) { leech = LeechOf(player).Active(now); hasLeech = true; }
+                    current = alive && leech.EnergyShield;
+                    break;
+                case "_while_leeching":
+                    if (!hasLeech) { leech = LeechOf(player).Active(now); hasLeech = true; }
+                    current = alive && (leech.Life || leech.Mana || leech.EnergyShield);
+                    break;
+                case "_while_channelling":
+                case "_while_not_channelling":
+                {
+                    bool channelling = player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now);
+                    current = flag == "_while_channelling" ? channelling : !channelling;
+                    break;
+                }
+                case "_while_focused":
+                case "_during_focus":
+                    current = FocusActive(player);
+                    break;
+                case "_while_blinded":
+                    current = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
+                        && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0;
+                    break;
+                case "_while_fortified":
+                case "_while_you_have_fortify":
+                    current = EvaluateFortificationLocked(player, now, cached.Sources).Value.Current > 0;
+                    break;
+                case "_while_have_frenzy_charges":
+                case "_while_you_have_frenzy_charges":
+                    current = StandardChargeCount(player, ChargeType.Frenzy) > 0;
+                    break;
+                case "_while_have_power_charges":
+                case "_while_you_have_power_charges":
+                    current = StandardChargeCount(player, ChargeType.Power) > 0;
+                    break;
+                case "_while_have_endurance_charges":
+                case "_while_you_have_endurance_charges":
+                    current = StandardChargeCount(player, ChargeType.Endurance) > 0;
+                    break;
+                default:
+                    known = false;
+                    break;
+            }
+            if (!known || current != cachedValue) return false;
+        }
+
+        PublishQualifiedItemLifeReservationPercent(player, key.QualifiedItemLifeReservationPercent);
+        player.Connection.Performance.LookupHit(probe);
+        result = (new(cached.Sources), cached.Attributes, cached.Inactive.Count == 0 ? [] : new(cached.Inactive), cached.Worn);
+        return true;
+    }
+
+    static bool HasPhasingSourceStat(IReadOnlyDictionary<uint, int> sources) =>
+        sources.ContainsKey(Stat.GainPhasingWhileYouHaveLowLife)
+        || sources.ContainsKey(Stat.GainPhasingIfEnemyKilledRecently)
+        || sources.ContainsKey(Stat.PhasingIfBlockedRecently)
+        || sources.ContainsKey(Stat.GainPhasingWhileYouHaveOnslaught)
+        || sources.ContainsKey(Stat.GainPhasingWhileAtMaximumFrenzyCharges)
+        || sources.ContainsKey(Stat.GainPhasingWhileAffectedByHaste)
+        || sources.ContainsKey(Stat.GainPhasingIfSuppressedSpellRecently);
 
     public sealed record StatSourcesResult(StatSourcesKey Key, Dictionary<uint, int> Sources, AttributeModifiers Attributes,
         HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0,
@@ -2159,6 +2911,7 @@ public static partial class Game
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }
         internal IReadOnlyDictionary<uint, long>? StandingAttributes { get; init; }
+        internal IReadOnlyList<InventoryItem>? SocketedJewelsSnapshot { get; init; }
     }
 
     static bool StandingAttributesMatch(IReadOnlyDictionary<uint, long>? a, IReadOnlyDictionary<uint, long>? b)
@@ -2222,11 +2975,11 @@ public static partial class Game
         foreach (var (key, value) in AvianRawStatsLocked(player, snapshot.Stats, includeReceived: true).Concat(CrabRawStatsLocked(player, snapshot.Stats)))
             sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
         player.Reservations.CrabPoolsDirty = false;
-        AddGolemStats(player, new PlainStatMap(sources));
-        AddSelfOfferingStats(player, new PlainStatMap(sources));
+        AddGolemStats(player, new StatsScratchMap(sources));
+        AddSelfOfferingStats(player, new StatsScratchMap(sources));
         AddDivinationBuffStats(player, sources, conditionalNow);
         // Detach forbidden self auras before any pool bonus is sampled. No restoration here: it needs completed pools.
-        SuspendRestrictedOwnAuras(player, new(sources));
+        SuspendRestrictedOwnAuras(player, sources);
         var activeWeapon = WeaponProfileFor(player, activeSet: true);
         var weapons = activeWeapon.WithHollowPalm(sources.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0);
         // A module's own per-attribute pool stats (GameEvents.PoolSources), on the final attributes the pools will have.
@@ -2582,7 +3335,7 @@ public static partial class Game
             int actionBefore = Get(Stat.TemporalChainsActionSpeedPlusPctFinal);
             int curseEffect = utilityStats.Concat(player.FlaskGrounds.PlayerStats())
                 .Where(row => row.Stat == Stat.CurseEffectOnSelfPlusPct).Sum(row => row.Value);
-            AddMapHexStats(player, hexMap, new PlainStatMap(resistanceSources), auras, curseEffect, includeResistances: true);
+            AddMapHexStats(player, hexMap, new StatsScratchMap(resistanceSources), auras, curseEffect, includeResistances: true);
             int all = Get(Stat.BaseResistAllElementsPct) - allBefore;
             bonus = bonus with
             {
@@ -4252,7 +5005,7 @@ public static partial class Game
             if (NextExperience(itemId, host, socket, out bool levels) is not int nextXp) return null;
             if (levels) leveled = true;
             return socket.Gem! with { GemExperience = nextXp };
-        });
+        }, finishHost: null, bumpMutations: mayLevel);
         if (changed.Count == 0) return ([], false);
         foreach (var (before, after) in changed.SelectMany(c => c.Gems))
         {

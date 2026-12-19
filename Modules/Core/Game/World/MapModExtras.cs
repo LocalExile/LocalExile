@@ -88,7 +88,7 @@ public static partial class Game
         if (state.IntroOver) player.Instance.SetState(BossIntroOver);
     }
 
-    static readonly RuleTable<GameArea, MapExtrasState> MapExtras = new();
+    static readonly RuleTable<World, MapExtrasState> MapExtras = new();
 
     /// <summary>Each area tick in a map: lays the ground patches once, keeps the flask charges coming, raises the dead.</summary>
     public static async Task MapModExtrasTick(Player player)
@@ -187,7 +187,7 @@ public static partial class Game
                 if (uint.TryParse(text, out uint stale))
                 {
                     // A content-only reload leaves the game module's active grounds intact.
-                    if (HostileGrounds.TryGetValue(player.Area, out var grounds)) grounds.TryRemove(stale, out _);
+                    player.Area.EntityManager.FindById(stale)?.Destroy();
                     if (player.Area.Owned)
                         player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
                     else

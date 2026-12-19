@@ -4,7 +4,7 @@ public static partial class Game
 {
     const ushort ExsanguinateDamageRow = 1794;
     const ushort ReapDamageRow = 1823;
-    static readonly RuleTable<GameArea, Dictionary<uint, SpawnedMonster>> BloodSpellMonsters = new();
+    static readonly RuleTable<World, Dictionary<uint, SpawnedMonster>> BloodSpellMonsters = new();
     static readonly RuleTable<SpawnedMonster, BloodSpellEffects> BloodSpellDebuffs = new();
 
     sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges);
@@ -93,7 +93,7 @@ public static partial class Game
                 Active[i] = Active[i] with { Ends = RecipientEffectTime.RetimedDeadline(Active[i].Ends, now, from, to) };
         }
 
-        internal void Present(GameArea area, uint id, double now)
+        internal void Present(World area, uint id, double now)
         {
             Application? visible = null;
             foreach (var application in Active)
@@ -189,7 +189,7 @@ public static partial class Game
         static double Factor(double pct) => Math.Max(0, 1 + pct / 100d);
     }
 
-    static void ApplyBloodSpellLocked(GameArea area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)
+    static void ApplyBloodSpellLocked(World area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)
     {
         if (monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace) return;
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects))
@@ -203,10 +203,10 @@ public static partial class Game
         damage.Present(area, id, now);
     }
 
-    static bool HasBloodSpellDamage(GameArea area) =>
+    static bool HasBloodSpellDamage(World area) =>
         BloodSpellMonsters.TryGetValue(area, out var monsters) && monsters.Count != 0;
 
-    static void RetimeBloodSpells(GameArea area, uint id, SpawnedMonster monster, double now, double from, double to)
+    static void RetimeBloodSpells(World area, uint id, SpawnedMonster monster, double now, double from, double to)
     {
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;
         effects.Tendrils.Retime(monster, now, from, to);
@@ -215,7 +215,7 @@ public static partial class Game
         effects.Reap.Present(area, id, now);
     }
 
-    static void SettleReapMarksOnDeathLocked(GameArea area, SpawnedMonster monster, Player? reapHitOwner,
+    static void SettleReapMarksOnDeathLocked(World area, SpawnedMonster monster, Player? reapHitOwner,
         double? reapDamageEnd)
     {
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;

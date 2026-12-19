@@ -9,7 +9,7 @@ public static partial class Game
         [Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] = 1,
     };
 
-    sealed record WildSavageryState(GameArea Area, double Until);
+    sealed record WildSavageryState(World Area, double Until);
     static readonly RuleTable<Player, WildSavageryState> WildSavagery = new();
 
     internal static void ConfigureWildSavagery(Player player, Func<uint, int> get)

@@ -17,11 +17,7 @@ public static partial class Game
         var lifetime = CombatLifetime;
         bool Current() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
             && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
-        while (AreaTime(player) < release || player.Paused)
-        {
-            if (!Current()) return false;
-            await AreaWait(PlayerUpdateRole.Minions, 25);
-        }
+        if (!await WaitUntilAreaTime(player, release, Current)) return false;
         using (ProjectileMutation(player))
         {
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;

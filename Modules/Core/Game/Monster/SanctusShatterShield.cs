@@ -20,7 +20,7 @@ static class SanctusShatterShield
 
     internal static bool Handles(SpawnedMonster boss, int? effect) => boss.Variety?.Row == 7783 && effect == Throw;
 
-    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster boss, (int X, int Y) at)
+    internal static async Task Land(Player player, World area, uint id, SpawnedMonster boss, (int X, int Y) at)
     {
         var spawn = ClientTables.TableOrNull("SpawnObject")?.Row(21);
         if (!ReferenceEquals(player.Area, area) || !MonsterPresent(player, id, boss)

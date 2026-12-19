@@ -78,7 +78,7 @@ public static partial class Game
                 if (current != corpse && (current is not null || !corpse.CorpseConsumed)) return;
                 var mark = death.Mark;
                 double now = ProjectileWorldTime(Player);
-                if (Player.Connection.Connected && TakeExplosionArt(Player, now))
+                if (Player.Connection.Connected)
                     Effect(death.At.X, death.At.Y, InfernalCryCorpseArt, ProjectileRuntime.Time(2), mark.Radius);
                 var stats = CharacterPlayerStats(Player);
                 int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));

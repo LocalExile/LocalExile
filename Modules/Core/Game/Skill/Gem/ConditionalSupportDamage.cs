@@ -62,6 +62,29 @@ public static partial class Game
         player.PlayerLife > 0 && player.PlayerMaxLife > 0 && (player.PlayerLife >= player.PlayerMaxLife
             || CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, SelfCurseConditionInputs(player)));
 
+    internal static bool HasConditionalSupportDamage(IReadOnlyDictionary<uint, int>? skill, bool attack,
+        bool immolateResolved, MonsterIgnites.ControlledBlazeProfile? controlledBlaze)
+    {
+        if (controlledBlaze is not null) return true;
+        if (skill is not { Count: > 0 }) return false;
+        if (skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) != 0
+            || skill.GetValueOrDefault(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal) != 0
+            || (attack && skill.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0)
+            || skill.GetValueOrDefault(Stat.SupportLifetapDamagePlusPctFinalWhileBuffed) != 0
+            || skill.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) != 0
+            || skill.GetValueOrDefault(Stat.SupportDebilitateHitDamageMaxPoisonStacks) > 0
+            || skill.GetValueOrDefault(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge) != 0
+            || skill.GetValueOrDefault(Stat.EnduranceChargeOnMeleeStunDamagePlusPctFinalPerEnduranceCharge) != 0
+            || (attack && skill.GetValueOrDefault(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0)
+            || skill.GetValueOrDefault(InspirationElementalMore) > 0)
+            return true;
+        if (!immolateResolved
+            && (skill.GetValueOrDefault(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies) > 0
+                || skill.GetValueOrDefault(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies) > 0))
+            return true;
+        return false;
+    }
+
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
         bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false) =>

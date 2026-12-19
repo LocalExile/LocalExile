@@ -4,6 +4,8 @@ public static partial class Game
 {
     internal static class MonsterAiPass
     {
+        [ThreadStatic] static List<(uint Id, SpawnedMonster Monster)>? t_nearScratch;
+
         public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now) =>
             Run(player, cadence, now, clocked: true, think: null);
 
@@ -68,8 +70,18 @@ public static partial class Game
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order, and one that targets another player acts on that player's pass. The query is a Euclid
             // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
-            foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
+            var near = t_nearScratch ??= [];
+            near.Clear();
+            player.Area.ForEachMonsterNear((px, py), WakeZoneCorner + 16, ref near,
+                static (uint mid, SpawnedMonster mm, ref List<(uint Id, SpawnedMonster Monster)> dst) =>
+                {
+                    dst.Add((mid, mm));
+                    return true;
+                });
+            if (near.Count > 1) near.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+            for (int ni = 0; ni < near.Count; ni++)
             {
+                var (id, m) = near[ni];
                 if (bandit is not null && m.Hostile)
                 {
                     if (m.Variety?.Id == bandit.Variety)
@@ -94,7 +106,9 @@ public static partial class Game
                 if (think is not null && !think(id, m)) continue;
                 frame.PlanOne(id, m);
             }
-            PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, frame.Askers, frame.DecoyChasers);
+            near.Clear();
+            if (frame.Askers is not null || frame.DecoyChasers is not null)
+                PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, frame.Askers, frame.DecoyChasers);
             return plan;
         }
 

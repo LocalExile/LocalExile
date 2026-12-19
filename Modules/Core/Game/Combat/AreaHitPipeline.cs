@@ -713,28 +713,50 @@ public static partial class Game
                 double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
                 return Math.Sqrt(px * px + py * py);
             }
-            IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
-                (overlay.ContactTargets is null
-                    ? (shapeUsesNearby ? player.Area.MonstersNear(c, state.Radius) : player.Area.Monsters)
-                    : overlay.ContactTargets.Select(id => new KeyValuePair<uint, SpawnedMonster>(id, player.Area.Monsters.GetValueOrDefault(id)!))
-                        .Where(entry => entry.Value is not null))
-                .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, state.From, c) : Dist(e.At, c)))
-                .Where(e => e.Key != overlay.ExcludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
-                    && (overlay.SingleStrikeTarget is null || e.Key == overlay.SingleStrikeTarget)
-                    && (e.Distance <= reachLimit + (state.CrushingFist ? LivingCollision.Size(e.Value) : 0)
+            List<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c)
+            {
+                var list = new List<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)>();
+                void Consider(uint id, SpawnedMonster m)
+                {
+                    if (id == overlay.ExcludeMonster || !m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null) return;
+                    if (overlay.SingleStrikeTarget is uint single && id != single) return;
+                    if (context.StrikeIndex > 0 ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) == true) return;
+                    var at = m.Walk.Position(now);
+                    double dist = flameDashSegment ? PointToSegmentDistance(at, state.From, c) : Dist(at, c);
+                    if (!(dist <= reachLimit + (state.CrushingFist ? LivingCollision.Size(m) : 0)
                         || overlay.ContactTargets is not null || shieldWaves is not null
-                        || state.Lacerate is not null || state.Cleave is not null || state.ReaveArc is not null)
-                    && (!state.CrushingFist || !e.Value.WorldHidden && MeleeArcSight(player, c, e.At))
-                    && (state.Lacerate is null || !e.Value.WorldHidden && state.Lacerate.Waves.Covers(state.Lacerate.Phase, e.At, LivingCollision.Size(e.Value))
-                        && MeleeArcSight(player, state.From, e.At))
-                    && (state.Cleave is not { } arc || !e.Value.WorldHidden
-                        && arc.Covers(e.At, e.Distance, LivingCollision.Size(e.Value)) && MeleeArcSight(player, c, e.At))
-                    && (state.ReaveArc is not { } sweep || !e.Value.WorldHidden && sweep.Covers(e.At, LivingCollision.Size(e.Value))
-                        && MeleeArcSight(player, reaveFrom, e.At))
-                    && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, e.Key) : overlay.Once?.Contains(e.Key) != true)
-                    && (!state.Wave || GroundSlamWave.Covers(state.WaveDir, state.From, e.At, state.WaveHalfAngle, state.WaveLength))
-                    && (overlay.TargetFilter is null || overlay.TargetFilter(e.Key, e.At)));
+                        || state.Lacerate is not null || state.Cleave is not null || state.ReaveArc is not null)) return;
+                    if (state.CrushingFist && (m.WorldHidden || !MeleeArcSight(player, c, at))) return;
+                    if (state.Lacerate is not null && (m.WorldHidden || !state.Lacerate.Waves.Covers(state.Lacerate.Phase, at, LivingCollision.Size(m))
+                        || !MeleeArcSight(player, state.From, at))) return;
+                    if (state.Cleave is { } arc && (m.WorldHidden || !arc.Covers(at, dist, LivingCollision.Size(m)) || !MeleeArcSight(player, c, at))) return;
+                    if (state.ReaveArc is { } sweep && (m.WorldHidden || !sweep.Covers(at, LivingCollision.Size(m)) || !MeleeArcSight(player, reaveFrom, at))) return;
+                    if (state.Wave && !GroundSlamWave.Covers(state.WaveDir, state.From, at, state.WaveHalfAngle, state.WaveLength)) return;
+                    if (overlay.TargetFilter is not null && !overlay.TargetFilter(id, at)) return;
+                    list.Add((id, m, at, dist));
+                }
+                if (overlay.ContactTargets is not null)
+                {
+                    for (int i = 0; i < overlay.ContactTargets.Count; i++)
+                    {
+                        uint id = overlay.ContactTargets[i];
+                        if (player.Area.Monsters.TryGetValue(id, out var m)) Consider(id, m);
+                    }
+                }
+                else if (overlay.SingleStrikeTarget is uint singleId)
+                {
+                    if (player.Area.Monsters.TryGetValue(singleId, out var m)) Consider(singleId, m);
+                }
+                else if (shapeUsesNearby)
+                {
+                    foreach (var (id, m) in player.Area.MonstersNear(c, state.Radius)) Consider(id, m);
+                }
+                else
+                {
+                    foreach (var (id, m) in player.Area.Monsters) Consider(id, m);
+                }
+                return list;
+            }
 
             bool meleeSingleStrike = !state.Spell && overlay.SingleStrikeTarget is null && overlay.ContactTargets is null
                 && overlay.TargetFilter is null && overlay.Boneshatter?.Pulse != true && overlay.InfernalBlast is null && overlay.Hammer is null

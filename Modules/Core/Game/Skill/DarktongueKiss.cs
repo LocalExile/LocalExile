@@ -7,9 +7,9 @@ public static partial class Game
     // BuffDefinitions row 915 (darktongue_kiss, Name="Darktongue's Kiss", Stats=['base_chaos_damage_taken_per_minute']).
     public const ushort DarktongueKissBuffRow = 915;
 
-    static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> DarktongueKissDots = new();
+    static readonly RuleTable<World, Dictionary<uint, AreaChaosDot>> DarktongueKissDots = new();
 
-    static bool HasDarktongueKissDamage(GameArea area) =>
+    static bool HasDarktongueKissDamage(World area) =>
         DarktongueKissDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
     static MonsterContagion.Cast? DarktongueKissCast(Player player, ushort skillId, int effect, SupportedGem gem)
@@ -130,7 +130,7 @@ public static partial class Game
             active.Cast.SkillId, U68: Buff.Seconds(dot.Until - now)));
     }
 
-    static void RetimeDarktongueKissDamage(GameArea area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
+    static void RetimeDarktongueKissDamage(World area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
     {
         if (DarktongueKissDots.TryGetValue(area, out var dots) && dots.TryGetValue(id, out var state) && state.Monster == monster)
             state.Damage.RetimeExpiry(now, oldRate, rate);

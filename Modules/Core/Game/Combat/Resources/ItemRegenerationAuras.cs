@@ -20,14 +20,14 @@ public static partial class Game
             int life = self ? 0 : SourceStat(caster, Stat.ShapersSeedUniqueAuraLifeRegenerationRatePerMinutePct);
             int mana = self ? 0 : SourceStat(caster, Stat.ShapersSeedUniqueAuraManaRegenerationRatePlusPct);
             int corpse = SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfCorpseConsumedRecently);
+            int matua = self ? 0 : SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently);
 
             seedLife = Math.Max(seedLife, life);
             seedMana = Math.Max(seedMana, mana);
             if (corpse > 0 && caster.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 soulwrestLife = Math.Max(soulwrestLife, corpse);
-            if (!self && caster.RecentEvents.Happened(StatConditions.Blocked, now))
-                matuaLife = Math.Max(matuaLife,
-                    SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently));
+            if (matua > 0 && caster.RecentEvents.Happened(StatConditions.Blocked, now))
+                matuaLife = Math.Max(matuaLife, matua);
         }
     }
 }

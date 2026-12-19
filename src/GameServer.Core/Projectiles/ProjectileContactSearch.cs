@@ -27,6 +27,15 @@ public sealed partial class ProjectileRuntime
             return orderedActors;
         }
 
+        public IReadOnlyList<ProjectileActor> ActorsInBox(IProjectileWorld world, long from, long until,
+            double minX, double minY, double maxX, double maxY)
+        {
+            if (world is not IOrderedProjectileWorld ordered) return world.Actors(from, until);
+            orderedActors.Clear();
+            ordered.CollectActorsInBox(from, until, minX, minY, maxX, maxY, orderedActors);
+            return orderedActors;
+        }
+
         public ActorMotion[] Motion = [];
         public int Count { get; private set; }
         /// <summary>Whether <see cref="Near"/> can be asked; otherwise every actor is scanned.</summary>

@@ -622,6 +622,7 @@ public static partial class Game
     {
         if (player.Summons.SpectreBankLoaded) return;
         player.Summons.SpectreBankLoaded = true;
+        if (!player.HasClient) return;
         var saved = CharacterSaves.Load(CharacterName(player))?.ModuleData?.GetValueOrDefault(SpectreBankSaveKey);
         if (saved is null) return;
         try

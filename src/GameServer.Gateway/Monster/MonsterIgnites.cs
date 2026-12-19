@@ -170,6 +170,14 @@ public sealed class MonsterIgnites
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
     }
 
+    /// <summary>Zero-closure overload for monster mod effects on the per-hit hot path.</summary>
+    public static double SelfDuration(MonsterModEffects effects)
+    {
+        int selfMinus = effects[Stat.BaseSelfIgniteDurationMinusPct];
+        double code = Math.Max(0, 1 - selfMinus / 100.0);
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+    }
+
     /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments
     /// (support_faster_ailments_ailment_duration_+%_final). Its "deal damage faster" stat alone shortens the duration
     /// proportionally and raises the damage per second, so without this the ailment's total damage would not fall.</summary>
@@ -197,8 +205,12 @@ public sealed class MonsterIgnites
 
     public bool HasMalediction(double now)
     {
-        foreach (var ignite in active)
+        if (maledictionCount == 0) return false;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ignite = active[i];
             if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
+        }
         return false;
     }
     readonly List<Ignite> active = [];
@@ -279,7 +291,48 @@ public sealed class MonsterIgnites
             active[i] = ig with { From = now, Until = now + duration };
             refreshed = true;
         }
+        if (refreshed) RecomputeBounds();
         return refreshed;
+    }
+
+    double DealingAt(double at, double aggravatedExtra, out Player? spreadOwner)
+    {
+        spreadOwner = null;
+        int n = active.Count;
+        if (n == 0) return 0;
+        int limit = Math.Max(1, Stacks);
+        if (hasConcurrentIgnites)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var ignite = active[i];
+                if (ignite.From <= at && at < ignite.Until && ignite.ConcurrentLimit > limit)
+                    limit = ignite.ConcurrentLimit;
+            }
+        }
+        double extra = Math.Max(0, aggravatedExtra);
+        double scale = 1 + extra;
+        if (limit == 1)
+        {
+            double strongest = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var ignite = active[i];
+                if (ignite.From > at || at >= ignite.Until) continue;
+                double dps = ignite.Aggravated && extra > 0 ? ignite.DamagePerSecond * scale : ignite.DamagePerSecond;
+                if (dps <= strongest) continue;
+                strongest = dps;
+                spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
+            }
+            return strongest;
+        }
+        var live = new List<Ignite>(n);
+        for (int i = 0; i < n; i++)
+        {
+            var ignite = active[i];
+            if (ignite.From <= at && at < ignite.Until) live.Add(ignite);
+        }
+        return Dealing(live, aggravatedExtra, out spreadOwner);
     }
 
     // The damage per second of the live instances: the Stacks strongest by effective DPS, where an aggravated bleed
@@ -344,6 +397,7 @@ public sealed class MonsterIgnites
         for (int i = 0; i < active.Count; i++)
             active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, rate) };
         expiryRate = rate;
+        RecomputeBounds();
     }
     public double RemainingBase(double now) => Math.Max(0, Until - now) * expiryRate;
 
@@ -362,6 +416,7 @@ public sealed class MonsterIgnites
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.RecomputeBounds();
         target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
@@ -373,6 +428,7 @@ public sealed class MonsterIgnites
         target.Buff = null;
 
         active.Clear();
+        RecomputeBounds();
         last = 0;
         carry = 0;
         expiryRate = 1;
@@ -384,7 +440,15 @@ public sealed class MonsterIgnites
     }
 
     public bool Burning => active.Count > 0;
-    public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
+    public bool BurningAt(double now)
+    {
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ignite = active[i];
+            if (ignite.From <= now && now < ignite.Until) return true;
+        }
+        return false;
+    }
 
     int spreadPhysicalConversion;
 
@@ -409,24 +473,68 @@ public sealed class MonsterIgnites
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0;
 
+    double activeMaxFrom = double.NegativeInfinity;
+    double activeMinUntil = double.PositiveInfinity;
+    double activeMaxUntil;
+    int damageTakenCount;
+    int maledictionCount;
+
+    void RecomputeBounds()
+    {
+        int n = active.Count;
+        if (n == 0)
+        {
+            activeMaxFrom = double.NegativeInfinity;
+            activeMinUntil = double.PositiveInfinity;
+            activeMaxUntil = 0;
+            damageTakenCount = 0;
+            maledictionCount = 0;
+            return;
+        }
+        double maxF = active[0].From, minU = active[0].Until, maxU = minU;
+        int dtc = active[0].DamageTakenPct > 0 ? 1 : 0;
+        int mc = active[0].Malediction ? 1 : 0;
+        for (int i = 1; i < n; i++)
+        {
+            var ig = active[i];
+            if (ig.From > maxF) maxF = ig.From;
+            if (ig.Until < minU) minU = ig.Until;
+            if (ig.Until > maxU) maxU = ig.Until;
+            if (ig.DamageTakenPct > 0) dtc++;
+            if (ig.Malediction) mc++;
+        }
+        activeMaxFrom = maxF;
+        activeMinUntil = minU;
+        activeMaxUntil = maxU;
+        damageTakenCount = dtc;
+        maledictionCount = mc;
+    }
+
     /// <summary>When the last of its ignites ends.</summary>
-    public double Until => active.Count == 0 ? 0 : active.Max(i => i.Until);
+    public double Until => active.Count == 0 ? 0 : activeMaxUntil;
 
     /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
     public int DamageTaken(double now)
     {
+        if (damageTakenCount == 0) return 0;
         int value = 0;
-        foreach (var ignite in active)
-            if (ignite.From <= now && now < ignite.Until) value = Math.Max(value, ignite.DamageTakenPct);
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ignite = active[i];
+            if (ignite.DamageTakenPct > value && ignite.From <= now && now < ignite.Until)
+                value = ignite.DamageTakenPct;
+        }
         return value;
     }
 
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
-        if (active.Count == 0) return now < corpseIgnitedUntil;
-        foreach (var ignite in active)
-            if (ignite.From <= now && now < ignite.Until) return true;
+        int n = active.Count;
+        if (n == 0) return now < corpseIgnitedUntil;
+        if (now >= activeMaxFrom && now < activeMinUntil) return true;
+        for (int i = 0; i < n; i++)
+            if (active[i].From <= now && now < active[i].Until) return true;
         return false;
     }
 
@@ -442,7 +550,7 @@ public sealed class MonsterIgnites
 
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
-    public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+    public double PerSecond(double now) => DealingAt(now, 0, out _);
 
     public double StrongestDamagePerSecond(double now)
     {
@@ -518,12 +626,49 @@ public sealed class MonsterIgnites
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        if (active.Count == 0) { last = now; carry = 0; }
+        double until = now + seconds / expiryRate;
         int radius = Math.Max(0, spread);
+        int dtPct = Math.Max(0, damageTakenPct);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
-        active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
-            DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
+        if (active.Count == 0) { last = now; carry = 0; }
+        else if (!hasConcurrentIgnites && concurrentLimit <= 1 && Stacks <= 1 && !aggravated && radius == 0 && dtPct == 0 && !malediction && loot == default && spreadOwner is null)
+        {
+            // Prune strictly-dominated plain old ignites (weaker AND shorter, already past last advance) so active.Count stays O(1) under rapid hits.
+            bool pruned = false;
+            for (int i = active.Count - 1; i >= 0; i--)
+            {
+                var old = active[i];
+                if (old.From <= last && old.Until <= until && old.DamagePerSecond <= perSecond
+                    && !old.Aggravated && old.Spread == 0 && old.DamageTakenPct == 0 && !old.Malediction
+                    && old.Source is null && old.Loot == default && old.SpreadOwner is null
+                    && old.PhysicalConversion == 0 && !old.Proliferated)
+                {
+                    active.RemoveAt(i);
+                    pruned = true;
+                }
+            }
+            if (pruned) RecomputeBounds();
+        }
+        bool wasEmpty = active.Count == 0;
+        active.Add(new(now, until, perSecond, aggravated, radius,
+            DamageTakenPct: dtPct, ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
             SpreadOwner: spreadOwner) { Malediction = malediction });
+        if (wasEmpty)
+        {
+            activeMaxFrom = now;
+            activeMinUntil = until;
+            activeMaxUntil = until;
+            damageTakenCount = dtPct > 0 ? 1 : 0;
+            maledictionCount = malediction ? 1 : 0;
+        }
+        else
+        {
+            if (now > activeMaxFrom) activeMaxFrom = now;
+            if (until < activeMinUntil) activeMinUntil = until;
+            if (until > activeMaxUntil) activeMaxUntil = until;
+            if (dtPct > 0) damageTakenCount++;
+            if (malediction) maledictionCount++;
+        }
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -544,12 +689,14 @@ public sealed class MonsterIgnites
             if (current.DamagePerSecond == perSecond && current.Loot == loot)
             {
                 active[index] = current with { Until = end };
+                RecomputeBounds();
                 return;
             }
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
+        RecomputeBounds();
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -568,30 +715,77 @@ public sealed class MonsterIgnites
         lastDamageAt = null;
         int pending = accrued;
         accrued = 0;
-        if (active.Count == 0 || !(until > last)) return pending;
-        var cuts = active.SelectMany(i => new[] { i.From, i.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
+        int n = active.Count;
+        if (n == 0 || !(until > last)) return pending;
+        double safeFactor = Math.Max(0, factor);
         double damage = carry;
-        for (int k = 1; k < cuts.Length; k++)
+        // Fast path (99%+ of frames): no ignite starts or ends strictly inside (last, until) -> single interval, zero alloc.
+        bool hasInteriorCut = false;
+        for (int i = 0; i < n; i++)
         {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double seconds = cuts[k] - cuts[k - 1];
-            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner) * Math.Max(0, factor);
+            var ig = active[i];
+            if ((last < ig.From && ig.From < until) || (last < ig.Until && ig.Until < until))
+            {
+                hasInteriorCut = true;
+                break;
+            }
+        }
+        if (!hasInteriorCut)
+        {
+            double mid = (last + until) * 0.5;
+            double seconds = until - last;
+            double mitigated = DealingAt(mid, aggravatedExtra, out var spreadOwner) * safeFactor;
             if (mitigated > 0 && seconds > 0)
             {
-                lastDamageAt = cuts[k];
+                lastDamageAt = until;
                 if (pending + damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(mid);
                     DamageSpreadOwner = spreadOwner;
-                    DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
+                    DamageLootAt = last + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
                 }
             }
             damage += mitigated * seconds;
         }
+        else
+        {
+            var cuts = new List<double>(n * 2 + 2) { last, until };
+            for (int i = 0; i < n; i++)
+            {
+                var ig = active[i];
+                if (last < ig.From && ig.From < until) cuts.Add(ig.From);
+                if (last < ig.Until && ig.Until < until) cuts.Add(ig.Until);
+            }
+            cuts.Sort();
+            double prev = cuts[0];
+            for (int k = 1; k < cuts.Count; k++)
+            {
+                double cur = cuts[k];
+                if (cur <= prev) continue;
+                double mid = (prev + cur) * 0.5;
+                double seconds = cur - prev;
+                double mitigated = DealingAt(mid, aggravatedExtra, out var spreadOwner) * safeFactor;
+                if (mitigated > 0 && seconds > 0)
+                {
+                    lastDamageAt = cur;
+                    if (pending + damage < damageToKill)
+                    {
+                        DamageLoot = EarliestLootAt(mid);
+                        DamageSpreadOwner = spreadOwner;
+                        DamageLootAt = prev + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
+                    }
+                }
+                damage += mitigated * seconds;
+                prev = cur;
+            }
+        }
         last = until;
-        active.RemoveAll(i => i.Until <= until);
+        if (activeMinUntil <= until)
+        {
+            for (int i = active.Count - 1; i >= 0; i--)
+                if (active[i].Until <= until) active.RemoveAt(i);
+            RecomputeBounds();
+        }
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
         return (int)Math.Min(int.MaxValue, (long)pending + whole);
@@ -604,10 +798,11 @@ public sealed class MonsterIgnites
         DiedBurning |= burnt || Burning;
         if (active.Count > 0)
         {
-            corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, active.Max(i => i.Until));
+            corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, activeMaxUntil);
             corpse = active.Where(i => i.Spread > 0 && !i.Proliferated).ToList();
         }
         active.Clear();
+        RecomputeBounds();
         carry = 0;
         accrued = 0;
         DamageSpreadOwner = null;
@@ -677,11 +872,13 @@ public sealed class MonsterIgnites
                 && same.Malediction == current.Malediction)
                 return false;
             active[at] = current with { Until = now };
+            RecomputeBounds();
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
             DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner) { Malediction = s.Malediction });
+        RecomputeBounds();
         return true;
     }
 

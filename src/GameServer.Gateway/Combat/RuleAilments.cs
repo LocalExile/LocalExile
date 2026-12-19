@@ -22,6 +22,7 @@ public sealed class RuleAilments
     double expiryRate = 1;
     // Active and held entries, published for Magnitude's lock-free empty check.
     int count;
+    int shownCount;
 
     /// <summary>An ailment was added, updated, removed, or retimed (the presentation that shows it follows).</summary>
     public Action? Changed;
@@ -59,7 +60,7 @@ public sealed class RuleAilments
     }
 
     /// <summary>Nothing runs and nothing is shown.</summary>
-    public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
+    public bool Idle => Volatile.Read(ref count) == 0 && Volatile.Read(ref shownCount) == 0;
 
     /// <summary>The strongest running magnitude of <paramref name="kind"/> at <paramref name="now"/> (0 without one, or
     /// without a time).</summary>
@@ -273,6 +274,7 @@ public sealed class RuleAilments
                 else shown.Remove(kind);
                 changes.Add((kind, was, magnitude));
             }
+            Volatile.Write(ref shownCount, shown.Count);
             return changes;
         }
     }

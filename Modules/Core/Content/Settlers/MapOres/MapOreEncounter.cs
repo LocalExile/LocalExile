@@ -102,7 +102,7 @@ public sealed class MapOreEncounter
         public required int Seed;
         public required MapOreStats Stats;
         public readonly List<OreNodeState> Nodes = [];
-        public GameArea? Area;
+        public World? Area;
         public readonly HashSet<Player> PresentedPlayers = [];
         public int CompletedOres;
         public readonly ConcurrentDictionary<uint, OreNodeState> MonsterOwner = new();
@@ -382,7 +382,7 @@ public sealed class MapOreEncounter
         try
         {
             // When an instance is vacated and re-entered (e.g. returning from Starfall Crater or town),
-            // a fresh GameArea is created with an empty AreaObjectRecords table — recreate every object at its current state.
+            // a fresh World is created with an empty AreaObjectRecords table — recreate every object at its current state.
             if (!ReferenceEquals(state.Area, player.Area))
             {
                 state.Area = player.Area;

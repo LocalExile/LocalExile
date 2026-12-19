@@ -65,7 +65,30 @@ public static partial class Game
         public double HinderImmuneUntil = double.NegativeInfinity, MaimImmuneUntil = double.NegativeInfinity;
     }
 
-    static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
+    readonly struct DebuffsOfAccessor
+    {
+        public bool TryGetValue(Player player, out PlayerDebuffSet set)
+        {
+            if (player.BuffsComp.DebuffSetSlot is PlayerDebuffSet existing) { set = existing; return true; }
+            set = null!;
+            return false;
+        }
+        public PlayerDebuffSet GetOrCreateValue(Player player)
+        {
+            if (player.BuffsComp.DebuffSetSlot is PlayerDebuffSet existing) return existing;
+            var created = new PlayerDebuffSet();
+            player.BuffsComp.DebuffSetSlot = created;
+            return created;
+        }
+        public PlayerDebuffSet GetValue(Player player, Func<Player, PlayerDebuffSet> create)
+        {
+            if (player.BuffsComp.DebuffSetSlot is PlayerDebuffSet existing) return existing;
+            var created = create(player);
+            player.BuffsComp.DebuffSetSlot = created;
+            return created;
+        }
+    }
+    static readonly DebuffsOfAccessor DebuffsOf = default;
 
     // GroundEffectTypes.Ice and Lightning inflict their ailments through held debuffs.
     internal const ushort ChilledGroundBuff = 168, ShockedGroundBuff = 232;
@@ -374,7 +397,7 @@ public static partial class Game
             var reflected = new Dictionary<uint, int>(stats);
             reflected.TryAdd(Stat.BaseSkillEffectDuration, Math.Max(1000, (int)Math.Round(seconds * 1000)));
             var layout = player.Layout;
-            void Reflect(GameArea area)
+            void Reflect(World area)
             {
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
                 if (area.Monsters.TryGetValue(caster, out var casterMonster)

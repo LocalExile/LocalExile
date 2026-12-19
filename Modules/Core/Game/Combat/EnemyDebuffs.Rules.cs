@@ -99,7 +99,7 @@ public static partial class Game
             && ReferenceEquals(taunter.Area, viewer.Area) ? taunter : null;
     }
 
-    static void ClearPlayerTauntLocked(GameArea area, uint id, SpawnedMonster target, uint source)
+    static void ClearPlayerTauntLocked(World area, uint id, SpawnedMonster target, uint source)
     {
         if (target.TauntBuff != 0) area.Buffs.Clear(id, FlaskGrounds.TauntedBuffRow, source);
         target.TauntBuff = 0;
@@ -216,7 +216,20 @@ public static partial class Game
     {
         public readonly Lock Gate = new();
         public int Scope;
-        public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines;
+        public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines, HadEnemyAuraZones;
+        public long CachedNodesItemChanges = -1;
+        public StatSourcesResult? CachedNodesStatSources;
+        public int CachedPassivesCount = -1, CachedAscCount = -1, CachedDescCount = -1, CachedClusterCount = -1;
+        public bool CachedHardMode;
+        public ushort[]? CachedNodes;
+        public IReadOnlyList<PassiveBuffAuras.Aura>? CachedAuras;
+        public IReadOnlyList<PassiveBuffAuras.Aura>? CachedStatefulSelfBuffs;
+        public long CachedGearItemChanges = -1;
+        public int CachedGearWeaponSet = -1;
+        public StatSourcesResult? CachedGearStatSources;
+        public List<PassiveBuffAuras.Aura>? CachedGearEnemyAuras;
+        public int CachedTyrantResistance;
+        public bool CachedLocalWeaponBlind;
         public readonly HashSet<uint> Changed = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyFlaskShocks = [];
@@ -247,11 +260,27 @@ public static partial class Game
             NearbyFlaskShocks.Clear();
         }
     }
-    static readonly Store<Player, DebuffSteps> DebuffStepsOf = new();
-    static readonly RuleTable<GameArea, Dictionary<uint, uint>> MarkTargets = new();
-    sealed class MarkHistory(GameArea area)
+    readonly struct MarkTargetsAccessor
     {
-        public readonly GameArea Area = area;
+        public bool TryGetValue(World area, out Dictionary<uint, uint> map)
+        {
+            if (area.MarkTargetsSlot is Dictionary<uint, uint> existing) { map = existing; return true; }
+            map = null!;
+            return false;
+        }
+        public Dictionary<uint, uint> GetOrCreateValue(World area)
+        {
+            if (area.MarkTargetsSlot is Dictionary<uint, uint> existing) return existing;
+            var created = new Dictionary<uint, uint>();
+            area.MarkTargetsSlot = created;
+            return created;
+        }
+    }
+    static readonly Store<Player, DebuffSteps> DebuffStepsOf = new();
+    static readonly MarkTargetsAccessor MarkTargets = default;
+    sealed class MarkHistory(World area)
+    {
+        public readonly World Area = area;
         public readonly HashSet<SpawnedMonster> Targets = [];
     }
     static readonly RuleTable<Player, MarkHistory> MarkHistories = new();
@@ -432,7 +461,7 @@ public static partial class Game
         return true;
     }
 
-    static void PresentElementExposureLocked(GameArea area, uint id, SpawnedMonster target, int index, double now, int[]? counts = null)
+    static void PresentElementExposureLocked(World area, uint id, SpawnedMonster target, int index, double now, int[]? counts = null)
     {
         ushort row = ExposureBuffRows[index];
         bool living = !target.Dead && target.Life > 0 && target.Hostile;
@@ -482,7 +511,7 @@ public static partial class Game
         return changed;
     }
 
-    static void PresentCoveredInAshLocked(GameArea area, uint id, SpawnedMonster target, double now, int[]? counts = null)
+    static void PresentCoveredInAshLocked(World area, uint id, SpawnedMonster target, double now, int[]? counts = null)
     {
         bool living = !target.Dead && target.Life > 0 && target.Hostile;
         if (!living)
@@ -709,7 +738,7 @@ public static partial class Game
         else if (player.Area.Buffs.Has(id, LifeReservationBuffRow, id)) player.Area.Buffs.Clear(id, LifeReservationBuffRow, id);
     }
 
-    static void ClearNearbyLifeReservationOnDeathLocked(GameArea area, uint id, SpawnedMonster m)
+    static void ClearNearbyLifeReservationOnDeathLocked(World area, uint id, SpawnedMonster m)
     {
         if (m.HasSourceValues && m.HasSourceValue(NearbyLifeReservationSourceKey))
         {
@@ -720,7 +749,7 @@ public static partial class Game
         if (id != 0 && area.Buffs.Has(id, LifeReservationBuffRow, id)) area.Buffs.Clear(id, LifeReservationBuffRow, id);
     }
 
-    static void ClearMaledictionOnDeathLocked(GameArea area, uint id, SpawnedMonster m)
+    static void ClearMaledictionOnDeathLocked(World area, uint id, SpawnedMonster m)
     {
         if (m.HasSourceValues && m.HasSourceValue(NearbyMaledictionSourceKey))
         {
@@ -733,45 +762,75 @@ public static partial class Game
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
     {
-        var auras = current.Where(a => a.Template != PassiveBuffAuras.BlindTemplate
-            && a.Template != OccultistNearbyChilledTemplate
-            && a.Template != ChampionNearbyTauntedTemplate).ToList();
-        int? blindRadius = PassiveBuffAuras.BlindRadius(current);
-        int passiveChillRadius = current.Where(a => a.Template == OccultistNearbyChilledTemplate && a.Radius > 0)
-            .Select(a => a.Radius).DefaultIfEmpty().Max();
-        int championTauntRadius = current.Where(a => a.Template == ChampionNearbyTauntedTemplate && a.Radius > 0)
-            .Select(a => a.Radius).DefaultIfEmpty().Max();
+        List<PassiveBuffAuras.Aura>? aurasList = null;
+        int? blindRadius = null;
+        int passiveChillRadius = 0;
+        int championTauntRadius = 0;
+        for (int i = 0; i < current.Count; i++)
+        {
+            var a = current[i];
+            if (a.Template == PassiveBuffAuras.BlindTemplate)
+            {
+                if (a.Radius > 0) blindRadius = blindRadius is int cur ? Math.Max(cur, a.Radius) : a.Radius;
+            }
+            else if (a.Template == OccultistNearbyChilledTemplate)
+            {
+                if (a.Radius > passiveChillRadius) passiveChillRadius = a.Radius;
+            }
+            else if (a.Template == ChampionNearbyTauntedTemplate)
+            {
+                if (a.Radius > championTauntRadius) championTauntRadius = a.Radius;
+            }
+            else
+            {
+                (aurasList ??= []).Add(a);
+            }
+        }
         var playerStats = CharacterPlayerStats(player);
+        var items = ItemsOf(player);
+        long itemChanges = items.Changes;
+        int weaponSet = items.WeaponSet;
+        var statSources = player.StatSourcesCache;
+        if (steps.CachedGearEnemyAuras is null || steps.CachedGearItemChanges != itemChanges
+            || steps.CachedGearWeaponSet != weaponSet || !ReferenceEquals(steps.CachedGearStatSources, statSources))
+        {
+            var gearAuras = new List<PassiveBuffAuras.Aura>();
+            AddHelmetEnemyAuras(player, gearAuras);
+            AddBodyArmourEnemyAuras(player, gearAuras);
+            bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
+                && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
+            steps.CachedLocalWeaponBlind = LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player));
+            steps.CachedTyrantResistance = ActiveUniqueHelmet(player) is { } helmet
+                ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;
+            steps.CachedGearEnemyAuras = gearAuras;
+            steps.CachedGearItemChanges = itemChanges;
+            steps.CachedGearWeaponSet = weaponSet;
+            steps.CachedGearStatSources = statSources;
+        }
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
-        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0
-            || LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player)))
+        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0 || steps.CachedLocalWeaponBlind)
             blindRadius = Math.Max(blindRadius ?? 0, 35);
-        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
-            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
         int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
         if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
             && StatOf(playerStats, Stat.CurrentRage) > 0)
             intimidateRadius = Math.Max(intimidateRadius, 60);
         if (intimidateRadius > 0)
-            auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, intimidateRadius, [3], []));
+            (aurasList ??= []).Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, intimidateRadius, [3], []));
         if (DynamicScalingStats.NearbyUnnerveRadius(playerStats) is int unnerveRadius and > 0)
-            auras.Add(new(0, "NearbyEnemiesAreUnnervedUnique__1", UnnervedBuffRow, unnerveRadius, [3], []));
+            (aurasList ??= []).Add(new(0, "NearbyEnemiesAreUnnervedUnique__1", UnnervedBuffRow, unnerveRadius, [3], []));
         bool alive = player.PlayerLife > 0;
-        if (alive && !InTown(player))
-        {
-            AddHelmetEnemyAuras(player, auras);
-            AddBodyArmourEnemyAuras(player, auras);
-        }
+        if (alive && !InTown(player) && steps.CachedGearEnemyAuras.Count > 0)
+            (aurasList ??= []).AddRange(steps.CachedGearEnemyAuras);
         int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
         if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)
-            auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
+            (aurasList ??= []).Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
         bool statNearbyChill = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
         int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
         bool nearbyChill = alive && chillRadius > 0;
-        int tyrantResistance = alive && ActiveUniqueHelmet(player) is { } helmet
-            ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;
+        int tyrantResistance = alive ? steps.CachedTyrantResistance : 0;
+        var auras = aurasList ?? [];
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;
         bool heraldryFire = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAffectedByHeraldOfAsh) != 0
             && ReservationAura(player, "HeraldOfAsh") is { AffectsSelf: true };
@@ -797,8 +856,10 @@ public static partial class Game
         bool settlingAsh = false;
         if (alive && !player.Walk.Moving(now) && currentNodes.Length > 0)
         {
-            foreach (var buff in PassiveBuffAuras.SelfBuffsFor(currentNodes, hardMode, IsStatefulSelfBuff))
+            var stateful = steps.CachedStatefulSelfBuffs ??= PassiveBuffAuras.SelfBuffsFor(currentNodes, hardMode, IsStatefulSelfBuff);
+            for (int i = 0; i < stateful.Count; i++)
             {
+                var buff = stateful[i];
                 if (buff.Template == RamakoNormalTemplate)
                 {
                     int val = StatValueFrom(buff, Stat.NearbyEnemiesFireDotResistanceIsPctWhileYouAreStationary);
@@ -890,30 +951,44 @@ public static partial class Game
         bool malediction = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveMalediction) != 0;
         int lifeReserved = cursing ? playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyLifeReservedByStatPct) : 0;
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
-        SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
-            : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
-                .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. nearbyChill ? [(NearbyChillZone, chillRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. nearbyFlaskShock ? [(NearbyFlaskShockZone, FlaskNearbyRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. tyrantResistance < 0 ? [(TyrantCrownZone, UniqueHelmetAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. malediction ? [(MaledictionZone, MaledictionAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. lifeReserved > 0 ? [(LifeReservationZone, LifeReservationAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. ramakoFireDotResist is not null ? [(RamakoZone, RamakoRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. settlingAsh ? [(SettlingAshZone, SettlingAshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. championTauntRadius > 0 ? [(ChampionTauntZone, championTauntRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. maddening ? [(MaddeningPresenceZone, MaddeningPresenceRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. trackPresence ? [(PresenceZone, PresenceRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. nearbyExposures.Fire < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. nearbyExposures.Cold < 0 ? [(NearbyColdExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. nearbyExposures.Lightning < 0 ? [(NearbyLightningExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. fortifyDamageTaken != 0 ? [(FortifyTakenZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>(),
-                .. cursing ? flaskCurses.Select(c => (c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
-            new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
+        List<(uint Key, int Radius, (int X, int Y) At)>? enemyZones = null;
+        if (alive)
+        {
+            for (int i = 0; i < auras.Count; i++) (enemyZones ??= []).Add(((uint)auras[i].Definition, auras[i].Radius, here));
+            if (flesh is not null) (enemyZones ??= []).Add((FleshZone, fleshRadius, here));
+            if (nearbyChill) (enemyZones ??= []).Add((NearbyChillZone, chillRadius, here));
+            if (nearbyFlaskShock) (enemyZones ??= []).Add((NearbyFlaskShockZone, FlaskNearbyRadius, here));
+            if (tyrantResistance < 0) (enemyZones ??= []).Add((TyrantCrownZone, UniqueHelmetAuraRadius, here));
+            if (lightningEquals is not null) (enemyZones ??= []).Add((DoryaniZone, DoryaniAuraRadius, here));
+            if (zeroChaosResistance) (enemyZones ??= []).Add((OriginalSinZone, OriginalSinAuraRadius, here));
+            if (malediction) (enemyZones ??= []).Add((MaledictionZone, MaledictionAuraRadius, here));
+            if (lifeReserved > 0) (enemyZones ??= []).Add((LifeReservationZone, LifeReservationAuraRadius, here));
+            if (ramakoFireDotResist is not null) (enemyZones ??= []).Add((RamakoZone, RamakoRadius, here));
+            if (settlingAsh) (enemyZones ??= []).Add((SettlingAshZone, SettlingAshRadius, here));
+            if (championTauntRadius > 0) (enemyZones ??= []).Add((ChampionTauntZone, championTauntRadius, here));
+            if (maddening) (enemyZones ??= []).Add((MaddeningPresenceZone, MaddeningPresenceRadius, here));
+            if (trackPresence) (enemyZones ??= []).Add((PresenceZone, PresenceRadius, here));
+            if (blindRadius is int blindAt and > 0) (enemyZones ??= []).Add((BlindZone, blindAt, here));
+            if (aegisReach > 0) (enemyZones ??= []).Add((AegisBlindZone, aegisReach, here));
+            if (nearbyExposures.Fire < 0) (enemyZones ??= []).Add((NearbyFireExposureZone, 30, here));
+            if (nearbyExposures.Cold < 0) (enemyZones ??= []).Add((NearbyColdExposureZone, 30, here));
+            if (nearbyExposures.Lightning < 0) (enemyZones ??= []).Add((NearbyLightningExposureZone, 30, here));
+            if (fortifyDamageTaken != 0) (enemyZones ??= []).Add((FortifyTakenZone, 30, here));
+            if (cursing)
+            {
+                for (int i = 0; i < curses.Length; i++) (enemyZones ??= []).Add((CurseZone + curses[i].Aura.SkillId, curses[i].Radius, here));
+                for (int i = 0; i < flaskCurses.Length; i++)
+                    (enemyZones ??= []).Add((flaskCurses[i].Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, flaskCurses[i].Radius, here));
+            }
+        }
+        bool hasEnemyZones = enemyZones is { Count: > 0 };
+        if (hasEnemyZones || steps.HadEnemyAuraZones)
+        {
+            SyncZones(player, player.Id, EnemyAuraZones,
+                hasEnemyZones ? enemyZones! : Array.Empty<(uint, int, (int, int))>(),
+                new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
+            steps.HadEnemyAuraZones = hasEnemyZones;
+        }
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
         var hash = new HashCode();
@@ -966,67 +1041,107 @@ public static partial class Game
             hash.ToHashCode());
     }
 
-    public static async Task EnemyDebuffsTick(Player player, double now)
+    static (ushort[] Nodes, IReadOnlyList<PassiveBuffAuras.Aura> Auras) CachedEnemyDebuffAuras(Player player, DebuffSteps steps, bool hardMode)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        var items = ItemsOf(player);
+        long itemChanges = items.Changes;
+        var statSources = player.StatSourcesCache;
+        int pc = player.Character.Passives.Count;
+        int ac = player.Character.MainAscendancy.Allocated.Count;
+        int dc = player.Character.DescendancyNodes.Count;
+        int cc = player.Character.ClusterPassives.Count;
+        if (steps.CachedNodes is { } cachedNodes && steps.CachedAuras is { } cachedAuras
+            && steps.CachedNodesItemChanges == itemChanges && ReferenceEquals(steps.CachedNodesStatSources, statSources)
+            && steps.CachedPassivesCount == pc && steps.CachedAscCount == ac && steps.CachedDescCount == dc
+            && steps.CachedClusterCount == cc && steps.CachedHardMode == hardMode)
+            return (cachedNodes, cachedAuras);
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
             .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
             .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
-        bool hardMode = LeagueFor(player).HardMode;
-        // Outside the lock: the first call loads the aura table from PassiveSkills.
         var all = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
-        await Send(player, [], null, atGate: () =>
+        steps.CachedNodesItemChanges = itemChanges;
+        steps.CachedNodesStatSources = statSources;
+        steps.CachedPassivesCount = pc;
+        steps.CachedAscCount = ac;
+        steps.CachedDescCount = dc;
+        steps.CachedClusterCount = cc;
+        steps.CachedHardMode = hardMode;
+        steps.CachedNodes = nodes;
+        steps.CachedAuras = all;
+        steps.CachedStatefulSelfBuffs = null;
+        return (nodes, all);
+    }
+
+    public static async Task EnemyDebuffsTick(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
+        bool hardMode = LeagueFor(player).HardMode;
+        var (currentNodes, current) = CachedEnemyDebuffAuras(player, steps, hardMode);
+        byte[]? payload;
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
             now = AreaTime(player);
-            ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
-                .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-                .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
-            bool currentHardMode = LeagueFor(player).HardMode;
-            var current = nodes.SequenceEqual(currentNodes) && hardMode == currentHardMode ? all
-                : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);
-            var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
-            if (!CurrentGameWork) return null;
-            var scope = PrepareEnemyDebuffs(player, now, current, currentNodes, currentHardMode, steps);
+            var scope = PrepareEnemyDebuffs(player, now, current, currentNodes, hardMode, steps);
             uint[] ids;
             lock (steps.Gate)
             {
                 bool everyone = !steps.Stepped || steps.Scope != scope.Hash;
                 (steps.Scope, steps.Stepped) = (scope.Hash, true);
-                ids = everyone ? [.. player.Area.Monsters.Keys,
-                    .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
-                    .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
-                    .. player.Area.DormantMonsters.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
-                steps.Changed.Clear();
-            }
-            var bytes = new List<byte>();
-            var counts = new int[2];
-            foreach (uint id in ids)
-            {
-                if (player.Area.Monsters.TryGetValue(id, out var m))
-                    StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
+                if (!everyone && steps.Changed.Count == 0)
+                {
+                    ids = [];
+                }
                 else
                 {
-                    if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
-                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
-                    if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))
+                    ids = everyone ? [.. player.Area.Monsters.Keys,
+                        .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
+                        .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
+                        .. player.Area.DormantMonsters.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
+                    steps.Changed.Clear();
+                }
+            }
+            List<byte>? bytes = null;
+            int addedCount = 0, removedCount = 0;
+            if (ids.Length > 0)
+            {
+                bytes = [];
+                var counts = new int[2];
+                foreach (uint id in ids)
+                {
+                    if (player.Area.Monsters.TryGetValue(id, out var m))
+                        StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
+                    else
                     {
-                        ForgetMalignantMadnessSource(player, dormant, now);
-                        if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))
-                            SetNearbyLifeReservation(player, id, dormant, 0);
-                        if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyMaledictionSourceKey))
+                        if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
+                        if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
+                        if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))
                         {
-                            dormant.SetSourceValue(player.Id, NearbyMaledictionSourceKey, 0);
-                            PresentMaledictionLocked(player, id, dormant, now);
+                            ForgetMalignantMadnessSource(player, dormant, now);
+                            if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))
+                                SetNearbyLifeReservation(player, id, dormant, 0);
+                            if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyMaledictionSourceKey))
+                            {
+                                dormant.SetSourceValue(player.Id, NearbyMaledictionSourceKey, 0);
+                                PresentMaledictionLocked(player, id, dormant, now);
+                            }
                         }
                     }
                 }
+                addedCount = counts[0]; removedCount = counts[1];
             }
-            ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, counts);
-            if (counts[0] + counts[1] > 0)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} enemy debuffs: {counts[0]} added, {counts[1]} removed (t={now:0.000})");
-            return bytes.Count == 0 ? null : [.. bytes];
-        });
+            if (scope.CursedCorpses.Length > 0 || scope.MarkBlind || steps.HadCursedCorpses)
+            {
+                var blindCounts = new int[2];
+                ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, blindCounts);
+                addedCount += blindCounts[0]; removedCount += blindCounts[1];
+            }
+            if (addedCount + removedCount > 0)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} enemy debuffs: {addedCount} added, {removedCount} removed (t={now:0.000})");
+            payload = bytes is { Count: > 0 } ? [.. bytes] : null;
+        }
+        if (payload is not null)
+            await Send(player, payload, null);
     }
 
     // One monster's share of the player's debuffs (see DebuffSteps), and its next wake.
@@ -1372,7 +1487,7 @@ public static partial class Game
         });
     }
 
-    static void PresentTimedIntimidateLocked(GameArea area, uint id, SpawnedMonster m, double now, int[] counts)
+    static void PresentTimedIntimidateLocked(World area, uint id, SpawnedMonster m, double now, int[] counts)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile || m.IntimidatedUntil <= now)
         {

@@ -37,11 +37,11 @@ public static partial class Game
         return now < activatedAt + MapThornsDuration && now >= receivedAt + MapThornsHitInterval;
     }
 
-    static void ArmMapThorns(GameArea area, uint enemy, SpawnedMonster monster, ushort row)
+    static void ArmMapThorns(World area, uint enemy, SpawnedMonster monster, ushort row)
     {
         area.Buffs.Set(enemy, new(row, enemy, U68: Buff.Seconds(MapThornsDuration)));
         long frames = (long)Math.Ceiling(MapThornsDuration / FrameSeconds);
-        area.Timers.After(area.Frame, frames, _ =>
+        area.Callbacks.After(area.Frame, frames, _ =>
         {
             if (ReferenceEquals(area.Monsters.GetValueOrDefault(enemy), monster)) area.Buffs.Clear(enemy, row, enemy);
         }, source: CombatLifetime);

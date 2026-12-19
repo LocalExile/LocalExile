@@ -309,6 +309,8 @@ public sealed partial class ProjectileRuntime
         Update();
     }
 
+    static readonly ProjectileHitRule AreaHitRule = new();
+
     void ResolveArea(ProjectileEntity p, ProjectileAreaRecipe recipe, ProjectileVector centre,
         ProjectileActorKey? victim, long areaId, ProjectileVector halfSegment = default, double axisRotation = 0)
     {
@@ -319,6 +321,8 @@ public sealed partial class ProjectileRuntime
         double halfLength = lengthSquared > 0 ? Math.Sqrt(lengthSquared) : 0;
         double inverseLengthSquared = lengthSquared > 0 ? 1 / lengthSquared : 0;
         var targets = NearbyActorsInOrder(centre, radius + halfLength + 2, generations: true, out int listed);
+        string areaStage = recipe.Scope == ProjectileHitScope.Emission
+            ? recipe.Stage + ":" + p.GroundBounces : recipe.Stage;
         double coneEdge = recipe.ConeHalfAngle > 0 ? Math.Cos(recipe.ConeHalfAngle) : -1;
         var axis = coneEdge > -1 && axisRotation != 0 ? p.Direction.Rotate(axisRotation) : p.Direction;
         try
@@ -339,9 +343,8 @@ public sealed partial class ProjectileRuntime
                     if (target.Key == victim)
                         Damage(p, target, recipe.Stage, multiplier: recipe.Multiplier, admissionStage: "direct", isArea: true);
                     else Damage(p, target, recipe.Stage,
-                        recipe.Scope == ProjectileHitScope.Emission ? p.EmissionId : areaId, new(), recipe.Multiplier,
-                        admissionStage: recipe.Scope == ProjectileHitScope.Emission
-                            ? recipe.Stage + ":" + p.GroundBounces : recipe.Stage, isArea: true);
+                        recipe.Scope == ProjectileHitScope.Emission ? p.EmissionId : areaId, AreaHitRule, recipe.Multiplier,
+                        admissionStage: areaStage, isArea: true);
                 }
             }
         }

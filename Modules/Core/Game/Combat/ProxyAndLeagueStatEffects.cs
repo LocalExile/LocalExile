@@ -87,12 +87,12 @@ public static partial class Game
         return ActorScale.Saturate((long)(power / 5) * per5);
     }
 
-    internal static void ApplyNonVaalDamageDuringSoulPrevention(SkillCatalog skills, SupportedGem gem, Dictionary<uint, int> stats)
+    internal static void ApplyNonVaalDamageDuringSoulPrevention(SkillCatalog skills, SupportedGem gem, IDictionary<uint, int> stats)
     {
-        if (stats.GetValueOrDefault(Stat.HasSoulGainPrevention) == 0) return;
-        int bonus = stats.GetValueOrDefault(Stat.DamagePlusPctWithNonVaalSkillsDuringSoulGainPrevention);
-        if (bonus == 0) return;
+        if (!stats.TryGetValue(Stat.HasSoulGainPrevention, out int preventing) || preventing == 0) return;
+        if (!stats.TryGetValue(Stat.DamagePlusPctWithNonVaalSkillsDuringSoulGainPrevention, out int bonus) || bonus == 0) return;
         if (skills.HasType(gem.Effect, "Vaal") || skills.VaalBudget(gem.Effect, gem.Level) is not null) return;
-        stats[Stat.DamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.DamagePlusPct) + bonus);
+        int cur = stats.TryGetValue(Stat.DamagePlusPct, out int existing) ? existing : 0;
+        stats[Stat.DamagePlusPct] = ActorScale.Saturate((long)cur + bonus);
     }
 }

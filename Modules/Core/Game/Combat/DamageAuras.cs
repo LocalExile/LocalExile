@@ -48,15 +48,31 @@ public sealed class DamageAura
 
 public static partial class Game
 {
-    internal static readonly RuleTable<GameArea, HashSet<DamageAura>> AreaDamageAuras = new();
+    internal readonly struct AreaDamageAurasAccessor
+    {
+        public bool TryGetValue(World area, out HashSet<DamageAura> auras)
+        {
+            if (area.DamageAurasSlot is HashSet<DamageAura> existing) { auras = existing; return true; }
+            auras = null!;
+            return false;
+        }
+        public HashSet<DamageAura> GetOrCreateValue(World area)
+        {
+            if (area.DamageAurasSlot is HashSet<DamageAura> existing) return existing;
+            var created = new HashSet<DamageAura>();
+            area.DamageAurasSlot = created;
+            return created;
+        }
+    }
+    internal static readonly AreaDamageAurasAccessor AreaDamageAuras = default;
 
-    static bool DamageAuraBurning(GameArea area, SpawnedMonster monster, double now) =>
+    static bool DamageAuraBurning(World area, SpawnedMonster monster, double now) =>
         AreaDamageAuras.TryGetValue(area, out var auras)
         && area.Monsters.TryGetValue(monster.ObjectId, out var current) && ReferenceEquals(monster, current)
         && auras.Any(aura => aura.AppliesBurning && aura.Applications.TryGetValue(monster.ObjectId, out double start)
             && start <= now && aura.SourceCurrent() && aura.Active());
 
-    static DegenLootSource? EarliestDamageAuraLootAt(GameArea area, SpawnedMonster monster, double at)
+    static DegenLootSource? EarliestDamageAuraLootAt(World area, SpawnedMonster monster, double at)
     {
         if (!AreaDamageAuras.TryGetValue(area, out var auras)) return null;
         DegenLootSource? earliest = null;
@@ -70,7 +86,7 @@ public static partial class Game
     static void StartDamageAura(Player player, DamageAura aura)
     {
         uint sourceId = aura.Totem?.Id ?? player.Id;
-        var zone = new Zone
+        var zone = new ProximityZone
         {
             Follows = new EntityId(sourceId),
             At = aura.Totem?.At ?? default,
@@ -96,12 +112,12 @@ public static partial class Game
         };
         InArea(player, a =>
         {
-            a.Zones.Add(zone, CombatLifetime);
+            a.Proximity.Add(zone, CombatLifetime);
             var auras = AreaDamageAuras.GetOrCreateValue(a);
             auras.Add(aura);
             EveryFrameAsPlayer(player, aura.Running, player => StepDamageAura(player, aura, zone, FrameSeconds), stopped: () =>
             {
-                a.Zones.Remove(zone);
+                a.Proximity.Remove(zone);
                 auras.Remove(aura);
                 aura.Applications.Clear();
                 if (aura.Stopped is { } stopped)
@@ -117,7 +133,7 @@ public static partial class Game
 
     // One frame of a damage aura: the marks that came and went, then the damage to the monsters inside.
     static async Task StepDamageAura(Player player,
-        DamageAura aura, Zone zone, double seconds)
+        DamageAura aura, ProximityZone zone, double seconds)
     {
         if (!CurrentGameWork) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage)>();

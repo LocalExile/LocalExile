@@ -22,6 +22,7 @@ public static class MonsterSurround
     [ThreadStatic] static HashSet<(int X, int Y, int Size)>? t_refused;
     [ThreadStatic] static BlockerSet? t_taken;
     [ThreadStatic] static List<ClientPathfinder.Blocker>? t_occupied;
+    [ThreadStatic] static List<Asker>? t_ordered;
 
     /// <summary>How many rings out a monster may be placed before it simply aims at the player.</summary>
     const int Rings = 6;
@@ -48,19 +49,22 @@ public static class MonsterSurround
         foreach (var p in occupied) occupiedList.Add(new ClientPathfinder.Blocker(p.X, p.Y, p.Size + 1));
         var taken = t_taken ??= new BlockerSet();
         taken.Reset(occupiedList);
-        var ordered = askers.ToArray();
-        Array.Sort(ordered, (a, b) =>
+        var ordered = t_ordered ??= [];
+        ordered.Clear();
+        foreach (var a in askers) ordered.Add(a);
+        ordered.Sort((a, b) =>
         {
             int distance = Distance2(a.X - player.X, a.Y - player.Y).CompareTo(Distance2(b.X - player.X, b.Y - player.Y));
             return distance != 0 ? distance : a.Id.CompareTo(b.Id);
         });
-        var result = new Dictionary<uint, (int X, int Y)>(ordered.Length);
+        var result = new Dictionary<uint, (int X, int Y)>(ordered.Count);
         // Cells found not free for a body size stay so for this whole assignment: the ground and the player do not
         // change, and reservations are only added. The chasers' searches overlap, so each is checked once.
         var refused = t_refused ??= [];
         refused.Clear();
-        foreach (var a in ordered)
+        for (int oi = 0; oi < ordered.Count; oi++)
         {
+            var a = ordered[oi];
             // Keep the last slot while it is still free and still on the innermost ring around the player; a waiting slot
             // farther out is chosen again every time, so it moves in when a gap opens.
             (int X, int Y)? slot = a.Last is { } last && OnRing(last, player, a, centreSize)

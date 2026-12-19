@@ -86,7 +86,7 @@ public static partial class Game
 
         void Consider(Player member)
         {
-            if (member.PartyId != party || member.Closed || member.LeavingArea || member.PlayerLife == 0) return;
+            if (!member.HasClient || member.PartyId != party || member.Closed || member.LeavingArea || member.PlayerLife == 0) return;
             var pos = member.Walk.Position(now);
             double dx = pos.X - ground.GridX, dy = pos.Y - ground.GridY;
             if (dx * dx + dy * dy > range2) return;

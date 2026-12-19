@@ -534,6 +534,13 @@ public static partial class Game
             return;
         }
         var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is { } cursorHeld
+            && GameEvents.FirstItemTransferRefusal(player, cursorHeld.Item, "stash") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {label} in stash tab {tab}: refused ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 stash place refused");
+            return;
+        }
         string why = "";
         uint[] consumed = [];
         var done = Saves.Atomically(() =>
@@ -589,6 +596,13 @@ public static partial class Game
             return;
         }
         var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is { } cursorHeld
+            && GameEvents.FirstItemTransferRefusal(player, cursorHeld.Item, "stash") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e2 quick-place cursor item {request.ItemId} into stash kind {request.Kind} tab {request.Tab}: refused ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 stash quick-place refused");
+            return;
+        }
         var moved = ItemMoves.HeldQuickToStash(stash, items, request.Tab, request.ItemId, ShapeOf, out string why);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e2 quick-place cursor item {request.ItemId} into stash kind {request.Kind} tab {request.Tab}" + (moved is null ? $": refused ({why})" : $" -> tab {moved.Tab}"));
         if (moved is not null) await SendTransfer(player, items, stash, moved, tabFirst: false);
@@ -642,6 +656,12 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0114 item {request.ItemId} to stash tab {request.Tab}: refused (not in collection row 114)");
             return false;
         }
+        if (items.Items(PlayerInventories.DeepwaterCollection).FirstOrDefault(i => i.Id == request.ItemId) is { } collectionItem
+            && GameEvents.FirstItemTransferRefusal(player, collectionItem.Item, "stash") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0114 collection item {request.ItemId} to stash tab {request.Tab}: refused ({transferRefused})");
+            return false;
+        }
         var stash = PersonalStashOf(player);
         int targetTab = request.SubTabKey != 0 ? (stash.FindSubTab(request.Tab, request.SubTabKey) ?? request.Tab) : request.Tab;
         var moved = ItemMoves.InventoryToStash(stash, items, targetTab, request.ItemId, ShapeOf, out string refused);
@@ -684,6 +704,13 @@ public static partial class Game
         }
         byte sourceRow = request.Expanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
         var items = ItemsOf(player);
+        if (items.Items(sourceRow).FirstOrDefault(i => i.Id == request.ItemId) is { } listingItem
+            && GameEvents.FirstItemTransferRefusal(player, listingItem.Item, "stash") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {what}: refused ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 merchant list refused");
+            return;
+        }
         var moved = ItemMoves.ListInMerchantTab(trade, items, tab, sourceRow, request.ItemId, request.Note, ShapeOf, out string refused);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {what}: move item {request.ItemId} from row {sourceRow} to merchant tab {tab}"
             + (moved is null ? $": refused ({refused})" : ""));
@@ -717,6 +744,13 @@ public static partial class Game
                     if (!player.StashOpen || !InstanceStash.IsLockerAffinity(affinity)
                         || (PersonalStashOf(player).LockerAffinities & (1u << affinity)) == 0)
                         continue;
+                    if (items.RowOf(id) is byte lockerSrcRow
+                        && items.Items(lockerSrcRow).FirstOrDefault(i => i.Id == id) is { } lockerItem
+                        && GameEvents.FirstItemTransferRefusal(player, lockerItem.Item, "stash") is { } lockerRefused)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 (locker affinity {affinity}): move item {id} refused ({lockerRefused})");
+                        continue;
+                    }
                     // Retail omits S→C 0x00d5 on 0xffff League Locker deposits (3.30 capture: only 0x00bf inv=1 + locker).
                     var lockerResult = await GameEvents.TryStoreLockerAffinity(player, affinity, id);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 (locker affinity {affinity}): move item {id} to league locker"
@@ -776,6 +810,14 @@ public static partial class Game
         if (items.RowOf(itemId) is byte held && GameEvents.HoldsItems(player, held))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}: refused (row {held} keeps its items)");
+            return null;
+        }
+        if (items.RowOf(itemId) is byte srcRow
+            && items.Items(srcRow).FirstOrDefault(i => i.Id == itemId) is { } moving
+            && GameEvents.FirstItemTransferRefusal(player, moving.Item, "stash") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {why}: move item {itemId} to stash tab {tab}: refused ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 stash move refused");
             return null;
         }
         var moved = ItemMoves.InventoryToStash(stash, items, tab, itemId, ShapeOf, out string refused, allowCraftingSlot);

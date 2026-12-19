@@ -606,10 +606,7 @@ public static partial class Game
                 break;
             }
             if (!player.Paused && AreaTime(player) >= release) break;
-            if (AreaUpdateContext.Value is not null)
-                await AreaWait(PlayerUpdateRole.Minions, 25);
-            else
-                await AreaDelay(player, player.Paused ? FrameSeconds : Math.Clamp(release - AreaTime(player), 0.001, FrameSeconds));
+            await PlayerAreaDelay(player, player.Paused ? FrameSeconds : Math.Max(FrameSeconds, release - AreaTime(player)));
         }
         // A replaced throw is no longer the current action, so it is held to its source and area, not to the action.
         int? action = replaced ? null : recovery;
@@ -996,7 +993,7 @@ public static partial class Game
         return next;
     }
 
-    sealed record MovingMineTrigger(GameArea Area, double ReadyAt);
+    sealed record MovingMineTrigger(World Area, double ReadyAt);
     static readonly RuleTable<Player, MovingMineTrigger> MovingMineReady = new();
 
     static void DetonateMinesWhileMovingLocked(Player player, double now, (int X, int Y) at)
@@ -1094,7 +1091,7 @@ public static partial class Game
 
     sealed class FogOfWarCooldown
     {
-        public GameArea? Area;
+        public World? Area;
         public SingleUseCooldownState? State;
     }
 
@@ -2207,7 +2204,7 @@ public static partial class Game
 
     internal static void EndAreaPlacedSkills(Player player)
     {
-        GameArea area;
+        World area;
         HashSet<uint> retired;
         using (LevelUpdatesFor(player).Gate.EnterScope())
         {
@@ -2241,7 +2238,7 @@ public static partial class Game
     }
 
     /// <summary>Remove a snapshot of placed object IDs from the area and its join replay when their owner leaves.</summary>
-    public static void RetirePlacedObjects(Player player, GameArea area, IReadOnlyCollection<uint> retired)
+    public static void RetirePlacedObjects(Player player, World area, IReadOnlyCollection<uint> retired)
     {
         if (retired.Count == 0) return;
         static byte[] RemoveBytes(uint id)

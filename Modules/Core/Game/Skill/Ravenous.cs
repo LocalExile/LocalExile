@@ -18,7 +18,7 @@ public static partial class Game
         (2348, Stat.DamageTakenPlusPctFinalVsHumanoidCorpseType, Stat.DamagePlusPctFinalVsHumanoidCorpseType),
     ];
 
-    sealed record RavenousBuff(GameArea Area, int Category, int Magnitude);
+    sealed record RavenousBuff(World Area, int Category, int Magnitude);
     static readonly RuleTable<Player, RavenousBuff> RavenousBuffOf = new();
 
     static int? RavenousCorpseCategory(SpawnedMonster corpse) =>

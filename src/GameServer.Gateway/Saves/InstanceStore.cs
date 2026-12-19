@@ -245,7 +245,14 @@ public sealed partial class InstanceState
     /// kept for its life: a later atlas change or another map does not change a level already generated.</summary>
     public IReadOnlyDictionary<uint, int> AreaStats(Func<IReadOnlyDictionary<uint, int>> compose)
     {
-        lock (_areaStatsGate) return _areaStats ??= System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+        if (Volatile.Read(ref _areaStats) is { } ready) return ready;
+        lock (_areaStatsGate)
+        {
+            if (_areaStats is not null) return _areaStats;
+            var frozen = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+            Volatile.Write(ref _areaStats, frozen);
+            return frozen;
+        }
     }
 
     /// <summary>The area stats shown in the right-hand map modifier list (S→C 0x1d's second stat list, world +0x140),
@@ -369,12 +376,13 @@ public sealed partial class InstanceState
     }
 
     /// <summary>The area stats the instance is played with, or null before its first connection composed them.</summary>
-    public IReadOnlyDictionary<uint, int>? KeptAreaStats
-    {
-        get { lock (_areaStatsGate) return _areaStats; }
-    }
+    public IReadOnlyDictionary<uint, int>? KeptAreaStats => Volatile.Read(ref _areaStats);
 
-    public InstanceGround Ground { get; } = new();
+    public object? CachedMapModsKey;
+    public object? CachedMapMods;
+
+    public InstanceGround Ground => ground ??= new(World);
+    InstanceGround? ground;
     /// <summary>The instance's monsters, clock and object ids, shared by every connection in it.</summary>
     public InstanceWorld World { get; } = new();
     /// <summary>The living monsters as the last connection left them (issue #12), or null before the first connection
@@ -511,12 +519,19 @@ public sealed record GroundAllocation(Player Owner, long ExpiresAt, uint Group =
 
 /// <summary>An instance's items on the ground. Their object ids come from their own range, so they stay the same for every
 /// connection and never meet the ids a connection gives its monsters and effects (0x3000 up).</summary>
-public sealed class InstanceGround
+public sealed class InstanceGround(InstanceWorld? ownerWorld = null)
 {
     public const uint FirstItemId = 0x100000;
     readonly Dictionary<uint, WorldItemObject> _items = [];
     // Where they lie, by grid cell: a pickup looks at the cells its radius covers, not at every item.
-    readonly AreaGrid _cells = new();
+    readonly SpatialGrid _cells = new();
+
+    void RegisterWorldItemEntity(uint id, WorldItemObject item) =>
+        ownerWorld?.Frames.Area?.RegisterWorldObject(id, item.GridX, item.GridY, SpatialGrid.RankStatic,
+            "Metadata/MiscellaneousObjects/WorldItem", new WorldItemComponent(item));
+
+    void RemoveWorldItemEntity(uint id) =>
+        ownerWorld?.Frames.Area?.RemoveWorldObject(id);
     uint _nextId = FirstItemId;
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Item> preparedItems = new();
     long birthVersion;
@@ -633,6 +648,7 @@ public sealed class InstanceGround
             if (allocation is not null) SetAllocation(id, allocation);
             births.Remove(id);
         }
+        RegisterWorldItemEntity(id, item);
     }
 
     // Who put each item down (the client already shown it) and the items only that player sees (quest items, the start
@@ -709,33 +725,37 @@ public sealed class InstanceGround
             item.Prepare(contents => preparedItems.GetValue(contents, original => GameEvents.PrepareGroundItem(player, original)));
             if (shared) allocation = GameEvents.AllocateGroundItem(player, item); // an owner-only drop is never held for another
         }
+        uint id;
         lock (_items)
         {
-            uint id = _nextId++;
+            id = _nextId++;
             _items[id] = item;
             _cells.Set(new(id), (item.GridX, item.GridY));
             if (justDropped) births[id] = ++birthVersion;
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
             if (allocation is not null) SetAllocation(id, allocation);
-            return id;
         }
+        RegisterWorldItemEntity(id, item);
+        return id;
     }
 
     /// <summary>Puts an item that was just taken off this ground down again with the allocation it had (null: free): no new roll.</summary>
     public uint Redrop(WorldItemObject item, object? by, bool shared, GroundAllocation? allocation)
     {
+        uint id;
         lock (_items)
         {
-            uint id = _nextId++;
+            id = _nextId++;
             _items[id] = item;
             _cells.Set(new(id), (item.GridX, item.GridY));
             births[id] = ++birthVersion;
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
             if (allocation is not null) SetAllocation(id, allocation);
-            return id;
         }
+        RegisterWorldItemEntity(id, item);
+        return id;
     }
 
     /// <summary>Who put the item down (null when unknown) and whether the other players see it.</summary>
@@ -800,6 +820,7 @@ public sealed class InstanceGround
             _private.Remove(id);
             ClearAllocation(id);
             births.Remove(id);
+            RemoveWorldItemEntity(id);
             return item;
         }
     }

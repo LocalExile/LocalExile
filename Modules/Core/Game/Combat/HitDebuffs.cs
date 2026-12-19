@@ -13,7 +13,7 @@ public static partial class Game
         const int radius = 40; // Fearsome Warrior: within four metres of the melee kill.
         var at = killed.Walk.Position(now);
         var nearby = new List<EntityId>();
-        player.Area.Grid.Near(at, radius, nearby);
+        player.Area.SpatialGrid.Near(at, radius, nearby);
         foreach (var id in nearby)
         {
             if (!player.Area.Monsters.TryGetValue(id.Value, out var monster) || !monster.Hostile
@@ -57,11 +57,65 @@ public static partial class Game
     const int CoveredInFrostColdTakenPct = 20, CoveredInFrostCriticalPct = -50;
     static readonly uint[] CoveredInFrostBuffValues = [unchecked((uint)CoveredInFrostCriticalPct), CoveredInFrostColdTakenPct];
 
+    sealed class PolaricRingCache
+    {
+        public ModCatalog? Mods;
+        public uint Ring1Id, Ring2Id;
+        public GameServer.Core.Protocol.Instance.Item? Ring1Item, Ring2Item;
+        public bool Ring1Inactive, Ring2Inactive;
+        public int AshSeconds, FrostSeconds;
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PolaricRingCache> PolaricRingCaches = new();
+
+    static PolaricRingCache GetPolaricRingCache(Player player)
+    {
+        var items = ItemsOf(player);
+        var r1List = items.Items(PlayerInventories.Ring1);
+        var r2List = items.Items(PlayerInventories.Ring2);
+        uint r1Id = r1List.Count > 0 ? r1List[0].Id : 0;
+        var r1Item = r1List.Count > 0 ? r1List[0].Item : null;
+        uint r2Id = r2List.Count > 0 ? r2List[0].Id : 0;
+        var r2Item = r2List.Count > 0 ? r2List[0].Item : null;
+        bool r1Inact = r1Id != 0 && IsInactive(player, r1Id);
+        bool r2Inact = r2Id != 0 && IsInactive(player, r2Id);
+        var mods = ItemsFor(player).Mods;
+        var cache = PolaricRingCaches.GetOrCreateValue(player);
+        if (ReferenceEquals(cache.Mods, mods) && cache.Ring1Id == r1Id && cache.Ring2Id == r2Id
+            && ReferenceEquals(cache.Ring1Item, r1Item) && ReferenceEquals(cache.Ring2Item, r2Item)
+            && cache.Ring1Inactive == r1Inact && cache.Ring2Inactive == r2Inact)
+            return cache;
+        cache.Mods = mods;
+        cache.Ring1Id = r1Id; cache.Ring1Item = r1Item; cache.Ring1Inactive = r1Inact;
+        cache.Ring2Id = r2Id; cache.Ring2Item = r2Item; cache.Ring2Inactive = r2Inact;
+        cache.AshSeconds = ComputePolaricRingDebuffSeconds(r1Item, r1Inact, r2Item, r2Inact, mods,
+            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
+        cache.FrostSeconds = ComputePolaricRingDebuffSeconds(r2Item, r2Inact, r1Item, r1Inact, mods,
+            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy);
+        return cache;
+    }
+
+    static int ComputePolaricRingDebuffSeconds(GameServer.Core.Protocol.Instance.Item? primary, bool primaryInactive,
+        GameServer.Core.Protocol.Instance.Item? other, bool otherInactive, ModCatalog mods, uint stat)
+    {
+        if (primary is null || primaryInactive) return 0;
+        var source = primary;
+        if (ReflectsOtherRing(source, mods))
+        {
+            if (other is null || otherInactive || ReflectsOtherRing(other, mods)) return 0;
+            source = other;
+        }
+        return ItemModStats.LocalValue(source, mods, stat);
+    }
+
     /// <summary>Polaric Devastation: seconds to cover an enemy in Ash when igniting from an active ring in the left slot
     /// (<see cref="PlayerInventories.Ring1"/>), or Frost when freezing from an active ring in the right slot
     /// (<see cref="PlayerInventories.Ring2"/>).</summary>
     public static int PolaricRingDebuffSeconds(Player player, byte ringSlot, uint stat)
     {
+        if (ringSlot == PlayerInventories.Ring1 && stat == Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy)
+            return GetPolaricRingCache(player).AshSeconds;
+        if (ringSlot == PlayerInventories.Ring2 && stat == Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy)
+            return GetPolaricRingCache(player).FrostSeconds;
         if (ItemsOf(player).Items(ringSlot) is not [var ring, ..] || IsInactive(player, ring.Id)) return 0;
         var mods = ItemsFor(player).Mods;
         var source = ring.Item;
@@ -199,7 +253,7 @@ public static partial class Game
         HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
 
     /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
-    public static double GraspingVinesWalkFactor(GameArea area, uint id, SpawnedMonster monster, double now) =>
+    public static double GraspingVinesWalkFactor(World area, uint id, SpawnedMonster monster, double now) =>
         StepMonsterGraspingVinesLocked(area, id, monster, now);
 
     public static void RecordHinderChaosTakenLocked(SpawnedMonster monster, double now, double seconds, int chaosTakenPct)

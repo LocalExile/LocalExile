@@ -1094,7 +1094,7 @@ public static partial class Game
 
     internal static void EndAreaTotems(Player player)
     {
-        GameArea area;
+        World area;
         var retired = new List<uint>();
         MinionOwnershipChange[] rosterChanges;
         bool canDetonateMines = false;

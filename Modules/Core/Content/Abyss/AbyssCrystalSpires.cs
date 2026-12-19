@@ -30,7 +30,7 @@ static class AbyssCrystalSpires
     const double HalfWidth = 2;
 
     sealed class State { public double Next; public int Turn; }
-    static readonly ConditionalWeakTable<GameArea, State> States = new();
+    static readonly ConditionalWeakTable<World, State> States = new();
 
     /// <summary><see cref="GameEvents.AreaPopulated"/>: a new instance of the arena spawns the level's Crystal Spires.</summary>
     public static async Task Populated(AreaPopulated area)

@@ -421,6 +421,36 @@ public static partial class Game
     public static void RecomputePoolsAndSpeed(Player player)
     {
         RefreshRighteousFireProfileLocked(player);
+        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
+        {
+            player.Pools = PoolsFor(player, player.Pools.Level);
+            double now = AreaTime(player);
+            player.ApplyMovementSpeedAt(now);
+            player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+            foreach (var step in PlayerStatChangeReaders[(int)PlayerStatChange.Flasks]) graph.MarkRule((int)step);
+            graph.MarkInput((int)StatInput.Pools);
+            runningFrame = frame;
+            frame.Clock = now;
+            bool built;
+            try { built = graph.Step(); }
+            finally { runningFrame = null; }
+            var stats = graph.Values;
+            if (built)
+            {
+                frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(stats) ? null : stats;
+                frame.CachedHitRollsFor = null;
+                player.StatsComp.Graph = graph;
+                player.StatsComp.UpdateFromSorted(graph.ValuesMap.OwnSpan);
+                frame.Updated = true;
+            }
+            int Get(uint key) => stats.GetValueOrDefault(key);
+            player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
+            SyncFlaskSelfShockLocked(player, now, Get);
+            player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get));
+            SyncFlaskPetrificationLocked(player, now);
+            player.ApplyMovementSpeedAt(now);
+            return;
+        }
         using (new PlayerStatScope(player, fresh: true))
         {
             player.Pools = PoolsFor(player, player.Pools.Level);

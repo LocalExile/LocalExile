@@ -94,7 +94,7 @@ public static partial class Game
     public static void ClearInstantBuffSkills(Player player)
     {
         var area = player.Area;
-        void Cleanup(GameArea _)
+        void Cleanup(World _)
         {
             using (ProjectileMutation(player, advance: false))
                 ClearInstantBuffSkillsLocked(player);

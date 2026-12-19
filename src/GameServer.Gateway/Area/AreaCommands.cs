@@ -13,13 +13,13 @@ public sealed class AreaCommands
     interface IHandler
     {
         object? Source { get; }
-        void Run(GameArea area, EntityId from, IAreaCommand command);
+        void Run(World area, EntityId from, IAreaCommand command);
     }
 
-    sealed class Handler<T>(Action<GameArea, EntityId, T> run, object? source) : IHandler where T : IAreaCommand
+    sealed class Handler<T>(Action<World, EntityId, T> run, object? source) : IHandler where T : IAreaCommand
     {
         public object? Source => source;
-        public void Run(GameArea area, EntityId from, IAreaCommand command) => run(area, from, (T)command);
+        public void Run(World area, EntityId from, IAreaCommand command) => run(area, from, (T)command);
     }
 
     readonly record struct Posted(int Player, long Seq, EntityId From, IAreaCommand Command);
@@ -36,11 +36,11 @@ public sealed class AreaCommands
     public void Post(int player, EntityId from, IAreaCommand command) =>
         queue.Enqueue(new(player, Interlocked.Increment(ref seq), from, command));
 
-    public void On<T>(Action<GameArea, EntityId, T> handler, object? source = null) where T : IAreaCommand =>
+    public void On<T>(Action<World, EntityId, T> handler, object? source = null) where T : IAreaCommand =>
         handlers[typeof(T)] = new Handler<T>(handler, source);
 
     /// <summary>The input phase: applies what was posted before it began.</summary>
-    public void Apply(GameArea area)
+    public void Apply(World area)
     {
         if (queue.IsEmpty) { Applied = 0; return; }
         var batch = new List<Posted>();

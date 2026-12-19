@@ -29,9 +29,9 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterEsState> MonsterEsStates = new();
-    static readonly RuleTable<GameArea, AreaMonsterEsCounter> AreaMonsterEsCounts = new();
+    static readonly RuleTable<World, AreaMonsterEsCounter> AreaMonsterEsCounts = new();
 
-    static bool HasAreaMonsterEs(GameArea area) =>
+    static bool HasAreaMonsterEs(World area) =>
         AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0;
 
     static bool MonsterEsEnabled => SystemSettings.Default.MonsterEsEnabled;
@@ -54,7 +54,7 @@ public static partial class Game
         effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
 
     /// <summary>Initializes Energy Shield state for a newly spawned hostile monster. No-op when <paramref name="maxEs"/> is 0.</summary>
-    public static void InitMonsterEnergyShield(GameArea area, SpawnedMonster m, uint maxEs)
+    public static void InitMonsterEnergyShield(World area, SpawnedMonster m, uint maxEs)
     {
         if (maxEs == 0) return;
         var state = MonsterEsStates.GetValue(m, _ => new MonsterEsState());
@@ -72,7 +72,7 @@ public static partial class Game
     /// <summary>Updates a monster's maximum Energy Shield dynamically (e.g., entering/leaving an allied Discipline aura)
     /// and syncs the client's <c>maximum_energy_shield</c> stat (via <see cref="AreaStats"/> so late joiners see it)
     /// and ES pool when it changes.</summary>
-    public static void SyncMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, uint newMax)
+    public static void SyncMonsterMaxEnergyShieldLocked(World area, uint id, SpawnedMonster m, uint newMax)
     {
         if (!MonsterEsEnabled || m.Dead || m.Life == 0) return;
         bool had = MonsterEsStates.TryGetValue(m, out var state);
@@ -114,7 +114,7 @@ public static partial class Game
 
     /// <summary>Absorbs non-chaos hit or DoT damage into the monster's Energy Shield before Life, interrupts ES recharge,
     /// publishes the updated ES pool via S→C 0x1b1 (pool 2), and returns the remaining damage to apply to Life.</summary>
-    public static int AbsorbMonsterEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, int chaosDamage, double now)
+    public static int AbsorbMonsterEnergyShieldLocked(World area, SpawnedMonster m, int damage, int chaosDamage, double now)
     {
         if (damage <= 0 || !HasAreaMonsterEs(area)) return damage;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return damage;
@@ -146,7 +146,7 @@ public static partial class Game
     /// <summary>Routes a damage-over-time tick through Energy Shield absorption: non-chaos DoTs deplete ES before Life
     /// and interrupt recharge; chaos DoTs interrupt recharge and bypass ES unless CI or Shavronne's-style non-bypass
     /// applies.</summary>
-    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now)
+    public static int ApplyMonsterDotEnergyShieldLocked(World area, SpawnedMonster m, int damage, bool chaos, double now)
     {
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
         if (lifeDamage > 0 && m.Kit.Count > 0 && !m.Invulnerable && !m.EntranceGrace)
@@ -156,7 +156,7 @@ public static partial class Game
 
     /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
-    public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
+    public static void StepMonsterEnergyShieldLocked(World area, uint id, SpawnedMonster m, double seconds, double now)
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
@@ -195,15 +195,15 @@ public static partial class Game
     }
 
     /// <summary>Restores a living monster's Energy Shield pool to maximum (if it has one) and publishes the update.</summary>
-    public static void RefillMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m) =>
+    public static void RefillMonsterEnergyShieldLocked(World area, uint id, SpawnedMonster m) =>
         RestoreMonsterEnergyShieldLocked(area, id, m, 100);
 
-    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, int percent) =>
+    public static void RestoreMonsterEnergyShieldLocked(World area, uint id, SpawnedMonster m, int percent) =>
         RestoreMonsterEnergyShieldLocked(area, id, m, 0, percent, 100);
 
     // Credit only the difference between cumulative shares. This carries integer rounding across
     // several restores without replacing shield lost to damage between them.
-    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m,
+    public static void RestoreMonsterEnergyShieldLocked(World area, uint id, SpawnedMonster m,
         int previous, int current, int parts)
     {
         if (previous < 0 || previous >= parts || current <= previous
@@ -217,7 +217,7 @@ public static partial class Game
     }
 
     /// <summary>Clears Energy Shield state and per-area counter on death so the client ES bar zeroes cleanly.</summary>
-    public static void ClearMonsterEnergyShieldLocked(GameArea area, SpawnedMonster m)
+    public static void ClearMonsterEnergyShieldLocked(World area, SpawnedMonster m)
     {
         if (!MonsterEsStates.TryGetValue(m, out var state)) return;
         if (state.Counted)
@@ -233,7 +233,7 @@ public static partial class Game
 
     /// <summary>Unified monster death cleanup for ES, Temporal proximity shield counters, and charge buffs across
     /// hit, default melee, and damage-over-time kills.</summary>
-    public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
+    public static void CleanupDeadMonsterLocked(World area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
         // A dead body owns no action: release the executor entry so a later body with the same identity is free.

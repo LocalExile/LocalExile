@@ -180,8 +180,8 @@ public static partial class Game
             if (area.Driven)
             {
                 nearActorIds.Clear();
-                area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                    radius + GameArea.WalkSlack + 1, nearActorIds);
+                area.SpatialGrid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
+                    radius + global::World.WalkSlack + 1, nearActorIds);
                 foreach (var id in nearActorIds)
                     if (area.Monsters.TryGetValue(id.Value, out var monster) && CanSetOff(monster)) return true;
             }

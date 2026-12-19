@@ -36,7 +36,7 @@ public static partial class Game
             long started = area.Frame;
             Task pass = Advance(0, out bool done) ? Hit(initial, done) : Task.CompletedTask;
             if (done) return;
-            area.Timers.Every(started, 1, timer =>
+            area.Callbacks.Every(started, 1, timer =>
             {
                 if (!Active()) { timer.Cancel(); return; }
                 if (!pass.IsCompleted || !Advance((area.Frame - started) * FrameSeconds, out bool last)) return;

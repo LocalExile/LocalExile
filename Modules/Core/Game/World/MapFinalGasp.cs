@@ -24,9 +24,9 @@ public static class MapFinalGasp
     // GE 2797: cooldown 1500 ms, cast 1200 ms.
     const double NovaCycle = 1.5, NovaCast = 1.2;
 
-    sealed class State(GameArea area, InstanceState? instance, uint id)
+    sealed class State(World area, InstanceState? instance, uint id)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly InstanceState? Instance = instance;
         public readonly uint Id = id;
         public bool Ghost, ByMinion, Fresh;
@@ -37,7 +37,7 @@ public static class MapFinalGasp
 
     // Every armed rare and every ghost, by monster; the ghosts of an area also sit in a short list the tick walks.
     static readonly RuleTable<SpawnedMonster, State> States = new();
-    static readonly RuleTable<GameArea, List<SpawnedMonster>> Ghosts = new();
+    static readonly RuleTable<World, List<SpawnedMonster>> Ghosts = new();
 
     /// <summary>Whether a rare spawned for this player's map carries Final Gasp. Decided once at spawn.</summary>
     public static bool Applies(Player player, MonsterRarity rarity, bool friendly, bool scripted) =>

@@ -77,7 +77,7 @@ public static class SolarisLunaris
     {
         internal readonly SemaphoreSlim Gate = new(1);
         readonly InstanceState instance;
-        readonly GameArea area;
+        readonly World area;
         readonly HashSet<Player> players = [];
         readonly List<CampaignBossHelpers.TimedEffect> effects = [];
         readonly List<(double At, uint SourceId, SpawnedMonster Source, int Effect, ushort SkillId, (int X, int Y) Spot, double Radius, int Gen)> pendingHits = [];

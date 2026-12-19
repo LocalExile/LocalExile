@@ -22,7 +22,26 @@ public static partial class Game
     {
         var stats = MergeSkillStats(playerStats is null ? AreaPlayerStats(player)
             : SkillArea.WithoutPlayerBase(new(playerStats), SkillArea.BaseIncreased), own);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        ApplySkillAreaStatsInto(player, stats, own, effect);
+        return stats;
+    }
+
+    /// <summary>Zero-copy parented area stats overlay for skill-list builds (avoids cloning 400+ player stats per skill
+    /// and tracks exact player stat reads into <paramref name="readSet"/>).</summary>
+    internal static IReadOnlyDictionary<uint, int> SkillAreaStatValues(Player player, IReadOnlyDictionary<uint, int> own,
+        int effect, StatsMap areaPlayerFlat, HashSet<uint> readSet)
+    {
+        var overlay = new StatsOverlay();
+        overlay.Reset(areaPlayerFlat, readSet);
+        MergeSkillStatsInto(overlay.GetValueOrDefault, (k, v) => overlay[k] = v, own);
+        ApplySkillAreaStatsInto(player, overlay, own, effect);
+        return overlay;
+    }
+
+    static void ApplySkillAreaStatsInto(Player player, IDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> own, int effect)
+    {
+        var ro = (IReadOnlyDictionary<uint, int>)stats;
+        int Get(uint key) => ro.GetValueOrDefault(key);
         var skills = SkillsFor(player);
         bool known = effect >= 0;
         var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
@@ -62,7 +81,7 @@ public static partial class Game
             {
                 typed += Get(Stat.ShrapnelShotRadiusPlusPct);
                 if (Get(Stat.AdditiveArrowSpeedModifiersApplyToAreaOfEffect) != 0)
-                    typed += stats.GetValueOrDefault(Stat.ProjectileSpeedPlusPct)
+                    typed += ro.GetValueOrDefault(Stat.ProjectileSpeedPlusPct)
                         + own.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct)
                         + Get(Stat.GalvanicArrowProjectileSpeedPlusPct);
             }
@@ -96,13 +115,12 @@ public static partial class Game
         }
         if (player.PlayerLife == 0 && Get(Stat.AreaOfEffectPlusPctWhileDead) is int deadArea and not 0)
             typed = ActorScale.Saturate((long)typed + deadArea);
-        typed = ActorScale.Saturate((long)typed + LightRadiusAreaOfEffectBonusPct(player, stats));
+        typed = ActorScale.Saturate((long)typed + LightRadiusAreaOfEffectBonusPct(player, ro));
         if (typed != 0)
-            stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
+            stats[SkillArea.Increase] = ro.GetValueOrDefault(SkillArea.Increase) + typed;
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)
             stats[Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem] = types.Totem
-                ? ActorScale.Saturate((long)totemMore * TotemAllowance(player, effect, own, stats)) : 0;
-        return stats;
+                ? ActorScale.Saturate((long)totemMore * TotemAllowance(player, effect, own, ro)) : 0;
     }
 
     static int CycloneAdditionalMeleeRange(Player player, int effect, IReadOnlyDictionary<uint, int> own)

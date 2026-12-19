@@ -10,10 +10,16 @@ public static partial class Game
     static ProjectileOffense MirageOffense(Player player, ProjectileOffense shot)
     {
         double factor = MirageDamageFactor(shot.SkillStats);
-        var caster = new Dictionary<uint, int>(CharacterPlayerStats(player));
-        // These restrictions belong to the player using the skill himself, not to the mirage.
-        foreach (uint name in new[] { Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself })
-            caster.Remove(name);
+        var caster = CharacterPlayerStats(player);
+        // Published graph maps are immutable. Shadow only restrictions that actually exist.
+        if (caster is not StatsMap { IsFrozen: true, Parent: null }) caster = new Dictionary<uint, int>(caster);
+        if (caster.ContainsKey(Stat.KeystoneAncestralBond) || caster.ContainsKey(Stat.DealNoDamageYourself))
+        {
+            var mirage = new StatsOverlay(caster, 2);
+            mirage.Remove(Stat.KeystoneAncestralBond);
+            mirage.Remove(Stat.DealNoDamageYourself);
+            caster = mirage.Freeze();
+        }
         return shot.ScaleHitAndAilmentDamage(factor) with
         {
             MirageSource = null, Mirage = true, CriticalTrigger = null, ClientPredicted = false,
@@ -29,7 +35,8 @@ public static partial class Game
             public readonly SupportedGem Source = source;
             public readonly bool Attached = attached;
             public readonly (int X, int Y) Origin = origin;
-            public long Expires, NextAttack;
+            public long Expires, NextAttack, RefreshedAt = long.MinValue;
+            public long VerifiedItemsChanges = -1, VerifiedRuleRuns = long.MinValue, CachedDurationQuanta;
             public uint Actor;
             public ushort Buff;
             public bool BuffShown;
@@ -192,7 +199,7 @@ public static partial class Game
             });
         }
 
-        static (uint Id, (int X, int Y) At)? MirageTarget(GameArea area, (int X, int Y) from, double at)
+        static (uint Id, (int X, int Y) At)? MirageTarget(World area, (int X, int Y) from, double at)
         {
             const int range = 80;
             (uint Id, (int X, int Y) At)? target = null;
@@ -214,7 +221,26 @@ public static partial class Game
 
         void MirageOnArrowHit(ProjectileOffense shot)
         {
-            if (shot.MirageSource is not { } source || !WeaponProfileFor(this.Player, activeSet: true).Bow
+            if (shot.MirageSource is not { } source) return;
+            // Multi-target AoE arrow hits in the same frame/volley would otherwise re-validate SupportedSkill
+            // and read stats hundreds of times to write the identical duration onto the same attached archer.
+            if (archers.Count == 1 && archers[0].Attached && archers[0].Skill == shot.SourceSkill)
+            {
+                var existing = archers[0];
+                if (ReferenceEquals(existing.Source, source) || SameTriggerSource(existing.Source, source))
+                {
+                    if (existing.RefreshedAt == Runtime.Now) return;
+                    long curItems = ItemsOfUnread(this.Player).Changes;
+                    long curRuns = this.Player.StatsComp.Graph?.RuleRuns ?? -1;
+                    if (existing.CachedDurationQuanta > 0 && existing.VerifiedItemsChanges == curItems && existing.VerifiedRuleRuns == curRuns)
+                    {
+                        existing.Expires = Runtime.Now + existing.CachedDurationQuanta;
+                        existing.RefreshedAt = Runtime.Now;
+                        return;
+                    }
+                }
+            }
+            if (!WeaponProfileFor(this.Player, activeSet: true).Bow
                 || !SameTriggerSource(source, SupportedSkill(this.Player, shot.SourceSkill))) return;
             int Own(uint key) => source.Stats.GetValueOrDefault(key);
             var playerStats = CharacterPlayerStats(this.Player);
@@ -222,7 +248,10 @@ public static partial class Game
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.SupportMirageArcherBaseDuration), PlayerStat, Own)
                 * Math.Max(0, 1 + (PlayerStat(Stat.MirageArcherDurationPlusPct) + Own(Stat.MirageArcherDurationPlusPct)) / 100d);
             if (seconds <= 0) return;
-            long end = Runtime.Now + ProjectileRuntime.Time(seconds);
+            long durationQuanta = ProjectileRuntime.Time(seconds);
+            long end = Runtime.Now + durationQuanta;
+            long verifiedItems = ItemsOfUnread(this.Player).Changes;
+            long verifiedRuns = this.Player.StatsComp.Graph?.RuleRuns ?? -1;
             bool detached = PlayerStat(Stat.MirageArchersDoNotAttach) != 0;
             double nowAtSummon = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var summonPos = this.Player.Walk.Position(nowAtSummon);
@@ -243,11 +272,22 @@ public static partial class Game
                 if (archers.Count == 1 && archers[0].Attached && archers[0].Skill == shot.SourceSkill && SameTriggerSource(archers[0].Source, source))
                 {
                     archers[0].Expires = end;
+                    archers[0].RefreshedAt = Runtime.Now;
+                    archers[0].CachedDurationQuanta = durationQuanta;
+                    archers[0].VerifiedItemsChanges = verifiedItems;
+                    archers[0].VerifiedRuleRuns = verifiedRuns;
                     return;
                 }
                 EndAllMirages();
             }
-            var current = new Archer(shot.SourceSkill, source, attached: !detached, origin: summonPos) { Expires = end };
+            var current = new Archer(shot.SourceSkill, source, attached: !detached, origin: summonPos)
+            {
+                Expires = end,
+                RefreshedAt = Runtime.Now,
+                CachedDurationQuanta = durationQuanta,
+                VerifiedItemsChanges = verifiedItems,
+                VerifiedRuleRuns = verifiedRuns,
+            };
             archers.Add(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
             StartMirage(current, factor);

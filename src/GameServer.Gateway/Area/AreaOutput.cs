@@ -16,10 +16,10 @@ public sealed class AreaOutput
         list.Add(new(bytes, log, about));
     }
 
-    /// <summary>To every player of the area.</summary>
-    public void ToAll(GameArea area, byte[] bytes, string? log = null, uint? about = null)
+    /// <summary>To every player of the world.</summary>
+    public void ToAll(World world, byte[] bytes, string? log = null, uint? about = null)
     {
-        foreach (var player in area.Entities.Ids(EntityKind.Player)) To(player, bytes, log, about);
+        foreach (var player in world.EntityManager.Ids(EntityFlags.IsPlayer)) To(player, bytes, log, about);
     }
 
     /// <summary>Forgets what was not handed over (an observer that left).</summary>

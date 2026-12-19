@@ -533,6 +533,9 @@ public static class CampaignChests
             }
         }
 
+        foreach (var ch in result)
+            player.Area.RegisterWorldObject(ch.Id, ch.X, ch.Y, SpatialGrid.RankStatic, ch.Type,
+                new ChestComponent(ch.Type), new TransitionableComponent(1));
         return result;
     }
 

@@ -279,10 +279,10 @@ internal static class TrialmasterTether
             RemoveArtDeferred(area, leftoverBeam, leftoverHeart, preferred);
     }
 
-    static void RemoveArtDeferred(GameArea area, uint beam, uint heart, Player? actor = null)
+    static void RemoveArtDeferred(World area, uint beam, uint heart, Player? actor = null)
     {
         if (beam == 0 && heart == 0) return;
-        void Remove(GameArea world)
+        void Remove(World world)
         {
             if (beam != 0) world.Delta.RemoveSharedObject(beam, InstanceProtocol.RemoveObject(beam), "Trialmaster's tether ends");
             if (heart != 0) world.Delta.RemoveSharedObject(heart, InstanceProtocol.RemoveObject(heart), "Trialmaster's heart vanishes");

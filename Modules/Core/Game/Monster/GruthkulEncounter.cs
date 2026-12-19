@@ -137,7 +137,7 @@ internal sealed class GruthkulEncounter : IEncounter
     sealed class Fight
     {
         readonly GruthkulEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         readonly List<(int X, int Y)> crackSpots;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;

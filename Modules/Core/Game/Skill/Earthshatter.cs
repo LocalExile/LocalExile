@@ -3,7 +3,7 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
-    static readonly RuleTable<GameArea, List<EarthshatterSpike>> EarthshatterSpikes = new();
+    static readonly RuleTable<World, List<EarthshatterSpike>> EarthshatterSpikes = new();
 
     internal sealed record EarthshatterAttack(ProjectileSession Session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem, ushort Sequence,
@@ -50,7 +50,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        GameArea? earthshatterArea;
+        World? earthshatterArea;
         readonly ConcurrentQueue<(EarthshatterSpike Spike, long TriggeredAt, long Stagger)> earthshatterDetonations = new();
 
         internal void QueueEarthshatterDetonation(EarthshatterSpike spike, long triggeredAt, long stagger) =>

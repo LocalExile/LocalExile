@@ -19,7 +19,7 @@ abstract class AtlasBossFight
     // The area host is the only caller of Step, so one step at a time is the pass guard's job, not a per-fight gate.
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
-    protected readonly GameArea area;
+    protected readonly World area;
     protected readonly List<Player> players = [];
     readonly HashSet<Player> bound = [];
     protected readonly List<(uint Id, double Ends)> effects = [];

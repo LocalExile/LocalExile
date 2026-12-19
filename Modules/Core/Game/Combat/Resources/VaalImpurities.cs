@@ -59,12 +59,42 @@ public static partial class Game
     {
         var mods = ImpurityHitMods(target, now, new(0, 0, 0, cannotPenetrateOrIgnore)
             { ElementalUsesLowestResistance = elementalUsesLowestResistance });
-        var elemental = ReadElementalHitResistances(target, packet, now, penetration, default, mods);
-        return packet.Select((type, range) =>
+        bool hasElemental = !packet[DamageType.Fire].IsZero || !packet[DamageType.Cold].IsZero || !packet[DamageType.Lightning].IsZero;
+        var elemental = hasElemental ? ReadElementalHitResistances(target, packet, now, penetration, default, mods) : default;
+        var mitigatedRanges = new DamageRange[5];
+        bool allUnchanged = true;
+        DamageRange? scaledPendingChaos = null;
+        for (int ti = 0; ti < 5; ti++)
         {
-            if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
+            var type = (DamageType)ti;
+            var range = packet[type];
+            if (range.IsZero) continue;
+            if (target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random))
+            {
+                allUnchanged = false;
+                continue;
+            }
             var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, default, mods, elemental);
-            return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, default, mods, invertElemental) / 100));
-        });
+            double factor = Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, default, mods, invertElemental) / 100);
+            mitigatedRanges[ti] = factor == 1 ? range : range.Scale(factor).Normalized.NonNegative;
+            if (factor != 1) allUnchanged = false;
+        }
+        var pendingChaos = packet.PendingChaosGain;
+        if (!pendingChaos.IsZero)
+        {
+            if (target.Effects.IsImmuneTo(DamageType.Chaos) || AvoidsMonsterDamageType(target, random))
+            {
+                scaledPendingChaos = default;
+                allUnchanged = false;
+            }
+            else
+            {
+                var (resistanceType, value) = ElementalHitResistance(target, DamageType.Chaos, penetration, now, default, mods, elemental);
+                double factor = Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, default, mods, invertElemental) / 100);
+                scaledPendingChaos = factor == 1 ? pendingChaos : pendingChaos.Scale(factor).Normalized.NonNegative;
+                if (factor != 1) allUnchanged = false;
+            }
+        }
+        return allUnchanged ? packet : packet.WithSelectedRanges(mitigatedRanges, scaledPendingChaos);
     }
 }

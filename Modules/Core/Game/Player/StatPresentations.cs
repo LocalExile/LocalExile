@@ -63,10 +63,12 @@ public static partial class Game
         PushOutOfCollision(player);
 
     // The party's auras: the ones this player gives and gets by range.
-    static Task SendNearbyAuras(Player player) =>
-        player.Auras.Count > 0 || player.ReceivedAuras.Count > 0 || player.AuraStatsDirty
-            || player.Instance.PlayersExcept(player.Id).Any(p => p.SharedAuras.Count > 0)
-            ? SendOwnAuraChanges(player) : Task.CompletedTask;
+    static Task SendNearbyAuras(Player player)
+    {
+        if (player.AuraStatsDirty || ReceivedAurasNeedReconcile(player))
+            return SendOwnAuraChanges(player);
+        return Task.CompletedTask;
+    }
 
     // What the player comes near, as zones (OwnedZones): the waypoint's activation range and the Glyph Wall's sight (at
     // them, reaching the player), and the quests' sight of the watched monsters (around the player). Coming in presents
@@ -151,7 +153,8 @@ public static partial class Game
 
     sealed class Presenting
     {
-        public volatile bool Pending, NearbyPending;
+        public readonly Lock Gate = new();
+        public volatile bool Pending, StatOnlyPending, NearbyPending;
         public (int X, int Y)? GoldCheckedAt;
         // The items the quest items were last synced from (SendQuestItems).
         public PlayerInventories? QuestItems;
@@ -164,7 +167,7 @@ public static partial class Game
         public (bool Ignite, int Chill, bool Freeze, int Shock) Ailments;
         public (double Ignite, double Chill, double Freeze, double Shock) AilmentUntil =
             (double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
-        public GameArea? AilmentsArea;
+        public World? AilmentsArea;
         public int SightEpoch = int.MinValue;
         public string? SightLayout;
         public bool SightHasWaypoint;
@@ -232,10 +235,29 @@ public static partial class Game
         PlayerAilmentBuffs(player, before, next, beforeUntil, nextUntil, now);
         return Task.CompletedTask;
     }
-    static readonly Store<Player, Presenting> PresentingOf = new();
+    readonly struct PresentingAccessor
+    {
+        public Presenting GetOrCreateValue(Player player)
+        {
+            if (player.PresentingComponent is Presenting existing) return existing;
+            var created = new Presenting();
+            player.PresentingComponent = created;
+            return created;
+        }
+    }
+    static readonly PresentingAccessor PresentingOf = default;
 
-    /// <summary>What a stat presentation shows changed: they run after the next Stats phase.</summary>
+    /// <summary>What a stat presentation shows changed: all presentations run after the next Stats phase.</summary>
     static void PresentStats(Player player) => PresentingOf.GetOrCreateValue(player).Pending = true;
+
+    /// <summary>Only player stat values changed (subscription-filtered): runs only stat-derived presentations unless
+    /// an explicit event also set <see cref="Presenting.Pending"/>.</summary>
+    static void PresentStatDelta(Player player)
+    {
+        var p = PresentingOf.GetOrCreateValue(player);
+        if (!p.Ran) p.Pending = true;
+        else p.StatOnlyPending = true;
+    }
 
     /// <summary>A walker moved to another cell or a blocker appeared: the nearby presentations run after the next Stats
     /// phase.</summary>
@@ -247,8 +269,29 @@ public static partial class Game
         if (PresentVerifyTag.Value is not null) return;
         var presenting = PresentingOf.GetOrCreateValue(player);
         double at = AreaTime(player) + Math.Max(0, seconds);
-        lock (presenting) if (at < presenting.NextAt) presenting.NextAt = at;
+        lock (presenting.Gate) if (at < presenting.NextAt) presenting.NextAt = at;
     }
+
+    // Presentations whose outputs derive directly from player stat changes (vs. event-driven buffs/ailments/flasks
+    // that explicitly call PresentStats(player) when their own state changes).
+    static readonly Func<Player, Task>[] StatDeltaPresentations =
+    [
+        SendAvatarOfFire, SendHerEmbrace, SendConditionalItemStats, SyncPhasing, SendLifeAndManaEndings,
+        SendAttackerSlows, SendExpandedInventory, SendRage, SendFortification, SendPlayerStatsChanged,
+    ];
+
+    // Subset of stat & nearby presentations that carry gameplay state (vs. client-only buff icons / quest UI / voice lines)
+    // for server-driven actors with no client (!player.HasClient).
+    static readonly Func<Player, Task>[] ServerDrivenStatPresentations =
+    [
+        SyncPhasing, SendLifeAndManaEndings, SendFortification, DrainFlaskTriggers, SendPlayerStatsChanged,
+    ];
+
+    static readonly Func<Player, Task>[] ServerDrivenNearbyPresentations =
+    [
+        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, TickPassiveAuras, SendBlind, SendPushOut,
+        SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
+    ];
 
     // The Stats phase, after the player's step.
     static void RunStatPresentations(Player player)
@@ -256,35 +299,42 @@ public static partial class Game
         var presenting = PresentingOf.GetOrCreateValue(player);
         double now = AreaTime(player);
         CheckIntensityPresentation(player, now);
-        lock (presenting)
+        lock (presenting.Gate)
             if (now >= presenting.NextAt)
             {
                 presenting.NextAt = double.PositiveInfinity;
                 presenting.Pending = true;
             }
-        if (!presenting.Pending && !presenting.NearbyPending || !presenting.Running.IsCompleted
+        if (!presenting.Pending && !presenting.StatOnlyPending && !presenting.NearbyPending || !presenting.Running.IsCompleted
             || player.PlayerUpdatesState is not PlayerUpdatesState updates) return;
-        bool all = presenting.Pending;
-        presenting.Pending = presenting.NearbyPending = false;
+        bool full = presenting.Pending;
+        bool statDelta = !full && presenting.StatOnlyPending;
+        bool runNearby = full || presenting.NearbyPending || player.AuraStatsDirty || ReceivedAurasNeedReconcile(player);
+        presenting.Pending = presenting.StatOnlyPending = presenting.NearbyPending = false;
         presenting.Ran = true;
+        var statList = player.HasClient
+            ? (full ? StatPresentations : StatDeltaPresentations)
+            : ServerDrivenStatPresentations;
+        var nearbyList = player.HasClient ? NearbyPresentations : ServerDrivenNearbyPresentations;
         presenting.Running = AsPlayer(player, updates, async () =>
         {
             if (!await SendPlayerTickBatch(player, async () =>
             {
-                if (all)
-                    foreach (var send in StatPresentations)
+                if (full || statDelta)
+                    foreach (var send in statList)
                     {
                         await send(player);
                         if (!PlayerUpdatesCurrent(player, updates)) return false;
                     }
-                foreach (var send in NearbyPresentations)
-                {
-                    await send(player);
-                    if (!PlayerUpdatesCurrent(player, updates)) return false;
-                }
+                if (runNearby)
+                    foreach (var send in nearbyList)
+                    {
+                        await send(player);
+                        if (!PlayerUpdatesCurrent(player, updates)) return false;
+                    }
                 return true;
             })) return;
-            if (all)
+            if (full && player.HasClient)
                 foreach (var send in StatPresentationsAfter)
                 {
                     await send(player);

@@ -6,9 +6,9 @@ static partial class Game
     const ushort TraumaBuffRow = 1873;
     static readonly RuleTable<Player, TraumaState> TraumaStates = new();
 
-    sealed class TraumaState(GameArea area, int epoch)
+    sealed class TraumaState(World area, int epoch)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly int Epoch = epoch;
         public readonly PriorityQueue<double, double> Expiries = new();
     }

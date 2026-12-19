@@ -10,11 +10,11 @@ public static partial class Game
     static readonly double ReaveEdge = Math.Cos(ReaveHalfAngle);
     static readonly RuleTable<Player, ReaveCounter> ReaveCounters = new();
 
-    sealed class ReaveCounter(GameArea area)
+    sealed class ReaveCounter(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public int Stages;
-        public AreaTimer? Timer;
+        public ScheduledCallback? Timer;
     }
 
     readonly record struct ReaveArc((int X, int Y) Origin, double X, double Y, int Radius)
@@ -123,10 +123,10 @@ public static partial class Game
             Present();
 
             long Frames(double seconds) => (long)Math.Ceiling(seconds / FrameSeconds);
-            AreaTimer Schedule(double seconds) =>
-                area.Timers.After(area.Frame, Frames(seconds), Decay, new EntityId(player.Id), CombatLifetime);
+            ScheduledCallback Schedule(double seconds) =>
+                area.Callbacks.After(area.Frame, Frames(seconds), Decay, new EntityId(player.Id), CombatLifetime);
             void Present() => area.Buffs.Keep(player.Id, new(ReaveCounterRow, player.Id, Stacks: (ushort)counter.Stages));
-            void Decay(AreaTimer _)
+            void Decay(ScheduledCallback _)
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
                     || --counter.Stages == 0)

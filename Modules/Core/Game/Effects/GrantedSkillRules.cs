@@ -734,10 +734,10 @@ public static partial class Game
     static readonly object TrackedDamageAuraGate = new();
     static readonly List<(TrackedDamageAura Entry, Action Cleanup)> TrackedDamageAuras = [];
 
-    sealed class TrackedDamageAura(Player owner, GameArea area, ushort ownRow, string effectId)
+    sealed class TrackedDamageAura(Player owner, World area, ushort ownRow, string effectId)
     {
         public readonly WeakReference<Player> Owner = new(owner);
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly ushort OwnRow = ownRow;
         public readonly string EffectId = effectId;
         public uint RingId;
@@ -758,7 +758,7 @@ public static partial class Game
                 if (ReferenceEquals(TrackedDamageAuras[i].Entry, entry)) TrackedDamageAuras.RemoveAt(i);
     }
 
-    static void PurgeAuraRing(Player player, GameArea area, uint ringId, string effectId)
+    static void PurgeAuraRing(Player player, World area, uint ringId, string effectId)
     {
         string log = $"0x02bd {effectId}'s circle 0x{ringId:x} leaves";
         if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))

@@ -26,20 +26,41 @@ public static partial class Game
     static readonly RuleTable<InstanceState, TalismanWormQueue> TalismanWormSpawns = new();
 
     /// <summary>Whether <paramref name="monster"/> carries Tormented Martyr's Touch (<c>TormentTouchedMonsterMartyr</c>).</summary>
+    static ModCatalog? _cachedTriggerMods;
+    static uint _martyrTouchModHash;
+    static uint _deadhandTalismanModHash;
+
+    static void EnsureTriggerModHashes()
+    {
+        var catalog = Items.Mods;
+        if (ReferenceEquals(_cachedTriggerMods, catalog)) return;
+        _martyrTouchModHash = catalog.ById(MartyrTouchModId)?.Hash ?? 0;
+        _deadhandTalismanModHash = catalog.ById(DeadhandTalismanModId)?.Hash ?? 0;
+        _cachedTriggerMods = catalog;
+    }
+
     public static bool HasMartyrTouch(SpawnedMonster monster)
     {
-        if (Items.Mods.ById(MartyrTouchModId) is not { } mod) return false;
-        foreach (var applied in monster.Mods.Mods)
-            if (applied.Hash == mod.Hash) return true;
+        var appliedList = monster.Mods.Mods;
+        if (appliedList.Count == 0) return false;
+        EnsureTriggerModHashes();
+        uint hash = _martyrTouchModHash;
+        if (hash == 0) return false;
+        for (int i = 0; i < appliedList.Count; i++)
+            if (appliedList[i].Hash == hash) return true;
         return false;
     }
 
     /// <summary>Whether <paramref name="monster"/> carries Deadhand Talisman (<c>TalismanMonsterChaosDamageAmulet</c>).</summary>
     public static bool HasDeadhandTalisman(SpawnedMonster monster)
     {
-        if (Items.Mods.ById(DeadhandTalismanModId) is not { } mod) return false;
-        foreach (var applied in monster.Mods.Mods)
-            if (applied.Hash == mod.Hash) return true;
+        var appliedList = monster.Mods.Mods;
+        if (appliedList.Count == 0) return false;
+        EnsureTriggerModHashes();
+        uint hash = _deadhandTalismanModHash;
+        if (hash == 0) return false;
+        for (int i = 0; i < appliedList.Count; i++)
+            if (appliedList[i].Hash == hash) return true;
         return false;
     }
 

@@ -228,19 +228,45 @@ public static class MonsterCombos
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "01", "02", "03", "04",
     };
 
-    static readonly Regex StripPrefixRegex = new(
-        @"^(?:EmptyActionSpell[2-5]?|EmptyActionAttack[2-5]?|EmptyActionLoop|EmptyAction|" +
-        @"EASL|EAAL|EAS[2-5]?|EAA[2-5]?|GEAL|MPS|MPW|SSM|GS|GA|GT|EDS|EDA|GP|GPA|TB|MT|" +
-        @"GeometryTrigger|GeometryAttack|GeometrySpell|GeometryProjectiles(?:Attack)?|" +
-        @"EffectDriven(?:Spell|Attack)|MonsterProjectile(?:Spell|Weapon)|MonsterMortar|" +
-        @"SummonSpecificMonsters|TriggerBeam|CastGroundEffect|SpawnObject|MoveDaemon|" +
-        @"Monster|Boss|MapBoss|Standalone|Uber|Gauntlet|Atlas|League|Legion|Harvest|Heist|" +
-        @"Azmeri|Abyss|Sanctum|Expedition|Ultimatum|Betrayal|Delve|Synthesis|Faridun|Kalguur|" +
-        @"Blight|Ritual|Crucible|Affliction|Necropolis|Settlers|Incursion|Bestiary|Breach)+",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // Ordered longest-first within shared prefixes so greedy prefix stripping matches the former alternation regex exactly.
+    static readonly string[] KnownSkillPrefixes =
+    [
+        "EmptyActionSpell5", "EmptyActionSpell4", "EmptyActionSpell3", "EmptyActionSpell2", "EmptyActionSpell",
+        "EmptyActionAttack5", "EmptyActionAttack4", "EmptyActionAttack3", "EmptyActionAttack2", "EmptyActionAttack",
+        "EmptyActionLoop", "EmptyAction",
+        "EASL", "EAAL", "EAS5", "EAS4", "EAS3", "EAS2", "EAS", "EAA5", "EAA4", "EAA3", "EAA2", "EAA",
+        "GEAL", "MPS", "MPW", "SSM", "GPA", "EDS", "EDA", "GS", "GA", "GT", "GP", "TB", "MT",
+        "GeometryProjectilesAttack", "GeometryProjectiles", "GeometryTrigger", "GeometryAttack", "GeometrySpell",
+        "EffectDrivenSpell", "EffectDrivenAttack", "MonsterProjectileSpell", "MonsterProjectileWeapon", "MonsterMortar",
+        "SummonSpecificMonsters", "TriggerBeam", "CastGroundEffect", "SpawnObject", "MoveDaemon",
+        "MapBoss", "Monster", "Boss", "Standalone", "Uber", "Gauntlet", "Atlas", "League", "Legion", "Harvest", "Heist",
+        "Azmeri", "Abyss", "Sanctum", "Expedition", "Ultimatum", "Betrayal", "Delve", "Synthesis", "Faridun", "Kalguur",
+        "Blight", "Ritual", "Crucible", "Affliction", "Necropolis", "Settlers", "Incursion", "Bestiary", "Breach",
+    ];
 
-    static readonly Regex OrdEventRegex = new(@"^([a-z_]+?)(\d+)$", RegexOptions.Compiled);
-    static readonly Regex TrailingNumberRegex = new(@"^(.*?)(\d+)$", RegexOptions.Compiled);
+    static string StripKnownPrefixes(string geId)
+    {
+        ReadOnlySpan<char> span = geId;
+        while (!span.IsEmpty)
+        {
+            bool matched = false;
+            for (int i = 0; i < KnownSkillPrefixes.Length; i++)
+            {
+                string p = KnownSkillPrefixes[i];
+                if (span.Length >= p.Length && span.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                {
+                    span = span[p.Length..];
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) break;
+        }
+        return span.Length == geId.Length ? geId : span.ToString();
+    }
+
+    static readonly Regex OrdEventRegex = new(@"^([a-z_]+?)(\d+)$");
+    static readonly Regex TrailingNumberRegex = new(@"^(.*?)(\d+)$");
 
     /// <summary>Maps a child skill's <c>ActionTypes.Id</c> to its binary-verified S3 wire dispatch kind.</summary>
     public static MonsterComboDispatch DispatchFor(string? actionType)
@@ -1649,7 +1675,7 @@ public static class MonsterCombos
                 return true;
         }
 
-        string stripped = StripPrefixRegex.Replace(geId, "");
+        string stripped = StripKnownPrefixes(geId);
         var toks = SplitTokens(stripped).Where(static t => !GenericStopTokens.Contains(t)).ToList();
         if (toks.Count == 0) return false;
         if (toks.All(static t => UtilityParentTokens.Contains(t))) return true;
@@ -1722,7 +1748,7 @@ public static class MonsterCombos
     static HashSet<string> StemTokens(string geId, HashSet<string> varTokens)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string stripped = StripPrefixRegex.Replace(geId, "");
+        string stripped = StripKnownPrefixes(geId);
         foreach (string t in SplitTokens(stripped))
             if (t.Length >= 2 && !GenericStopTokens.Contains(t) && !varTokens.Contains(t)) set.Add(t);
         foreach (string t in SplitTokens(geId))

@@ -25,11 +25,21 @@ public static class OwnedCountItemStats
     // Captured beside the other condition inputs; consumers reuse this view instead of counting again mid-build.
     public static void Capture(Player player, double totemNow, double minionNow, Dictionary<string, long> measured)
     {
-        foreach (var key in Rules.Select(r => r.Count)) measured[key] = 0;
+        measured[Totems] = 0;
+        measured[TrapsAndMines] = 0;
+        measured[Skeletons] = 0;
+        measured[RagingSpirits] = 0;
+        measured[Zombies] = 0;
+        measured[Spectres] = 0;
+        measured[Phantasms] = 0;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        measured[Totems] = player.Totems.Living(totemNow).Count();
+        int totems = 0;
+        foreach (var _ in player.Totems.Living(totemNow)) totems++;
+        measured[Totems] = totems;
         measured[TrapsAndMines] = player.Placed.All.Count;
-        foreach (var minion in player.Minions.All)
+        var minions = player.Minions.All;
+        if (minions.Count == 0) return;
+        foreach (var minion in minions)
         {
             if (minion.Monster.Dead || minion.Monster.Life == 0 || minionNow >= minion.Until
                 || !player.Area.Monsters.TryGetValue(minion.Id, out var held) || !ReferenceEquals(held, minion.Monster)) continue;

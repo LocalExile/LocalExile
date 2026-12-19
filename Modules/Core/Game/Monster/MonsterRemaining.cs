@@ -7,9 +7,18 @@ public static partial class Game
     // The overlay counts enemies still in the area, including those waiting to emerge, never friendly summons.
     public static bool MonsterLiving(SpawnedMonster m) => m.Hostile && !m.ExcludedFromRemaining && !m.Dead && m.Life > 0;
 
-    public static int LivingMonstersLocked(Player player) =>
-        player.Area.Monsters.Values.Count(MonsterLiving) + player.Area.DormantMonsters.Values.Count(MonsterLiving)
-        + HeldBackLocked(player).Count(static s => !MapLabyrinthTotems.IsTotem(s.Variety));
+    public static int LivingMonstersLocked(Player player)
+    {
+        int count = 0;
+        foreach (var m in player.Area.Monsters.Values)
+            if (MonsterLiving(m)) count++;
+        foreach (var m in player.Area.DormantMonsters.Values)
+            if (MonsterLiving(m)) count++;
+        var held = HeldBackLocked(player);
+        for (int i = 0; i < held.Count; i++)
+            if (!MapLabyrinthTotems.IsTotem(held[i].Variety)) count++;
+        return count;
+    }
 
     sealed class RemainingDelivery
     {

@@ -1135,7 +1135,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
             || MovementSkillDelayed(player, start, sequence)) return null;
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = CachedPlayerAoOverride ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }
 
@@ -1156,7 +1156,7 @@ public static partial class Game
         bool cannotCancelBeforeContact = Has(Stat.CannotCancelSkillBeforeContactPoint);
         var kind = !skills.IsProjectile(effect) && (skills.IsArea(effect) || skills.HasType(effect, "AreaSpell"))
             ? CastAnimationKind.Area : CastAnimationKind.Projectile;
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = CachedPlayerAoOverride ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
         // The spell's own clip where the class ACT gives one (Firestorm's spell_aoe_maul frees at its lock_cancelling,
         // 766 of 1133 ms), else the projectile or area cast clip.
@@ -1190,7 +1190,7 @@ public static partial class Game
     {
         double seconds = LockstepAttackSeconds(player, skill, sequence);
         var skills = SkillsFor(player);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = CachedPlayerAoOverride ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);

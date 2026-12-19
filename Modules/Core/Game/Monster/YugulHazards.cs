@@ -12,7 +12,7 @@ internal sealed class YugulHazards(uint bossId, SpawnedMonster boss, Player owne
     internal const double PoolRadius = 12, FearRadius = 8;
     static readonly uint ColdDamageTakenPctStat = global::Stat.Of("cold_damage_taken_+%");
     readonly InstanceState instance = owner.Instance;
-    readonly GameArea area = owner.Area;
+    readonly World area = owner.Area;
     readonly List<Player> players = [];
     readonly Dictionary<Player, Exposure> exposure = [];
     readonly object fearHolder = new();

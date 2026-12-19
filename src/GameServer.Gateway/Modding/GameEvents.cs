@@ -19,6 +19,9 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     ImmutableArray<Subscriber> _subscribers = [];
+    sealed record LeagueCache(LeagueRuntime League, long Revision, ImmutableArray<Subscriber> Items, bool HasOutside);
+    volatile LeagueCache? _lastLeagueCache;
+
     // Every reader that runs subscribers takes them here. They are in rank order, so the ends tell whether a league's
     // code or a mod is among them; taking those counts as running them (GameEventOwners.OutsideRuns).
     internal ImmutableArray<Subscriber> Snapshot
@@ -31,6 +34,46 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             return subscribers;
         }
     }
+
+    // Zero-allocation cached subscriber array for a given league when no per-player league mod overrides are registered.
+    internal ImmutableArray<Subscriber> ForPlayerFast(Player player, out bool needsFilter)
+    {
+        var all = _subscribers;
+        if (all.IsEmpty)
+        {
+            needsFilter = false;
+            return all;
+        }
+        if (GameEventOwners.HasLeagueModOverrides)
+        {
+            if (all[0].Rank != GameEventOwners.ModuleRank || all[^1].Rank != GameEventOwners.ModuleRank)
+                GameEventOwners.Handed++;
+            needsFilter = true;
+            return all;
+        }
+        var league = Program.LeagueFor(player);
+        long rev = Volatile.Read(ref _revision);
+        var cached = _lastLeagueCache;
+        if (cached is not null && ReferenceEquals(cached.League, league) && cached.Revision == rev)
+        {
+            if (cached.HasOutside) GameEventOwners.Handed++;
+            needsFilter = false;
+            return cached.Items;
+        }
+        var builder = ImmutableArray.CreateBuilder<Subscriber>(all.Length);
+        bool hasOutside = all[0].Rank != GameEventOwners.ModuleRank || all[^1].Rank != GameEventOwners.ModuleRank;
+        for (int i = 0; i < all.Length; i++)
+        {
+            var s = all[i];
+            if (s.AppliesTo(league)) builder.Add(s);
+        }
+        var items = builder.Count == all.Length ? all : builder.ToImmutable();
+        _lastLeagueCache = new(league, rev, items, hasOutside);
+        if (hasOutside) GameEventOwners.Handed++;
+        needsFilter = false;
+        return items;
+    }
+
     long _nextSubscriberId, _revision;
     /// <summary>Changes when a provider is added or removed, for consumers that retain derived state.</summary>
     public long Revision => Volatile.Read(ref _revision);
@@ -340,7 +383,7 @@ public static class GameEvents
     /// <summary>An area's own world (GameArea) was made, or a module loaded while it runs: add the rules' systems, stores,
     /// events and timers to it, with the module's lifetime as their source (GameArea.Drop removes them when it unloads). The
     /// connection is the area's first player's, for its league and the area's data; keep nothing of it but the area's.</summary>
-    public static readonly GameEvent<Action<GameArea, Player>> AreaStarted = new();
+    public static readonly GameEvent<Action<World, Player>> AreaStarted = new();
 
     public sealed record ScriptedMonsterPlan(IReadOnlyList<MonsterKitSkill> Kit, IReadOnlyList<int> LifeThresholds);
 
@@ -973,7 +1016,15 @@ public static class GameEvents
 
     public static async Task RunMonsterKilled(MonsterKill kill)
     {
-        foreach (var (owner, run) in MonsterKilled.Subscribers(kill.Player)) await GameEventOwners.Guard(owner, nameof(MonsterKilled), () => run(kill));
+        var items = MonsterKilled.ForPlayerFast(kill.Player, out bool needsFilter);
+        if (items.IsEmpty) return;
+        var league = needsFilter ? Program.LeagueFor(kill.Player) : null;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var s = items[i];
+            if (needsFilter && !s.AppliesTo(league!, kill.Player)) continue;
+            await GameEventOwners.Guard(s.Owner, nameof(MonsterKilled), () => s.Run(kill));
+        }
     }
 
     /// <summary>True when a subscriber answered the option.</summary>
@@ -1023,21 +1074,32 @@ public static class GameEvents
 
     public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount)
     {
-        if (!Drops.Any) return null;
+        var items = Drops.ForPlayerFast(player, out bool needsFilter);
+        if (items.IsEmpty) return null;
+        var league = needsFilter ? Program.LeagueFor(player) : null;
         DropRoll? roll = null;
-        foreach (var (owner, run) in Drops.Subscribers(player))
+        for (int i = 0; i < items.Length; i++)
         {
+            var s = items[i];
+            if (needsFilter && !s.AppliesTo(league!, player)) continue;
             roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount };
-            GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
+            GameEventOwners.Guard(s.Owner, nameof(Drops), () => s.Run(roll));
         }
         return roll;
     }
 
     public static uint RunExperience(Player player, MonsterInfo monster, uint experience)
     {
-        if (!Experience.Any) return experience;
+        var items = Experience.ForPlayerFast(player, out bool needsFilter);
+        if (items.IsEmpty) return experience;
+        var league = needsFilter ? Program.LeagueFor(player) : null;
         var gain = new ExperienceGain(player, monster, experience);
-        foreach (var (owner, run) in Experience.Subscribers(player)) GameEventOwners.Guard(owner, nameof(Experience), () => run(gain));
+        for (int i = 0; i < items.Length; i++)
+        {
+            var s = items[i];
+            if (needsFilter && !s.AppliesTo(league!, player)) continue;
+            GameEventOwners.Guard(s.Owner, nameof(Experience), () => s.Run(gain));
+        }
         return gain.Experience;
     }
 
@@ -1055,6 +1117,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, double, Task>> CompanionTick = new();
     public static readonly GameEvent<Func<Player, string, bool>> GrantedSkillExecutable = new();
     public static readonly GameEvent<Action<Player>> TransientClosing = new();
+    /// <summary>Off-frame pre-warming of account/character persistent stores before the player enters an area frame.</summary>
+    public static readonly GameEvent<Action<Player>> WarmCharacterOffFrame = new();
     public static readonly GameEvent<Action<Player, bool>> PauseChanged = new();
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCastAt = new();
     public static readonly GameEvent<Action<KillContext>> Kill = new();
@@ -1283,6 +1347,9 @@ public static class GameEvents
     /// <summary>Why a placement (possibly swapping out an existing item) may not go into this inventory row (C→S 0x2a,
     /// 0x4a), for the log; null for no objection. The first objection wins.</summary>
     public static readonly GameEvent<Func<InventoryPlacement, string?>> InventoryPlacementRefusal = new();
+    /// <summary>Why an item may not leave the player's personal inventory for the given operation (<c>"drop"</c>,
+    /// <c>"destroy"</c>, <c>"stash"</c>, <c>"vendor"</c>, <c>"trade"</c>); null for no objection. The first objection wins.</summary>
+    public static readonly GameEvent<Func<Player, Item, string, string?>> ItemTransferRefusal = new();
     public static readonly GameEvent<Func<Player, Task>> NpcDialogueClosing = new();
     /// <summary>A gem skill's cast: its effect id, skill id, where from, the action; true when the module took it, null for not its skill.</summary>
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCast = new();
@@ -1415,6 +1482,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, string, Task<bool>>> RulesetEvent = new();
     /// <summary>The player interacted with a Map Device (hideout or Karui Shores) right before the Map Device window opens.</summary>
     public static readonly GameEvent<Func<Player, Task>> MapDeviceOpened = new();
+    /// <summary>A Map Device activation succeeded and consumed its input slots: (player, activated run, consumed slots).</summary>
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, IReadOnlyList<MapDevice.Slot>, Task>> MapActivated = new();
     /// <summary>Fired per peer when an Atlas map objective completes (boss kill or bossless map completion).</summary>
     public static readonly GameEvent<Func<Player, Task>> MapCompleted = new();
 
@@ -1453,13 +1522,14 @@ public static class GameEvents
 
     public static void RunMonsterHitDealt(in MonsterHitDealt hit)
     {
-        var snapshot = MonsterHitDealt.Snapshot;
-        if (snapshot.IsEmpty || (hit.Damage <= 0 && hit.LifeLost <= 0 && hit.ShieldLost <= 0)) return;
-        var league = Program.LeagueFor(hit.Player);
+        if (hit.Damage <= 0 && hit.LifeLost <= 0 && hit.ShieldLost <= 0) return;
+        var snapshot = MonsterHitDealt.ForPlayerFast(hit.Player, out bool needsFilter);
+        if (snapshot.IsEmpty) return;
+        var league = needsFilter ? Program.LeagueFor(hit.Player) : null;
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            if (needsFilter && !subscriber.AppliesTo(league!, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitDealt), ex); }
         }
@@ -1467,13 +1537,14 @@ public static class GameEvents
 
     public static void RunMonsterDamageOverTime(in MonsterDamageOverTime tick)
     {
-        var snapshot = MonsterDamageOverTime.Snapshot;
-        if (snapshot.IsEmpty || (tick.Damage <= 0 && tick.LifeLost <= 0 && tick.ShieldLost <= 0)) return;
-        var league = Program.LeagueFor(tick.Player);
+        if (tick.Damage <= 0 && tick.LifeLost <= 0 && tick.ShieldLost <= 0) return;
+        var snapshot = MonsterDamageOverTime.ForPlayerFast(tick.Player, out bool needsFilter);
+        if (snapshot.IsEmpty) return;
+        var league = needsFilter ? Program.LeagueFor(tick.Player) : null;
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league, tick.Player)) continue;
+            if (needsFilter && !subscriber.AppliesTo(league!, tick.Player)) continue;
             try { subscriber.Run(tick); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterDamageOverTime), ex); }
         }
@@ -1481,21 +1552,22 @@ public static class GameEvents
 
     public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
     {
-        var snapshot = PlayerHitMonster.Snapshot;
+        var snapshot = PlayerHitMonster.ForPlayerFast(player, out bool needsFilter);
         if (snapshot.IsEmpty) return;
-        var league = Program.LeagueFor(player);
+        var league = needsFilter ? Program.LeagueFor(player) : null;
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
+            if (!needsFilter || snapshot[i].AppliesTo(league!, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
     {
-        var snapshot = MonsterHitTaken.Snapshot;
+        var snapshot = MonsterHitTaken.ForPlayerFast(hit.Player, out bool needsFilter);
         if (snapshot.IsEmpty) return;
-        var league = Program.LeagueFor(hit.Player);
-        foreach (var subscriber in snapshot)
+        var league = needsFilter ? Program.LeagueFor(hit.Player) : null;
+        for (int i = 0; i < snapshot.Length; i++)
         {
-            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            var subscriber = snapshot[i];
+            if (needsFilter && !subscriber.AppliesTo(league!, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
         }
@@ -1503,11 +1575,11 @@ public static class GameEvents
 
     public static void RunMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)
     {
-        var snapshot = MonsterHitPlayer.Snapshot;
+        var snapshot = MonsterHitPlayer.ForPlayerFast(player, out bool needsFilter);
         if (snapshot.IsEmpty) return;
-        var league = Program.LeagueFor(player);
+        var league = needsFilter ? Program.LeagueFor(player) : null;
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, attackerId, attacker, now);
+            if (!needsFilter || snapshot[i].AppliesTo(league!, player)) snapshot[i].Run(player, attackerId, attacker, now);
     }
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
@@ -1537,13 +1609,37 @@ public static class GameEvents
 
     public static async Task RunKill(KillContext kill)
     {
-        foreach (var run in Kill.For(kill.Player)) run(kill);
+        var items = Kill.ForPlayerFast(kill.Player, out bool needsFilter);
+        if (!items.IsEmpty)
+        {
+            var league = needsFilter ? Program.LeagueFor(kill.Player) : null;
+            for (int i = 0; i < items.Length; i++)
+                if (!needsFilter || items[i].AppliesTo(league!, kill.Player)) items[i].Run(kill);
+        }
         foreach (var send in kill.Afterwards) await send();
+    }
+
+    /// <summary>Zero-allocation synchronous kill dispatch for callers (such as CommitProjectileKill) that queue
+    /// <see cref="KillContext.Afterwards"/> themselves.</summary>
+    public static void DispatchKillSync(KillContext kill)
+    {
+        var items = Kill.ForPlayerFast(kill.Player, out bool needsFilter);
+        if (items.IsEmpty) return;
+        var league = needsFilter ? Program.LeagueFor(kill.Player) : null;
+        for (int i = 0; i < items.Length; i++)
+            if (!needsFilter || items[i].AppliesTo(league!, kill.Player)) items[i].Run(kill);
     }
 
     public static Dictionary<uint, int> WithPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
-        foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
+        var subscribers = PlayerStatSources.ForPlayerFast(player, out bool needsFilter);
+        if (subscribers.IsEmpty) return sources;
+        var league = needsFilter ? Program.LeagueFor(player) : null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var sub = subscribers[i];
+            if (!needsFilter || sub.AppliesTo(league!, player)) sources = sub.Run(player, sources);
+        }
         return sources;
     }
 
@@ -1561,7 +1657,14 @@ public static class GameEvents
 
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var subscribers = OutgoingDamage.ForPlayerFast(player, out bool needsFilter);
+        if (subscribers.IsEmpty) return rolled;
+        var league = needsFilter ? Program.LeagueFor(player) : null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var sub = subscribers[i];
+            if (!needsFilter || sub.AppliesTo(league!, player)) rolled = sub.Run(player, playerStats, monster, rolled);
+        }
         return rolled;
     }
 
@@ -1573,10 +1676,16 @@ public static class GameEvents
     /// <summary>Hands a combat event to its subscribers. With none (the usual case) this is one check.</summary>
     public static void RaiseCombat(Player player, CombatEvent e)
     {
-        if (!Combat.Any) return;
-        foreach (var (owner, run) in Combat.Subscribers(player))
-            try { run(player, e); }
-            catch (Exception ex) { Console.WriteLine($"[events] {owner}: Combat failed: {ex.Message}"); }
+        var snapshot = Combat.ForPlayerFast(player, out bool needsFilter);
+        if (snapshot.IsEmpty) return;
+        var league = needsFilter ? Program.LeagueFor(player) : null;
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var subscriber = snapshot[i];
+            if (needsFilter && !subscriber.AppliesTo(league!, player)) continue;
+            try { subscriber.Run(player, e); }
+            catch (Exception ex) { Console.WriteLine($"[events] {subscriber.Owner}: Combat failed: {ex.Message}"); }
+        }
     }
 
     public static async Task<bool> AnyObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -1612,6 +1721,13 @@ public static class GameEvents
     {
         foreach (var (owner, run) in MapDeviceOpened.Subscribers(player))
             await GameEventOwners.Guard(owner, nameof(MapDeviceOpened), () => run(player));
+    }
+
+    public static async Task RunMapActivated(Player player, MapDevice.OpenMap open, IReadOnlyList<MapDevice.Slot> consumedSlots)
+    {
+        if (!MapActivated.Any) return;
+        foreach (var (owner, run) in MapActivated.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapActivated), () => run(player, open, consumedSlots));
     }
 
     public static async Task RunMapCompleted(Player player)
@@ -1855,6 +1971,18 @@ public static class GameEvents
         return null;
     }
 
+    public static string? FirstItemTransferRefusal(Player player, Item item, string operation)
+    {
+        if (!ItemTransferRefusal.Any) return null;
+        foreach (var (owner, run) in ItemTransferRefusal.Subscribers(player))
+        {
+            string? answer = null;
+            GameEventOwners.Guard(owner, nameof(ItemTransferRefusal), () => answer = run(player, item, operation));
+            if (answer is not null) return answer;
+        }
+        return null;
+    }
+
     public static async Task RunChestsOpened(Player player, (int X, int Y) at, int radius)
     {
         foreach (var run in ChestsOpened.For(player)) await run(player, at, radius);
@@ -1977,7 +2105,7 @@ public static class GameEvents
     {
         if (!EquipmentHandRules.Any) return default;
         player ??= Program.ViewOf.Value ?? Program.ActingPlayer.Value;
-        var league = player is null ? GameArea.Current?.League : Program.LeagueFor(player);
+        var league = player is null ? World.Current?.League : Program.LeagueFor(player);
         var rules = new EquipmentHandRules();
         foreach (var sub in EquipmentHandRules.Snapshot)
         {
@@ -2048,7 +2176,7 @@ public static class GameEvents
     /// <see cref="GemLevelStats"/>): checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
     internal static LeagueRuntime? CurrentLeague() =>
         (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
-        : GameArea.Current?.League;
+        : World.Current?.League;
 
     /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item/skill hooks are
     /// subscribed and the active league context is missing or belongs to another league (for example, direct off-frame calls).

@@ -132,11 +132,32 @@ public static class DamageStats
         return new(min, max);
     }
 
+    static readonly uint[] TypeDamagePlusPct = BuildTypeStats("{0}_damage_+%");
+    static readonly uint[] GlobalMinAdded = BuildTypeStats("global_minimum_added_{0}_damage");
+    static readonly uint[] GlobalMaxAdded = BuildTypeStats("global_maximum_added_{0}_damage");
+    static readonly uint[] AttackMinAdded = BuildTypeStats("attack_minimum_added_{0}_damage");
+    static readonly uint[] AttackMaxAdded = BuildTypeStats("attack_maximum_added_{0}_damage");
+    static readonly uint[] SpellMinAdded = BuildTypeStats("spell_minimum_added_{0}_damage");
+    static readonly uint[] SpellMaxAdded = BuildTypeStats("spell_maximum_added_{0}_damage");
+    static readonly uint MinAddedPhysical = Stat.Of("minimum_added_physical_damage");
+    static readonly uint MaxAddedPhysical = Stat.Of("maximum_added_physical_damage");
+
+    static uint[] BuildTypeStats(string format)
+    {
+        var arr = new uint[5];
+        arr[(int)DamageType.Physical] = Stat.Of(string.Format(format, "physical"));
+        arr[(int)DamageType.Fire] = Stat.Of(string.Format(format, "fire"));
+        arr[(int)DamageType.Cold] = Stat.Of(string.Format(format, "cold"));
+        arr[(int)DamageType.Lightning] = Stat.Of(string.Format(format, "lightning"));
+        arr[(int)DamageType.Chaos] = Stat.Of(string.Format(format, "chaos"));
+        return arr;
+    }
+
     /// <summary>The additive increase bucket for an attack damage type in its actual skill context
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(TypeDamagePlusPct[(int)type])
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch
@@ -294,14 +315,28 @@ public static class DamageStats
         return false;
     }
 
-    static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
-        new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
+    public static bool Prohibited(DamageType finalType, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, bool attack = false)
+    {
+        static int Read(IReadOnlyDictionary<uint, int> ps, IReadOnlyDictionary<uint, int>? sk, uint k) =>
+            ps.GetValueOrDefault(k) + (sk is not null ? sk.GetValueOrDefault(k) : 0);
+        if (Read(playerStats, skill, Stat.BaseDealNoDamage) != 0) return true;
+        if (attack && finalType == DamageType.Physical && Read(playerStats, skill, Stat.AttacksDealNoPhysicalDamage) != 0) return true;
+        for (int i = 0; i < TypeProhibitions.Length; i++)
+        {
+            var (stat, types) = TypeProhibitions[i];
+            if (Array.IndexOf(types, finalType) >= 0 && Read(playerStats, skill, stat) != 0) return true;
+        }
+        return false;
+    }
+
+    static DamageRange GlobalAdded(DamageType type, Func<uint, int> get) =>
+        new(get(GlobalMinAdded[(int)type]), get(GlobalMaxAdded[(int)type]));
 
     public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
     {
         foreach (var type in Types)
         {
-            var added = GlobalAdded(Slug(type), get);
+            var added = GlobalAdded(type, get);
             if (!added.IsZero) hit = hit.Add(type, added);
         }
         return hit;
@@ -342,17 +377,16 @@ public static class DamageStats
         var retyped = DamagePacket.Empty;
         foreach (var type in Types)
         {
-            string slug = Slug(type), prefix = spell ? "spell" : "attack";
+            int ti = (int)type;
             // Global added damage applies to attacks and spells alike (a ring's "Adds # to # Fire Damage"); the
             // attack-/spell-specific stats are extra on top, not a replacement.
-            var range = new DamageRange(get(Stat.Of($"{prefix}_minimum_added_{slug}_damage")), get(Stat.Of($"{prefix}_maximum_added_{slug}_damage")))
-                .Add(GlobalAdded(slug, get));
+            var range = new DamageRange(get((spell ? SpellMinAdded : AttackMinAdded)[ti]), get((spell ? SpellMaxAdded : AttackMaxAdded)[ti]))
+                .Add(GlobalAdded(type, get));
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
             {
-                range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
-                    get(Stat.Of("maximum_added_physical_damage"))))
+                range = range.Add(new DamageRange(get(MinAddedPhysical), get(MaxAddedPhysical)))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
                 if (!spell && get(Stat.CurrentRage) >= 10)
@@ -407,9 +441,26 @@ public static class DamageStats
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> player, IEnumerable<(uint, int)> own,
         StatCatalog catalog, bool attack)
     {
-        var stats = new Dictionary<uint, int>(player);
-        foreach (var (key, value) in own) stats.TryAdd(key, value);
-        return Conversion(stats, catalog, attack);
+        Dictionary<uint, int>? fallback = null;
+        foreach (var (key, value) in own)
+        {
+            if (player.ContainsKey(key)) continue;
+            (fallback ??= []).TryAdd(key, value);
+        }
+        if (fallback is null) return Conversion(player, catalog, attack);
+        return Conversion(new FallbackDict(player, fallback), catalog, attack);
+    }
+
+    sealed class FallbackDict(IReadOnlyDictionary<uint, int> primary, Dictionary<uint, int> secondary) : IReadOnlyDictionary<uint, int>
+    {
+        public int this[uint key] => TryGetValue(key, out int v) ? v : throw new KeyNotFoundException();
+        public bool TryGetValue(uint key, out int value) => primary.TryGetValue(key, out value) || secondary.TryGetValue(key, out value);
+        public bool ContainsKey(uint key) => primary.ContainsKey(key) || secondary.ContainsKey(key);
+        public int Count => primary.Count + secondary.Count;
+        public IEnumerable<uint> Keys => throw new NotSupportedException();
+        public IEnumerable<int> Values => throw new NotSupportedException();
+        public IEnumerator<KeyValuePair<uint, int>> GetEnumerator() => throw new NotSupportedException();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => throw new NotSupportedException();
     }
 
     /// <summary>Conversion for a hit. <paramref name="attack"/> selects the attack-only stats; spells use the spell
@@ -432,12 +483,14 @@ public static class DamageStats
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool? attack)
     {
         var conversion = new DamageConversion();
-        // Use direct lookups for player and skill dictionaries. Derived types can reimplement the interface.
-        var dictionary = stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
+        // Use direct lookups for flat tables and plain dictionaries. Derived types can reimplement the interface.
+        var flat = stats as StatsMap;
+        var dictionary = flat is null && stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
         int Get(uint key)
         {
-            if (dictionary is null) return stats.GetValueOrDefault(key);
-            return dictionary.TryGetValue(key, out int value) ? value : 0;
+            if (flat is not null) return flat.GetOrDefault(key);
+            if (dictionary is not null) return dictionary.TryGetValue(key, out int value) ? value : 0;
+            return stats.GetValueOrDefault(key);
         }
         void Add(uint name, DamageType from, DamageType to, bool skill = false)
         {

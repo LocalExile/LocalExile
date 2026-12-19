@@ -11,7 +11,7 @@ public static partial class Game
 
     sealed class ManaStaffBlockCooldown
     {
-        public GameArea? Area;
+        public World? Area;
         public double ReadyAt = double.NegativeInfinity;
     }
 

@@ -22,16 +22,16 @@ public static partial class Game
         public double Stored, MaxStored, GainPct, RatePct, LessPoisonPct, LastTickAt, InfectionStartValue;
         public object? Rules;
         public GemSourceLifetimes.SourceLifetime? Source;
-        public GameArea? InfectingArea;
+        public World? InfectingArea;
         public KillLootSupport Loot;
         public readonly Dictionary<uint, double> AuraCarry = [];
         public readonly Dictionary<uint, double> AuraMarked = [];
     }
 
     static readonly RuleTable<Player, PlagueBearerState> PlagueBearers = new();
-    static readonly RuleTable<GameArea, HashSet<PlagueBearerState>> InfectingPlagueBearers = new();
+    static readonly RuleTable<World, HashSet<PlagueBearerState>> InfectingPlagueBearers = new();
 
-    static DegenLootSource? EarliestPlagueBearerLootAt(GameArea area, SpawnedMonster monster, double at)
+    static DegenLootSource? EarliestPlagueBearerLootAt(World area, SpawnedMonster monster, double at)
     {
         if (!InfectingPlagueBearers.TryGetValue(area, out var infecting)) return null;
         DegenLootSource? earliest = null;

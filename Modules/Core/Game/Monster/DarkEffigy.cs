@@ -9,7 +9,7 @@ public static partial class Game
     const ushort DarkEffigyBeamRow = 500; // MiscBeams.ArchnemesisVoodooDollBeam
     const double DarkEffigyTetherRange = 1000 / WorldUnits.PerCell;
 
-    sealed record DarkEffigy(Player Owner, GameArea Area, uint Id, SpawnedMonster Body, uint Beam,
+    sealed record DarkEffigy(Player Owner, World Area, uint Id, SpawnedMonster Body, uint Beam,
         int RedirectToEffigy, int RedirectToOwner);
     static readonly RuleTable<Player, DarkEffigy> DarkEffigies = new();
     static readonly RuleTable<SpawnedMonster, DarkEffigy> DarkEffigyBodies = new();

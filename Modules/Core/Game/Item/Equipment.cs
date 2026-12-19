@@ -126,24 +126,70 @@ public static partial class Game
         return WeaponIn(player, held, main, !main && ReferenceEquals(held.Item, ActiveOffHand(player)?.Item));
     }
 
-    static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool isMain, bool isOff) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, isMain, isOff, player.Pools.Level) is { } weapon && hand is { } active
-            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!, isMain, isOff).ToFrozenDictionary() } : null;
+    sealed class CachedWeaponLocal(ModCatalog mods, StatsMap stats, bool conditional)
+    {
+        public readonly ModCatalog Mods = mods;
+        public readonly StatsMap Stats = stats;
+        public readonly bool Conditional = conditional;
+    }
+    sealed class CachedWeaponEntry(SkillCatalog skills, ItemCatalog catalog, int classRow, int level, SkillCatalog.Unarmed weapon)
+    {
+        public readonly SkillCatalog Skills = skills;
+        public readonly ItemCatalog Catalog = catalog;
+        public readonly int ClassRow = classRow;
+        public readonly int Level = level;
+        public readonly SkillCatalog.Unarmed Weapon = weapon;
+    }
+    static readonly RuleTable<Item, CachedWeaponLocal> WeaponLocalCache = new();
+    static readonly RuleTable<Item, CachedWeaponEntry> MainWeaponCache = new();
+    static readonly RuleTable<Item, CachedWeaponEntry> OffWeaponCache = new();
+
+    static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool isMain, bool isOff)
+    {
+        if (hand is not { } active) return null;
+        var skills = SkillsFor(player);
+        var catalog = ItemsFor(player);
+        int classRow = player.Character.ClassRow, level = player.Pools.Level;
+        if (isMain && !isOff && MainWeaponCache.TryGetValue(active.Item, out var mc)
+            && ReferenceEquals(mc.Skills, skills) && ReferenceEquals(mc.Catalog, catalog)
+            && mc.ClassRow == classRow && mc.Level == level)
+            return mc.Weapon;
+        if (isOff && !isMain && OffWeaponCache.TryGetValue(active.Item, out var oc)
+            && ReferenceEquals(oc.Skills, skills) && ReferenceEquals(oc.Catalog, catalog)
+            && oc.ClassRow == classRow && oc.Level == level)
+            return oc.Weapon;
+        if (WeaponIn(skills, catalog, classRow, hand, isMain, isOff, level) is not { } weapon) return null;
+        var localStats = QualifiedHandLocalStatValues(player, active.Item, weapon.LocalSources, isMain, isOff, out bool conditional);
+        var resolved = weapon with { LocalSources = localStats };
+        if (!conditional)
+        {
+            if (isMain && !isOff) MainWeaponCache.AddOrUpdate(active.Item, new(skills, catalog, classRow, level, resolved));
+            else if (isOff && !isMain) OffWeaponCache.AddOrUpdate(active.Item, new(skills, catalog, classRow, level, resolved));
+        }
+        return resolved;
+    }
 
     static readonly Func<string, int?> MainHandCondition = key => key switch { "in_main_hand" => 1, "in_off_hand" => 0, _ => null };
     static readonly Func<string, int?> OffHandCondition = key => key switch { "in_main_hand" => 0, "in_off_hand" => 1, _ => null };
 
-    static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
-        IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
+    static IReadOnlyDictionary<uint, int> QualifiedHandLocalStatValues(Player player, Item item,
+        IReadOnlyDictionary<uint, int>? weaponSources, bool isMain, bool isOff, out bool conditional)
     {
         var mods = ItemsFor(player).Mods;
-        var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, mods));
-        var local = ItemModStats.Local(item, mods);
-        if (local.Keys.Any(name => StatConditions.PlainOf(Stats.Name(name)) is not null))
+        if (WeaponLocalCache.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods) && !cached.Conditional)
         {
-            // The cached key's flags are the build-time values: a flag the sum never read can flip while the cache still
-            // hits, and the first local-mods read after the flip would see the build-time value. Read the live flags, so
-            // a conditional local mod always answers from the flag as it is now.
+            conditional = false;
+            return cached.Stats;
+        }
+        var local = ItemModStats.Local(item, mods);
+        conditional = false;
+        foreach (uint name in local.Keys)
+        {
+            if (StatConditions.PlainOf(Stats.Name(name)) is not null) { conditional = true; break; }
+        }
+        var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, mods));
+        if (conditional)
+        {
             var flags = ItemConditionFlags(player, ResourceEffectsTime(player));
             foreach (uint name in local.Keys) result.Remove(name);
             var subject = new StatConditions.Subject(Flags: flags, Value: isMain ? MainHandCondition : isOff ? OffHandCondition : null);
@@ -154,7 +200,19 @@ public static partial class Game
         if (altCritPct != 0)
             result[Stat.LocalCriticalStrikeChancePlusPct] = ActorScale.Saturate(
                 (long)result.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + altCritPct);
-        return result;
+        var flat = StatsMap.From(result);
+        if (!conditional) WeaponLocalCache.AddOrUpdate(item, new(mods, flat, false));
+        return flat;
+    }
+
+    static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
+        IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
+    {
+        var flat = QualifiedHandLocalStatValues(player, item, weaponSources, isMain, isOff, out _);
+        var copy = new Dictionary<uint, int>(flat.Count);
+        if (flat is StatsMap ft) ft.CopyTo(copy);
+        else foreach (var (k, v) in flat) copy[k] = v;
+        return copy;
     }
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
@@ -192,6 +250,14 @@ public static partial class Game
     // OffhandWeaponFor remains dual-wield-only so dual-wield bonuses do not activate with an empty main hand.
     public static SkillCatalog.Unarmed? EquippedOffhandWeaponFor(Player player) =>
         OffhandWeaponFor(player) ?? WeaponIn(player, ActiveOffHand(player), isMain: false, isOff: true);
+
+    public static (IReadOnlyDictionary<uint, int> Main, IReadOnlyDictionary<uint, int> Off) HandLocalStatValues(Player player)
+    {
+        IReadOnlyDictionary<uint, int> Local((Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand) => hand is { } active
+            ? QualifiedHandLocalStatValues(player, active.Item, null, isMain: mainHand, isOff: !mainHand, out _) : StatsMap.Empty;
+        var main = ActiveMainHand(player);
+        return (Local(main, true), Local(OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player)), false));
+    }
 
     public static (Dictionary<uint, int> Main, Dictionary<uint, int> Off) HandLocalStats(Player player)
     {
@@ -267,7 +333,9 @@ public static partial class Game
         bool mainAll1 = AllTypes(2), offAll1 = AllTypes(3),
             mainAll2 = !activeSet && AllTypes(14), offAll2 = !activeSet && AllTypes(15);
         bool allTypes = mainAll1 || offAll1 || mainAll2 || offAll2;
-        var all = new[] { main1, off1, main2, off2 }.OfType<ItemCatalog.BaseType>().ToList();
+        bool AnySlot(Func<ItemCatalog.BaseType, bool> match) =>
+            (main1 is not null && match(main1)) || (off1 is not null && match(off1))
+            || (main2 is not null && match(main2)) || (off2 is not null && match(off2));
         var dual = Pair(main1, off1) || Pair(main2, off2)
             || CountsAsDualWielding(first?.Item, catalog.Mods) || CountsAsDualWielding(second?.Item, catalog.Mods);
         var claws = ((main1?.Class == "Claw" || mainAll1) && (off1?.Class == "Claw" || offAll1))
@@ -276,24 +344,34 @@ public static partial class Game
         var mainItem = (first ?? second)?.Item;
         var local = mainItem is null ? [] : ItemModStats.Local(mainItem, catalog.Mods);
         var mainAlt = mainItem is null ? default : ItemWeaponStats.AltQuality(mainItem, catalog.Mods);
+        static bool IsStaff(ItemCatalog.BaseType t) => t.Class is "Staff" or "Warstaff";
+        static bool IsBow(ItemCatalog.BaseType t) => t.Class == "Bow";
+        static bool IsTwoHand(ItemCatalog.BaseType t) => TwoHandMelee(t) || t.Class == "Bow";
+        static bool IsMelee(ItemCatalog.BaseType t) => OneHandMelee(t) || TwoHandMelee(t);
+        static bool IsAxe(ItemCatalog.BaseType t) => t.Class is "One Hand Axe" or "Two Hand Axe";
+        static bool IsSword(ItemCatalog.BaseType t) => t.Class is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword";
+        static bool IsMace(ItemCatalog.BaseType t) => t.Class is "One Hand Mace" or "Two Hand Mace" or "Sceptre";
+        static bool IsClaw(ItemCatalog.BaseType t) => t.Class == "Claw";
+        static bool IsDagger(ItemCatalog.BaseType t) => t.Class is "Dagger" or "Rune Dagger";
+        static bool IsWand(ItemCatalog.BaseType t) => t.Class == "Wand";
         return new WeaponProfile(
             Shield: activeSet ? off1?.Class == "Shield" : hasShield(),
             DualWield: dual,
-            Staff: all.Any(t => t.Class is "Staff" or "Warstaff"),
-            Bow: all.Any(t => t.Class == "Bow"),
+            Staff: AnySlot(IsStaff),
+            Bow: AnySlot(IsBow),
             DualClaws: claws,
             Unarmed: unarmed,
-            OneHand: all.Any(OneHand),
-            TwoHand: all.Any(t => TwoHandMelee(t) || t.Class == "Bow"),
-            Melee: unarmed || all.Any(t => OneHandMelee(t) || TwoHandMelee(t)),
-            OneHandMelee: all.Any(OneHandMelee),
-            TwoHandMelee: all.Any(TwoHandMelee),
-            Axe: allTypes || all.Any(t => t.Class is "One Hand Axe" or "Two Hand Axe"),
-            Sword: allTypes || all.Any(t => t.Class is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword"),
-            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace" or "Sceptre"),
-            Claw: allTypes || all.Any(t => t.Class == "Claw"),
-            Dagger: allTypes || all.Any(t => t.Class is "Dagger" or "Rune Dagger"),
-            Wand: all.Any(t => t.Class == "Wand"),
+            OneHand: AnySlot(OneHand),
+            TwoHand: AnySlot(IsTwoHand),
+            Melee: unarmed || AnySlot(IsMelee),
+            OneHandMelee: AnySlot(OneHandMelee),
+            TwoHandMelee: AnySlot(TwoHandMelee),
+            Axe: allTypes || AnySlot(IsAxe),
+            Sword: allTypes || AnySlot(IsSword),
+            Mace: allTypes || AnySlot(IsMace),
+            Claw: allTypes || AnySlot(IsClaw),
+            Dagger: allTypes || AnySlot(IsDagger),
+            Wand: AnySlot(IsWand),
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
@@ -475,11 +553,12 @@ public static partial class Game
     }
 
     // Challenge counts only unlock the client's past-league tiers. Keep them out of actor-scale and hit calculations.
-    static void AddClientCosmeticStats(Player player, Dictionary<uint, int> stats)
+    static void AddClientCosmeticStats(Player player, IDictionary<uint, int> stats)
     {
         foreach (var (key, value) in CosmeticStats(player))
-            if (!ActorScale.IsInput(key)) stats.TryAdd(key, value);
-        foreach (var (key, value) in CosmeticEffects.PastLeagueChallengeStats()) stats.TryAdd(key, value);
+            if (!ActorScale.IsInput(key) && !stats.ContainsKey(key)) stats[key] = value;
+        foreach (var (key, value) in CosmeticEffects.PastLeagueChallengeStats())
+            if (!stats.ContainsKey(key)) stats[key] = value;
     }
 
     public static IEnumerable<(uint Stat, int Value)> CosmeticScaleSources(Player player) =>

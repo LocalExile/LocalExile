@@ -40,15 +40,17 @@ static partial class Game
     {
         readonly int epoch = caster.ProjectileEpoch;
         readonly GameServer.Modding.IModuleLifetime? owner = CombatLifetime;
+        readonly PlayerInventories inventory = ItemsOf(caster);
+        readonly long gemLayout = ItemsOf(caster).GemLayout;
         int? added;
         readonly SupportedGem original = SupportedSkill(caster, skill);
-        readonly (uint Host, int Socket, object Identity)[] sources = CaptureSources(caster, skill);
+        (uint Host, int Socket, object Identity)[]? sources;
 
-        static (uint, int, object)[] CaptureSources(Player player, ushort skill)
+        static (uint, int, object)[] CaptureSources(Player player, SupportedGem supported)
         {
-            var supported = SupportedSkill(player, skill);
+            if (supported.SourceGem is null) return [];
             var sockets = supported.Supports.Select(s => s.Gem.Socket).Where(s => s >= 0).ToHashSet();
-            object? sourceId = supported.SourceGem is not null ? PlayerInventories.GemIdentity(supported.SourceGem) : null;
+            object? sourceId = PlayerInventories.GemIdentity(supported.SourceGem);
             return [.. ItemsOf(player).SocketedGemPlaces().Where(p => p.ItemId == supported.Host
                 && ((sourceId is not null && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId)) || sockets.Contains(p.Socket)))
                 .Select(p => (p.ItemId, p.Socket, PlayerInventories.GemIdentity(p.Gem)))];
@@ -57,13 +59,42 @@ static partial class Game
         bool OwnerCurrent => CurrentGameWork && ReferenceEquals(owner, CombatLifetime) && caster.ProjectileActive(epoch);
         internal bool Triggered => triggered;
         internal int CapturedAddedChaos => added.GetValueOrDefault();
-        internal bool Current => OwnerCurrent
-            && (original.SourceGem is null || sources.Length > 0 && sources.All(source =>
-                ItemsOf(caster).SocketedGemPlaces().Any(p => p.ItemId == source.Host && p.Socket == source.Socket
-                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), source.Identity))))
-            && SupportsCurrent()
-            && GemSkillEffects(caster).Any(g => g.Id == skill && g.Effect == effect && g.Gem == gem)
-            && GemSkillInstanceDisabled(caster, effect, skill, triggered: triggered) is null;
+        internal bool Current
+        {
+            get
+            {
+                if (!OwnerCurrent) return false;
+                // O(1) fast path when the player's socketed gem layout has not changed since cast start.
+                var currentItems = ItemsOf(caster);
+                if (!ReferenceEquals(currentItems, inventory) || currentItems.GemLayout != gemLayout)
+                {
+                    var captured = sources ??= CaptureSources(caster, original);
+                    if (original.SourceGem is not null)
+                    {
+                        if (captured.Length == 0) return false;
+                        var places = currentItems.SocketedGemPlaces();
+                        for (int i = 0; i < captured.Length; i++)
+                        {
+                            var src = captured[i];
+                            bool matched = false;
+                            for (int j = 0; j < places.Count; j++)
+                            {
+                                var p = places[j];
+                                if (p.ItemId == src.Host && p.Socket == src.Socket
+                                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), src.Identity))
+                                { matched = true; break; }
+                            }
+                            if (!matched) return false;
+                        }
+                    }
+                    if (!SupportsCurrent()) return false;
+                }
+                bool hasGem = false;
+                foreach (var g in GemSkillEffects(caster))
+                    if (g.Id == skill && g.Effect == effect && g.Gem == gem) { hasGem = true; break; }
+                return hasGem && GemSkillInstanceDisabled(caster, effect, skill, triggered: triggered) is null;
+            }
+        }
 
         bool SupportsCurrent()
         {

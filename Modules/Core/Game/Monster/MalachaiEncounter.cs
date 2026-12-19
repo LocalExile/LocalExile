@@ -291,7 +291,7 @@ public static class MalachaiEncounter
     static Fight GetOrCreateFight(Player player) =>
         Fights.GetValue(player.Instance!, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
 
-    static bool HasAct4Malachai(InstanceState instance, GameArea area)
+    static bool HasAct4Malachai(InstanceState instance, World area)
     {
         var stamp = Act4BossScans.GetValue(instance, static _ => new BossScanStamp());
         int count = area.Monsters.Count;
@@ -470,7 +470,7 @@ public static class MalachaiEncounter
     sealed class Fight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        readonly GameArea area;
+        readonly World area;
         readonly string areaId;
         readonly bool isCoreMap;
         readonly List<TimedEffect> effects = [];
@@ -505,7 +505,7 @@ public static class MalachaiEncounter
         int activeHeartIndex = -1;
         bool stopped;
 
-        public Fight(GameArea area, string areaId, uint seed, ServerLevels.Level? existingLevel = null)
+        public Fight(World area, string areaId, uint seed, ServerLevels.Level? existingLevel = null)
         {
             this.area = area;
             this.areaId = areaId;
@@ -669,7 +669,7 @@ public static class MalachaiEncounter
             await CheckOrgansUnlocked(runner);
         }
 
-        bool NeedsOrganCheck(GameArea currentArea)
+        bool NeedsOrganCheck(World currentArea)
         {
             if (organPlacements.Count == 0) return true;
             if (organIdCount > 0)
@@ -866,7 +866,7 @@ public static class MalachaiEncounter
             scannedMonsterVersion = version;
         }
 
-        static bool HasLivingMonsterVariety(GameArea area, string varietyId)
+        static bool HasLivingMonsterVariety(World area, string varietyId)
         {
             foreach (var pair in area.Monsters)
                 if (pair.Value.Variety?.Id == varietyId && Alive(pair.Value))
@@ -882,7 +882,7 @@ public static class MalachaiEncounter
             return false;
         }
 
-        static bool HasLivingP1Boss(GameArea area)
+        static bool HasLivingP1Boss(World area)
         {
             foreach (var pair in area.Monsters)
                 if (IsP1Variety(pair.Value.Variety?.Id) && Alive(pair.Value))
@@ -890,7 +890,7 @@ public static class MalachaiEncounter
             return false;
         }
 
-        static bool HasP2Boss(GameArea area)
+        static bool HasP2Boss(World area)
         {
             foreach (var pair in area.Monsters)
                 if (IsP2Variety(pair.Value.Variety?.Id))

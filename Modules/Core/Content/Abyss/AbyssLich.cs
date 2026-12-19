@@ -43,7 +43,7 @@ static class AbyssLich
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
 
-    static readonly ConditionalWeakTable<GameArea, Arena> Arenas = new();
+    static readonly ConditionalWeakTable<World, Arena> Arenas = new();
 
     static bool InArena(Player player) => player.Layout.Id is "AbyssLeagueBoss" or "AbyssLeagueBoss2";
 

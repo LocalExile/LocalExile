@@ -43,7 +43,7 @@ public static class HolySweepHammers
 
     /// <summary>
     /// Holy Sweep's hammers, as the client's 0x141b18a90 picks them at the swing's contact. <paramref name="ordered"/> are
-    /// the enemies struck, in the client's grid order (ClientEntityGrid). With more of them than hammers it draws an index
+    /// the enemies struck, in the client's 23×23 tile grid order (SpatialGrid). With more of them than hammers it draws an index
     /// over 0 … n (n itself counting as 0) until <paramref name="count"/> different ones are flagged, from a TinyMT keyed
     /// [sequence, 0, player id, repeats left, 0, 0, 0, 0]; with as many or fewer, all. The hammers fall in the order of each enemy's
     /// angle round the player, counted from 45° before his facing (<paramref name="angle"/>), sorted as the client sorts

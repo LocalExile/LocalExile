@@ -90,7 +90,7 @@ internal static class SyntheteMark
         state.Active = null;
         var area = instance.World.Area;
         area.Buffs.ClearRow(mark.Target.Id, MarkBuff);
-        void Clear(GameArea world)
+        void Clear(World world)
         {
             foreach (var (id, turret) in world.Monsters)
             {

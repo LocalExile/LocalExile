@@ -142,6 +142,8 @@ public static partial class Game
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
         if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
+        if (settings.Max <= 0 && settings.CriticalMax <= 0 && settings.AllDamageAgainstVines is null && settings.TargetConditions is null)
+            return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         double duration = playerOwned && settings.RecentDuration is { } recent
@@ -150,39 +152,41 @@ public static partial class Game
         double phys = mitigated[DamageType.Physical].Min;
         double chaos = mitigated[DamageType.Chaos].Min;
 
-        int Player(uint key) => playerStats.GetValueOrDefault(key);
-        int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        int Get(uint name) => Player(name) + Skill(name);
+        static int Read(IReadOnlyDictionary<uint, int> ps, IReadOnlyDictionary<uint, int>? sk, uint key) =>
+            ps.GetValueOrDefault(key) + (sk is not null ? sk.GetValueOrDefault(key) : 0);
+
         bool poisonAgainstVines = settings.AllDamageAgainstVines is { } vineDamage
             && (critical ? vineDamage.CriticalMax : vineDamage.Max) > 0
-            && HasMonsterGraspingVinesLocked(target, now, Player(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
+            && HasMonsterGraspingVinesLocked(target, now, playerStats.GetValueOrDefault(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
-            || poisonAgainstVines || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        double elemental = (Get(Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
-            + (Get(Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
-            + (Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
+            || poisonAgainstVines || Read(playerStats, skill, Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
+        double elemental = (Read(playerStats, skill, Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
+            + (Read(playerStats, skill, Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
+            + (Read(playerStats, skill, Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
         if ((allDamage ? mitigated.MinTotal : phys + chaos + elemental) <= 0) return false;
 
-        if (MonsterPoisons.Prohibited(Get)) return false;
-        if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
-
-        int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
-        if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
+        long chance = (long)Read(playerStats, skill, Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
             + (spell
-                ? Get(Stat.SpellsChanceToPoisonOnHitPct)
+                ? Read(playerStats, skill, Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
-                : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
-        if (!spell && !settings.Secondary && settings.MeleeAttack) chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
+                : Read(playerStats, skill, Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
+        if (!spell && !settings.Secondary && settings.MeleeAttack) chance += Read(playerStats, skill, Stat.ChanceToPoisonOnMeleeHitPct);
         if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
-        if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+        if (chaos > 0) chance += Read(playerStats, skill, Stat.ChaosDamageChanceToPoisonPct);
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
         if (cursed)
-            chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)
-                + Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+            chance += (long)Read(playerStats, skill, Stat.ChanceToPoisonPctVsCursedEnemies)
+                + Read(playerStats, skill, Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+
+        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && chance <= 0) return false;
+        if (MonsterPoisons.Prohibited(playerStats, skill)) return false;
+        if (Read(playerStats, skill, Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
+
+        int stackLimit = Read(playerStats, skill, Stat.CannotPoisonEnemiesWithXPoisons);
+        if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
 
         if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines
-            && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
+            && !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random)) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
         int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
@@ -191,18 +195,18 @@ public static partial class Game
             ? vines : new(settings.Min, settings.Max, settings.CriticalMin, settings.CriticalMax);
         var (min, max) = critical ? (ranges.CriticalMin, ranges.CriticalMax) : (ranges.Min, ranges.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
-        seconds = duration * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
+        seconds = duration * MonsterPoisons.SelfDuration(target.Mods.Effects);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
-        int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
+        int doubleChance = Read(playerStats, skill, Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
             ? Math.Min(finalChance, 100) : 0;
         if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
             doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
-        bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
-        int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
+        bool additionalAllowed = Read(playerStats, skill, Stat.CannotInflictAdditionalPoisons) == 0;
+        int extraOnFreshTarget = additionalAllowed ? Read(playerStats, skill, Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
-            && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
+            && RandomRolls.Chance(Read(playerStats, skill, Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
         poisonSkill = poisonSkill with
         {
             AppliedByPlayer = playerOwned && ownHit,
@@ -211,7 +215,7 @@ public static partial class Game
         };
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
-            preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
+            preventsLifeRegeneration: playerOwned && playerStats.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
@@ -220,12 +224,12 @@ public static partial class Game
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
-                if (ownHit && appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                if (ownHit && appliedCount > 0 && Read(playerStats, skill, Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
                     player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
-            if (Get(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
+            if (Read(playerStats, skill, Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
             {
-                int ChillStat(uint name) => ActorScale.Saturate((long)Player(name) + PanelStats.Of(name, Skill));
+                int ChillStat(uint name) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(name) + PanelStats.Of(name, k => skill is not null ? skill.GetValueOrDefault(k) : 0));
                 ApplyIcefangChillLocked(player, target, now, ChillStat, playerStats, recoverOnNewChill: ownHit);
             }
         }
@@ -342,7 +346,7 @@ public static partial class Game
         var active = leechReflection ? player.Area.ActiveLeechReflectionMonsters : player.Area.ActivePoisonMonsters;
         if (active.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
-        using (ProjectileMutation(player))
+        using (ProjectileMutation(player, advance: !AreaRunsGame(player)))
         {
             if (player.Closed || player.LeavingArea || active.Count == 0) return;
             double now = ProjectileWorldTime(player);

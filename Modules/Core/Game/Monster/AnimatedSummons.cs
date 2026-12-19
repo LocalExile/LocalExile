@@ -20,7 +20,7 @@ public static partial class Game
         (Dictionary<byte, Item>? Equipment, uint[]? ItemIds) shown;
         GolemState.Golem? guardian;
         Dictionary<byte, Item>? next;
-        GameArea area;
+        World area;
         using (ProjectileMutation(player, advance: false))
         {
             equipment = state.GuardianEquipment;

@@ -3,7 +3,7 @@
 /// At the frame's end every connection in the area is written the same bytes (Program.EndWorldFrame): an entity has one
 /// id for every client, a player's own client too (S→C 0x22). Owned by the area's frame.
 /// </summary>
-public sealed class AreaDelta(GameArea area)
+public sealed class AreaDelta(World area)
 {
     public enum Kind : byte
     {
@@ -33,13 +33,16 @@ public sealed class AreaDelta(GameArea area)
     readonly HashSet<(Player Player, uint Entity)> createdFor = [];
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
+    readonly Lock viewersGate = new();
     readonly Dictionary<uint, List<Player>> viewers = [];
+    int viewersCount;
 
     /// <summary>The player a record about a private entity goes to when <paramref name="sender"/> made it: the sender when
     /// it is one of its viewers (null otherwise: the record goes to each viewer).</summary>
     public Player? ViewerOf(uint entity, Player sender)
     {
-        lock (viewers) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
+        if (Volatile.Read(ref viewersCount) == 0) return null;
+        lock (viewersGate) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
     }
 
     public int Count => records.Count;
@@ -54,7 +57,9 @@ public sealed class AreaDelta(GameArea area)
     public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null)
     {
         area.AssertOwner();
-        lock (viewers) viewers.Remove(entity);
+        if (Volatile.Read(ref viewersCount) != 0)
+            lock (viewersGate)
+                if (viewers.Remove(entity)) Volatile.Write(ref viewersCount, viewers.Count);
         Add(entity, bytes, log, Kind.Remove);
     }
 
@@ -72,17 +77,21 @@ public sealed class AreaDelta(GameArea area)
     /// subsequent updates behind an undeliverable create.</summary>
     public void RemoveViewer(Player player)
     {
-        lock (viewers)
-        {
-            List<uint>? empty = null;
-            foreach (var (entity, list) in viewers)
+        if (Volatile.Read(ref viewersCount) != 0)
+            lock (viewersGate)
             {
-                if (list.Remove(player) && list.Count == 0)
-                    (empty ??= []).Add(entity);
+                List<uint>? empty = null;
+                foreach (var (entity, list) in viewers)
+                {
+                    if (list.Remove(player) && list.Count == 0)
+                        (empty ??= []).Add(entity);
+                }
+                if (empty is not null)
+                {
+                    foreach (uint entity in empty) viewers.Remove(entity);
+                    Volatile.Write(ref viewersCount, viewers.Count);
+                }
             }
-            if (empty is not null)
-                foreach (uint entity in empty) viewers.Remove(entity);
-        }
         records.RemoveAll(r => ReferenceEquals(r.Only, player));
         held.RemoveAll(r => ReferenceEquals(r.Only, player));
         if (createdFor.Count > 0) createdFor.RemoveWhere(entry => ReferenceEquals(entry.Player, player));
@@ -109,32 +118,40 @@ public sealed class AreaDelta(GameArea area)
             && !area.Monsters.ContainsKey(record.Entity) && !area.DormantMonsters.ContainsKey(record.Entity)
             && !area.Objects.Has(record.Entity))
         {
-            lock (viewers)
+            lock (viewersGate)
             {
-                if (!viewers.TryGetValue(record.Entity, out var those)) viewers[record.Entity] = those = [];
+                if (!viewers.TryGetValue(record.Entity, out var those))
+                {
+                    viewers[record.Entity] = those = [];
+                    Volatile.Write(ref viewersCount, viewers.Count);
+                }
                 if (!those.Contains(owner)) those.Add(owner);
             }
         }
-        else if (record.Only is null && record.Entity != 0)
+        else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewersCount) != 0)
         {
             Player[]? snapshot;
-            lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
+            lock (viewersGate) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
             if (snapshot is not null)
             {
                 foreach (var viewer in snapshot) Add(record with { Only = viewer, Except = null });
                 return;
             }
         }
-        if (record.Kind == Kind.Remove && record.Only is { } gone)
+        if (record.Kind == Kind.Remove && record.Only is { } gone && Volatile.Read(ref viewersCount) != 0)
         {
-            lock (viewers)
+            lock (viewersGate)
                 if (viewers.TryGetValue(record.Entity, out var left))
                 {
                     left.Remove(gone);
-                    if (left.Count == 0) viewers.Remove(record.Entity);
+                    if (left.Count == 0)
+                    {
+                        viewers.Remove(record.Entity);
+                        Volatile.Write(ref viewersCount, viewers.Count);
+                    }
                 }
         }
-        area.Objects.Written(record);
+        area.Objects.Written(in record);
         if (record.Kind == Kind.Create)
         {
             if (record.Only is { } only) createdFor.Add((only, record.Entity));
@@ -225,15 +242,65 @@ public sealed class AreaDelta(GameArea area)
         held.RemoveAll(r => IsActionFor(r, entity));
     }
 
-    /// <summary>The frame's records, taken for its end; what waited for a create of this frame starts the next.</summary>
+    /// <summary>The frame's records, taken for its end; what waited for a create of this frame starts the next.
+    /// Pre-sorted in native client frame order once per frame instead of per co-op viewer.</summary>
     public IReadOnlyList<Record> Take()
     {
+        if (records.Count == 0 && held.Count == 0)
+        {
+            if (created.Count > 0) created.Clear();
+            if (createdFor.Count > 0) createdFor.Clear();
+            return Array.Empty<Record>();
+        }
         var taken = records;
         records = held;
         held = [];
-        created.Clear();
-        createdFor.Clear();
+        if (created.Count > 0) created.Clear();
+        if (createdFor.Count > 0) createdFor.Clear();
+        StableSortByOrder(taken);
         return taken;
+    }
+
+    static void StableSortByOrder(List<Record> list)
+    {
+        int n = list.Count;
+        if (n <= 1) return;
+        var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+        bool sorted = true;
+        for (int i = 1; i < n; i++)
+            if (span[i - 1].Order.CompareTo(span[i].Order) > 0) { sorted = false; break; }
+        if (sorted) return;
+        // Stable insertion sort for small/nearly-sorted frames; merge sort for larger out-of-order bursts.
+        if (n <= 64)
+        {
+            for (int i = 1; i < n; i++)
+            {
+                var key = span[i];
+                int j = i - 1;
+                while (j >= 0 && span[j].Order.CompareTo(key.Order) > 0)
+                {
+                    span[j + 1] = span[j];
+                    j--;
+                }
+                span[j + 1] = key;
+            }
+            return;
+        }
+        var tmp = new Record[n];
+        for (int width = 1; width < n; width <<= 1)
+        {
+            for (int left = 0; left < n; left += width << 1)
+            {
+                int mid = Math.Min(left + width, n);
+                int right = Math.Min(left + (width << 1), n);
+                int i = left, j = mid, k = left;
+                while (i < mid && j < right)
+                    tmp[k++] = span[i].Order.CompareTo(span[j].Order) <= 0 ? span[i++] : span[j++];
+                while (i < mid) tmp[k++] = span[i++];
+                while (j < right) tmp[k++] = span[j++];
+                tmp.AsSpan(left, right - left).CopyTo(span.Slice(left, right - left));
+            }
+        }
     }
 
     /// <summary>The frame's records for <paramref name="dueMembers"/>; any <see cref="Record.Only"/> record whose target

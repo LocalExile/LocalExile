@@ -40,7 +40,7 @@ public static partial class Game
 
     // Called synchronously under XP -> combat lock. The outbox contains notifications of committed results.
     public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
-        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun)
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, in StunHit stun, bool hasStun = true)
     {
         var player = session.Player;
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
@@ -59,7 +59,7 @@ public static partial class Game
         // Native Actor TakeHit recovery (0x1d1), as the melee path sends: a rig-only clip (0x1b2) leaves the client
         // monster walking while the server's estimate has stopped (11-skills.md "Hit reaction").
         // Built in the send gate, which places a lockstep client's recovery in its frames (TakeHitPacket).
-        if (HitReaction.TryFlinch(target, stun, now, random))
+        if (hasStun && HitReaction.TryFlinch(target, in stun, now, random))
         {
             double until = target.FlinchUntil;
             float stunSeconds = MathF.Max(0.05f, (float)(until - now));
@@ -118,7 +118,7 @@ public static partial class Game
         {
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
-            charges.Observe(Get);
+            charges.ObserveIfChanged(final, player.StatsComp.Graph?.RuleRuns ?? -1);
             var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
                 player.Walk.Moving(now), InTown(player), random);
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
@@ -292,12 +292,13 @@ public static partial class Game
         SoulEaterSoul(player, id, position);
         MinionSoulEaterSoulLocked(player, monster, position, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
-        session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
+        if (MonsterKits.HasDeathSkills(player, monster))
+            session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
         var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
-        foreach (var run in GameEvents.Kill.For(player)) run(kill);
+        GameEvents.DispatchKillSync(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(position, player.Walk.Position(now)) <= ExperienceRange)

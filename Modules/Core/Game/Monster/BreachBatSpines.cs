@@ -38,7 +38,7 @@ public static partial class Game
             }
     }
 
-    static async Task ImpactBreachBatSpine(Player player, GameArea area, HostileProjectileOffense shot,
+    static async Task ImpactBreachBatSpine(Player player, World area, HostileProjectileOffense shot,
         (int X, int Y) at, ProjectileEndReason reason)
     {
         var monster = shot.Monster;

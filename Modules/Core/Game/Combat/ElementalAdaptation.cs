@@ -12,7 +12,7 @@ public static partial class Game
         (DamageType.Lightning, Stat.LightningDamageTakenPlusPct),
     ];
     // Area time: a window belongs to the area it was opened in.
-    sealed record ElementalAdaptationWindows(GameArea Area, double[] Until);
+    sealed record ElementalAdaptationWindows(World Area, double[] Until);
     static readonly RuleTable<Player, ElementalAdaptationWindows> ElementalAdaptation = new();
 
     static void ElementalAdaptationOnHitLocked(Player player, DamagePacket taken, double now,

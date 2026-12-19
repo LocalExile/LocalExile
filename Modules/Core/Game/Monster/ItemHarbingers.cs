@@ -10,7 +10,7 @@ public static partial class Game
     const int HarbingerSecondaryShockChance = 15;
     const int HarbingerWarp = 8722;
 
-    sealed record ItemHarbingerBuff(GameArea Area, ushort Row, double Until, IReadOnlyDictionary<uint, int> Stats, uint[] Values);
+    sealed record ItemHarbingerBuff(World Area, ushort Row, double Until, IReadOnlyDictionary<uint, int> Stats, uint[] Values);
     sealed class ItemHarbingerState
     {
         public readonly Dictionary<ushort, ItemHarbingerBuff> Buffs = [];

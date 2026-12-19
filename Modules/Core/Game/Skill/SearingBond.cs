@@ -15,7 +15,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<TotemState.Totem, SearingBondSource> SearingBondSources = new();
-    static readonly RuleTable<GameArea, HashSet<uint>> SearingBondTargets = new();
+    static readonly RuleTable<World, HashSet<uint>> SearingBondTargets = new();
     static readonly RuleTable<SpawnedMonster, MonsterIgnites> SearingBondBurns = new();
 
     static readonly uint[] SearingBondDamageMore =
@@ -32,7 +32,7 @@ public static partial class Game
     static bool IsSearingBond(Player player, int effect) =>
         SkillsFor(player).EffectId(effect) is "SearingBond" or "SearingBondAltX";
 
-    static bool HasSearingBondDamage(GameArea area) =>
+    static bool HasSearingBondDamage(World area) =>
         SearingBondTargets.TryGetValue(area, out var targets) && targets.Count != 0;
 
     internal static Task TickSearingBondDamage(Player player) => SearingBondTargets.TryGetValue(player.Area, out var targets)

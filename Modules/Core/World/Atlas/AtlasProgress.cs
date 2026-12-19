@@ -66,7 +66,7 @@ public static class AtlasProgress
 
     /// <summary>True when <paramref name="monster"/> is one of <paramref name="node"/>'s final bosses and no other
     /// living or dormant final boss remains in <paramref name="area"/>.</summary>
-    public static bool CompletesMap(Node node, MonsterInfo monster, GameArea? area)
+    public static bool CompletesMap(Node node, MonsterInfo monster, World? area)
     {
         if (!CompletesMap(node, monster)) return false;
         if (area is null) return true;

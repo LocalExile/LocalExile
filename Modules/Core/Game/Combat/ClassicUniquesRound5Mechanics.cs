@@ -43,7 +43,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, CriticalKillMarker> CriticalKillMarkers = new();
-    static readonly RuleTable<GameArea, List<BlockTarGroundPatch>> BlockTarGrounds = new();
+    static readonly RuleTable<World, List<BlockTarGroundPatch>> BlockTarGrounds = new();
 
     /// <summary>Loreweave / Replica Loreweave (<c>override_maximum_damage_resistance_%</c>): hard-overrides Fire,
     /// Cold, and Lightning maximum resistance bonuses before <see cref="ResistanceOvercap"/> and
@@ -297,7 +297,7 @@ public static partial class Game
 
     /// <summary>Matua Tupuna: returns <see cref="BlockTarSlowMovementPct"/> (50) while a hostile monster stands on an
     /// active block-created Tarred Ground patch in <paramref name="area"/>, or 0 otherwise.</summary>
-    internal static int BlockTarSlowPct(GameArea area, SpawnedMonster monster, double now)
+    internal static int BlockTarSlowPct(World area, SpawnedMonster monster, double now)
     {
         if (!monster.Hostile || monster.Dead || monster.Life == 0 || !double.IsFinite(now)) return 0;
         if (!BlockTarGrounds.TryGetValue(area, out var list) || list.Count == 0) return 0;

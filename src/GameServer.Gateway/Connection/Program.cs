@@ -332,9 +332,10 @@ public sealed partial class Program
     public static readonly byte FrameMs =
         byte.TryParse(Environment.GetEnvironmentVariable("Game_FRAME_MS"), out var fm) && fm > 0 ? fm : (byte)33;
 
-    // Background dirty-save checkpoint cadence in seconds (0 disables periodic checkpoints; default 45 s).
+    // Background dirty-save checkpoint cadence in seconds (default 0: no scheduled DB writes while in an area;
+    // sessions flush atomically on area leave, disconnect, exit, and shutdown. Set Game_SAVE_CHECKPOINT_SECONDS > 0 to opt in).
     public static readonly TimeSpan SaveCheckpointInterval =
-        int.TryParse(Environment.GetEnvironmentVariable("Game_SAVE_CHECKPOINT_SECONDS"), out int checkpointSeconds) && checkpointSeconds >= 0
+        int.TryParse(Environment.GetEnvironmentVariable("Game_SAVE_CHECKPOINT_SECONDS"), out int checkpointSeconds) && checkpointSeconds > 0
             ? TimeSpan.FromSeconds(checkpointSeconds)
-            : TimeSpan.FromSeconds(45);
+            : TimeSpan.Zero;
 }

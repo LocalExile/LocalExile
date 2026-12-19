@@ -25,6 +25,8 @@ public static partial class Game
         return false;
     }
 
+    internal static void WarmItemLocalTable() => _ = ItemLocalFromTable(null);
+
     static ItemLocalTable ItemLocalFromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxItemLocalFor(league);

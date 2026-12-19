@@ -37,7 +37,11 @@ public sealed class PlayerElementalAilments
     {
         public uint? Holder { get; init; }
     }
+    readonly Lock _gate = new();
     readonly List<Effect> effects = [];
+    int _effectCount;
+    int _stopCount;
+    bool _hasProtection;
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     readonly long[] addedCounts = new long[4];
     double carry;
@@ -46,19 +50,21 @@ public sealed class PlayerElementalAilments
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
     double latestShockStart = double.NegativeInfinity;
-    public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
-    public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
+    public double LatestIgniteStart => Volatile.Read(ref latestIgniteStart);
+    public long AddedCount(Kind kind) { lock (_gate) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
     {
+        rate = Math.Max(.25, rate);
+        if (Volatile.Read(ref expiryRate) == rate) return;
         bool retimed;
-        lock (effects)
+        lock (_gate)
         {
-            rate = Math.Max(.25, rate);
-            retimed = rate != expiryRate && effects.Count > 0;
+            if (expiryRate == rate) return;
+            retimed = effects.Count > 0;
             for (int i = 0; i < effects.Count; i++)
                 if (effects[i].Holder is null)
                     effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
-            expiryRate = rate;
+            Volatile.Write(ref expiryRate, rate);
         }
         if (retimed) Changed?.Invoke();
     }
@@ -79,17 +85,18 @@ public sealed class PlayerElementalAilments
 
     public void CollectPeriods(double from, double until, List<(double From, double Until)> periods)
     {
-        lock (effects)
+        lock (_gate)
             foreach (var e in effects)
                 if (e.Magnitude > 0 && e.From < until && e.Until > from) periods.Add((e.From, e.Until));
     }
 
-    public bool HasEffects { get { lock (effects) return effects.Count > 0; } }
+    public bool HasEffects => Volatile.Read(ref _effectCount) > 0;
     public double OldestIgniteStart
     {
         get
         {
-            lock (effects)
+            if (Volatile.Read(ref _effectCount) == 0) return double.PositiveInfinity;
+            lock (_gate)
             {
                 double oldest = double.PositiveInfinity;
                 foreach (var effect in effects)
@@ -101,21 +108,23 @@ public sealed class PlayerElementalAilments
 
     public uint[] IgniteSources()
     {
-        lock (effects)
+        if (Volatile.Read(ref _effectCount) == 0) return [];
+        lock (_gate)
             return effects.Where(e => e.Kind == Kind.Ignite && e.Source.HasValue)
                 .Select(e => e.Source.GetValueOrDefault()).Distinct().ToArray();
     }
 
-    public bool HasIgnites { get { lock (effects) return effects.Exists(effect => effect.Kind == Kind.Ignite); } }
+    public bool HasIgnites { get { if (Volatile.Read(ref _effectCount) == 0) return false; lock (_gate) return effects.Exists(effect => effect.Kind == Kind.Ignite); } }
 
     public int ActiveIgnites(double now)
     {
-        lock (effects) return effects.Count(e => e.Kind == Kind.Ignite && e.From <= now && now < e.Until);
+        if (Volatile.Read(ref _effectCount) == 0) return 0;
+        lock (_gate) return effects.Count(e => e.Kind == Kind.Ignite && e.From <= now && now < e.Until);
     }
 
     public void EndIgnite(double now, int index)
     {
-        lock (effects)
+        lock (_gate)
         {
             for (int i = 0; i < effects.Count; i++)
             {
@@ -134,7 +143,8 @@ public sealed class PlayerElementalAilments
     /// <summary>When an ailment next starts or ends after <paramref name="now"/>; null without one.</summary>
     public double? NextChangeAt(double now)
     {
-        lock (effects)
+        if (Volatile.Read(ref _effectCount) == 0 && Volatile.Read(ref _stopCount) == 0) return null;
+        lock (_gate)
         {
             double next = double.PositiveInfinity;
             foreach (var e in effects)
@@ -148,15 +158,17 @@ public sealed class PlayerElementalAilments
     public void Clear()
     {
         bool had;
-        lock (effects)
+        lock (_gate)
         {
             had = effects.Count > 0;
             effects.Clear();
+            Volatile.Write(ref _effectCount, 0);
             GroundShockPct = 0;
             Array.Fill(protectedUntil, double.NegativeInfinity);
+            Volatile.Write(ref _hasProtection, false);
             carry = 0;
-            latestIgniteStart = double.NegativeInfinity;
-            latestShockStart = double.NegativeInfinity;
+            Volatile.Write(ref latestIgniteStart, double.NegativeInfinity);
+            Volatile.Write(ref latestShockStart, double.NegativeInfinity);
         }
         if (had) Changed?.Invoke();
     }
@@ -165,17 +177,20 @@ public sealed class PlayerElementalAilments
     /// does not end a stop that is not one; leaving the area or dying does.</summary>
     public void ReleaseActionStops()
     {
-        lock (effects)
+        if (Volatile.Read(ref _stopCount) == 0) return;
+        lock (_gate)
         {
             if (actionStops.Count == 0) return;
             actionStops.Clear();
+            Volatile.Write(ref _stopCount, 0);
         }
         Changed?.Invoke();
     }
 
     public bool IsProtected(Kind kind, double now)
     {
-        lock (effects) return now < protectedUntil[(int)kind];
+        if (!Volatile.Read(ref _hasProtection)) return false;
+        lock (_gate) return now < protectedUntil[(int)kind];
     }
 
     public bool IsImmune(Kind kind) => immune[(int)kind];
@@ -197,22 +212,28 @@ public sealed class PlayerElementalAilments
 
     bool RemoveOrProtect(double now, double seconds, params Kind[] kinds)
     {
-        lock (effects)
+        lock (_gate)
         {
             effects.RemoveAll(e => e.Until <= now);
+            Volatile.Write(ref _effectCount, effects.Count);
             bool active = effects.Any(e => Array.IndexOf(kinds, e.Kind) >= 0 && e.From <= now && now < e.Until);
             if (!active) return false;
             effects.RemoveAll(e => Array.IndexOf(kinds, e.Kind) >= 0);
+            Volatile.Write(ref _effectCount, effects.Count);
             if (seconds > 0)
+            {
                 foreach (var k in kinds)
                     protectedUntil[(int)k] = Math.Max(protectedUntil[(int)k], now + seconds);
+                Volatile.Write(ref _hasProtection, true);
+            }
         }
         Changed?.Invoke();
         return true;
     }
     public double Magnitude(Kind kind, double now)
     {
-        lock (effects)
+        if (Volatile.Read(ref _effectCount) == 0) return 0;
+        lock (_gate)
         {
             double? highest = null;
             foreach (var effect in effects)
@@ -227,7 +248,7 @@ public sealed class PlayerElementalAilments
     /// while held indefinitely, <see cref="double.NegativeInfinity"/> when inactive).</summary>
     public double Until(Kind kind, double now)
     {
-        lock (effects)
+        lock (_gate)
         {
             double bestMag = -1;
             double bestUntil = double.NegativeInfinity;
@@ -247,14 +268,15 @@ public sealed class PlayerElementalAilments
     /// <summary>When the freeze on the player ends; <paramref name="now"/> without one.</summary>
     public double FreezeUntil(double now)
     {
-        lock (effects) return unaffectedByFreeze ? now : FreezeStatusUntil(now);
+        lock (_gate) return unaffectedByFreeze ? now : FreezeStatusUntil(now);
     }
 
     /// <summary>When the hold on every action ends: the freeze's, or a <see cref="HoldActionStop"/>'s if later;
     /// <paramref name="now"/> without one.</summary>
     public double ActionHeldUntil(double now)
     {
-        lock (effects) return Math.Max(FreezeUntil(now), ActionStopUntilLocked(now));
+        if (Volatile.Read(ref _effectCount) == 0 && Volatile.Read(ref _stopCount) == 0) return now;
+        lock (_gate) return Math.Max(FreezeUntil(now), ActionStopUntilLocked(now));
     }
 
     double ActionStopUntilLocked(double now)
@@ -269,11 +291,13 @@ public sealed class PlayerElementalAilments
     /// <paramref name="now"/> releases the holder.</summary>
     public void HoldActionStop(uint holder, double until, double now)
     {
-        lock (effects)
+        if (until <= now && Volatile.Read(ref _stopCount) == 0) return;
+        lock (_gate)
         {
             if (until <= now) { if (!actionStops.Remove(holder)) return; }
             else if (actionStops.TryGetValue(holder, out double old) && old == until) return;
             else actionStops[holder] = until;
+            Volatile.Write(ref _stopCount, actionStops.Count);
         }
         Changed?.Invoke();
     }
@@ -281,7 +305,7 @@ public sealed class PlayerElementalAilments
     // Unaffected suppresses its action hold, but the retained freeze still produces "been Frozen" history.
     public double FreezeStatusUntil(double now)
     {
-        lock (effects) return effects.Where(e => e.Kind == Kind.Freeze && e.From <= now && now < e.Until)
+        lock (_gate) return effects.Where(e => e.Kind == Kind.Freeze && e.From <= now && now < e.Until)
             .Select(e => e.Until).DefaultIfEmpty(now).Max();
     }
 
@@ -303,11 +327,12 @@ public sealed class PlayerElementalAilments
 
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
-        double stop;
-        lock (effects) stop = ActionStopUntilLocked(now) > now ? 100 : 0;
+        double stop = 0;
+        if (Volatile.Read(ref _stopCount) > 0)
+            lock (_gate) stop = ActionStopUntilLocked(now) > now ? 100 : 0;
         double freeze = Math.Max(stop, unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect),
             chill = unaffectedByChill || immune[(int)Kind.Chill]
-                ? 0 : Math.Max(IsProtected(Kind.Chill, now) ? 0 : Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
+                ? 0 : Math.Max(groundChill <= 0 || IsProtected(Kind.Chill, now) ? 0 : Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
         // A hold stops every action whatever else is in the bucket: increased action speed does not lift it, only the floor.
         double change = stop > 0 ? -stop
             : (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
@@ -356,9 +381,9 @@ public sealed class PlayerElementalAilments
     public void Reconcile(Func<uint, int> get)
     {
         bool changed = false;
-        lock (effects)
+        lock (_gate)
         {
-            if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) changed = true;
+            if (effects.Count > 0 && effects.RemoveAll(e => Immune(e.Kind, get)) > 0) { changed = true; Volatile.Write(ref _effectCount, effects.Count); }
             for (int i = 0; i < immune.Length; i++)
                 immune[i] = Immune((Kind)i, get);
             freezeEffect = Math.Max(0, 1 + get(Stat.BaseFrozenEffectOnSelfPlusPct) / 100.0);
@@ -390,7 +415,7 @@ public sealed class PlayerElementalAilments
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
         Func<Kind, bool>? canInflict, Func<double, double, bool>? redirectIgnite = null)
     {
-        lock (effects)
+        lock (_gate)
         {
             Reconcile(get);
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
@@ -466,7 +491,7 @@ public sealed class PlayerElementalAilments
     /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>
     public void ApplyFixed(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random)
     {
-        lock (effects)
+        lock (_gate)
         {
             Reconcile(get);
             double scaled = magnitude;
@@ -509,6 +534,7 @@ public sealed class PlayerElementalAilments
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         if (redirect?.Invoke(magnitude, sourceSeconds) == true) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
+        Volatile.Write(ref _effectCount, effects.Count);
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
         uint prevention = kind switch
@@ -519,9 +545,12 @@ public sealed class PlayerElementalAilments
             _ => Stat.ShockPreventionMsWhenShocked,
         };
         if (get(prevention) is > 0 and var milliseconds)
+        {
             protectedUntil[(int)kind] = now + milliseconds / 1000d;
-        if (kind == Kind.Ignite) latestIgniteStart = now;
-        else if (kind == Kind.Shock) latestShockStart = now;
+            Volatile.Write(ref _hasProtection, true);
+        }
+        if (kind == Kind.Ignite) Volatile.Write(ref latestIgniteStart, now);
+        else if (kind == Kind.Shock) Volatile.Write(ref latestShockStart, now);
         Changed?.Invoke();
     }
 
@@ -545,7 +574,7 @@ public sealed class PlayerElementalAilments
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         Func<Kind, bool>? canInflict)
     {
-        lock (effects)
+        lock (_gate)
         {
             Reconcile(get);
             if (kind is Kind.Chill or Kind.Shock)
@@ -562,7 +591,8 @@ public sealed class PlayerElementalAilments
 
     public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew)
     {
-        lock (effects)
+        if ((until <= now || baseMagnitude < 5) && Volatile.Read(ref _effectCount) == 0) return;
+        lock (_gate)
         {
             double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
                 : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
@@ -577,6 +607,7 @@ public sealed class PlayerElementalAilments
             }
             else if (magnitude < 5) return;
             if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+            Volatile.Write(ref _effectCount, effects.Count);
         }
         Changed?.Invoke();
     }
@@ -584,7 +615,8 @@ public sealed class PlayerElementalAilments
     /// <summary>Holds a Shock from an external source (such as Vessel of Vinktar) until its condition ends.</summary>
     public void HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
     {
-        lock (effects)
+        if ((until <= now || baseMagnitude < 5) && Volatile.Read(ref _effectCount) == 0) return;
+        lock (_gate)
         {
             double magnitude = until <= now || Immune(Kind.Shock, get) || IsProtected(Kind.Shock, now) ? 0
                 : Math.Min(ShockCap(get), Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
@@ -597,6 +629,7 @@ public sealed class PlayerElementalAilments
             }
             else if (magnitude < 5) return;
             if (magnitude >= 5) effects.Add(new(Kind.Shock, now, until, magnitude) { Holder = holder });
+            Volatile.Write(ref _effectCount, effects.Count);
         }
         Changed?.Invoke();
     }
@@ -630,7 +663,7 @@ public sealed class PlayerElementalAilments
         bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries,
         Func<uint, double, int>? extraTakenAt = null)
     {
-        lock (effects)
+        lock (_gate)
         {
             Reconcile(get);
             if (until <= from) return 0;
@@ -650,6 +683,7 @@ public sealed class PlayerElementalAilments
                     * DamageTakenFactor(at, fromSource, suppressShock) * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
+            Volatile.Write(ref _effectCount, effects.Count);
             double damage = carry + tickDamage * Math.Max(0, dotTakenFactor);
             int whole = (int)Math.Min(int.MaxValue, Math.Floor(damage));
             carry = damage - whole;
@@ -672,7 +706,7 @@ public sealed class PlayerElementalAilments
         double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries,
         Func<uint, double, int>? extraTakenAt = null)
     {
-        lock (effects)
+        lock (_gate)
         {
             Reconcile(get);
             if (until <= from) return 0;
@@ -692,6 +726,7 @@ public sealed class PlayerElementalAilments
                     * (boundaries[i] - boundaries[i - 1]);
             }
             effects.RemoveAll(e => e.Until <= until);
+            Volatile.Write(ref _effectCount, effects.Count);
             return damage * dotTakenFactor;
         }
     }

@@ -4,7 +4,7 @@ public static partial class Game
 {
     sealed class InfernalLegionField
     {
-        public GameArea? Area;
+        public World? Area;
         public double LastAt;
         public readonly HashSet<SpawnedMonster> Burning = [];
         public readonly Dictionary<uint, (SpawnedMonster Target, double Remainder)> Carry = new();
@@ -237,8 +237,7 @@ public static partial class Game
         };
         GolemDieLocked(player, minion, now);
         if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
-        if (TakeExplosionArt(player, now))
-            QueueExplosionEffect(player, at, MinionInstabilityAo, "Minion Instability explosion");
+        QueueExplosionEffect(player, at, MinionInstabilityAo, "Minion Instability explosion");
         foreach (var (id, target) in player.Area.Monsters.ToArray())
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep

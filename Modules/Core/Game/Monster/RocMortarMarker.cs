@@ -26,7 +26,7 @@ internal static class RocMortarMarker
             releasedFrom: origin);
     }
 
-    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel, (int X, int Y) at)
+    internal static async Task Land(Player player, World area, uint id, SpawnedMonster sentinel, (int X, int Y) at)
     {
         var spawn = ClientTables.TableOrNull("SpawnObject")?.Row(25);
         if (spawn is not { } definition || definition.Int("Id") != 27 || !definition.Ints("MiscObjects").Contains(305)

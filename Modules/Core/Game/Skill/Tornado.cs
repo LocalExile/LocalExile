@@ -83,9 +83,9 @@ public static partial class Game
         public bool Absorbs(long now) => now < ChaseAt && Hits < HitLimit;
     }
 
-    static readonly RuleTable<GameArea, Dictionary<uint, TornadoOrb>> AreaTornadoes = new();
+    static readonly RuleTable<World, Dictionary<uint, TornadoOrb>> AreaTornadoes = new();
 
-    static int TornadoHinder(GameArea area, SpawnedMonster monster, double now)
+    static int TornadoHinder(World area, SpawnedMonster monster, double now)
     {
         if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0
             || !monster.Hostile || monster.Dead || monster.WorldHidden

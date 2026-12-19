@@ -8,7 +8,7 @@ public static partial class Game
     const ushort MinotaurArcBeam = 35;
     const double MinotaurArcWidth = 3;
     const string MinotaurArcTrapType = "Metadata/Monsters/Minotaur/MinotaurArctrap";
-    static readonly RuleTable<GameArea, MinotaurArcField> MinotaurArcFields = new();
+    static readonly RuleTable<World, MinotaurArcField> MinotaurArcFields = new();
     static readonly IReadOnlyDictionary<uint, int> MinotaurArcDebuff =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 30 };
 
@@ -160,7 +160,7 @@ public static partial class Game
         await ReleasePlayerDebuff(player, field);
     }
 
-    static Task ClearMinotaurArcField(GameArea area, MinotaurArcField field, IEnumerable<Player> peers)
+    static Task ClearMinotaurArcField(World area, MinotaurArcField field, IEnumerable<Player> peers)
     {
         foreach (var lane in field.Lanes)
         {
@@ -196,7 +196,7 @@ public static partial class Game
         }, "Minotaur inner arc pylon", current, wake: true, awaitBirth: false);
     }
 
-    static void PresentMinotaurArcLane(GameArea area, InstanceWorld world, MinotaurArcLane lane, byte state)
+    static void PresentMinotaurArcLane(World area, InstanceWorld world, MinotaurArcLane lane, byte state)
     {
         state = Math.Clamp(state, (byte)1, (byte)2);
         SetGuardianMarker(area, world, lane.Endpoint, state);

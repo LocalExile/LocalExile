@@ -2,7 +2,7 @@ public static partial class Game
 {
     const ushort MalignantMadnessBuff = 983;
     const int MaddeningPresenceRadius = 30;
-    sealed record MaddeningPresence(GameArea Area, double Until);
+    sealed record MaddeningPresence(World Area, double Until);
     static readonly RuleTable<Player, MaddeningPresence> MaddeningPresenceOf = new();
 
     static void GainMaddeningPresenceOnKill(Player player, SpawnedMonster victim, double now)
@@ -33,13 +33,13 @@ public static partial class Game
         [Stat.DamagePlusPct] = -10,
     };
 
-    sealed class MalignantMadnessState(GameArea area)
+    sealed class MalignantMadnessState(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly Dictionary<(Player Caster, ushort Skill), double> ReadyAt = [];
         public readonly HashSet<Player> NearbyPresence = [];
         public bool Applied;
-        public AreaTimer? HitExpiry;
+        public ScheduledCallback? HitExpiry;
 
         public void Present(SpawnedMonster monster, bool active)
         {
@@ -94,11 +94,11 @@ public static partial class Game
         return wake;
     }
 
-    static void InflictMalignantMadness(GameArea area, SpawnedMonster monster, double now)
+    static void InflictMalignantMadness(World area, SpawnedMonster monster, double now)
     {
         var state = MalignantMadness.GetValue(monster, _ => new(area));
         if (state.HitExpiry is null)
-            state.HitExpiry = area.Timers.After(area.Frame, AreaDelayFrames(4), _ =>
+            state.HitExpiry = area.Callbacks.After(area.Frame, AreaDelayFrames(4), _ =>
             {
                 state.HitExpiry = null;
                 RefreshMalignantMadness(monster, state, area.Time);

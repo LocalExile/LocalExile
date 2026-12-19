@@ -10,6 +10,8 @@ public sealed class HerEmbraceState
     public int Epoch;
     public int GainMilliseconds, Degeneration;
     public uint[] Hosts = [];
+    public object? ScannedEquipment;
+    public bool EquipmentHasHerEmbrace;
     public double Until, At, PerSecond, Pending, TakenCarry, BypassCarry, ShownUntil;
     public ushort Buff;
     public readonly HashSet<ushort> Retired = [];
@@ -46,12 +48,57 @@ public static partial class Game
     {
         if (player.LeavingArea) return WithFlags(flags, ("_while_in_her_embrace", false));
         var state = HerEmbraceOf(player);
-        var active = activeItems?.ToArray();
         bool alive = CurrentGameWork && !player.Closed && !player.RageRetired && player.PlayerLife > 0;
-        var hosts = alive ? ItemsOf(player).EquipmentSnapshot()
-            .Where(e => active is null ? !IsInactive(player, e.Item.Id) : active.Any(i => ReferenceEquals(i, e.Item.Item)))
-            .Where(e => PlainItemSum(e.Item.Item, ItemsFor(player).Mods).GetValueOrDefault(HerEmbraceGain) > 0)
-            .Select(e => e.Item.Id).Order().ToArray() : [];
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        if (!ReferenceEquals(state.ScannedEquipment, equipment))
+        {
+            var mods = ItemsFor(player).Mods;
+            bool any = false;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                if (PlainItemSum(equipment[i].Item.Item, mods).GetValueOrDefault(HerEmbraceGain) > 0)
+                {
+                    any = true;
+                    break;
+                }
+            }
+            state.EquipmentHasHerEmbrace = any;
+            state.ScannedEquipment = equipment;
+        }
+        if (!state.EquipmentHasHerEmbrace && state.Hosts.Length == 0)
+        {
+            state.GainMilliseconds = 0;
+            state.Degeneration = 0;
+            return WithFlags(flags, ("_while_in_her_embrace", false));
+        }
+        uint[] hosts;
+        if (alive && state.EquipmentHasHerEmbrace)
+        {
+            var active = activeItems as Item[] ?? activeItems?.ToArray();
+            var mods = ItemsFor(player).Mods;
+            List<uint>? matched = null;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var e = equipment[i];
+                bool isActive;
+                if (active is null) isActive = !IsInactive(player, e.Item.Id);
+                else
+                {
+                    isActive = false;
+                    for (int j = 0; j < active.Length; j++)
+                        if (ReferenceEquals(active[j], e.Item.Item)) { isActive = true; break; }
+                }
+                if (isActive && PlainItemSum(e.Item.Item, mods).GetValueOrDefault(HerEmbraceGain) > 0)
+                    (matched ??= []).Add(e.Item.Id);
+            }
+            if (matched is { Count: > 0 })
+            {
+                matched.Sort();
+                hosts = [.. matched];
+            }
+            else hosts = [];
+        }
+        else hosts = [];
         double now = ResourceEffectsTime(player);
         if (hosts.Length > 0) ResourceEffectsOf(player);
         if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch || !state.Hosts.SequenceEqual(hosts))
@@ -147,8 +194,15 @@ public static partial class Game
         foreach (ushort buff in state.Retired) player.RetiredResourceBuffs.Add((player.Id, buff));
         state.Retired.Clear();
     }
-    public static Task SendHerEmbrace(Player player) =>
-        SendWorldRecords(player, player.Id, () => HerEmbracePresentation(player));
+    public static Task SendHerEmbrace(Player player)
+    {
+        if (HerEmbraces.TryGetValue(player, out var existing)
+            && !existing.EquipmentHasHerEmbrace && existing.Hosts.Length == 0
+            && ReferenceEquals(existing.ScannedEquipment, ItemsOf(player).EquipmentSnapshot())
+            && !player.Area.Buffs.Has(player.Id, HerEmbraceBuffRow, player.Id))
+            return Task.CompletedTask;
+        return SendWorldRecords(player, player.Id, () => HerEmbracePresentation(player));
+    }
     public static byte[][]? HerEmbracePresentation(Player player)
     {
         CharacterStatSources(player);

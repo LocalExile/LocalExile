@@ -68,7 +68,7 @@ public static partial class Game
         Dictionary<uint, int> playerStats;
         BloodSpellCast? bloodDebuff = null;
         if (overlay.SuspendedSpell is { } saved)
-            playerStats = saved.HitInputs.Caster;
+            playerStats = saved.HitInputs.Caster is Dictionary<uint, int> d ? d : new Dictionary<uint, int>(saved.HitInputs.Caster);
         else
         {
             playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
@@ -350,7 +350,7 @@ public static partial class Game
                 weaponClass: sourceWeapon.ItemClass)
                 ?? ailmentSkillStats;
 
-        var hitRolls = HitRollsFor(playerStats);
+        var hitRolls = HitRollsFor(player, playerStats);
         bool finalSpellRepeat = context.Repeat == SpellRepeats(player, skillId, gem.Effect);
         var sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
             .ForSkill(state.SkillStat, state.Spell, finalRepeat: finalSpellRepeat,
@@ -502,7 +502,7 @@ public static partial class Game
 
             if (state.SweepStats is null)
             {
-                state.SweepStats = new PlayerStatScope(player, fresh: true);
+                state.SweepStats = new PlayerStatScope(player, fresh: !InAreaFrame(player));
                 state.Snapshot?.InvalidateCritCache();
             }
             bool freshPlayer = state.Snapshot is null;
@@ -556,17 +556,25 @@ public static partial class Game
                 bool close = spider.Melee && (spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
                         || spider.Stats.GetValueOrDefault(global::Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
                     && InCloseRange(player, m, hitAt);
-                bool nearbyTarget = spider.Projectile && Dist(state.From, m.Walk.Position(hitAt)) <= TargetStateModifiers.NearbyProjectileCells;
-                var tsSnapshot = TargetStateSnapshotLocked(player, id, m, hitAt, blinded: blindedAtContact, nearby: nearbyTarget);
-                var tsContext = new TargetStateContext(
-                    Spell: !spider.Attack && !spider.Secondary,
-                    Secondary: spider.Secondary,
-                    Melee: spider.Melee,
-                    Projectile: spider.Projectile,
-                    Bow: spider.Bow,
-                    HasWeapon: spider.Local is not null,
-                    EffectId: state.EffectId);
-                var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
+                TargetStateEffects tsEffects = default;
+                TargetStateSnapshot tsSnapshot = default;
+                if (spider.HasTargetStateModifiers || snap.SweepOffSpider is { HasTargetStateModifiers: true })
+                {
+                    bool nearbyTarget = spider.Projectile && Dist(state.From, m.Walk.Position(hitAt)) <= TargetStateModifiers.NearbyProjectileCells;
+                    tsSnapshot = TargetStateSnapshotLocked(player, id, m, hitAt, blinded: blindedAtContact, nearby: nearbyTarget);
+                    if (spider.HasTargetStateModifiers)
+                    {
+                        var tsContext = new TargetStateContext(
+                            Spell: !spider.Attack && !spider.Secondary,
+                            Secondary: spider.Secondary,
+                            Melee: spider.Melee,
+                            Projectile: spider.Projectile,
+                            Bow: spider.Bow,
+                            HasWeapon: spider.Local is not null,
+                            EffectId: state.EffectId);
+                        tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
+                    }
+                }
                 var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, state.ViperStrike)
                     with { AddedPhysical = addedPhysical };
                 var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
@@ -582,8 +590,19 @@ public static partial class Game
                         : off with { Raw = off.Raw.Add(DamageType.Fire, immolateFire.Scale(off.AddedDamageEffectiveness)) };
                     if (burningChanged)
                         effectiveOff = effectiveOff with { BurningWeaponMeleeBonus = snap.InitiallyBurning ? 0 : snap.BurningOff };
-                    var offContext = tsContext with { HasWeapon = off.Local is not null };
-                    var offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
+                    TargetStateEffects offEffects = default;
+                    if (off.HasTargetStateModifiers)
+                    {
+                        var offContext = new TargetStateContext(
+                            Spell: !spider.Attack && !spider.Secondary,
+                            Secondary: spider.Secondary,
+                            Melee: spider.Melee,
+                            Projectile: spider.Projectile,
+                            Bow: spider.Bow,
+                            HasWeapon: off.Local is not null,
+                            EffectId: state.EffectId);
+                        offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
+                    }
                     offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                         lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, state.ViperStrike)
                             with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player),
@@ -1525,8 +1544,10 @@ public static partial class Game
             }
             if (overlay.SingleStrikeTarget is null && hit.Life == 0) state.Deaths.Add((id, m));
         }
-        scheduled.Enqueue(() => SendDotBuff(player, outcome.Ignited, outcome.IgniteLog));
-        scheduled.Enqueue(() => SendDotBuff(player, outcome.Bled, outcome.BleedLog));
+        if (outcome.Ignited is { Count: > 0 })
+            scheduled.Enqueue(() => SendDotBuff(player, outcome.Ignited, outcome.IgniteLog));
+        if (outcome.Bled is { Count: > 0 })
+            scheduled.Enqueue(() => SendDotBuff(player, outcome.Bled, outcome.BleedLog));
     }
 
     static async Task DeliverLiveVictimHitAsync(AreaHitExecutionState state, uint id, SpawnedMonster m, MonsterHit hit,
@@ -1547,8 +1568,10 @@ public static partial class Game
             hitCode: outcome.HitCode, stun: stun, critical: outcome.Critical,
             impactArt: state.ImpactArt, knockback: outcome.NativeKnockback,
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected);
-        await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
-        await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
+        if (outcome.Ignited is { Count: > 0 })
+            await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
+        if (outcome.Bled is { Count: > 0 })
+            await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
             primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
         state.PrimaryChargeUsed = true;
@@ -1564,21 +1587,29 @@ public static partial class Game
         if (state.SettledDeaths < state.Deaths.Count)
         {
             bool sentRemaining = false;
-            using (HoldMonstersRemaining(player))
+            var rewardHold = BeginHoldKillRewards(player);
+            try
             {
-                while (state.SettledDeaths < state.Deaths.Count)
+                using (HoldMonstersRemaining(player))
                 {
-                    var (deadId, dead) = state.Deaths[state.SettledDeaths++];
-                    if (overlay.ScheduledSession is { } scheduled)
-                        CommitProjectileKill(scheduled, deadId, dead, scheduled.Runtime.Now, AreaRng(player),
-                            playerKill: state.OwnerContact, skillStats: state.SkillStats, meleeKill: state.Snapshot?.IsMeleeSkill == true);
-                    else
+                    while (state.SettledDeaths < state.Deaths.Count)
                     {
-                        sentRemaining = true;
-                        await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: state.SkillStats,
-                            meleeKill: state.Snapshot?.IsMeleeSkill == true);
+                        var (deadId, dead) = state.Deaths[state.SettledDeaths++];
+                        if (overlay.ScheduledSession is { } scheduled)
+                            CommitProjectileKill(scheduled, deadId, dead, scheduled.Runtime.Now, AreaRng(player),
+                                playerKill: state.OwnerContact, skillStats: state.SkillStats, meleeKill: state.Snapshot?.IsMeleeSkill == true);
+                        else
+                        {
+                            sentRemaining = true;
+                            await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: state.SkillStats,
+                                meleeKill: state.Snapshot?.IsMeleeSkill == true);
+                        }
                     }
                 }
+            }
+            finally
+            {
+                await EndHoldKillRewards(player, rewardHold);
             }
             if (sentRemaining) await SendRemainingMonsters(player);
         }

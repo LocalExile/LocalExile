@@ -296,6 +296,8 @@ public sealed class BlightEncounter
     static readonly object BlightreachMarker = new();
 
     public readonly Store<InstanceState, Run> Runs = new();
+    volatile bool _anyRun;
+    volatile bool _hasSpawnedMonsters;
 
     /// <summary>
     /// Reads the instance's authoritative area stats WITHOUT double-counting Atlas passives
@@ -489,9 +491,14 @@ public sealed class BlightEncounter
     Run? Of(Player player)
     {
         if (player.Instance is not { } instance) return null;
-        if (Runs.TryGetValue(instance, out var run)) return run;
+        if (_anyRun && Runs.TryGetValue(instance, out var run)) return run;
         if (!instance.ContentState.TryGetValue(StateKey, out var text) || text == NoPumps) return null;
-        try { return Runs.GetValue(instance, _ => Restore(player, text)); }
+        try
+        {
+            var restored = Runs.GetValue(instance, _ => Restore(player, text));
+            _anyRun = true;
+            return restored;
+        }
         catch (JsonException e)
         {
             Console.WriteLine($"[blight] {player.Layout.Id}: the saved defences cannot be read ({e.Message}); the instance starts them anew");
@@ -582,7 +589,7 @@ public sealed class BlightEncounter
             ? Math.Max(60.0, BaseBlightedDurationSeconds - Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightedMapEncounterDurationMinusSec)))
             : 0.0;
 
-        return Runs.GetValue(player.Instance, _ =>
+        var created = Runs.GetValue(player.Instance, _ =>
         {
             var run = new Run();
             foreach (var (x, y, rotation) in list)
@@ -601,6 +608,8 @@ public sealed class BlightEncounter
             }
             return run;
         });
+        _anyRun = true;
+        return created;
     }
 
     Run Restore(Player player, string text)
@@ -637,6 +646,7 @@ public sealed class BlightEncounter
             d.BossLanes.UnionWith(s.BossLanes);
             d.BossOnlyLanes.UnionWith(s.BossOnlyLanes);
             foreach (var m in s.Monsters) d.Monsters[m.Id] = (m.Lane, m.Rarity);
+            if (s.Monsters.Count > 0) _hasSpawnedMonsters = true;
             foreach (var (id, i) in s.PathIndex) d.PathIndex[id] = i;
             d.Resolved.UnionWith(s.Resolved);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
@@ -1345,6 +1355,7 @@ public sealed class BlightEncounter
                 if (index == LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane))
                     d.LaneNext[lane] = Math.Max(d.LaneNext[lane], now + Frames(AdditionalWaveDelayFrames));
                 d.Monsters[id] = (lane, rarity);
+                _hasSpawnedMonsters = true;
                 d.PathIndex[id] = plan.Lanes[lane].Path.Count - 1;
             }
         }
@@ -1402,7 +1413,7 @@ public sealed class BlightEncounter
     }
 
     /// <summary>The area, instance and layout of a defence's pump, as they were when its tick started.</summary>
-    readonly record struct PumpArea(GameArea Area, InstanceState Instance, AreaLayout Layout);
+    readonly record struct PumpArea(World Area, InstanceState Instance, AreaLayout Layout);
 
     async Task Finish(Player player, Defence d, double now, PumpArea pump, bool won)
     {
@@ -1530,7 +1541,7 @@ public sealed class BlightEncounter
     /// <summary>GameEvents.OutgoingDamage: applies Sturdy Construction's increased damage taken to lane monsters.</summary>
     public DamagePacket OnOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster target, DamagePacket rolled)
     {
-        if (Of(player) is not { } run) return rolled;
+        if (!_hasSpawnedMonsters || Of(player) is not { } run) return rolled;
         bool isBlightMonster = false;
         lock (run.Gate)
             foreach (var d in run.Defences)

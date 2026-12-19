@@ -121,7 +121,7 @@ public static partial class Game
         return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100.0);
     }
 
-    public static bool IsMonsterHindered(GameArea area, SpawnedMonster target, double at) =>
+    public static bool IsMonsterHindered(World area, SpawnedMonster target, double at) =>
         target.HinderedUntil > at || target.TotemHinderedUntil > at
         || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(area, target, at) > 0
         || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0

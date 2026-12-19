@@ -150,7 +150,7 @@ public static partial class Game
 
     // The boss turned into the NPC that appeared (Quests.AppearsRule.ReplacesBody: Piety, the Abomination): its body leaves
     // instead of lying under her, as BossForms.Finish removes a form's body.
-    static async Task RemoveReplacedBody(Player player, GameArea area, InstanceState? instance, AreaFrames frames, SpawnedMonster m)
+    static async Task RemoveReplacedBody(Player player, World area, InstanceState? instance, AreaFrames frames, SpawnedMonster m)
     {
         uint id = area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
         if (id == 0 || !m.Dead) return;

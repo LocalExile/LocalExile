@@ -35,7 +35,7 @@ public static partial class Game
     sealed class Corrosion
     {
         public int Stacks;
-        public AreaTimer? Expiry;
+        public ScheduledCallback? Expiry;
     }
 
     static readonly RuleTable<SpawnedMonster, Corrosion> Corroded = new();
@@ -55,7 +55,7 @@ public static partial class Game
             state.Stacks = Math.Min(int.MaxValue - 1, state.Stacks) + 1;
             var area = player.Area;
             if (state.Expiry is null)
-                state.Expiry = area.Timers.After(area.Frame, AreaDelayFrames(4), _ => Corroded.Remove(target), source: CombatLifetime);
+                state.Expiry = area.Callbacks.After(area.Frame, AreaDelayFrames(4), _ => Corroded.Remove(target), source: CombatLifetime);
             else state.Expiry.EndFrame = area.Frame + AreaDelayFrames(4);
         }
         if (critical && stats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) is > 0 and var madness

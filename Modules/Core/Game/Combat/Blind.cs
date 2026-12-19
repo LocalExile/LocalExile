@@ -61,7 +61,7 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
 
 public static partial class Game
 {
-    static readonly RuleTable<Player, GameArea> HostileSmokeBlindAreas = new();
+    static readonly RuleTable<Player, World> HostileSmokeBlindAreas = new();
 
     internal static bool IsPlayerInHostileSmoke(Player player) =>
         HostileSmokeBlindAreas.TryGetValue(player, out var area) && ReferenceEquals(area, player.Area);
@@ -203,12 +203,16 @@ public static partial class Game
         if (sandstorm > value.Less) value = (sandstorm, 0);
         // Membership is replaced on join/leave. Read durations and aura membership live so a hit,
         // movement or death earlier in this same frame is visible without rebuilding a party array.
-        if (player.Instance?.PlayersSnapshot is { Length: > 0 } peers)
+        if (player.Instance?.PlayersSnapshot is { Length: > 1 } peers)
         {
-            foreach (var peer in peers)
+            for (int i = 0; i < peers.Length; i++)
             {
-                if (ReferenceEquals(peer, player) || !InstancePresence.IsInGame(peer) || peer.Connection.WorldOutput.Closed
-                    || !ReferenceEquals(peer.Frames, player.Frames)) continue;
+                var peer = peers[i];
+                if (ReferenceEquals(peer, player) || peer.Closed || peer.LeavingArea || peer.RageRetired
+                    || peer.PlayerLife == 0 || !ReferenceEquals(peer.Frames, player.Frames)
+                    || !InstancePresence.IsInGame(peer) || peer.Connection.WorldOutput.Closed) continue;
+                bool hasTargetBlind = peer.ResourceEffectsState is ResourceEffectsState { Targets.Count: > 0 };
+                if (!hasTargetBlind && !HasAreaBlind(peer, id)) continue;
                 var other = MonsterBlindFrom(peer, id, target, at);
                 if (other.Less > value.Less || (other.Less == value.Less && value.Until > 0
                     && (other.Until == 0 || other.Until > value.Until)))
@@ -222,7 +226,7 @@ public static partial class Game
         bool? auraBlinded = null, int? smokeLess = null)
     {
         if (owner.Closed || owner.LeavingArea || owner.RageRetired || owner.PlayerLife == 0) return (0, 0);
-        var applied = owner.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(owner, state)
+        var applied = owner.ResourceEffectsState is ResourceEffectsState state && state.Targets.Count > 0 && ResourceEffectsCurrent(owner, state)
             && state.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
             ? entry.Blind.Read(at) : (Less: 0, Until: 0d);
         if (!(auraBlinded ?? HasAreaBlind(owner, id))) return applied;

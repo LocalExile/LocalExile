@@ -17,8 +17,34 @@ public sealed class LeagueRuntime(League definition, IReadOnlySet<string> module
     /// <summary>Uses the game files' HardMode data; fixed for the connection, as its items and skills are.</summary>
     public bool HardMode { get; } = definition.DataSet == "HardMode";
 
+    sealed class RulesBinding(long version, LeagueCode? code, Func<LeagueRules>? provider)
+    {
+        public readonly long Version = version;
+        public readonly LeagueCode? Code = code;
+        public readonly Func<LeagueRules>? Provider = provider;
+    }
+    volatile RulesBinding? _rulesBinding;
+
     /// <summary>The league's rules now: its tunables hot-reload.</summary>
-    public LeagueRules Rules => ServerLeagues.RulesOf(definition, modules);
+    public LeagueRules Rules
+    {
+        get
+        {
+            long version = ServerLeagues.RulesVersion;
+            var binding = _rulesBinding;
+            if (binding is null || binding.Version != version)
+            {
+                var (code, provider) = ServerLeagues.ResolveRulesBinding(definition, modules);
+                _rulesBinding = binding = new(version, code, provider);
+            }
+            if (binding.Code?.Rules is { } own)
+            {
+                GameEventOwners.Handed++;
+                return own;
+            }
+            return binding.Provider is { } rules ? rules() : LeagueRules.Standard;
+        }
+    }
 }
 
 /// <summary>Which modules and mods each league has, and the rules they give. Set when the Gateway starts: leagues are not loaded, unloaded,
@@ -27,16 +53,59 @@ public static class ServerLeagues
 {
     static ImmutableDictionary<string, Func<LeagueRules>> _rules = ImmutableDictionary.Create<string, Func<LeagueRules>>(StringComparer.OrdinalIgnoreCase);
     static ImmutableDictionary<string, LeagueCode> _code = ImmutableDictionary.Create<string, LeagueCode>(StringComparer.OrdinalIgnoreCase);
+    static long _rulesVersion;
+    internal static long RulesVersion => Volatile.Read(ref _rulesVersion);
 
     // A mod's rules are its code: reading them counts as running it (GameEventOwners.OutsideRuns), as a league's own do below.
     internal static void AddOutsideRules(string mod, Func<LeagueRules> rules) => AddRules(mod, () => { GameEventOwners.Handed++; return rules(); });
-    public static void AddRules(string module, Func<LeagueRules> rules) => ImmutableInterlocked.AddOrUpdate(ref _rules, module, rules, (_, _) => rules);
-    public static void RemoveRules(string module) => ImmutableInterlocked.TryRemove(ref _rules, module, out _);
-    public static void SetCode(string league, LeagueCode code) => ImmutableInterlocked.AddOrUpdate(ref _code, league, code, (_, _) => code);
-    public static void RemoveCode(string league) => ImmutableInterlocked.TryRemove(ref _code, league, out _);
+    public static void AddRules(string module, Func<LeagueRules> rules)
+    {
+        ImmutableInterlocked.AddOrUpdate(ref _rules, module, rules, (_, _) => rules);
+        Interlocked.Increment(ref _rulesVersion);
+    }
+    public static void RemoveRules(string module)
+    {
+        ImmutableInterlocked.TryRemove(ref _rules, module, out _);
+        Interlocked.Increment(ref _rulesVersion);
+    }
+    public static void SetCode(string league, LeagueCode code)
+    {
+        ImmutableInterlocked.AddOrUpdate(ref _code, league, code, (_, _) => code);
+        Interlocked.Increment(ref _rulesVersion);
+    }
+    public static void RemoveCode(string league)
+    {
+        ImmutableInterlocked.TryRemove(ref _code, league, out _);
+        Interlocked.Increment(ref _rulesVersion);
+    }
 
     /// <summary>The rules a module gives now.</summary>
     public static LeagueRules? Live(string module) => _rules.GetValueOrDefault(module)?.Invoke();
+
+    internal static (LeagueCode? Code, Func<LeagueRules>? Provider) ResolveRulesBinding(League league, IReadOnlySet<string> modules)
+    {
+        var code = _code.GetValueOrDefault(league.Name);
+        Func<LeagueRules>? provider = null;
+        if (!_rules.IsEmpty)
+        {
+            foreach (string module in ModulesOf(league))
+                if (modules.Contains(module) && _rules.TryGetValue(module, out var rules))
+                {
+                    provider = rules;
+                    break;
+                }
+            if (provider is null)
+            {
+                foreach (var (module, rules) in _rules)
+                    if (modules.Contains(module))
+                    {
+                        provider = rules;
+                        break;
+                    }
+            }
+        }
+        return (code, provider);
+    }
 
     public static LeagueRules RulesOf(League league, IReadOnlySet<string> modules)
     {
@@ -45,6 +114,7 @@ public static class ServerLeagues
             GameEventOwners.Handed++;
             return own;
         }
+        if (_rules.IsEmpty) return LeagueRules.Standard;
         foreach (string module in ModulesOf(league))
             if (modules.Contains(module) && _rules.GetValueOrDefault(module) is { } rules) return rules();
         foreach (var (module, rules) in _rules)

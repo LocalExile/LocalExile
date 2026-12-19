@@ -138,7 +138,9 @@ public static partial class Game
     public const string SkillBook = "Book of Skill";
     /// <summary>The quest books that give two passive refund points (BaseItemTypes Name; Acts 1, 6, 9 and 10).</summary>
     public const string RegretBook = "Book of Regrets";
-    public static bool FlaskBuffs => Environment.GetEnvironmentVariable("Game_FLASK_BUFFS") != "0";
+    public static readonly bool FlaskBuffs = Environment.GetEnvironmentVariable("Game_FLASK_BUFFS") != "0";
+    internal static readonly string? CachedProjectileSpeedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
+    internal static readonly bool CachedDropsDisabled = Environment.GetEnvironmentVariable("Game_DROPS") == "0";
     // MiscAnimated RighteousFireRing: the big burning circle around a Righteous Fire caster.
     public const string RighteousFireRingAo = "Metadata/Effects/Spells/ri_fire/rifire.ao";
     // The projectiles' explosion (Fireball's, MiscAnimatedArtVariations fireball_standard variant 0).

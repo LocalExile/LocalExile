@@ -16,9 +16,9 @@ public static partial class Game
 
     // Per monster, whoever inflicts it: one shared list capped at 15 (as Withered), one temporary-stat key, one buff whose
     // source is the monster. Each stack remembers the player that gave it, so that player leaving takes only his stacks off.
-    sealed class ManiaStacks(GameArea area)
+    sealed class ManiaStacks(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly List<(double Until, Player Source)> Stacks = [];
         public bool Shown, Awake;
         public int ShownStacks;

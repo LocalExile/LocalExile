@@ -17,7 +17,7 @@ internal static class ErsiVolatileRing
     static void Retire(InstanceState instance, uint id, Dictionary<uint, List<CampaignBossHelpers.TimedEffect>> seeds)
     {
         var area = instance.World.Area;
-        void Remove(GameArea world)
+        void Remove(World world)
         {
             if (!seeds.Remove(id, out var effects)) return;
             ArenaHazards.RetireObjects(world, [.. effects.Select(effect => effect.Id)]);
@@ -32,7 +32,7 @@ internal static class ErsiVolatileRing
         foreach (var (instance, seeds) in Seeds)
         {
             var area = instance.World.Area;
-            void Clear(GameArea world)
+            void Clear(World world)
             {
                 foreach (uint id in seeds.Keys.ToArray()) Retire(instance, id, seeds);
             }

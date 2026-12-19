@@ -47,6 +47,23 @@ public sealed class CurrencyExchangeModule : IModule
     {
         LoadData();
         _module = module;
+        // Pre-parse exchange rates at module load so the first non-combat hub frame pays zero JSON parse cost.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                lock (_ratesLock)
+                {
+                    var file = new FileInfo(RatesFile);
+                    if (file.Exists && (_rates is null || file.LastWriteTimeUtc != _ratesWritten))
+                    {
+                        _rates = ExchangeRates.Parse(File.ReadAllText(RatesFile));
+                        _ratesWritten = file.LastWriteTimeUtc;
+                    }
+                }
+            }
+            catch { }
+        });
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
         {
             RecordAct6UnlockIfReached(player);
@@ -69,6 +86,7 @@ public sealed class CurrencyExchangeModule : IModule
         Handle(Wire.ClaimId, (player, m) => Claim(player, Wire.ReadClaim(m.Span)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(async (player, seconds) =>
         {
+            if (!player.HasClient || !global::Game.IsNonCombatHub(player)) return;
             var modPlayer = PlayerOf(player);
             var timer = _timers.GetOrCreateValue(modPlayer);
             if ((timer.Seconds += seconds) < SettleEverySeconds) return;

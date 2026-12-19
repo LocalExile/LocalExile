@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    sealed record MinionDeathHit(GameArea Area, int Epoch, int Physical, double At);
+    sealed record MinionDeathHit(World Area, int Epoch, int Physical, double At);
     static readonly RuleTable<Player, Queue<MinionDeathHit>> MinionDeathHits = new();
 
     static void OwnedMinionDeathEffectsLocked(Player player, GolemState.Golem dead, double now)

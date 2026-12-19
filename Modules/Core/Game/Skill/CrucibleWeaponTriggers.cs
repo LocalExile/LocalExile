@@ -13,9 +13,9 @@ public static partial class Game
 
     const string CrucibleBoneCorpseVariety = "Metadata/Monsters/Skeletons/SkeletonBowBoneLance";
 
-    sealed class CrucibleBoneCorpseState(GameArea area)
+    sealed class CrucibleBoneCorpseState(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly Queue<uint> Corpses = new();
     }
 

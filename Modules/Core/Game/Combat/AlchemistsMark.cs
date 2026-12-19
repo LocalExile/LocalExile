@@ -5,10 +5,10 @@ public static partial class Game
 {
     sealed class AlchemistMarkCooldowns
     {
-        public GameArea? Area;
+        public World? Area;
         public double FlaskReady = double.NegativeInfinity, FireReady = double.NegativeInfinity, ChaosReady = double.NegativeInfinity;
 
-        public void SyncArea(GameArea area)
+        public void SyncArea(World area)
         {
             if (ReferenceEquals(Area, area)) return;
             Area = area;
@@ -21,7 +21,7 @@ public static partial class Game
 
     sealed class NonUniqueFlaskChargeCooldown
     {
-        public GameArea? Area;
+        public World? Area;
         public double ReadyAt = double.NegativeInfinity;
     }
 

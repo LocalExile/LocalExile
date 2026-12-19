@@ -15,12 +15,17 @@ public static partial class Game
     /// its key gives (SyncZones' At).</summary>
     public sealed record ZoneRules(Func<EntityId, int?> Reach, EntityId? Follows = null, Action<EntityId>? Changed = null);
 
-    sealed class KeptZone(Zone zone) { public readonly Zone Zone = zone; public int Radius; }
+    sealed class KeptZone(ProximityZone zone) { public readonly ProximityZone Zone = zone; public int Radius; }
     sealed class ZoneTable { public readonly Dictionary<(uint Owner, ZoneKind Kind, uint Key), KeptZone> Zones = []; }
-    static readonly ConditionalWeakTable<GameArea, ZoneTable> ZoneTables = new();
 
-    static Dictionary<(uint Owner, ZoneKind Kind, uint Key), KeptZone>? ZonesOf(Player player) =>
-        player.Frames.Area is { } area ? ZoneTables.GetValue(area, _ => new()).Zones : null;
+    static Dictionary<(uint Owner, ZoneKind Kind, uint Key), KeptZone>? ZonesOf(Player player)
+    {
+        if (player.Frames.Area is not { } area) return null;
+        if (area.OwnedZonesSlot is ZoneTable existing) return existing.Zones;
+        var created = new ZoneTable();
+        area.OwnedZonesSlot = created;
+        return created.Zones;
+    }
 
     /// <summary>
     /// Makes the owner's zones of one kind those of <paramref name="wanted"/> (a key, its radius and, for a zone that
@@ -37,13 +42,13 @@ public static partial class Game
             if (!zones.TryGetValue((owner, kind, key), out var kept))
             {
                 KeptZone? made = null;
-                var zone = new Zone
+                var zone = new ProximityZone
                 {
                     Owner = new EntityId(owner), Follows = rules.Follows, At = at, Radius = () => made!.Radius, Reach = rules.Reach,
                     Entered = rules.Changed, Left = rules.Changed,
                 };
                 zones[(owner, kind, key)] = kept = made = new(zone);
-                area.Zones.Add(zone, CombatLifetime);
+                area.Proximity.Add(zone, CombatLifetime);
             }
             kept.Radius = radius;
             kept.Zone.At = at;
@@ -51,7 +56,7 @@ public static partial class Game
         foreach (var entry in zones.Where(z => z.Key.Owner == owner && z.Key.Kind == kind && !keep.Contains(z.Key.Key)).ToArray())
         {
             EntityId[] affected = rules.Changed is null ? [] : entry.Value.Zone.Inside.ToArray();
-            area.Zones.Remove(entry.Value.Zone);
+            area.Proximity.Remove(entry.Value.Zone);
             zones.Remove(entry.Key);
             foreach (var id in affected) rules.Changed?.Invoke(id);
         }
@@ -64,10 +69,10 @@ public static partial class Game
     /// <summary>Removes every zone of every kind owned by <paramref name="owner"/> (a player left the area). In the area's frame.</summary>
     public static void DropAllZones(Player player, uint owner)
     {
-        if (player.Frames.Area is not { } area || !ZoneTables.TryGetValue(area, out var table)) return;
+        if (player.Frames.Area is not { } area || area.OwnedZonesSlot is not ZoneTable table) return;
         foreach (var entry in table.Zones.Where(z => z.Key.Owner == owner).ToArray())
         {
-            area.Zones.Remove(entry.Value.Zone);
+            area.Proximity.Remove(entry.Value.Zone);
             table.Zones.Remove(entry.Key);
         }
     }

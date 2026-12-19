@@ -150,7 +150,7 @@ public static partial class Game
         kill.Later(() => CreateSmokeCloudOnKillAsync(player, area, kill.At));
     }
 
-    static async Task CreateSmokeCloudOnKillAsync(Player player, GameArea area, (int X, int Y) at)
+    static async Task CreateSmokeCloudOnKillAsync(Player player, World area, (int X, int Y) at)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || !ReferenceEquals(player.Area, area)) return;

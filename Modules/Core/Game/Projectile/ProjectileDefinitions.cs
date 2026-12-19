@@ -6,7 +6,7 @@ public static partial class Game
     public sealed record ProjectileSkillParameters(
         Func<Func<uint, int>, double, bool, ProjectileProfile> Resolve)
     {
-        public Action<ProjectileProfile, Dictionary<uint, int>>? PanelStats { get; init; }
+        public Action<ProjectileProfile, IDictionary<uint, int>>? PanelStats { get; init; }
     }
 
     // Executable definitions add resources and release/presentation policy to the shared parameter rules.

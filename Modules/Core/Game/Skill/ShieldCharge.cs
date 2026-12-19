@@ -349,10 +349,11 @@ public static partial class Game
     // Eviscerate requires a shield but attacks with the one-handed weapon.
     public static SkillCatalog.Unarmed? ShieldWeapon(Player player, ushort skillId)
     {
+        if (ActiveShieldDefences(player) is not { } shield) return null;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
-        if (!skills.IsAttack(gem.Effect) || !skills.RequiresShield(gem.Effect) || skills.EffectId(gem.Effect) == "Eviscerate"
-            || ActiveShieldDefences(player) is not { } shield) return null;
+        if (!skills.IsAttack(gem.Effect) || !skills.RequiresShield(gem.Effect) || skills.EffectId(gem.Effect) == "Eviscerate")
+            return null;
         int Own(uint k) => gem.Stats.GetValueOrDefault(k);
         long per15Armour = (long)(shield.Armour / 15);
         long per15Combined = (long)((shield.Armour + shield.Evasion) / 15);

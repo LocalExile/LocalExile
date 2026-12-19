@@ -129,7 +129,7 @@ internal static class DeepwaterLanterns
         var offer = TakeTransfer(run);
         if (offer is null) return;
         var area = instance.World.Area;
-        void Remove(GameArea world)
+        void Remove(World world)
         {
             foreach (var member in instance.PlayersSnapshot)
                 if (ReferenceEquals(member.Instance, instance)) member.RemoveBlocker(offer.Id);

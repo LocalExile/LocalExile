@@ -642,7 +642,7 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
             ArenaHazards.RetireObjects(area, [.. grounds]);
         }
         if (ids.Length == 0) return;
-        void Retire(GameArea a) => CampaignBossHelpers.RetireMonsters(a, world, ids);
+        void Retire(World a) => CampaignBossHelpers.RetireMonsters(a, world, ids);
         if (area.Driven && !area.Owned) area.Defer(Retire);
         else Retire(area);
     }

@@ -6,9 +6,9 @@ public static partial class Game
     const int DraugurflameRadius = 30;
     const double DraugurflameWindow = 8, DraugurflameIgniteShare = .15;
 
-    sealed class DraugurflameState(GameArea area, int epoch)
+    sealed class DraugurflameState(World area, int epoch)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly int Epoch = epoch;
         // A newer, stronger ignite always outlives and supersedes the older, weaker one.
         public readonly LinkedList<(double Until, double Damage)> Ignites = new();

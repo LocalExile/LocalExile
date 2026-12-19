@@ -38,7 +38,7 @@ public static partial class Game
         public double NextMove;
     }
 
-    static readonly RuleTable<GameArea, MapHexfields> Hexfields = new();
+    static readonly RuleTable<World, MapHexfields> Hexfields = new();
 
     internal static Func<Player, double, Task>? MapHexfieldBinding(Player player)
     {

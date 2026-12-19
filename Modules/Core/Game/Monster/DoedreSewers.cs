@@ -152,7 +152,7 @@ public static class DoedreSewers
     {
         public readonly SemaphoreSlim Gate = new(1);
         readonly uint id; readonly SpawnedMonster boss;
-        readonly GameArea area;
+        readonly World area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [], actors = [];
         readonly List<Scene> scene = [];

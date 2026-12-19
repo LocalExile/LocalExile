@@ -10,11 +10,11 @@ public static partial class Game
     const int FrostWallSectionWidth = 2 * FrostWallBlocker + 1;
 
     static bool IsFrostWall(string? effect) => effect is "FrostWall" or "FrostWallAltX";
-    static readonly RuleTable<GameArea, List<FrostWall>> FrostWallsByArea = new();
+    static readonly RuleTable<World, List<FrostWall>> FrostWallsByArea = new();
 
-    sealed class FrostWall(GameArea area, uint actor, long end)
+    sealed class FrostWall(World area, uint actor, long end)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly uint Actor = actor;
         public readonly long End = end;
         public readonly List<((int X, int Y) At, ProjectileInteraction Surface)> Sections = [];
@@ -303,7 +303,7 @@ public static partial class Game
         {
             if (frostWalls.Count == 0) return;
             var area = frostWalls[0].Area;
-            void Remove(GameArea _)
+            void Remove(World _)
             {
                 while (frostWalls.Count > 0) EndFrostWall(frostWalls[^1]);
             }

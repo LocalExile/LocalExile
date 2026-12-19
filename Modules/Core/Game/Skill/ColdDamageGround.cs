@@ -91,7 +91,7 @@ public static partial class Game
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(charge, 1, "Cold Snap ground kill"));
         }
 
-        void ColdSnapEachSecond(GameArea area, DamageGround ground, double at)
+        void ColdSnapEachSecond(World area, DamageGround ground, double at)
         {
             if (Player.Closed || Player.LeavingArea || Player.Paused || Player.PlayerLife == 0 || InTown(Player)) return;
             var snap = coldSnapGrounds.FirstOrDefault(s => ReferenceEquals(s.Ground, ground));
@@ -319,7 +319,7 @@ public static partial class Game
             AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot, proxy: proxy);
         }
 
-        static void MoveColdGround(GameArea area, DamageGround ground, double at, double seconds)
+        static void MoveColdGround(World area, DamageGround ground, double at, double seconds)
         {
             if (ground.Movement is { FollowsOwner: true })
             {

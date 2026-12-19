@@ -104,7 +104,7 @@ public static partial class Game
     /// <summary>Whether a pool pack has one variety this server can write. The draw asks no more than that, so every
     /// caller of <see cref="InstancePacks(Player)"/> draws the same packs; a pack's members are filtered again where
     /// they are placed.</summary>
-    static bool PoolSpawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true };
+    static bool PoolSpawnable(int row) => Monsters.Find(row) is { Supported: true };
 
     // Plans begun when the area's 0x1d went out (PlanPopulationAhead), one per connection until its 0x7d takes it. A
     // reloaded module starts with none, and its 0x7d plans there.
@@ -125,7 +125,12 @@ public static partial class Game
         if (layout.Walkable is null || layout.Id == Sirus.Area || PopulationPacks(player) is not { } area) return;
         PopulationsAhead.AddOrUpdate(player, new(revision, Task.Run(() =>
         {
-            try { return PlanPopulation(player, layout, area); }
+            try
+            {
+                var plan = PlanPopulation(player, layout, area);
+                PreparePopulationData(player, plan);
+                return plan;
+            }
             catch (Exception ex)
             {
                 Console.WriteLine($"[gateway] area {layout.Id} monsters: the plan ahead failed, planned on arrival instead: {ex}");
@@ -136,6 +141,34 @@ public static partial class Game
 
     // The plan made ahead, when it was made for what the area is now: the arrival that 0x7d settled on and the quest
     // flags (a quest the entry advanced can bring or hold a boss).
+    static byte PopulationLevel(Player player, PopulationPlan plan)
+    {
+        int level = plan.Area.AreaLevel;
+        if (MapRunOf(player) is { Area.Level: > 0 } run) level = run.Area.Level;
+        else if (LabyrinthDay.LevelOf(plan.Layout.Id, player.Seed) is > 0 and var labyrinthLevel) level = labyrinthLevel;
+        return (byte)Math.Clamp(level, 1, 100);
+    }
+
+    // Only catalog-backed data belongs to the plan. Positions, mod rolls, entity ids and
+    // encounter hooks still resolve on the owner when the actor is admitted.
+    static void PreparePopulationData(Player player, PopulationPlan plan)
+    {
+        if (plan.Spawns.Count == 0) return;
+        byte level = PopulationLevel(player, plan);
+        var skills = SkillsFor(player);
+        if (MapModsOf(player) is { } mods) _ = SpawnMapEffects(mods, LeagueFor(player));
+        HashSet<int> prepared = [];
+        foreach (var spawn in plan.Spawns)
+        {
+            if (player.Closed || player.LeavingArea) return;
+            if (!prepared.Add(spawn.Variety) || Monsters.Find(spawn.Variety) is not { } variety) continue;
+            if (variety.GrantedEffects is not { Count: > 0 } effects) continue;
+            if (spawn.Rarity != MonsterRarity.Unique) _ = MonsterKits.TemplateFor(player, variety, level);
+            foreach (int effect in effects)
+                if (effect >= 0) { _ = NativeMonsterSkillStats(skills, effect, level); _ = MonsterEffectFlags(skills, effect, level); }
+        }
+    }
+
     static async Task<PopulationPlan?> PlannedPopulation(Player player, AreaLayout layout)
     {
         if (!PopulationsAhead.TryGetValue(player, out var ahead)) return null;

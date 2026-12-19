@@ -222,7 +222,7 @@ public static partial class Game
             }
         }
 
-        public void RemoveUnavailableOwners(GameArea area, Player? keepOwner = null)
+        public void RemoveUnavailableOwners(World area, Player? keepOwner = null)
         {
             for (int i = effects.Count - 1; i >= 0; --i)
                 if (effects[i].Owner is { } owner && !ReferenceEquals(owner, keepOwner)
@@ -325,7 +325,7 @@ public static partial class Game
     static readonly RuleTable<Player, BrandState> BrandStates = new();
     static readonly RuleTable<SpawnedMonster, MonsterBrandMark> BrandMonsterMarks = new();
     static readonly RuleTable<SpawnedMonster, WintertideEndDot> WintertideEndsOf = new();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, HashSet<uint>> WintertidePresentedBuffs = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, HashSet<uint>> WintertidePresentedBuffs = new();
     static int _globalActiveBrandCount;
 
     sealed record PendingTotemBrand(TotemState.Totem Totem, int Effect, (int X, int Y) Aim, double ReleaseAt);
@@ -1393,7 +1393,7 @@ public static partial class Game
         else if (mark.AttachedCount == 0 && mark.PenanceEnergy == 0) BrandMonsterMarks.Remove(monster);
     }
 
-    static void SetPenanceEnergyLocked(GameArea area, uint id, SpawnedMonster monster, MonsterBrandMark mark, int energy)
+    static void SetPenanceEnergyLocked(World area, uint id, SpawnedMonster monster, MonsterBrandMark mark, int energy)
     {
         bool changed = mark.PenanceEnergy != energy;
         mark.PenanceEnergy = energy;
@@ -1405,7 +1405,7 @@ public static partial class Game
         if (energy == 0 && mark.AttachedCount == 0) BrandMonsterMarks.Remove(monster);
     }
 
-    static void ClearPenanceEnergyLocked(GameArea area, uint id, SpawnedMonster monster, MonsterBrandMark mark)
+    static void ClearPenanceEnergyLocked(World area, uint id, SpawnedMonster monster, MonsterBrandMark mark)
     {
         mark.SpreadSource?.SpreadRecipients.Remove(monster);
         mark.SpreadSource = null;
@@ -1833,7 +1833,7 @@ public static partial class Game
         }
     }
 
-    static void AdvanceWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now, Player? keepOwner = null)
+    static void AdvanceWintertideEndLocked(World area, uint id, WintertideEndDot end, double now, Player? keepOwner = null)
     {
         var m = end.Monster;
         bool alive = area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, m)
@@ -1875,14 +1875,14 @@ public static partial class Game
         state.WintertideEnds.Clear();
     }
 
-    static void RetimeWintertideEnd(GameArea area, uint id, SpawnedMonster monster, double now, double previousRate, double rate)
+    static void RetimeWintertideEnd(World area, uint id, SpawnedMonster monster, double now, double previousRate, double rate)
     {
         if (!WintertideEndsOf.TryGetValue(monster, out var end) || end.Until <= now) return;
         end.Retime(now, previousRate, rate);
         PresentWintertideEndLocked(area, id, end, now);
     }
 
-    static void PresentWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now)
+    static void PresentWintertideEndLocked(World area, uint id, WintertideEndDot end, double now)
     {
         var m = end.Monster;
         if (!WintertideEndsOf.TryGetValue(m, out var current) || !ReferenceEquals(current, end)) return;

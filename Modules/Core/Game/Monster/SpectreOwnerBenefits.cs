@@ -50,7 +50,7 @@ public static partial class Game
         area.Buffs.Set(player.Id, new(TurtleBoonBuff, spectre.Id, U68: Buff.Seconds(seconds)));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         PresentStats(player);
-        area.Timers.After(area.Frame, (long)Math.Ceiling(seconds / FrameSeconds), _ =>
+        area.Callbacks.After(area.Frame, (long)Math.Ceiling(seconds / FrameSeconds), _ =>
         {
             if (ReferenceEquals(area, player.Area) && SpectreBoons.TryGetValue(spectre, out var current) && current == grant)
                 ClearTurtleBoonLocked(player, spectre);

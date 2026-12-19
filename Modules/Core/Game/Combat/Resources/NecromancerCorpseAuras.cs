@@ -7,7 +7,7 @@ public static partial class Game
 
     sealed class CorpseAuraSample
     {
-        public GameArea? Area;
+        public World? Area;
         public double At = double.NegativeInfinity;
         public (int X, int Y) Position;
         public int Count;
@@ -15,7 +15,7 @@ public static partial class Game
 
     sealed class NecromancerCorpseState
     {
-        public GameArea? Area;
+        public World? Area;
         public int Epoch;
         public double EssenceGluttonUntil = double.NegativeInfinity;
         public readonly List<(uint Id, (int X, int Y) At, double AtTime)> RecentSpawnedCorpses = [];
@@ -74,7 +74,7 @@ public static partial class Game
         state.RecentSpawnedCorpses.Add((corpseId, at, now));
     }
 
-    static void PruneRecentSpawnedCorpses(List<(uint Id, (int X, int Y) At, double AtTime)> list, GameArea area, double now)
+    static void PruneRecentSpawnedCorpses(List<(uint Id, (int X, int Y) At, double AtTime)> list, World area, double now)
     {
         for (int i = list.Count - 1; i >= 0; i--)
         {
@@ -104,7 +104,7 @@ public static partial class Game
 
     sealed class CorpsewalkerCount
     {
-        public GameArea? Area;
+        public World? Area;
         public int Nearby;
     }
 
@@ -172,7 +172,14 @@ public static partial class Game
         bool hasAura = false;
         Apply(player);
         if (player.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(player.Id)) Apply(peer);
+        {
+            var snap = instance.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var peer = snap[i];
+                if (peer.Id != player.Id && InstancePresence.IsInGame(peer)) Apply(peer);
+            }
+        }
         if (hasAura) StatsChangeIn(0.5);
         if (damage > 0)
             stats[Stat.DamagePlusPctFinalFromNecromancerAura] = ActorScale.Saturate(
@@ -187,7 +194,10 @@ public static partial class Game
         void Apply(Player caster)
         {
             if (caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || InTown(caster)) return;
-            var casterStats = ReferenceEquals(caster, player) ? stats : StatSourceValues(caster);
+            // Peers' cached raw sources already carry any Necromancer corpse aura stats; avoid forcing an O(P^2)
+            // full CharacterStatSources(peer) rebuild on every player's Sources step when peers have none.
+            IReadOnlyDictionary<uint, int> casterStats = ReferenceEquals(caster, player) ? stats
+                : caster.StatSourcesCache?.Sources ?? StatSourceValues(caster);
             int more = casterStats.GetValueOrDefault(Stat.NecromancerDamagePlusPctFinalForYouAndAlliesWithNearbyCorpse);
             int perCorpse = casterStats.GetValueOrDefault(Stat.DamagePlusPctFinalToYouAndNearbyAlliesPerNearbyCorpsesUpTo10Pct);
             int shield = casterStats.GetValueOrDefault(Stat.NecromancerEnergyShieldRegenerationRatePerMinutePctForYouAndAlliesPerNearbyCorpse);
@@ -210,13 +220,23 @@ public static partial class Game
         int best = 0;
         Check(player);
         if (player.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(player.Id)) Check(peer);
+        {
+            var snap = instance.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var peer = snap[i];
+                if (peer.Id != player.Id && InstancePresence.IsInGame(peer)) Check(peer);
+            }
+        }
         return best < 0 ? Math.Max(0, 1 + best / 100.0) : 1.0;
 
         void Check(Player caster)
         {
             if (caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || InTown(caster)) return;
-            int pct = StatSourceValues(caster).GetValueOrDefault(Stat.NecromancerDamagePlusPctForNearbyEnemiesWithNearbyCorpse);
+            var casterStats = ReferenceEquals(caster, player)
+                ? StatSourceValues(caster)
+                : caster.StatSourcesCache?.Sources ?? StatSourceValues(caster);
+            int pct = casterStats.GetValueOrDefault(Stat.NecromancerDamagePlusPctForNearbyEnemiesWithNearbyCorpse);
             if (pct >= best) return;
             var from = caster.Walk.Position(now);
             if (Dist(attacker.Walk.Position(now), from) <= NecromancerCorpseRadius

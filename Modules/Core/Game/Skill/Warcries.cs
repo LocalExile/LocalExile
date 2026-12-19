@@ -95,14 +95,14 @@ public static partial class Game
         return values;
     }
 
-    sealed record WarcryGrant(GameArea Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0)
+    sealed record WarcryGrant(World Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0)
     {
         public double ContinuousSince { get; init; }
     }
     static readonly Store<Player, List<WarcryGrant>> WarcryGrants = new();
     static readonly RuleTable<SpawnedMonster, List<WarcryGrant>> MinionWarcryGrants = new();
 
-    sealed record WarningCallGrant(GameArea Area, int Armour, double Until);
+    sealed record WarningCallGrant(World Area, int Armour, double Until);
     static readonly Store<Player, WarningCallGrant> WarningCallGrants = new();
 
     static void AddWarcryStats(Player player, Dictionary<uint, int> stats)
@@ -130,7 +130,7 @@ public static partial class Game
     static int ScaleReceivedBuff(int value, int effect) =>
         ActorScale.Saturate(value * Math.Max(0L, 100L + effect) / 100);
 
-    static void AddWarcryStats(List<WarcryGrant> grants, GameArea area, double now, Dictionary<uint, int> stats, int receivedEffect = 0)
+    static void AddWarcryStats(List<WarcryGrant> grants, World area, double now, Dictionary<uint, int> stats, int receivedEffect = 0)
     {
         // One copy of a given buff applies. A weaker caster's unexpired grant takes over when the stronger ends.
         for (int i = 0; i < grants.Count; i++)
@@ -156,7 +156,7 @@ public static partial class Game
         }
     }
 
-    static void ReceiveWarcry(GameArea area, uint entity, List<WarcryGrant> grants, WarcryGrant gift, double now)
+    static void ReceiveWarcry(World area, uint entity, List<WarcryGrant> grants, WarcryGrant gift, double now)
     {
         double since = now;
         foreach (var grant in grants)
@@ -261,7 +261,7 @@ public static partial class Game
                 MinionWarcryGrants.Remove(monster);
     }
 
-    static void AddEscalation(List<WarcryGrant> grants, GameArea area, double now, Dictionary<uint, int> stats)
+    static void AddEscalation(List<WarcryGrant> grants, World area, double now, Dictionary<uint, int> stats)
     {
         int perSecond = stats.GetValueOrDefault(Stat.MeleeDamagePlusPctPerSecondOfWarcryAffectingYou);
         if (perSecond <= 0) return;
@@ -507,7 +507,7 @@ public static partial class Game
                     // Seismic Cry can move the target farther than the grid's walk slack in this frame.
                     if (KnockbackOnHitLocked(player, monster, stats, own, now, random, origin: at,
                             guaranteed: true, presentNativeHit: false))
-                        player.Area.Grid.Set(new(id), monster.Walk.Position(now), monster.StopRange);
+                        player.Area.SpatialGrid.Set(new(id), monster.Walk.Position(now), monster.StopRange);
                 }
             }
         }

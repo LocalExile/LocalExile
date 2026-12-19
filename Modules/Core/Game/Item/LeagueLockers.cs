@@ -35,7 +35,7 @@ public static class LeagueLockers
     static Region[] SentinelDroneRegions = [new(0, 0, 12, 10), new(12, 0, 12, 10), new(24, 0, 12, 10)];
 
     sealed class HideoutState { public uint SentinelLocker; }
-    static readonly RuleTable<GameArea, HideoutState> Hideouts = new();
+    static readonly RuleTable<World, HideoutState> Hideouts = new();
 
     public static void LoadGameData()
     {

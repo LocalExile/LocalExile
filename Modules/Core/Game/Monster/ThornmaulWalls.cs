@@ -58,7 +58,7 @@ public static partial class Game
             if (wall.Sections.Count == 0) return;
             lock (walls) walls.Add(wall);
             foreach (var viewer in AreaPlayers(player)) wall.Attach(viewer);
-            world.Timers.After(world.Frame, AreaDelayFrames(duration), _ =>
+            world.Callbacks.After(world.Frame, AreaDelayFrames(duration), _ =>
             {
                 foreach (uint section in DiscardFrostWall(wall))
                     world.Delta.RemoveSharedObject(section, InstanceProtocol.RemoveObject(section));

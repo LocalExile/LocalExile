@@ -50,7 +50,7 @@ public static partial class Game
                     + $"radius={radius} duration={placed.EffectDurationSeconds:0.###} dps={dps:0.###}");
         }
 
-        static List<KeyValuePair<uint, SpawnedMonster>> SiphoningTargets(GameArea area, DamageGround field, double at)
+        static List<KeyValuePair<uint, SpawnedMonster>> SiphoningTargets(World area, DamageGround field, double at)
         {
             var links = field.Siphoning!;
             var trap = links.Trap;
@@ -84,7 +84,7 @@ public static partial class Game
             return nearest;
         }
 
-        static void SetSiphoningRegeneration(GameArea area, DamageGround field, int targets, double left)
+        static void SetSiphoningRegeneration(World area, DamageGround field, int targets, double left)
         {
             var links = field.Siphoning!;
             var owner = field.Source.Player;
@@ -114,7 +114,7 @@ public static partial class Game
                 U68: Buff.Seconds(left), List: links.Art, KeepInstance: true));
         }
 
-        static void RemoveSiphoningLinks(GameArea area, DamageGround field)
+        static void RemoveSiphoningLinks(World area, DamageGround field)
         {
             if (field.Siphoning is not { } links) return;
             SetSiphoningRegeneration(area, field, 0, 0);

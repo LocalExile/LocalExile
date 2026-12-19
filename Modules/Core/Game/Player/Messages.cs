@@ -1008,7 +1008,7 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x001a exit to log in screen: flushing progress, closing login and instance connections");
                     if (player.Ticket != 0)
                         await InstanceControl.CallAsync(new ControlRequest { Op = "logout", Ticket = player.Ticket });
-                    FlushAreaProgress(player);
+                    await FlushAreaProgressAsync(player);
                     player.Connection.CloseReason = "exit to log in screen (0x001a)";
                     player.Closed = true;
                     player.InvalidateIncomingHits();
@@ -1602,7 +1602,7 @@ public static partial class Game
         if (!player.PendingCharacterSelectExit || player.Closed) return;
         player.PendingCharacterSelectExit = false;
         Console.WriteLine($"[gateway] {player.Connection.Remote} finishing exit to character selection: flushing progress and sending clean 0x0026");
-        FlushAreaProgress(player);
+        await FlushAreaProgressAsync(player);
         await Send(player, InstanceProtocol.Disconnect(InstanceProtocol.DisconnectCleanCode), "0x0026 clean disconnect (character select)");
         player.Connection.CloseReason = "exit to character selection (0x0153)";
         player.Closed = true;

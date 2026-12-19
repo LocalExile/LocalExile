@@ -87,7 +87,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
     sealed partial class Fight
     {
         readonly ShavronneBrutusEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;

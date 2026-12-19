@@ -258,7 +258,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
         public uint ChestId;
         public (int X, int Y) ChestAt;
 
-        readonly GameArea gameArea;
+        readonly World gameArea;
         readonly string areaId;
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedBurst> bursts = [];

@@ -14,7 +14,7 @@ public static partial class Game
     const int EverlastingSacrificeResistance = 5;
     static readonly IReadOnlyDictionary<uint, int> EverlastingSacrificeStats =
         new Dictionary<uint, int> { [Stat.AdditionalMaximumAllResistancesPct] = EverlastingSacrificeResistance };
-    sealed record EverlastingSacrificeWindow(GameArea Area, double Until);
+    sealed record EverlastingSacrificeWindow(World Area, double Until);
     static readonly RuleTable<Player, EverlastingSacrificeWindow> EverlastingSacrifices = new();
 
     static EverlastingSacrificeWindow? ActiveEverlastingSacrifice(Player player) =>

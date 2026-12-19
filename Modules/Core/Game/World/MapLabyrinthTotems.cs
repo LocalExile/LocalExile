@@ -58,7 +58,7 @@ public static class MapLabyrinthTotems
 
     sealed class Radius(int value) { public readonly int Value = value; }
 
-    static readonly RuleTable<GameArea, AreaTotems> Areas = new();
+    static readonly RuleTable<World, AreaTotems> Areas = new();
     static readonly RuleTable<IReadOnlyDictionary<uint, int>, Radius> Radii = new();
 
     /// <summary>An aura skill's radius in cells from its stats: the base aura radius 40, its <c>base_aura_area_of_effect_+%</c> as the base
@@ -70,7 +70,7 @@ public static class MapLabyrinthTotems
 
     /// <summary>A pop-up totem was created (any path: the population, a held-back one coming near, a revival): no rewards, out of the
     /// remaining count, kept for its revival. <paramref name="daemon"/> is GE 5962's stats for 4782.</summary>
-    public static void Register(GameArea area, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety, IReadOnlyDictionary<uint, int>? daemon)
+    public static void Register(World area, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety, IReadOnlyDictionary<uint, int>? daemon)
     {
         monster.NoRewards = true;
         monster.ExcludedFromRemaining = true;
@@ -161,7 +161,7 @@ public static class MapLabyrinthTotems
     }
 
     // After a hot reload the table is new while the totems stand: take them up again from the area, once.
-    static AreaTotems Rebuild(Player player, GameArea area)
+    static AreaTotems Rebuild(Player player, World area)
     {
         var state = Areas.GetValue(area, _ => new());
         foreach (var (id, m) in area.Monsters.ToArray())

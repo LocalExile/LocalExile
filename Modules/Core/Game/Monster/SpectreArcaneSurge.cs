@@ -2,14 +2,14 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    sealed class AllyArcaneSurge(GameArea area, uint source, Player? totemOwner)
+    sealed class AllyArcaneSurge(World area, uint source, Player? totemOwner)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public uint Source { get; } = source;
         public Player? TotemOwner { get; } = totemOwner;
         public readonly Dictionary<(int CastSpeed, int ManaRegen), double> Instances = [];
         public (int CastSpeed, int ManaRegen, double Until) Shown;
-        public AreaTimer? Expiry;
+        public ScheduledCallback? Expiry;
     }
 
     static readonly RuleTable<object, AllyArcaneSurge> AllyArcaneSurges = new();
@@ -59,7 +59,7 @@ public static partial class Game
             area.Buffs.Set(id, new(ArcaneSurgeBuffRow, surge.Source, U68: Buff.Seconds(active.Until - now)));
             surge.Shown = active;
         }
-        surge.Expiry ??= area.Timers.After(area.Frame, Math.Max(1, (long)Math.Ceiling((surge.Shown.Until - now) / FrameSeconds)), _ =>
+        surge.Expiry ??= area.Callbacks.After(area.Frame, Math.Max(1, (long)Math.Ceiling((surge.Shown.Until - now) / FrameSeconds)), _ =>
         {
             surge.Expiry = null;
             if (!AllyArcaneSurges.TryGetValue(ally, out var current) || !ReferenceEquals(current, surge)) return;

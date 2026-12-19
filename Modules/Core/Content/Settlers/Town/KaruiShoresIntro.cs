@@ -127,6 +127,7 @@ public static class KaruiShoresIntro
     static bool ShouldSyncVillage(Player player)
     {
         var scope = VillageTownService.ScopeOf(player);
+        if (!player.HasClient) return false;
         if (IsVillageHubArea(player))
         {
             KnownActiveTowns[scope] = true;
@@ -139,7 +140,7 @@ public static class KaruiShoresIntro
             return true;
         }
         if (KnownActiveTowns.TryGetValue(scope, out bool active)) return active;
-        if (!Saves.IsOpen) return false;
+        if (!Saves.IsOpen || global::World.Current is not null) return false;
         var (account, league) = VillageStore.ScopeOf(player);
         bool exists = VillageStore.Load(account, league) is not null;
         KnownActiveTowns[scope] = exists;

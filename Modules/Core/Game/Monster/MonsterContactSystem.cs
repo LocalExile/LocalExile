@@ -33,75 +33,70 @@ public static partial class Game
 
     sealed class AreaContactQueue
     {
-        public readonly List<PendingMonsterContact> Pending = [];
         public readonly Dictionary<Player, List<PendingMonsterContact>> DueByPlayer = [];
     }
 
-    static readonly ConditionalWeakTable<GameArea, AreaContactQueue> AreaContacts = new();
+    static AreaContactQueue ContactQueueFor(World area)
+    {
+        if (area.ContactQueueSlot is AreaContactQueue existing) return existing;
+        var created = new AreaContactQueue();
+        area.ContactQueueSlot = created;
+        return created;
+    }
 
     static void QueueMonsterMeleeContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster m,
         int action, ushort sequence, MonsterAttack a, bool useMeleeClock, double contactAt, (int X, int Y)? aim)
     {
-        var queue = AreaContacts.GetValue(player.Area, _ => new());
-        queue.Pending.Add(a.Effect == ExileLightningStrikeEffect && aim is { } target
+        var pending = a.Effect == ExileLightningStrikeEffect && aim is { } target
             ? new LightningStrikeContact(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt, target)
-            : new PendingMonsterContact(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt));
+            : new PendingMonsterContact(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt);
+        // Bind directly to the monster's native ActorComponent so ActorComponent.Update(dt) drives contact timing!
+        m.ActorComp.PendingContactTick = (entity, _) =>
+        {
+            var p = pending.Player;
+            if (!MonsterActionCurrent(p, pending.Id, pending.Monster, pending.Action))
+            {
+                pending.Cadence?.CompleteSwing(pending.Monster, pending.Action);
+                m.ActorComp.PendingContactTick = null;
+                return;
+            }
+            if (p.Paused) return;
+            bool due;
+            if (pending.UseMeleeClock)
+            {
+                if (pending.Monster.MeleeClock is not { } clock || clock.Generation != pending.Action)
+                {
+                    pending.Cadence?.CompleteSwing(pending.Monster, pending.Action);
+                    m.ActorComp.PendingContactTick = null;
+                    return;
+                }
+                due = clock.Clock.Elapsed(AreaTime(p)) >= clock.Contact;
+            }
+            else
+            {
+                due = AreaTime(p) >= pending.ContactAt;
+            }
+            if (!due) return;
+            m.ActorComp.PendingContactTick = null;
+            var queue = ContactQueueFor(entity.World);
+            if (!queue.DueByPlayer.TryGetValue(p, out var list))
+                queue.DueByPlayer[p] = list = [];
+            list.Add(pending);
+        };
     }
 
-    internal static void StartMonsterContacts(GameArea area, Player player, object source)
+    internal static void StartMonsterContacts(World area, Player player, object source)
     {
-        var queue = AreaContacts.GetValue(area, _ => new());
-        area.Systems.Add("monster contacts", AreaPhase.Hits, a =>
+        var queue = ContactQueueFor(area);
+        area.AddTick("monster contacts", WorldTickStage.PostEntities, a =>
         {
-            var pending = queue.Pending;
-            if (pending.Count == 0) return;
             var dueByPlayer = queue.DueByPlayer;
-            dueByPlayer.Clear();
-            int write = 0;
-            for (int i = 0; i < pending.Count; i++)
-            {
-                var c = pending[i];
-                var p = c.Player;
-                if (!MonsterActionCurrent(p, c.Id, c.Monster, c.Action))
-                {
-                    c.Cadence?.CompleteSwing(c.Monster, c.Action);
-                    continue;
-                }
-                if (p.Paused)
-                {
-                    pending[write++] = c;
-                    continue;
-                }
-                bool due;
-                if (c.UseMeleeClock)
-                {
-                    if (c.Monster.MeleeClock is not { } clock || clock.Generation != c.Action)
-                    {
-                        c.Cadence?.CompleteSwing(c.Monster, c.Action);
-                        continue;
-                    }
-                    due = clock.Clock.Elapsed(AreaTime(p)) >= clock.Contact;
-                }
-                else
-                {
-                    due = AreaTime(p) >= c.ContactAt;
-                }
-                if (!due)
-                {
-                    pending[write++] = c;
-                    continue;
-                }
-                if (!dueByPlayer.TryGetValue(p, out var list))
-                    dueByPlayer[p] = list = [];
-                list.Add(c);
-            }
-            if (write < pending.Count) pending.RemoveRange(write, pending.Count - write);
             if (dueByPlayer.Count == 0) return;
             foreach (var (p, list) in dueByPlayer)
             {
                 if (p.PlayerUpdatesState is PlayerUpdatesState updates && PlayerUpdatesCurrent(p, updates))
                 {
-                    var batch = list;
+                    var batch = new List<PendingMonsterContact>(list);
                     _ = AsPlayer(p, updates, () => CommitBatchedMonsterContacts(p, batch));
                 }
                 else
@@ -111,7 +106,7 @@ public static partial class Game
                 }
             }
             dueByPlayer.Clear();
-        }, source: source);
+        }, order: 20, source: source);
     }
 
     static async Task CommitBatchedMonsterContacts(Player player, List<PendingMonsterContact> due)
@@ -157,7 +152,7 @@ public static partial class Game
                     }
                 });
                 if (checkedAtGate) break;
-                await AreaWait(PlayerUpdateRole.MonsterAction, 16);
+                await PlayerAreaDelay(player, FrameSeconds);
             }
         }
         finally

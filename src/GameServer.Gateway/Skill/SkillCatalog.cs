@@ -2150,10 +2150,12 @@ public sealed class SkillCatalog
     /// <summary>The player's default skills: the default attack, with the class's unarmed weapon stats.</summary>
     public IReadOnlyList<GrantedSkill> PlayerDefaults(Unarmed weapon) => PlayerDefaults(weapon.Stats());
 
+    static readonly string CachedPlayerAttackEffect = Environment.GetEnvironmentVariable("Game_PLAYER_ATTACK") ?? "PlayerMelee";
+
     /// <summary>The player's default skills with these stats.</summary>
     public IReadOnlyList<GrantedSkill> PlayerDefaults(IReadOnlyList<(uint, int)> stats)
     {
-        string effect = Environment.GetEnvironmentVariable("Game_PLAYER_ATTACK") ?? "PlayerMelee";
+        string effect = CachedPlayerAttackEffect;
         return Find(FirstSkillId, effect, 1, stats) is { } s ? [s] : [];
     }
 

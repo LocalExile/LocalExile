@@ -50,24 +50,51 @@ public static partial class Game
     static IReadOnlyDictionary<string, bool> RequalifyAvatarOfFire(Player player, IReadOnlyDictionary<string, bool> flags,
         IReadOnlyDictionary<uint, int> raw, IEnumerable<Item>? activeItems = null)
     {
-        int Get(uint key) => raw.GetValueOrDefault(key);
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        var active = activeItems?.ToArray();
         // The transfer owner captures the frozen interval before retiring it.
         if (player.LeavingArea) return WithFlags(flags, ("_while_you_have_avatar_of_fire", false), ("_while_you_do_not_have_avatar_of_fire", false));
         bool alive = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
-        uint[] hosts = alive && Get(AvatarRotationStat) > 0 ? [.. equipment
-            .Where(e => active is null ? !IsInactive(player, e.Item.Id)
-                : active.Any(item => ReferenceEquals(item, e.Item.Item)))
-            .Where(e => PlainItemSum(e.Item.Item, ItemsFor(player).Mods).GetValueOrDefault(AvatarRotationStat) > 0)
-            .Select(e => e.Item.Id).Order()] : [];
+        bool hasRotation = alive && raw.GetValueOrDefault(AvatarRotationStat) > 0;
+        if (!hasRotation && (!AvatarRotations.TryGetValue(player, out var existing) || existing.Hosts.Length == 0))
+        {
+            bool hasKeystone = alive && raw.GetValueOrDefault(AvatarKeystone) > 0;
+            return WithFlags(flags, ("_while_you_have_avatar_of_fire", hasKeystone), ("_while_you_do_not_have_avatar_of_fire", alive && !hasKeystone));
+        }
+        uint[] hosts;
+        if (hasRotation)
+        {
+            var equipment = ItemsOf(player).EquipmentSnapshot();
+            var active = activeItems as Item[] ?? activeItems?.ToArray();
+            var mods = ItemsFor(player).Mods;
+            List<uint>? matched = null;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var e = equipment[i];
+                bool isActive;
+                if (active is null) isActive = !IsInactive(player, e.Item.Id);
+                else
+                {
+                    isActive = false;
+                    for (int j = 0; j < active.Length; j++)
+                        if (ReferenceEquals(active[j], e.Item.Item)) { isActive = true; break; }
+                }
+                if (isActive && PlainItemSum(e.Item.Item, mods).GetValueOrDefault(AvatarRotationStat) > 0)
+                    (matched ??= []).Add(e.Item.Id);
+            }
+            if (matched is { Count: > 0 })
+            {
+                matched.Sort();
+                hosts = [.. matched];
+            }
+            else hosts = [];
+        }
+        else hosts = [];
         var state = AvatarRotationOf(player);
         double now = ResourceEffectsTime(player);
         if (hosts.Length > 0) ResourceEffectsOf(player); // Bind/retire the previous owner before installing this interval.
         state.Reconcile(CombatLifetime, player.ProjectileEpoch, hosts, now);
         var phase = state.Read(now);
         if (alive && hosts.Length > 0 && phase.Until > now) StatsChangeAt(phase.Until, () => ResourceEffectsTime(player));
-        bool avatar = alive && (Get(AvatarKeystone) > 0 || phase.Active);
+        bool avatar = alive && (raw.GetValueOrDefault(AvatarKeystone) > 0 || phase.Active);
         return WithFlags(flags, ("_while_you_have_avatar_of_fire", avatar), ("_while_you_do_not_have_avatar_of_fire", alive && !avatar));
     }
 
@@ -105,8 +132,14 @@ public static partial class Game
         state.Retired.Clear();
     }
 
-    public static Task SendAvatarOfFire(Player player) =>
-        SendWorldRecords(player, player.Id, () => AvatarOfFirePresentation(player));
+    public static Task SendAvatarOfFire(Player player)
+    {
+        if (player.StatSourcesCache is { } cached && cached.Sources.GetValueOrDefault(AvatarRotationStat) <= 0
+            && (!AvatarRotations.TryGetValue(player, out var existing) || existing.Hosts.Length == 0)
+            && !player.Area.Buffs.Has(player.Id, AvatarRotationBuffRow, player.Id))
+            return Task.CompletedTask;
+        return SendWorldRecords(player, player.Id, () => AvatarOfFirePresentation(player));
+    }
 
     public static byte[][]? AvatarOfFirePresentation(Player player)
     {

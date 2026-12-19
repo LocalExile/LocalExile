@@ -81,17 +81,21 @@ public static partial class Game
         }
     }
 
-    static readonly RuleTable<GameArea, AreaEncounterRuntime> AreaEncounterRuntimes = new();
-
-    static AreaEncounterRuntime HostFor(GameArea area) => AreaEncounterRuntimes.GetOrCreateValue(area);
+    static AreaEncounterRuntime HostFor(World area)
+    {
+        if (area.EncounterRuntimeSlot is AreaEncounterRuntime existing) return existing;
+        var created = new AreaEncounterRuntime();
+        area.EncounterRuntimeSlot = created;
+        return created;
+    }
 
     /// <summary>The area's host pass counters and timings, for the ownership trace and a benchmark.</summary>
-    internal static EncounterPass EncounterPassFor(GameArea area) => HostFor(area).Pass;
+    internal static EncounterPass EncounterPassFor(World area) => HostFor(area).Pass;
 
     /// <summary>The area's encounter pass, registered after the ordinary AI pass. The view is captured once; the next
     /// frame uses the new one, and a busy pass makes this frame skip. Every area pays one scan; the old per-player
     /// `AtlasBosses.Tick` paid that scan once per player per frame.</summary>
-    static void AreaEncountersNext(GameArea area, AreaFrames frames)
+    static void AreaEncountersNext(World area, AreaFrames frames)
     {
         if (!CurrentGameWork) return;
         if (frames.View is not { } runner) return;
@@ -103,7 +107,7 @@ public static partial class Game
         runtime.Pass.TryStart(() => RunEncounters(area, runner, updates, rows, everyArea));
     }
 
-    static bool HasRunnable(IReadOnlyList<EncounterRegistration> rows, GameArea area)
+    static bool HasRunnable(IReadOnlyList<EncounterRegistration> rows, World area)
     {
         for (int i = 0; i < rows.Count; i++)
             if (rows[i].CanRun is not { } canRun || canRun(area))
@@ -112,7 +116,7 @@ public static partial class Game
     }
 
     // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
-    // nothing outside the module is retained (unlike the RuleTable keys, which exist for GameArea/Player identity).
+    // nothing outside the module is retained (unlike the RuleTable keys, which exist for World/Player identity).
     // The assembly unloads with the module and Register rebuilds the rows.
     static readonly Dictionary<string, List<EncounterRegistration>> Registrations = new(StringComparer.Ordinal);
     static readonly EncounterRegistration[] NoRegistrations = [];
@@ -134,21 +138,21 @@ public static partial class Game
 
     /// <summary>Runs the area's encounters as the runner, as the old per-player tick did: <c>AsPlayer</c> sets the frame
     /// values the sends and the area waits read.</summary>
-    static Task RunEncounters(GameArea area, Player runner, PlayerUpdatesState updates,
+    static Task RunEncounters(World area, Player runner, PlayerUpdatesState updates,
         IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<EncounterRegistration> everyArea) =>
         AsPlayer(runner, updates, () => StepEncounters(area, runner, rows, everyArea));
 
     // Bind first: only genuinely per-player state (blockers, exposures, private entities) belongs there; a record about
     // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Exact-area rows run first; the
     // all-area rows (the Atlas family) run last, as the old trailing `AtlasBosses.Tick` did.
-    static async Task StepEncounters(GameArea area, Player runner,
+    static async Task StepEncounters(World area, Player runner,
         IReadOnlyList<EncounterRegistration> rows, IReadOnlyList<EncounterRegistration> everyArea)
     {
         if (rows.Count > 0) await StepRows(area, runner, rows);
         if (everyArea.Count > 0) await StepRows(area, runner, everyArea);
     }
 
-    internal static async Task StepRows(GameArea area, Player runner, IReadOnlyList<EncounterRegistration> rows)
+    internal static async Task StepRows(World area, Player runner, IReadOnlyList<EncounterRegistration> rows)
     {
         if (rows.Count == 0) return;
         var runtime = HostFor(area);
@@ -178,7 +182,7 @@ public static partial class Game
     /// returned before this method builds any context or delegate. The factory runs outside any host lock; when two
     /// callers race, the losing instance is stopped and the winner returned.</summary>
     internal static IEncounter LiveEncounter(AreaEncounterRuntime runtime, EncounterRegistration row,
-        GameArea area, Player runner)
+        World area, Player runner)
     {
         if (runtime.Live.TryGetValue(row.Name, out var encounter)) return encounter;
         var created = row.Factory(new EncounterContext
@@ -203,9 +207,9 @@ public static partial class Game
 
     /// <summary>A module event (a kill hook) reaching the live encounter of an area without a second owner: the hook
     /// only reports, the encounter's <see cref="IEncounter.Step"/> applies it on the next frame.</summary>
-    internal static bool TryGetLiveEncounter(GameArea area, string name, out IEncounter encounter)
+    internal static bool TryGetLiveEncounter(World area, string name, out IEncounter encounter)
     {
-        if (AreaEncounterRuntimes.TryGetValue(area, out var runtime) && runtime.Live.TryGetValue(name, out encounter!))
+        if (area.EncounterRuntimeSlot is AreaEncounterRuntime runtime && runtime.Live.TryGetValue(name, out encounter!))
             return true;
         encounter = null!;
         return false;
@@ -216,7 +220,7 @@ public static partial class Game
     /// until that family migrates and removes the row in the same commit.</summary>
     internal static async Task EncounterLeaving(Player player)
     {
-        if (!AreaEncounterRuntimes.TryGetValue(player.Area, out var runtime)) return;
+        if (player.Area.EncounterRuntimeSlot is not AreaEncounterRuntime runtime) return;
         foreach (var encounter in runtime.Live.Values.ToArray())
         {
             // Leaving/Stop have no cancellation token, and this route has no host stop token to compare against, so a
@@ -252,8 +256,12 @@ public static partial class Game
     {
         public void Dispose()
         {
-            foreach (var pair in AreaEncounterRuntimes) StopEncounters(pair.Value);
-            AreaEncounterRuntimes.Clear();
+            foreach (var (area, _) in AreaFrames.LiveAreas())
+                if (area.EncounterRuntimeSlot is AreaEncounterRuntime runtime)
+                {
+                    StopEncounters(runtime);
+                    area.EncounterRuntimeSlot = null;
+                }
         }
     }
 }

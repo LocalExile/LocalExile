@@ -6,12 +6,12 @@ public static partial class Game
     const int WickerRighteousFireEffect = 718;
 
     sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura);
-    static readonly RuleTable<GameArea, ConcurrentDictionary<uint, WickerBurn>> WickerBurns = new();
+    static readonly RuleTable<World, ConcurrentDictionary<uint, WickerBurn>> WickerBurns = new();
 
     internal static bool IsWickerRighteousFire(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == 5167 && effect == WickerRighteousFireEffect;
 
-    internal static bool WickerRighteousFireActive(GameArea area, SpawnedMonster monster) =>
+    internal static bool WickerRighteousFireActive(World area, SpawnedMonster monster) =>
         WickerBurns.TryGetValue(area, out var burns) && burns.TryGetValue(monster.ObjectId, out var burn)
         && ReferenceEquals(burn.Monster, monster);
 
@@ -29,7 +29,7 @@ public static partial class Game
         player.Area.Buffs.Set(id, new(RighteousFireBuffRow, id, attack.SkillId));
     }
 
-    static void SampleWickerRighteousFire(GameArea area, ConcurrentDictionary<uint, WickerBurn>? burns,
+    static void SampleWickerRighteousFire(World area, ConcurrentDictionary<uint, WickerBurn>? burns,
         (int X, int Y) playerAt, double now, bool exposed, Dictionary<ushort, MonsterPlacedObjects.Ground?> standing)
     {
         if (burns is null) return;

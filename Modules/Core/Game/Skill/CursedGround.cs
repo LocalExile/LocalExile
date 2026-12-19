@@ -43,7 +43,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        sealed record CursedGround(GameArea Area, uint Id, ushort Skill, SupportedGem Hex, string Effect,
+        sealed record CursedGround(World Area, uint Id, ushort Skill, SupportedGem Hex, string Effect,
             GemSourceLifetimes.SourceLifetime Source, IReadOnlyDictionary<uint, int> Stats,
             (int X, int Y) Centre, int Radius, long Ends, PlayerSkillSource? Toad, long ToadInterval,
             MonsterCurses.EndTrigger? DoomBlast)
@@ -187,7 +187,7 @@ public static partial class Game
             if (zone.Area.Driven && !zone.Area.Owned) zone.Area.Defer(RemoveHexes);
             else RemoveHexes(zone.Area);
 
-            void RemoveHexes(GameArea _)
+            void RemoveHexes(World _)
             {
                 double now = ProjectileWorldTime(Player);
                 foreach (var monster in zone.Recipients) RemoveCursedGroundHex(Player, zone, monster, now);

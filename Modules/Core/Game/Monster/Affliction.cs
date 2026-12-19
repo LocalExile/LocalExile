@@ -129,9 +129,8 @@ public static partial class Game
     static void ExplodeAfflictionLocked(Player player, GolemState.Golem minion, int percent, (int X, int Y) at, double now)
     {
         double radius = MinionFireRadius(minion, AfflictionExplosionRadius);
-        if (TakeExplosionArt(player, now))
-            QueueUtilityEffect(player, at, AfflictionExplosionArt, ArtMs(AfflictionExplosionArt) / 1000d, "Affliction burst",
-                scale: AreaArtScale(radius, AfflictionExplosionArt));
+        QueueUtilityEffect(player, at, AfflictionExplosionArt, ArtMs(AfflictionExplosionArt) / 1000d, "Affliction burst",
+            scale: AreaArtScale(radius, AfflictionExplosionArt));
         if (percent <= 0) return;
         var body = minion.Monster;
         var effects = body.Effects;

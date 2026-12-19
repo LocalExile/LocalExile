@@ -515,6 +515,8 @@ public static class FlaskGrounds
                 .Select(g => g!.EnemyDamageTakenPct).DefaultIfEmpty(0).Max();
         }
 
+        volatile int _blindedCount;
+
         /// <summary>Marks a monster blinded (with the buff id that shows it) or not: the buff id to add (newly blinded),
         /// or to remove (no longer), or null when nothing changes. <paramref name="nextBuff"/> runs outside this lock (it
         /// takes the connection's Monsters lock, under which <see cref="Blinded(uint)"/> is read).</summary>
@@ -526,28 +528,33 @@ public static class FlaskGrounds
                 if (!blinded)
                 {
                     _blinded.Remove(monster, out ushort old);
+                    _blindedCount = _blinded.Count;
                     return (old, false);
                 }
             }
             ushort buff = nextBuff();
-            lock (_lock) return _blinded.TryAdd(monster, buff) ? (buff, true) : null;
+            lock (_lock)
+            {
+                if (!_blinded.TryAdd(monster, buff)) return null;
+                _blindedCount = _blinded.Count;
+                return (buff, true);
+            }
         }
 
         /// <summary>True when at least one monster currently stands blinded in smoke.</summary>
-        public bool HasBlindedMonsters
-        {
-            get { lock (_lock) return _blinded.Count > 0; }
-        }
+        public bool HasBlindedMonsters => _blindedCount > 0;
 
         /// <summary>The monsters blinded now.</summary>
         public IReadOnlyList<uint> BlindedMonsters()
         {
+            if (_blindedCount == 0) return [];
             lock (_lock) return _blinded.Count == 0 ? [] : [.. _blinded.Keys];
         }
 
         /// <summary>Whether the monster stands blinded in smoke (Game.Blinded: one source of the player's Blind).</summary>
         public bool Blinded(uint monster)
         {
+            if (_blindedCount == 0) return false;
             lock (_lock) return _blinded.Count > 0 && _blinded.ContainsKey(monster);
         }
 

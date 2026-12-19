@@ -1,54 +1,64 @@
+using GameServer.Core.Diagnostics;
+
 /// <summary>
-/// The monsters' damage over time (ignites, bleeds, poisons, contagions, essence drains) ticks once for the area, every
-/// frame, instead of on the tick of the area's first player (which stopped while that player paused or left).
-/// The tick still sends and credits as that player (the area's view), as a task of theirs; the next waits for it.
+/// The monsters' damage over time (ignites, bleeds, poisons, contagions, essence drains) stepped once per world frame
+/// as a native <see cref="World.Effects"/> (<see cref="ITimedEffect"/>) inside <see cref="World.Step"/>.
 /// </summary>
 public static partial class Game
 {
     public static bool AreaRunsGame(Player player) => AreaSetup.Runs(player);
 
-    public static void StartMonsterDamageOverTime(GameArea area, Player player, object source)
+    public static void StartMonsterDamageOverTime(World area, Player player, object source) =>
+        area.Effects.Add(new MonsterDotWorldEffect(area, player.Frames, source));
+
+    sealed class MonsterDotWorldEffect(World area, AreaFrames frames, object source) : ITimedEffect
     {
-        var frames = player.Frames;
-        var running = new System.Runtime.CompilerServices.StrongBox<bool>();
-        area.Systems.Add("monster damage over time", AreaPhase.Ailments, a =>
+        bool running;
+        public bool Active => true;
+        public bool Dead => false;
+        public object? Source => source;
+
+        public void Update(float dt)
         {
-            if (running.Value
-                || !(a.HasActiveDots || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
-                    || HasSoulrendDamage(a) || HasDarktongueKissDamage(a) || HasFleshrendDamage(a) || HasBlightDamage(a) || HasScorchingRayDamage(a)
-                    || HasTrarthusBurn(a) || HasConflagrationBurn(a) || HasCorruptedBloodDamage(a) || HasBloodSpellDamage(a))
+            if (running
+                || !(area.HasActiveDots || HasFrigidBondDamage(area) || HasSearingBondDamage(area) || HasPestilentDamage(area)
+                    || HasSoulrendDamage(area) || HasDarktongueKissDamage(area) || HasFleshrendDamage(area) || HasBlightDamage(area) || HasScorchingRayDamage(area)
+                    || HasTrarthusBurn(area) || HasConflagrationBurn(area) || HasCorruptedBloodDamage(area) || HasBloodSpellDamage(area))
                 || !CurrentGameWork || frames.View is not { } view || view.Closed || view.LeavingArea
                 || view.Paused || !view.Connection.PlayerSent || view.PlayerUpdatesState is not PlayerUpdatesState updates
                 || !PlayerUpdatesCurrent(view, updates)) return;
-            running.Value = true;
-            _ = RunMonsterDotPass(view, updates, running);
-        }, source: source);
-    }
-
-    static async Task RunMonsterDotPass(Player view, PlayerUpdatesState updates,
-        System.Runtime.CompilerServices.StrongBox<bool> running)
-    {
-        try
-        {
-            await AsPlayer(view, updates, async () =>
-            {
-                await BurnIgnited(view);
-                await BleedMonsters(view);
-                await TickPoisons(view);
-                await TickPoisons(view, leechReflection: true);
-                await TickMonsterCorruptedBlood(view);
-                await TickMonsterDecays(view);
-                await TickFrigidBondDamage(view);
-                await TickSearingBondDamage(view);
-                await TickTrarthusBurn(view);
-                await TickConflagrationBurn(view);
-                await TickContagions(view);
-                await TickEssenceDrains(view);
-            });
+            running = true;
+            _ = RunMonsterDotPass(view, updates);
         }
-        finally
+
+        async Task RunMonsterDotPass(Player view, PlayerUpdatesState updates)
         {
-            running.Value = false;
+            try
+            {
+                UseAiView(view, updates);
+                long td0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (area.ActiveIgniteMonsters.Count != 0) await BurnIgnited(view);
+                long td1 = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (area.ActiveBleedMonsters.Count != 0) await BleedMonsters(view);
+                long td2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (area.ActivePoisonMonsters.Count != 0) await TickPoisons(view);
+                if (area.ActiveLeechReflectionMonsters.Count != 0) await TickPoisons(view, leechReflection: true);
+                long td3 = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (HasCorruptedBloodDamage(area)) await TickMonsterCorruptedBlood(view);
+                if (area.ActiveDecayMonsters.Count != 0) await TickMonsterDecays(view);
+                if (HasFrigidBondDamage(area)) await TickFrigidBondDamage(view);
+                if (HasSearingBondDamage(area)) await TickSearingBondDamage(view);
+                if (HasTrarthusBurn(area)) await TickTrarthusBurn(view);
+                if (HasConflagrationBurn(area)) await TickConflagrationBurn(view);
+                await TickContagions(view);
+                if (area.ActiveEssenceDrains.Count != 0) await TickEssenceDrains(view);
+                double tdMs = System.Diagnostics.Stopwatch.GetElapsedTime(td0).TotalMilliseconds;
+                if (ServerTrace.Budget && tdMs >= 12.0)
+                    Console.WriteLine($"[dot-slow] total={tdMs:0}ms (ign={System.Diagnostics.Stopwatch.GetElapsedTime(td0, td1).TotalMilliseconds:0}, bld={System.Diagnostics.Stopwatch.GetElapsedTime(td1, td2).TotalMilliseconds:0}, psn={System.Diagnostics.Stopwatch.GetElapsedTime(td2, td3).TotalMilliseconds:0}, rest={System.Diagnostics.Stopwatch.GetElapsedTime(td3).TotalMilliseconds:0})");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            catch (Exception ex) { Console.WriteLine($"[gateway] {view.Connection.Remote} area damage pass failed: {ServerLog.Describe(ex)}"); }
+            finally { running = false; }
         }
     }
 }

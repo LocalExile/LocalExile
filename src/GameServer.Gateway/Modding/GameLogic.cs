@@ -45,6 +45,9 @@ public interface IGameLogic
     /// connection's load cannot race it. False refuses the connection: its thread still runs <see cref="Save"/> and
     /// <see cref="Left"/>, and its character was not prepared.</summary>
     Task<bool> AdmittingAsync(Player player) => Task.FromResult(true);
+    /// <summary>Optional off-frame warm-up run on a worker thread right after <see cref="Saves.PinSession"/> and before
+    /// <see cref="PrepareCharacter"/> enters the area frame (e.g., idempotent account migrations).</summary>
+    void WarmCharacterOffFrame(Player player) { }
     /// <summary>Loads the character into the connection, before the area is sent; the character's level.</summary>
     int PrepareCharacter(Player player, int level);
     /// <summary>What the area's header says of the league (S→C 0x1d).</summary>

@@ -5,7 +5,7 @@
 // hundredths of a percent as PoB rounds it.
 public static partial class Game
 {
-    static void AddReservationDisplayStats(Player player, ushort skillId, Dictionary<uint, int> stats)
+    static void AddReservationDisplayStats(Player player, ushort skillId, IDictionary<uint, int> stats)
     {
         if (SupportedReservationCost(player, skillId) is not { } cost) return;
         var (reservesLife, efficiency) = ReservationContext(player, skillId);

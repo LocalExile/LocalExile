@@ -65,7 +65,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal MonsterContagion.Cast? Soulrend { get; init; }
     internal Game.FleshrendCast? Fleshrend { get; init; }
     internal double GhorrDotMore { get; init; } = 1;
-    /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>
+    /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (GroundEffects.cs).</summary>
     public sealed record CausticCloudSpec(int Radius, double Duration, double Dps, int ArtVariation);
     public CausticCloudSpec? CausticCloud { get; init; }
     public CausticCloudSpec? CausticTrail { get; init; }
@@ -206,6 +206,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public UseOnce? FirstHit { get; init; }
     internal Game.TraumaUse? Trauma { get; init; }
     internal Game.SupportedGem? TraumaSource { get; init; }
+    internal object? CachedVolleyPlan;
+    internal object? CachedCausticGround;
 
     /// <summary>Selects the frozen output for the target's state before this hit's side effects, without recapturing
     /// release inputs or drawing random numbers.</summary>
@@ -252,6 +254,60 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
             Poison = Scale(alternate.Poison, AilmentProfileMore),
         }
         : this;
+    }
+
+    /// <summary>Zero-clone equivalent of <see cref="Against"/> for per-hit resolution: writes the 5 target-dependent
+    /// damage/ailment values directly to caller stack locals without calling <c>MemberwiseClone()</c> on <see cref="ProjectileOffense"/>.</summary>
+    internal void ResolveAgainst(bool targetWasBlinded, int webs, bool ignited, bool bleeding, bool lowLife, bool maimed,
+        Game.TargetContact contact, bool areaContact, TargetStateEffects targetEffects, Random? random,
+        out DamagePacket hit, out DamagePacket? areaHit, out MonsterIgnites.Settings ignite,
+        out MonsterIgnites.Settings bleed, out MonsterPoisons.Settings poison)
+    {
+        hit = Hit;
+        areaHit = AreaHit;
+        ignite = Ignite;
+        bleed = Bleed;
+        poison = Poison;
+        var cone = areaContact ? ConeAilments : null;
+        if ((cone is null ? Spider : SpiderArea) is { } spider
+            && Game.ProjectileTargetChangesDamage(spider, targetWasBlinded, webs, ignited, bleeding, lowLife, maimed, contact, targetEffects))
+        {
+            var profile = Game.SpiderDamageProfile(spider, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
+                contact: contact, evaluatedEffects: targetEffects, random: random);
+            if (cone is not null)
+            {
+                areaHit = profile.Hit.Scale(HitProfileMore);
+                ignite = Scale(profile.Ignite, AilmentProfileMore);
+                bleed = Scale(profile.Bleed, AilmentProfileMore);
+                poison = Scale(profile.Poison, AilmentProfileMore);
+                return;
+            }
+            hit = profile.Hit.Scale(HitProfileMore);
+            if (areaContact && SpiderArea is { } area)
+                areaHit = Game.SpiderDamageProfile(area, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
+                    contact: contact, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(HitProfileMore);
+            ignite = Scale(profile.Ignite, AilmentProfileMore);
+            bleed = Scale(profile.Bleed, AilmentProfileMore);
+            poison = Scale(profile.Poison, AilmentProfileMore);
+            return;
+        }
+        if (cone is not null)
+        {
+            if (targetWasBlinded && BlindedConeAilments is { } blinded) cone = blinded;
+            if (targetWasBlinded && VsBlinded?.AreaHit is { } blindArea) areaHit = blindArea.Scale(HitProfileMore);
+            ignite = Scale(cone.Ignite, AilmentProfileMore);
+            bleed = Scale(cone.Bleed, AilmentProfileMore);
+            poison = Scale(cone.Poison, AilmentProfileMore);
+            return;
+        }
+        if (targetWasBlinded && VsBlinded is { } alternate)
+        {
+            hit = alternate.Hit.Scale(HitProfileMore);
+            areaHit = alternate.AreaHit?.Scale(HitProfileMore);
+            ignite = Scale(alternate.Ignite, AilmentProfileMore);
+            bleed = Scale(alternate.Bleed, AilmentProfileMore);
+            poison = Scale(alternate.Poison, AilmentProfileMore);
+        }
     }
 
     public ProjectileOffense ScaleDamage(double more) => more == 1 ? this : this with

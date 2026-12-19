@@ -36,16 +36,16 @@ public static partial class Game
 
     static readonly RuleTable<object, ConditionalWeakTable<StatBundle, CompiledMonsterTable>> ProjectedBundleTables = new();
     sealed record AreaProjectedEntry(object RuleKey, MapMods MapMods, CompiledMonsterTable Table);
-    static readonly RuleTable<GameArea, AreaProjectedEntry> AreaProjectedMonsterRules = new();
+    static readonly RuleTable<World, AreaProjectedEntry> AreaProjectedMonsterRules = new();
     sealed class AreaProjectedState
     {
         public readonly object Gate = new();
         public readonly List<WeakReference<SpawnedMonster>> Entries = [];
         public int ActiveCount;
     }
-    static readonly RuleTable<GameArea, AreaProjectedState> AreaProjectedStates = new();
+    static readonly RuleTable<World, AreaProjectedState> AreaProjectedStates = new();
 
-    static void TrackAreaActiveProjected(GameArea area, SpawnedMonster m)
+    static void TrackAreaActiveProjected(World area, SpawnedMonster m)
     {
         var aps = AreaProjectedStates.GetOrCreateValue(area);
         lock (aps.Gate)
@@ -64,7 +64,7 @@ public static partial class Game
         }
     }
 
-    static void UntrackAreaActiveProjected(GameArea area, SpawnedMonster m)
+    static void UntrackAreaActiveProjected(World area, SpawnedMonster m)
     {
         if (!AreaProjectedStates.TryGetValue(area, out var aps)) return;
         lock (aps.Gate)
@@ -97,7 +97,7 @@ public static partial class Game
         return table;
     }
 
-    static void AttachProjectedBundleRules(GameArea? area, SpawnedMonster m, string key, StatBundle? bundle, LeagueRuntime? league)
+    static void AttachProjectedBundleRules(World? area, SpawnedMonster m, string key, StatBundle? bundle, LeagueRuntime? league)
     {
         var table = ProjectedMonsterRulesFor(bundle, league);
         if (table.IsEmpty)
@@ -185,7 +185,7 @@ public static partial class Game
     }
 
     /// <summary>Projects <c>fx_rules</c> from active <c>enemies_area</c> <see cref="EffectRules.AreaGrantsFor"/> onto <paramref name="area"/>.</summary>
-    internal static void RegisterAreaMapMods(GameArea? area, MapMods? mapMods, LeagueRuntime? league)
+    internal static void RegisterAreaMapMods(World? area, MapMods? mapMods, LeagueRuntime? league)
     {
         if (area is null || mapMods is null || !EffectRules.Enabled) return;
         var areaGrants = EffectRules.AreaGrantsFor(league);
@@ -226,7 +226,7 @@ public static partial class Game
         }
     }
 
-    static CompiledMonsterTable AreaProjectedTable(GameArea? area, LeagueRuntime? league)
+    static CompiledMonsterTable AreaProjectedTable(World? area, LeagueRuntime? league)
     {
         if (area is null || !AreaProjectedMonsterRules.TryGetValue(area, out var entry)) return EmptyMonsterTable;
         if (ReferenceEquals(entry.RuleKey, EffectRules.CacheKeyFor(league))) return entry.Table;
@@ -239,7 +239,7 @@ public static partial class Game
         public readonly Dictionary<string, double> NextAllowed = new(StringComparer.Ordinal);
         public Dictionary<string, CompiledMonsterTable>? ProjectedByKey;
         public volatile CompiledMonsterTable[] ProjectedSnapshot = [];
-        public GameArea? AttachedArea;
+        public World? AttachedArea;
         public bool HasActiveProjected;
         public bool DeathRulesFired;
     }
@@ -262,7 +262,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterRuleState> MonsterRuleStates = new();
-    static readonly RuleTable<GameArea, AreaMonsterGrantState> AreaMonsterGrants = new();
+    static readonly RuleTable<World, AreaMonsterGrantState> AreaMonsterGrants = new();
 
     static bool MatchesMonsterRule(SpawnedMonster m, FxRules.MonsterRule rule, out int own)
     {
@@ -346,7 +346,7 @@ public static partial class Game
         return true;
     }
 
-    static void ExecuteMonsterActionsLocked(GameArea area, uint sourceId, SpawnedMonster source, Player? opponent,
+    static void ExecuteMonsterActionsLocked(World area, uint sourceId, SpawnedMonster source, Player? opponent,
         FxRules.MonsterRule rule, int own, double now, Random rng)
     {
         int Get(uint key) => source.Effects[key];
@@ -467,7 +467,7 @@ public static partial class Game
         }
     }
 
-    static List<(uint Id, SpawnedMonster Monster)> MonsterAllyTargets(GameArea area, uint sourceId, SpawnedMonster source,
+    static List<(uint Id, SpawnedMonster Monster)> MonsterAllyTargets(World area, uint sourceId, SpawnedMonster source,
         string target, double radius, bool excludeSelf, double now)
     {
         var result = new List<(uint, SpawnedMonster)>();
@@ -572,7 +572,7 @@ public static partial class Game
     }
 
     /// <summary>Fires monster <c>death</c> rules once when monster <paramref name="dead"/> dies.</summary>
-    public static void MonsterDeathRulesLocked(GameArea area, uint monsterId, SpawnedMonster dead, Player? killer, double now)
+    public static void MonsterDeathRulesLocked(World area, uint monsterId, SpawnedMonster dead, Player? killer, double now)
     {
         if (!EffectRules.Enabled) return;
         var table = CurrentMonsterRules(area.League);
@@ -609,7 +609,7 @@ public static partial class Game
     }
 
     /// <summary>Steps standing (<c>active</c>) monster rules and expires timed monster-rule grants in the area.</summary>
-    public static void StepMonsterRulesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now,
+    public static void StepMonsterRulesLocked(World area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now,
         IReadOnlyList<Player>? players = null)
     {
         if (!EffectRules.Enabled) return;

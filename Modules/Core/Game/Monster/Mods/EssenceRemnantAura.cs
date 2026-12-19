@@ -35,14 +35,34 @@ public static partial class Game
             StatValue(Stat.BasePhysicalDamagePctOfMaximumEnergyShieldTakenPerMinute));
     }
 
+    sealed class AreaRemnantAuraCache
+    {
+        public int Count = -1;
+        public int Version = -1;
+        public readonly List<RemnantAuraSource> Sources = [];
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, AreaRemnantAuraCache> AreaRemnantAuras = new();
+
     public static void RefreshRemnantAuraSourcesLocked(Player conn)
     {
         var state = RemnantAuraExposures.GetOrCreateValue(conn);
+        if (RemnantAuraDefinition is not { } aura) { state.Sources.Clear(); return; }
+        var area = conn.Area;
+        var areaCache = AreaRemnantAuras.GetOrCreateValue(area);
+        int count = area.Monsters.Count;
+        int version = area.MonstersVersion;
+        if (areaCache.Count != count || areaCache.Version != version)
+        {
+            areaCache.Sources.Clear();
+            foreach (var (id, monster) in area.Monsters)
+                if (monster.Hostile && !monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
+                    areaCache.Sources.Add(new(id, monster, aura));
+            areaCache.Count = count;
+            areaCache.Version = version;
+        }
+        if (areaCache.Sources.Count == 0 && state.Sources.Count == 0) return;
         state.Sources.Clear();
-        if (RemnantAuraDefinition is not { } aura) return;
-        foreach (var (id, monster) in conn.Area.Monsters)
-            if (monster.Hostile && !monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
-                state.Sources.Add(new(id, monster, aura));
+        state.Sources.AddRange(areaCache.Sources);
     }
 
     // No LINQ on the per-frame path: this runs over every monster of the area each tick.

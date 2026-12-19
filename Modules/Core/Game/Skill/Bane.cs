@@ -44,11 +44,8 @@ public static partial class Game
         double delay = milliseconds / 1000d
             * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         double contact = AreaTime(player) + delay;
-        while (player.Paused || AreaTime(player) < contact)
-        {
-            if (player.Closed || player.LeavingArea || !current()) return;
-            await AreaWait(PlayerUpdateRole.Minions, 25);
-        }
+        if (!await WaitUntilAreaTime(player, contact, () => !player.Closed && !player.LeavingArea && current()))
+            return;
         {
             var live = SupportedSkill(player, skill);
             if (player.Closed || player.LeavingArea || !current() || !SameLinkedSkillSource(gem, live)) return;
@@ -83,7 +80,7 @@ public static partial class Game
         int addedEffect = Get(Stat.DarkRitualLinkedCurseEffectPlusPct) + Support(Stat.CurseEffectPlusPct);
         double curseMultiplier = Math.Max(0, 1 + Support(Stat.SupportBaneCurseEffectPlusPctFinal) / 100d);
         var loot = KillLootSupport.Read(gem.Stats);
-        foreach (var monster in player.Area.Monsters.Values)
+        foreach (var (targetId, monster) in player.Area.Monsters)
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
                 || Dist(monster.Walk.Position(now), centre) > radius) continue;
@@ -100,7 +97,7 @@ public static partial class Game
                 ? count * Own(Stat.DarkRitualSkillEffectDurationPlusPctPerCurseApplied) : 0);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, ExtraDuration);
             if (damage > 0 && duration > 0)
-                ApplyRecipientChaosDebuff(monster, monster.Bane ??= new(), now,
+                ApplyRecipientChaosDebuff(player.Area, targetId, monster, monster.Bane ??= new(), now,
                     new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
                     { Loot = loot });
         }

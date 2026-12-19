@@ -34,7 +34,7 @@ public static class SkillAttackTiming
                 localSpeedInPercent: localSpeedInPercent);
     }
 
-    public static void Apply(SkillCatalog skills, int effect, int level, Dictionary<uint, int> stats, int localSpeedInPercent = 0)
+    public static void Apply(SkillCatalog skills, int effect, int level, IDictionary<uint, int> stats, int localSpeedInPercent = 0)
     {
         if (skills.IsAttack(effect)) Apply(stats, skills.AttackSpeedMultiplier(effect, level), localSpeedInPercent);
     }
@@ -77,10 +77,10 @@ public static class SkillAttackTiming
 
     // The weapon's base duration stays local-speed-adjusted. Native 0x14270bce0 adds the extra milliseconds to its
     // total base duration before global speed; GEPL inherent speed remains in the final percent, not the duration.
-    public static void Apply(Dictionary<uint, int> stats, int inherentPercent, int localSpeedInPercent = 0)
+    public static void Apply(IDictionary<uint, int> stats, int inherentPercent, int localSpeedInPercent = 0)
     {
         if (!stats.TryGetValue(Stat.MainHandBaseWeaponAttackDurationMs, out int main) || main <= 0) return;
-        int additional = AdditionalMilliseconds(stats);
+        int additional = AdditionalMilliseconds((IReadOnlyDictionary<uint, int>)stats);
         if (additional != 0)
         {
             stats[Stat.MainHandTotalBaseWeaponAttackDurationMs] = BaseMilliseconds(main, additional);
@@ -88,7 +88,7 @@ public static class SkillAttackTiming
                 stats[Stat.OffHandTotalBaseWeaponAttackDurationMs] = BaseMilliseconds(off, additional);
         }
         stats[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100
-            / Seconds(main, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct), inherentPercent, additional,
+            / Seconds(main, stats.TryGetValue(Stat.MainHandAttackSpeedPlusPct, out int sp) ? sp : 0, inherentPercent, additional,
                 localSpeedInPercent: localSpeedInPercent));
     }
 }

@@ -24,6 +24,8 @@ public static partial class Game
         if (TriggeredGuards.TryGetValue(player, out var heldGuard) && !heldGuard.Ended) return null; // 5
         detonate = CanDetonateMines(player);
         List<byte[]>? records = null;
+        StatsMap? cachedBeforeParent = null, cachedAfterParent = null;
+        List<uint>? cachedParentDiff = null;
         lock (sent)
         {
             if (sent.Skills is not { } last || sent.Detonate != detonate) return null;        // 1, 4
@@ -40,7 +42,32 @@ public static partial class Game
                     var was = set == 0 ? before.Stats : before.ExtraStatSets[set - 1].Stats;
                     var then = set == 0 ? now.Stats : now.ExtraStatSets[set - 1].Stats;
                     if (ReferenceEquals(was, then)) continue;
-                    var changed = ChangedStatPairs(was, then);                                // 6
+                    List<(uint Stat, int Value)>? changed;
+                    if (was is ParentedSkillStatList pb && then is ParentedSkillStatList pn
+                        && ReferenceEquals(pb.SortedOverrides, pn.SortedOverrides))
+                    {
+                        if (ReferenceEquals(pb.Parent, pn.Parent)) continue;
+                        if (!ReferenceEquals(cachedBeforeParent, pb.Parent) || !ReferenceEquals(cachedAfterParent, pn.Parent))
+                        {
+                            cachedBeforeParent = pb.Parent;
+                            cachedAfterParent = pn.Parent;
+                            cachedParentDiff ??= [];
+                            StatsMap.DiffKeys(pb.Parent, pn.Parent, cachedParentDiff);
+                        }
+                        changed = null;
+                        for (int di = 0; di < cachedParentDiff!.Count; di++)
+                        {
+                            uint k = cachedParentDiff[di];
+                            if (pn.Shadows(k)) continue;
+                            int oldVal = pb.Parent.GetOrDefault(k);
+                            int newVal = pn.Parent.GetOrDefault(k);
+                            if (oldVal != newVal) (changed ??= []).Add((k, newVal));
+                        }
+                    }
+                    else
+                    {
+                        changed = ChangedStatPairs(was, then);                                // 6
+                    }
                     if (changed is null) continue;
                     (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed));
                 }

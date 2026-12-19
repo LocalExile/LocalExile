@@ -100,6 +100,28 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// the stats the session reads between events (the periodic gains, the gain-to-maximum chances, the duration
     /// stats), kept until the next observation.
     /// </summary>
+    IReadOnlyDictionary<uint, int>? lastObservedStats;
+    long lastObservedRuleRuns = long.MinValue;
+    int lastObservedHeldMask = -1;
+
+    /// <summary>Fast-path <see cref="Observe"/> that skips clearing and rebuilding the 150-entry observed dictionary when
+    /// the player's stat graph and held-charge state have not changed since the last observation.</summary>
+    public void ObserveIfChanged(IReadOnlyDictionary<uint, int> stats, long ruleRuns)
+    {
+        double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
+        SettleDegeneration(now);
+        int heldMask = (State.Held(ChargeType.Endurance) & 0xff)
+            | ((State.Held(ChargeType.Frenzy) & 0xff) << 8)
+            | ((State.Held(ChargeType.Power) & 0xff) << 16);
+        if (observedOnce && ReferenceEquals(lastObservedStats, stats)
+            && lastObservedRuleRuns == ruleRuns && lastObservedHeldMask == heldMask)
+            return;
+        lastObservedStats = stats;
+        lastObservedRuleRuns = ruleRuns;
+        lastObservedHeldMask = heldMask;
+        Observe(stats.GetValueOrDefault);
+    }
+
     public void Observe(Func<uint, int> get)
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);

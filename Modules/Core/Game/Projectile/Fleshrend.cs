@@ -9,7 +9,7 @@ public static partial class Game
     const string FleshrendPulseStage = "fleshrend-debuff";
     const int FleshrendRadius = 10;
     const int FleshrendStackLimit = 3;
-    static readonly RuleTable<GameArea, Dictionary<uint, SpawnedMonster>> FleshrendMonsters = new();
+    static readonly RuleTable<World, Dictionary<uint, SpawnedMonster>> FleshrendMonsters = new();
     static readonly RuleTable<SpawnedMonster, FleshrendDebuff> FleshrendDebuffs = new();
 
     internal sealed record FleshrendCast(Player Caster, double Dps, double Duration, int Taken);
@@ -205,7 +205,7 @@ public static partial class Game
         return ProjectileHitResult.Hit;
     }
 
-    static void PresentFleshrend(GameArea area, uint id, FleshrendDebuff state)
+    static void PresentFleshrend(World area, uint id, FleshrendDebuff state)
     {
         int count = state.Stacks.Count;
         if (count == state.ShownStacks) return;
@@ -222,7 +222,7 @@ public static partial class Game
         state.ShownStacks = count;
     }
 
-    static bool HasFleshrendDamage(GameArea area) =>
+    static bool HasFleshrendDamage(World area) =>
         FleshrendMonsters.TryGetValue(area, out var monsters) && monsters.Count != 0;
 
     static int FleshrendDamageTaken(SpawnedMonster monster, double now) =>

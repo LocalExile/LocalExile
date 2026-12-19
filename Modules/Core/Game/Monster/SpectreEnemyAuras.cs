@@ -6,7 +6,7 @@ public static partial class Game
     sealed class SpectreEnemyAura(Player owner, uint id, SpawnedMonster monster, GolemState.Golem? fighter, ushort row, int min, int max)
     {
         public Player Owner { get; set; } = owner;
-        public GameArea Area { get; } = owner.Area;
+        public World Area { get; } = owner.Area;
         public uint Id { get; } = id;
         public SpawnedMonster Monster { get; } = monster;
         public GolemState.Golem? Fighter { get; } = fighter;
@@ -163,7 +163,7 @@ public static partial class Game
             });
         RetireSpectreOvercharges(InArea);
 
-        static void InArea(GameArea area, Action clear)
+        static void InArea(World area, Action clear)
         {
             if (area.Driven && !area.Owned) area.Defer(_ => clear());
             else clear();

@@ -302,14 +302,13 @@ public static class PassiveBuffAuras
     {
         readonly Dictionary<uint, ushort> _blinded = [];
         readonly Lock _lock = new();
+        volatile int _blindedCount;
 
-        public bool Any
-        {
-            get { lock (_lock) return _blinded.Count > 0; }
-        }
+        public bool Any => _blindedCount > 0;
 
         public bool Blinded(uint monster)
         {
+            if (_blindedCount == 0) return false;
             lock (_lock) return _blinded.Count > 0 && _blinded.ContainsKey(monster);
         }
 
@@ -328,6 +327,7 @@ public static class PassiveBuffAuras
                 }
                 foreach (uint id in inside.Where(id => !_blinded.ContainsKey(id)))
                     changes.Add((id, _blinded[id] = next(), true));
+                _blindedCount = _blinded.Count;
                 return changes;
             }
         }

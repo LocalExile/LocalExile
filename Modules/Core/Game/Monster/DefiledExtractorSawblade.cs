@@ -79,7 +79,7 @@ public static partial class Game
             public int NextContact;
         }
 
-        static readonly RuleTable<GameArea, Dictionary<uint, Stationary>> Blades = new();
+        static readonly RuleTable<World, Dictionary<uint, Stationary>> Blades = new();
 
         internal static void RemoveOnUnload()
         {
@@ -92,7 +92,7 @@ public static partial class Game
                     ids = [.. blades.Keys];
                     blades.Clear();
                 }
-                void Remove(GameArea world)
+                void Remove(World world)
                 {
                     foreach (uint id in ids)
                         world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
@@ -102,7 +102,7 @@ public static partial class Game
             }
         }
 
-        internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster source,
+        internal static async Task Land(Player player, World area, uint id, SpawnedMonster source,
             MonsterAttack attack, (int X, int Y) at)
         {
             await SendWorldBatch(player, [], admission =>

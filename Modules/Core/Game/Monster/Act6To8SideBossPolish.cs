@@ -172,7 +172,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
     sealed class AreaPolish
     {
         readonly Act6To8SideBossPolish encounter;
-        readonly GameArea gameArea;
+        readonly World gameArea;
         readonly string area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
@@ -253,7 +253,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             if (effects.Count == 0) return;
             var ids = effects.Select(fx => fx.Id).ToArray();
             effects.Clear();
-            void Remove(GameArea area)
+            void Remove(World area)
             {
                 foreach (uint id in ids) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
             }

@@ -6,8 +6,8 @@ public sealed class InstanceWorld
 {
     /// <summary>Module-owned static scene snapshots that survive rule reloads, keyed by their owner and placement.</summary>
     public readonly Dictionary<string, (uint Id, string Type, GameServer.Core.Protocol.Instance.QuestObject Object)> SceneObjects = new(StringComparer.Ordinal);
-    /// <summary>The instance's area: its monsters and everything its frame owns. Seeded by the first player who comes.</summary>
-    public GameArea Area => Frames.Area ?? Frames.World();
+    /// <summary>The instance's world: its entities, spatial grid, and everything its frame owns. Seeded by the first player who comes.</summary>
+    public World Area => Frames.Area ?? Frames.EnsureWorld();
 
     // Numbered boss-room points survive host handoff and a return to a kept instance.
     public readonly Dictionary<string, (int X, int Y)> LaterFormPoints = new(StringComparer.Ordinal);

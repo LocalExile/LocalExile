@@ -133,7 +133,7 @@ public static partial class MapAmbushes
             if (ids.Length > 0) await RetireMonsters(player, ids);
         }
 
-        public void Retire(Field field, GameArea area)
+        public void Retire(Field field, World area)
         {
             RetireMonsters(area, field.Instance.World, links.Values.Select(l => l.Actor).Where(id => id != 0));
             links.Clear();

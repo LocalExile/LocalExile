@@ -74,7 +74,16 @@ public sealed class MonsterContagion
     public bool Idle => instances.Count == 0 && Buff is null;
 
     /// <summary>When the last application ends.</summary>
-    public double Until => instances.Count == 0 ? 0 : instances.Max(i => i.Until);
+    public double Until
+    {
+        get
+        {
+            double max = 0;
+            for (int i = 0; i < instances.Count; i++)
+                if (instances[i].Until > max) max = instances[i].Until;
+            return max;
+        }
+    }
 
     static long applied;
     /// <summary>True once any Contagion has been applied anywhere in the process.</summary>

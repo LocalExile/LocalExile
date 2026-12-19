@@ -513,6 +513,12 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");
             return;
         }
+        if (candidate is not null && GameEvents.FirstItemTransferRefusal(player, candidate.Item, "vendor") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 vendor offer refused");
+            return;
+        }
         if (items.Offer(row, itemId, x, y, ShapeOf) is not var (waits, offered))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");

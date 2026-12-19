@@ -121,9 +121,17 @@ public sealed partial class Player
         // A lockstep client moves nobody out of another player's body, so neither does its estimate.
         if (IsPhasing || Connection.LockstepClient) return result;
         // Deterministic arrival arbitration: the later actor moves, instead of both choosing the same exit.
-        foreach (var peer in Instance?.PlayersExcept(Id) ?? [])
-            if (peer.Id < Id && peer.PlayerLife > 0 && peer.Walk.Position(peer.Frames.Now(peer)) is var at)
-                result.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+        if (Instance is { } inst)
+        {
+            var snap = inst.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var peer = snap[i];
+                if (peer.Id < Id && InstancePresence.IsInGame(peer) && peer.PlayerLife > 0
+                    && peer.Walk.Position(peer.Frames.Now(peer)) is var at)
+                    result.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+            }
+        }
         if (result.Count == 0) return result;
         var set = correctionBlockers ??= new();
         set.Reset(result);
@@ -163,6 +171,64 @@ public sealed partial class Player
             using var snapshot = new MonsterBlockerFrame(this, Clock.Elapsed.TotalSeconds, monsterFrame, placement: true);
             return snapshot.For(self);
         }
+    }
+
+    /// <summary>Spatial-grid scoped version of <see cref="MonsterPlacementBlockers"/> for local spawn clearance
+    /// (<see cref="CollisionEscape.Find"/>): queries only nearby living bodies instead of indexing every monster in the area.</summary>
+    public IReadOnlyList<ClientPathfinder.Blocker> MonsterPlacementBlockersNear(uint self, (int X, int Y) at, int radius)
+    {
+        double now = Clock.Elapsed.TotalSeconds;
+        var list = new List<ClientPathfinder.Blocker>(StationaryBlockers.Count + 16);
+        int range = radius + 8;
+        var stationary = StationaryBlockers;
+        for (int i = 0; i < stationary.Count; i++)
+        {
+            var b = stationary[i];
+            if (Math.Abs(b.X - at.X) <= range + b.Size && Math.Abs(b.Y - at.Y) <= range + b.Size)
+                list.Add(b);
+        }
+        if (Connection.PlayerSent && PlayerLife > 0 && !IsPhasing)
+        {
+            var p = Walk.Position(now);
+            if (Math.Abs(p.X - at.X) <= range + LivingCollision.PlayerSize && Math.Abs(p.Y - at.Y) <= range + LivingCollision.PlayerSize)
+                list.Add(new(p.X, p.Y, LivingCollision.PlayerSize));
+        }
+        void AddWalkingTotems(Player player)
+        {
+            foreach (var totem in player.Totems.All)
+            {
+                if (totem.Id == self || totem.Movement is not { } movement || !totem.Alive(now)) continue;
+                var tp = movement.Path.Position(now);
+                if (Math.Abs(tp.X - at.X) <= range + totem.BodySize && Math.Abs(tp.Y - at.Y) <= range + totem.BodySize)
+                    list.Add(new(tp.X, tp.Y, totem.BodySize));
+            }
+        }
+        AddWalkingTotems(this);
+        if (Instance is { } inst)
+        {
+            var snap = inst.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var other = snap[i];
+                if (other.Id != Id && InstancePresence.IsInGame(other) && other.PlayerLife > 0)
+                {
+                    var op = other.Walk.Position(now);
+                    if (Math.Abs(op.X - at.X) <= range + LivingCollision.PlayerSize && Math.Abs(op.Y - at.Y) <= range + LivingCollision.PlayerSize)
+                        list.Add(new(op.X, op.Y, LivingCollision.PlayerSize));
+                    AddWalkingTotems(other);
+                }
+            }
+        }
+        var state = (Self: self, Now: now, List: list);
+        Area.ForEachMonsterNear(at, radius, ref state,
+            static (uint id, SpawnedMonster m, ref (uint Self, double Now, List<ClientPathfinder.Blocker> List) s) =>
+            {
+                if (id == s.Self || !LivingCollision.StepsWithBodies(m)) return true;
+                var mp = m.Walk.Position(s.Now);
+                s.List.Add(new(mp.X, mp.Y, LivingCollision.Size(m)));
+                return true;
+            });
+        return list;
     }
 
     /// <param name="throughBodies">Its walk goes through living bodies (<see cref="MonsterMovement.ThroughBodies"/>).</param>

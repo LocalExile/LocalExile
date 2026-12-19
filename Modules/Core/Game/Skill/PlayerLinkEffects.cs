@@ -9,7 +9,7 @@ public static partial class Game
         int RecoverOnBlock = 0, int StunThreshold = 0, int SoulTaken = 0, int Intercept = 0, int FullLifeDamage = 0,
         bool RedirectCurses = false, int? LifeLeechRate = null);
 
-    sealed record LinkedPeerFlask(Player Caster, GameArea Area, ushort Buff, ushort? Extra, double Until,
+    sealed record LinkedPeerFlask(Player Caster, World Area, ushort Buff, ushort? Extra, double Until,
         IReadOnlyList<UtilityFlasks.Source> Stats, ushort Row, ushort ExtraRow);
 
     static readonly RuleTable<Player, List<LinkedPeerFlask>> LinkedPeerFlasks = new();

@@ -75,7 +75,7 @@ internal sealed class TukohamaEncounter : IEncounter
     sealed class Fight
     {
         readonly TukohamaEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         readonly InstanceWorld world;
         EncounterRng Rng => encounter.Rng;
         readonly List<(int X, int Y)> beamSpots;

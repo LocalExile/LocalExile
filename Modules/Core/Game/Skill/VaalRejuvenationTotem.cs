@@ -1,8 +1,8 @@
 public static partial class Game
 {
     // Placement and expiry update the area list. Contacts only inspect owners with a live source.
-    static readonly RuleTable<GameArea, Player[]> RejuvenationCasters = new();
-    static readonly RuleTable<GameArea, Player[]> RejuvenationRedirectCasters = new();
+    static readonly RuleTable<World, Player[]> RejuvenationCasters = new();
+    static readonly RuleTable<World, Player[]> RejuvenationRedirectCasters = new();
     static readonly RuleTable<Player, AuraPotency> RejuvenationPotencies = new();
 
     sealed record AuraPotency(int Percent);
@@ -87,7 +87,7 @@ public static partial class Game
         }
     }
 
-    static bool SetRejuvenationCaster(RuleTable<GameArea, Player[]> sources, GameArea area, Player owner, bool active)
+    static bool SetRejuvenationCaster(RuleTable<World, Player[]> sources, World area, Player owner, bool active)
     {
         var casters = sources.TryGetValue(area, out var known) ? known : [];
         if ((Array.IndexOf(casters, owner) >= 0) == active) return false;

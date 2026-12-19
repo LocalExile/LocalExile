@@ -116,7 +116,7 @@ public static class KingsmarchHubWorld
         public LiveTrackedObject? WorkerController;
     }
 
-    static readonly ConditionalWeakTable<GameArea, InstanceVisuals> AreaVisuals = new();
+    static readonly ConditionalWeakTable<World, InstanceVisuals> AreaVisuals = new();
 
     static IReadOnlyList<ArmObject> _armObjects = [];
     static IReadOnlyDictionary<string, TypeSpec> _specs = new Dictionary<string, TypeSpec>(StringComparer.Ordinal);
@@ -693,7 +693,7 @@ public static class KingsmarchHubWorld
         _ => 0,
     };
 
-    // ---- Hot-reload recovery: rebuild InstanceVisuals from GameArea.Objects when the Settlers ALC reloads ----------
+    // ---- Hot-reload recovery: rebuild InstanceVisuals from World.Objects when the Settlers ALC reloads ----------
 
     static bool TryGetOrRebuildVisuals(Player player, out InstanceVisuals visuals)
     {

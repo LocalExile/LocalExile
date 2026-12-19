@@ -7,7 +7,7 @@ public static partial class Game
 
     sealed class CycloneStageState(Player player, ushort skill, SupportedGem gem, int action, int generation, double at)
     {
-        public readonly GameArea Area = player.Area;
+        public readonly World Area = player.Area;
         public readonly int Epoch = player.ProjectileEpoch;
         public readonly ushort Skill = skill;
         public readonly object? Source = gem.SourceGem is { } item ? PlayerInventories.GemIdentity(item) : null;

@@ -12,7 +12,7 @@ public static partial class Game
     {
         public readonly Queue<double> Expiry = new();
         public double NextGainAt = double.NegativeInfinity;
-        public GameArea? ShownIn;
+        public World? ShownIn;
 
         public void Expire(double now)
         {

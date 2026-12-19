@@ -96,6 +96,13 @@ public static partial class Game
         _ => false,
     };
 
+    static IReadOnlyDictionary<uint, int> ProjectileStatValues(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own)
+    {
+        var overlay = new StatsOverlay(player, own.Count + 8);
+        MergeSkillStatsInto(overlay.GetValueOrDefault, (key, value) => overlay[key] = value, own);
+        return overlay.Freeze();
+    }
+
     // Validate adopted paths before accepting an action, spending mana or reserving a cooldown.
     // Release still resolves again: equipment/stats may change during the ordinary cancellable windup.
     public static bool ProjectilePathAvailable(Player player, ushort skillId, int effect)
@@ -111,7 +118,7 @@ public static partial class Game
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
             if (gem.Name is null || !SkillHitPlan.ForSkill(SkillsFor(player), effect, gem.Level, gem.Quality).CanHit)
                 throw new InvalidOperationException("no supported projectile damage plan");
-            var resolved = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
+            var resolved = ProjectileStatValues(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
             int Get(uint key) => resolved.GetValueOrDefault(key);
             _ = definition.Parameters.Resolve(Get, 1, FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows)));
             var at = player.Walk.Position(AreaTime(player));
@@ -216,7 +223,7 @@ public static partial class Game
                 var profile = use.Profile;
                 if (profile.ParallelOrigins is null && profile.NativeVolley is not { Nova: true } and not { Angles: not null })
                 {
-                    var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
+                    var stats = ProjectileStatValues(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
                     float spread = stats.GetValueOrDefault(Stat.NoBarrageProjectileSpread) != 0 ? 0
                         : MathF.PI / 72 * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.BarrageSupportProjectileSpreadPlusPct) / 100f);
                     var angles = new double[profile.Count];
@@ -410,7 +417,7 @@ public static partial class Game
         var own = SupportedSkill(player, skill).Stats;
         if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(effect) is not { } definition)
             return 0;
-        var stats = MergeSkillStats(CharacterPlayerStats(player), own);
+        var stats = ProjectileStatValues(CharacterPlayerStats(player), own);
         var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1,
             FiresArrows(effect, stats.GetValueOrDefault(Stat.MainHandWeaponType), stats.GetValueOrDefault(Stat.SkillCanFireArrows)));
         return profile.CountConsumer == ProjectileCountConsumer.Primary ? profile.Count : 0;
@@ -598,7 +605,7 @@ public static partial class Game
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = admittedGem.Stats;
-        var merged = MergeSkillStats(playerStats, own);
+        var merged = ProjectileStatValues(playerStats, own);
         if (SkillsFor(player).EffectId(gem.Effect) is "Fireball" or "FireballAltX" or "FireballAltY")
         {
             bool cannotIgnite = merged.GetValueOrDefault(Stat.FireballCannotIgnite) != 0;
@@ -611,7 +618,7 @@ public static partial class Game
                     ActorScale.Add(Stat.ChanceToScorchPct, projected.GetValueOrDefault(Stat.ChanceToScorchPct), scorch);
                 own = projected;
                 admittedGem = admittedGem with { Stats = own };
-                merged = MergeSkillStats(playerStats, own);
+                merged = ProjectileStatValues(playerStats, own);
             }
         }
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
@@ -643,7 +650,7 @@ public static partial class Game
             ?? throw new InvalidOperationException("No projectile definition at release.");
         string metadata = definition.Metadata;
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
-        string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
+        string? speedOverride = CachedProjectileSpeedOverride;
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
         int ProjectileSkillSpeed(uint key) => key == Stat.BaseProjectileSpeedPlusPct
             ? ActorScale.Saturate((long)Own(key) + frostBladesSpeed) : Own(key);
@@ -674,7 +681,7 @@ public static partial class Game
                 withFlasks[key] = ActorScale.Add(key, withFlasks.GetValueOrDefault(key), value);
             own = withFlasks;
             admittedGem = admittedGem with { Stats = own };
-            merged = MergeSkillStats(playerStats, own);
+            merged = ProjectileStatValues(playerStats, own);
         }
         var at = totem?.At ?? from ?? player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
         var origin = ProjectileSession.Vector(at);
@@ -691,7 +698,7 @@ public static partial class Game
         // Arrow's clip) has attack1_bow's contact and position. Released at the feet 1.5 cells ahead, the arrow showed up
         // inside the body at the ground instead of at the bow.
         var release = spell ? null : Animations.AttackContactPoint(
-            Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+            CachedPlayerAoOverride ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
             AnimationWeaponProfileFor(player));
         // 3.29.3c client spawn forward offset (0x141ba7840 -> 0x141ba7c30): 30 world units (~2.76 cells) unless
         // projectile_uses_contact_position, projectile_firing_forward_distance_override, or projectiles_not_offset applies.

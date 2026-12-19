@@ -500,6 +500,12 @@ public interface IOrderedProjectileWorld : IProjectileWorld
     /// <summary>Fill the empty list with nearby actors. The runtime snapshots it before the first hit.</summary>
     void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> actors) =>
         actors.AddRange(ActorsNear(centre, radius, at));
+
+    /// <summary>Fill the empty list with actors overlapping the world-cell box in ascending id, then generation order.
+    /// Hosts with a spatial grid override this so <see cref="ProjectileRuntime.AdvanceTo"/> only inspects tiles
+    /// reachable by active flights instead of scanning every actor in the area.</summary>
+    void CollectActorsInBox(long from, long until, double minX, double minY, double maxX, double maxY,
+        List<ProjectileActor> actors) => CollectActors(from, until, actors);
 }
 
 /// <summary>All methods run synchronously under the host's combat lock. Hit commits gameplay before returning.

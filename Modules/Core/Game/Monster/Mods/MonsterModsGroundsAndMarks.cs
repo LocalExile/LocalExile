@@ -112,7 +112,7 @@ public static partial class Game
         public double NextAt;
     }
 
-    static readonly RuleTable<GameArea, PendingMonsterGroundQueue> PendingMonsterGrounds = new();
+    static readonly RuleTable<World, PendingMonsterGroundQueue> PendingMonsterGrounds = new();
     static readonly RuleTable<SpawnedMonster, object> DeathGroundReceipts = new();
     static readonly RuleTable<SpawnedMonster, MonsterGroundTrailState> MonsterGroundTrailStates = new();
 
@@ -147,7 +147,7 @@ public static partial class Game
         _ => new Dictionary<uint, int>(),
     };
 
-    public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at)
+    public static bool QueueMonsterDeathGroundLocked(World area, uint id, SpawnedMonster dead, (int X, int Y) at)
     {
         if (!dead.Hostile || (!dead.Dead && dead.Life > 0) || DeathGroundReceipts.TryGetValue(dead, out _)) return false;
         var kind = DeathGroundKindOf(dead);
@@ -159,7 +159,7 @@ public static partial class Game
         return true;
     }
 
-    public static int StepMonsterGroundTrailsLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
+    public static int StepMonsterGroundTrailsLocked(World area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
     {
         int queued = 0;
         for (int i = 0; i < living.Count; i++)
@@ -210,7 +210,7 @@ public static partial class Game
     // -------------------------------------------------------------------------
 
     sealed class MonsterMarkCooldown { public double NextAt; }
-    sealed record PendingMonsterMark(GameArea Area, uint CasterId, MonsterMarkDefinition Mark);
+    sealed record PendingMonsterMark(World Area, uint CasterId, MonsterMarkDefinition Mark);
     sealed class PendingMonsterMarkQueue { public readonly ConcurrentQueue<PendingMonsterMark> Pending = new(); }
 
     static readonly RuleTable<SpawnedMonster, MonsterMarkCooldown> MonsterMarkCooldowns = new();

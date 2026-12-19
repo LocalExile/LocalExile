@@ -358,10 +358,10 @@ public static class DepravedTrinity
     public sealed class Fight
     {
         public readonly SemaphoreSlim Gate = new(1);
-        public bool BossIn(GameArea a) => a.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m, boss);
+        public bool BossIn(World a) => a.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m, boss);
         public bool Stopped;
         readonly uint id; readonly SpawnedMonster boss;
-        readonly GameArea area;
+        readonly World area;
         readonly (int X, int Y) centre;
         readonly List<Player> players = [];
         readonly HashSet<Player> actors = [];

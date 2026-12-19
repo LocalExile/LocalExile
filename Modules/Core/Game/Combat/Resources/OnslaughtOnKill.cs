@@ -155,11 +155,11 @@ public static partial class Game
         [Stat.HasArcaneSurge] = 1,
     };
 
-    sealed class EnemyBuffTimers(GameArea area, uint id)
+    sealed class EnemyBuffTimers(World area, uint id)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly uint Id = id;
-        public readonly Dictionary<ushort, AreaTimer> Active = [];
+        public readonly Dictionary<ushort, ScheduledCallback> Active = [];
     }
     static readonly RuleTable<SpawnedMonster, EnemyBuffTimers> EnemyTimers = new();
 
@@ -191,7 +191,7 @@ public static partial class Game
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
 
-    static void GrantEnemyBuff(GameArea area, uint id, SpawnedMonster enemy, ushort row, double seconds)
+    static void GrantEnemyBuff(World area, uint id, SpawnedMonster enemy, ushort row, double seconds)
     {
         if (enemy.Dead || enemy.Life == 0 || !enemy.Hostile || seconds <= 0) return;
         var timers = EnemyTimers.GetValue(enemy, _ => new(area, id));
@@ -206,7 +206,7 @@ public static partial class Game
         {
             enemy.SetTemporaryStats(key, stats);
             if (row == EnemyOnslaughtRow) enemy.PresentationChanged?.Invoke();
-            timers.Active[row] = area.Timers.After(area.Frame, frames, _ =>
+            timers.Active[row] = area.Callbacks.After(area.Frame, frames, _ =>
             {
                 timers.Active.Remove(row);
                 ClearEnemyBuff(enemy, timers, row);

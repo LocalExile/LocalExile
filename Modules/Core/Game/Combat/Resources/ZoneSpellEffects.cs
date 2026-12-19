@@ -30,7 +30,7 @@ public static partial class Game
     {
         public readonly Player Owner = owner;
         public readonly uint Object = owner.TakeObjectId();
-        public readonly GameArea Area = owner.Area;
+        public readonly World Area = owner.Area;
         public readonly (int X, int Y) Centre = centre;
         public readonly int Radius = radius;
         public readonly double Placed = placed;
@@ -202,7 +202,7 @@ public static partial class Game
         if (!TryZoneSpellArea(player, out var area)) return;
         var activeArea = player.Area;
         double now = AreaTime(player);
-        void Remove(GameArea _)
+        void Remove(World _)
         {
             using var mutation = ProjectileMutation(player, advance: false);
             if (area.Shields.Remove(player, out var shield)) EndZoneSpell(shield, now);

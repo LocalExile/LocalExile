@@ -26,25 +26,35 @@ public static partial class Game
             return false;
         }, async player =>
         {
+            long tl0 = Stopwatch.GetTimestamp();
+            long tl1 = tl0, tl2 = tl0, tl3 = tl0, tl4 = tl0, tl5 = tl0;
             if (!player.Paused)
             {
                 if (IsMonsterRunner(player)) await CorrectMonsterCollisions(player);
+                tl1 = Stopwatch.GetTimestamp();
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 await PushOutOfCollision(player, living: true);
+                tl2 = Stopwatch.GetTimestamp();
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 await ShowFreeze(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 await ReleaseHeldMove(player);
+                tl3 = Stopwatch.GetTimestamp();
                 if (!PlayerUpdatesCurrent(player, updates)) return;
             }
             if (ServerTrace.Sync) TraceSync(player);
             await ApplyKillShares(player);
+            tl5 = tl4 = Stopwatch.GetTimestamp();
             // The area's runner watches the monsters waiting to rise and reveals the held-back ones near a player.
             if (IsMonsterRunner(player))
             {
                 if (MonsterEmerge.Unwatched(player)) WatchBuried(player);
+                tl5 = Stopwatch.GetTimestamp();
                 await RevealHeldBack(player);
             }
+            double tlMs = Stopwatch.GetElapsedTime(tl0).TotalMilliseconds;
+            if (tlMs >= 15.0)
+                Console.WriteLine($"[living-slow] {player.Connection.Remote} total={tlMs:0}ms (corr={Stopwatch.GetElapsedTime(tl0, tl1).TotalMilliseconds:0}, push={Stopwatch.GetElapsedTime(tl1, tl2).TotalMilliseconds:0}, move={Stopwatch.GetElapsedTime(tl2, tl3).TotalMilliseconds:0}, shares={Stopwatch.GetElapsedTime(tl3, tl4).TotalMilliseconds:0}, buried={Stopwatch.GetElapsedTime(tl4, tl5).TotalMilliseconds:0}, reveal={Stopwatch.GetElapsedTime(tl5).TotalMilliseconds:0})");
 
         });
     }
@@ -201,11 +211,12 @@ public static partial class Game
         if (frame is not null || IsMonsterRunner(player))
         {
             // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
-            // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
+            // grid has not listed yet joins it before this pass's steps (SpatialGrid: in the order the server added its
             // monsters, where it stands).
+            var grid = player.Area.SpatialGrid;
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (!ClientEntityGrid.Lists(player, id)) ClientEntityGrid.Stepped(player, id, m.Walk.Position(from));
+                if (!grid.Contains(new(id))) grid.MarkTileEntry(new(id), m.Walk.Position(from));
                 // Stationary bodies still block via the frame. Only unfinished searches and
                 // walks with unchecked steps need a turn in the time-ordered pass.
                 if (frame is null && m.Walk.Reached && m.Walk.ArrivesAt <= from) continue;
@@ -407,7 +418,7 @@ public static partial class Game
             {
                 if (up.Blocks && !Step(player, bodies, up.Id, walk, at, cell))
                     return (InGoal(walk.Position(end)) ? WalkUpResult.Swings : WalkUpResult.Fails, timerFrom);
-                if (!up.Blocks) ClientEntityGrid.Stepped(player, up.Id, cell);
+                if (!up.Blocks) player.Area.SpatialGrid.MarkTileEntry(new(up.Id), cell);
                 if (walk.EndsPiece(at) && InGoal(cell))
                 {
                     walk.StopAfter(at);
@@ -479,7 +490,7 @@ public static partial class Game
             }
             if (id == player.Id) bodies.MovePlayer(cell.X, cell.Y);
             else bodies.Move(id, cell.X, cell.Y);
-            ClientEntityGrid.Stepped(player, id, cell);
+            player.Area.SpatialGrid.MarkTileEntry(new(id), cell);
             return true;
         }
         bool body = ClientPathfinder.ObjectBlocks(id == player.Id ? bodies.ForPlayer : bodies.For(id),
@@ -492,7 +503,7 @@ public static partial class Game
         if (!body) walk.WalksThrough = false;
         if (id == player.Id) bodies.MovePlayer(cell.X, cell.Y);
         else bodies.Move(id, cell.X, cell.Y);
-        ClientEntityGrid.Stepped(player, id, cell);
+        player.Area.SpatialGrid.MarkTileEntry(new(id), cell);
         return true;
     }
 }

@@ -93,8 +93,10 @@ public static class InstanceRulesets
     {
         var w = new LoginWriter().U16(DataId).U8(row);
         InstanceProtocol.CompactUInt(w, (uint)payload.Length);
-        foreach (byte b in payload) w.U8(b);
-        return w.ToArray();
+        var packet = new byte[w.Length + payload.Length];
+        w.CopyTo(packet);
+        payload.CopyTo(packet.AsSpan(w.Length));
+        return packet;
     }
 
     /// <summary>The length of a C→S 0x2ca at the start of <paramref name="m"/>, or null while it is cut off (or invalid).</summary>

@@ -611,6 +611,7 @@ public sealed class ItemDrops
             if (row.MinMapTier == 0)
             {
                 if (string.IsNullOrEmpty(row.AreaId)) continue;
+                mapExclusive.Add(row.CardId);
                 if (!campaign.TryGetValue(row.AreaId, out var set)) campaign[row.AreaId] = set = new(StringComparer.OrdinalIgnoreCase);
                 set.Add(row.CardId);
             }

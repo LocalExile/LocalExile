@@ -924,7 +924,7 @@ internal static class DeepwaterExtraction
             run.ExtractionRiders.Clear();
         }
         var area = instance.World.Area;
-        void Release(GameArea world)
+        void Release(World world)
         {
             foreach (var member in riders)
             {

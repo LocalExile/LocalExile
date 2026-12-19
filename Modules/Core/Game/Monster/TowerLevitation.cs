@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    sealed record TowerWarning(GameArea Area, uint Id);
+    sealed record TowerWarning(World Area, uint Id);
     static readonly RuleTable<SpawnedMonster, TowerWarning> TowerWarnings = new();
 
     internal static void RemoveTowerWarningsOnUnload()

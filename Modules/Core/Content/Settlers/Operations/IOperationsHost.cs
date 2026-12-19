@@ -712,6 +712,11 @@ public static class OperationsSubsystem
                 VillageSharedInventories.EnsureMigrated(player, Host);
             return null;
         });
+        GameEvents.WarmCharacterOffFrame.Add(id, player =>
+        {
+            var (account, league) = VillageStore.ScopeOf(player);
+            _ = Host.ReadSnapshot(account, league);
+        });
         GameEvents.EnterMessages.Add(id, player => VillageSharedInventories.BuildEnterSyncMessages(player, Host));
 
         // Inventory placement validation, shared row 87/88 pickup/place/swap interception, and post-change notifications.
@@ -734,23 +739,24 @@ public static class OperationsSubsystem
         });
 
         // 1-second simulation tick with zero-SQLite fast path when the player's town has no active operations.
-        GameEvents.AreaTick.Add(id, _ =>
+        GameEvents.AreaTick.Add(id, player =>
         {
+            if (!player.HasClient) return null;
             double accum = 0;
-            return async (player, dt) =>
+            return async (p, dt) =>
             {
                 accum += dt;
                 if (accum < 1.0) return;
                 double step = accum;
                 accum = 0;
 
-                var (account, league) = VillageStore.ScopeOf(player);
+                var (account, league) = VillageStore.ScopeOf(p);
                 bool hasDisenchantItems = Host.HasSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting)
-                    || ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
+                    || ItemsOf(p).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
                 if (!Host.HasActiveWork(account, league) && !hasDisenchantItems)
                     return;
 
-                await TickOperationsAsync(player, step);
+                await TickOperationsAsync(p, step);
             };
         });
     }

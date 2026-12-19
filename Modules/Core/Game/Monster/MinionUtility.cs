@@ -40,29 +40,23 @@ static partial class Game
         bool recall = effect is "Convocation" or "ConvocationOld";
         double release = AreaTime(player) + (recall || effect == "SignalPrey" ? 0 : (CastMs(player, gem.Effect, source) ?? 1000) / 1000d);
         var lifetime = CombatLifetime;
-        while (true)
+        if (!await WaitUntilAreaTime(player, release, () => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
+            && current() && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && recovery == player.ActionInterruptionGeneration && SameTriggerSource(gem, SupportedSkill(player, source))))
+            return false;
+        bool completed;
+        using (ProjectileMutation(player, advance: false, phase: "minion utility"))
         {
-            if (!CurrentGameWork || !ReferenceEquals(lifetime, CombatLifetime) || !current() || player.Closed
-                || player.LeavingArea || player.PlayerLife == 0 || recovery != player.ActionInterruptionGeneration
-                || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
-            if (!player.Paused && AreaTime(player) >= release)
+            if (effect == "SignalPrey") completed = SignalPreyLocked(player, source, gem, aim, target, release);
+            else if (!recall) completed = StartOfferingLocked(player, source, gem, effect!, aim, target, release, selfCast: true);
+            else
             {
-                bool completed;
-                using (ProjectileMutation(player, advance: false, phase: "minion utility"))
-                {
-                    if (effect == "SignalPrey") completed = SignalPreyLocked(player, source, gem, aim, target, release);
-                    else if (!recall) completed = StartOfferingLocked(player, source, gem, effect!, aim, target, release, selfCast: true);
-                    else
-                    {
-                        RecallMinionsLocked(player, gem, release);
-                        completed = true;
-                    }
-                }
-                if (completed) await PublishMinionOutcomes(player);
-                return completed;
+                RecallMinionsLocked(player, gem, release);
+                completed = true;
             }
-            await AreaWait(PlayerUpdateRole.Minions, 25);
         }
+        if (completed) await PublishMinionOutcomes(player);
+        return completed;
     }
 
     static void QueueUtilityEffect(Player player, (int X, int Y) at, string art, double seconds, string log,

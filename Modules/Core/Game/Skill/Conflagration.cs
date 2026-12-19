@@ -10,10 +10,10 @@ public static partial class Game
     const ushort ConflagrationBurnBuff = 2612;
     const int ConflagrationTriggerRadius = 10;
     const byte ConflagrationTransition = 5;
-    static readonly RuleTable<GameArea, HashSet<uint>> ConflagrationTargets = new();
+    static readonly RuleTable<World, HashSet<uint>> ConflagrationTargets = new();
     static readonly RuleTable<SpawnedMonster, MonsterIgnites> ConflagrationBurns = new();
 
-    static bool HasConflagrationBurn(GameArea area) =>
+    static bool HasConflagrationBurn(World area) =>
         ConflagrationTargets.TryGetValue(area, out var targets) && targets.Count > 0;
 
     static bool ConflagrationBurning(SpawnedMonster monster, double now) =>

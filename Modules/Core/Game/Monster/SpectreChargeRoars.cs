@@ -56,11 +56,11 @@ public static partial class Game
 
     static bool HasNearbyChargeRecipients(Player player) =>
         HasLivingFighter(player.Golems.All) || HasLivingFighter(player.Summons.Fighters)
-        || HasLivingFighter(player.Reservations.Fighters) || player.Instance?.PlayersExcept(player.Id) is { Length: > 0 };
+        || HasLivingFighter(player.Reservations.Fighters) || player.Instance?.PlayersSnapshot is { Length: > 1 };
 
     static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now)
     {
-        var stats = CurrentFrameStatSources(player);
+        var stats = CurrentFrameStatSources(player) ?? player.StatSourcesCache?.Sources;
         if (stats is null)
         {
             if (!HasNearbyChargeRecipients(player)) return;

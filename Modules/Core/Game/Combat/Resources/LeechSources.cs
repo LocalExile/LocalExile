@@ -36,6 +36,18 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
 
+    /// <summary>True if any leech coefficient, conditional leech, or instant gain-on-hit is non-zero.</summary>
+    public bool HasAnyEffect =>
+        !Life.IsZero || !Mana.IsZero || !EnergyShield.IsZero
+        || GainOnHit.Life > 0 || GainOnHit.Mana > 0 || GainOnHit.EnergyShield > 0
+        || OverkillLifePct > 0 || LifeOnBlindedHit > 0 || ChanceToGain200LifeOnAttackHit > 0
+        || LifeLeechVsBleeding > 0 || LifeLeechOnAttackCritical > 0 || LifeLeechOnCritical > 0
+        || LifeAndManaLeechAfterKill > 0 || LifeLeechVsShocked > 0 || LifeLeechVsChilled > 0
+        || EnergyShieldLeechVsFrozen > 0 || LifeLeechVsMaimed > 0 || LifeLeechVsCursed > 0
+        || ManaLeechVsPoisoned > 0 || EnergyShieldLeechFromSpellPerCurse > 0
+        || LifeOnBleedingHit > 0 || LifeOnIgnitedHit > 0 || LifeOnElementalAilmentHit > 0
+        || GainOnCursedAttackHit.Life > 0 || GainOnCursedAttackHit.Mana > 0;
+
     // These stat IDs are shared by attacks, spells and secondary hits, including every corpse in an explosion chain.
     sealed class PoolStats(string pool)
     {

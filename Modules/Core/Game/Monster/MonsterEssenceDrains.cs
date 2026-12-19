@@ -85,9 +85,10 @@ static partial class Game
     }
 
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
-    internal static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
+    internal static void EssenceDrainOnHitLocked(World area, uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
     {
         m.EssenceDrain.Apply(now, cast);
+        area.ActiveEssenceDrains[id] = m;
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");
     }
@@ -98,11 +99,11 @@ static partial class Game
             ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore, FromProxy = true } : drain;
 
     /// <summary>An enemy caught in the projectile's burst takes the debuff without being hit.</summary>
-    static ProjectileHitResult EssenceDrainBurstLocked(uint id, SpawnedMonster m, ProjectileOffense shot, double now)
+    static ProjectileHitResult EssenceDrainBurstLocked(World area, uint id, SpawnedMonster m, ProjectileOffense shot, double now)
     {
         if (shot.EssenceDrain is not { } drain || !m.Hostile || m.OwnerId is not null || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] != 0) return ProjectileHitResult.Miss;
-        EssenceDrainOnHitLocked(id, m, ShotEssenceDrain(shot, drain), now);
+        EssenceDrainOnHitLocked(area, id, m, ShotEssenceDrain(shot, drain), now);
         return ProjectileHitResult.Hit;
     }
 
@@ -114,7 +115,7 @@ static partial class Game
         public long Next = next;
         public readonly List<(long Pulse, double Rate)> Samples = [];
     }
-    static readonly RuleTable<GameArea, Dictionary<Player, SiphonPulses>> SiphonPulsesByArea = new();
+    static readonly RuleTable<World, Dictionary<Player, SiphonPulses>> SiphonPulsesByArea = new();
 
     static double RecoveryMasteryPulseAt(double start, long pulse) => start + 4d * pulse;
 
@@ -144,7 +145,7 @@ static partial class Game
     }
 
     // Monster ailments can discard debuffs before the resource step settles an earlier mastery pulse.
-    static void CaptureSiphonPulsesBefore(GameArea area, double until)
+    static void CaptureSiphonPulsesBefore(World area, double until)
     {
         if (!SiphonPulsesByArea.TryGetValue(area, out var watchers)) return;
         foreach (var (caster, pulses) in watchers)
@@ -213,8 +214,8 @@ static partial class Game
     static double SiphonRegenerationRate(Player player, double at)
     {
         double rate = 0;
-        foreach (var monster in player.Area.Monsters.Values)
-            if (!monster.Invulnerable
+        foreach (var (id, monster) in player.Area.ActiveEssenceDrains)
+            if (player.Area.Monsters.GetValueOrDefault(id) == monster && !monster.Invulnerable
                 && ((!monster.Dead && monster.Life > 0) || monster.LastLifeEndedAt > at)
                 && monster.EssenceDrain.ActiveAt(at) is { PlayerRegenerationPerSecond: > 0 } cast
                 && ReferenceEquals(cast.Caster, player))
@@ -287,7 +288,8 @@ static partial class Game
 
     internal static async Task TickEssenceDrains(Player player)
     {
-        if (!MonsterEssenceDrain.AnyApplied) return;
+        var active = player.Area.ActiveEssenceDrains;
+        if (active.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner)>();
         double regeneration = 0;
         int? runnerDeathEpoch = null;
@@ -297,16 +299,19 @@ static partial class Game
             if (player.Closed || player.LeavingArea) return;
             double now = ProjectileWorldTime(player);
             CaptureSiphonPulsesBefore(player.Area, now);
-            foreach (var (id, m) in player.Area.Monsters)
+            foreach (var (id, m) in active)
             {
+                if (player.Area.Monsters.GetValueOrDefault(id) != m) { active.Remove(id); continue; }
                 if (m.EssenceDrain.Idle)
                 {
+                    active.Remove(id);
                     ShowEssenceDrain(player, id, m);
                     continue;
                 }
                 if (m.Dead || m.Life == 0)
                 {
                     m.EssenceDrain.Clear();
+                    active.Remove(id);
                     ShowEssenceDrain(player, id, m);
                     continue;
                 }
@@ -335,6 +340,7 @@ static partial class Game
                             regeneration += earned;
                         });
                 ShowEssenceDrain(player, id, m);
+                if (m.EssenceDrain.Idle) active.Remove(id);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);

@@ -140,22 +140,22 @@ public sealed class AreaFrames
     /// <summary>Whether a driver steps the frames (the area has members).</summary>
     public bool Running => running;
 
-    /// <summary>The area's own world (GameArea), made when the first member joins, with that member's area seed; stepped in
+    /// <summary>The area's own <see cref="World"/>, made when the first member joins, with that member's area seed; stepped in
     /// every frame after the input phase, before the loops. Its players are its members' player entities.</summary>
-    public GameArea? Area { get; private set; }
+    public World? Area { get; private set; }
     /// <summary>The area's seeded randomness for rules (AreaSeededRandom); the shared one until the first member joins.</summary>
     public Random Rng { get; private set; } = Random.Shared;
-    readonly TaskCompletionSource<GameArea> areaReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<World> areaReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The area's world, once the first member joined.</summary>
-    public Task<GameArea> AreaReady => areaReady.Task;
+    public Task<World> AreaReady => areaReady.Task;
 
     static readonly List<WeakReference<AreaFrames>> live = [];
 
     /// <summary>The areas whose world runs now, with their view (AreaFrames.View): a module that loads adds its systems to
-    /// them (GameArea.Defer, at their next frame).</summary>
-    public static (GameArea Area, Player View)[] LiveAreas()
+    /// them (World.Defer, at their next frame).</summary>
+    public static (World Area, Player View)[] LiveAreas()
     {
-        var areas = new List<(GameArea, Player)>();
+        var areas = new List<(World, Player)>();
         foreach (var frames in KnownFrames())
             if (frames.View is { } view) areas.Add((frames.Area!, view));
         return [.. areas];
@@ -195,7 +195,7 @@ public sealed class AreaFrames
         Area!.Defer(ApplyPendingRules);
     }
 
-    void ApplyPendingRules(GameArea area)
+    void ApplyPendingRules(World area)
     {
         Player player;
         HashSet<string> pending;
@@ -213,7 +213,7 @@ public sealed class AreaFrames
     }
 
     /// <summary>Asks the rules of <paramref name="player"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
-    public static void StartRules(GameArea area, Player player)
+    public static void StartRules(World area, Player player)
     {
         foreach (var (owner, run) in GameEvents.AreaStarted.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(GameEvents.AreaStarted), () => run(area, player));
@@ -227,14 +227,52 @@ public sealed class AreaFrames
 
     public int MemberCount { get { lock (gate) return members.Count; } }
 
+    Player[]? cachedPlayers;
+    Member[]? cachedMembers;
+
     /// <summary>The area's players, in the order they joined: its members still in it.</summary>
     public Player[] Players()
     {
-        lock (gate) return [.. members.Where(m => m.Framed).Select(m => m.Player).Where(c => !c.Closed && !c.LeavingArea && !c.Connection.WorldOutput.Closed)];
+        lock (gate)
+        {
+            if (cachedPlayers is { } hit)
+            {
+                int count = 0;
+                bool valid = true;
+                for (int i = 0; i < members.Count; i++)
+                {
+                    var m = members[i];
+                    if (m.Framed && !m.Player.Closed && !m.Player.LeavingArea && !m.Player.Connection.WorldOutput.Closed)
+                    {
+                        if (count >= hit.Length || !ReferenceEquals(hit[count], m.Player)) { valid = false; break; }
+                        count++;
+                    }
+                }
+                if (valid && count == hit.Length) return hit;
+            }
+            int total = 0;
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (m.Framed && !m.Player.Closed && !m.Player.LeavingArea && !m.Player.Connection.WorldOutput.Closed)
+                    total++;
+            }
+            if (total == 0) return cachedPlayers = [];
+            var result = new Player[total];
+            int idx = 0;
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (m.Framed && !m.Player.Closed && !m.Player.LeavingArea && !m.Player.Connection.WorldOutput.Closed)
+                    result[idx++] = m.Player;
+            }
+            return cachedPlayers = result;
+        }
     }
 
-    /// <summary>The area's view: its first member (in join order) still in it, whose loops step what the area steps once
-    /// (its monsters); null while the frames do not run.</summary>
+    /// <summary>The area's view: its first client member (in join order) still in it, falling back to any framed
+    /// member when no client is present, whose loops step what the area steps once (its monsters); null while the
+    /// frames do not run.</summary>
     public Player? View
     {
         get
@@ -242,34 +280,39 @@ public sealed class AreaFrames
             lock (gate)
             {
                 if (!Running) return null;
+                Player? fallback = null;
                 foreach (var m in members)
-                    if (m.Framed && !m.Player.Closed && !m.Player.LeavingArea && !m.Player.Connection.WorldOutput.Closed) return m.Player;
-                return null;
+                {
+                    if (!m.Framed || m.Player.Closed || m.Player.LeavingArea || m.Player.Connection.WorldOutput.Closed) continue;
+                    if (m.Player.HasClient) return m.Player;
+                    fallback ??= m.Player;
+                }
+                return fallback;
             }
         }
     }
 
     // ---- members ----
 
-    /// <summary>The area's world (GameArea), made for the first connection, with its area seed, and set up by its league's rules
+    /// <summary>The area's <see cref="World"/>, made for the first connection, with its area seed, and set up by its league's rules
     /// in its first frame.</summary>
-    public GameArea World(Player player) => seeded ? Area! : Create(player);
+    public World EnsureWorld(Player player) => seeded ? Area! : Create(player);
 
-    /// <summary>The area's world before anyone came (the instance's own setup, a tool's): the first player seeds it.</summary>
-    public GameArea World()
+    /// <summary>The area's <see cref="World"/> before anyone came (the instance's own setup, a tool's): the first player seeds it.</summary>
+    public World EnsureWorld()
     {
-        lock (gate) return Area ??= new GameArea(0);
+        lock (gate) return Area ??= new World(0);
     }
 
     volatile bool seeded;
 
-    GameArea Create(Player player)
+    World Create(Player player)
     {
-        GameArea? started = null;
+        World? started = null;
         lock (gate)
             if (!seeded)
             {
-                if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
+                if (Area is null) Area = new World(player.Seed); else Area.Seed = player.Seed;
                 Area.League = Program.LeagueFor(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);
@@ -288,7 +331,7 @@ public sealed class AreaFrames
     /// start later (<see cref="Join"/>).</summary>
     public void Attach(Player player, ClientInbox inbox, CancellationTokenSource reading)
     {
-        World(player);
+        EnsureWorld(player);
         lock (gate)
         {
             members.Add(new(player, inbox, reading, joined++));
@@ -330,7 +373,7 @@ public sealed class AreaFrames
         try
         {
             double first = await Program.BeginWorldFrames(player, Program.FrameMs / 1000d);
-            World(player);
+            EnsureWorld(player);
             lock (gate)
             {
                 if (player.Closed) return;
@@ -423,11 +466,11 @@ public sealed class AreaFrames
     {
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(context);
-        var owner = GameArea.Own(Area);
+        var owner = World.Own(Area);
         try { work(); }
         finally
         {
-            GameArea.Own(owner);
+            World.Own(owner);
             SynchronizationContext.SetSynchronizationContext(previous);
         }
     }
@@ -441,8 +484,22 @@ public sealed class AreaFrames
         {
             while (context.TryTake(out var work))
             {
+                long wt0 = Stopwatch.GetTimestamp();
                 try { work.Callback(work.State); }
                 catch (Exception ex) { Console.WriteLine($"[frames] frame work failed: {ServerLog.Describe(ex)}"); }
+                double wms = Stopwatch.GetElapsedTime(wt0).TotalMilliseconds;
+                if (GameServer.Core.Diagnostics.ServerTrace.Budget && wms >= 15)
+                {
+                    var m = work.Callback.Method;
+                    string detail = work.State switch
+                    {
+                        Action act => $"{act.Method.DeclaringType?.Name}.{act.Method.Name}",
+                        { } st when st.GetType().IsGenericType => $"{st.GetType().Name}<{string.Join(",", st.GetType().GetGenericArguments().Select(t => t.Name))}>",
+                        { } st => st.GetType().Name,
+                        null => "null",
+                    };
+                    Console.WriteLine($"[pump-slow] {wms:0} ms ({m.DeclaringType?.Name}.{m.Name} state={detail})");
+                }
                 if (Stopwatch.GetElapsedTime(from).TotalMilliseconds >= Program.FrameMs)
                 {
                     if (!context.IsEmpty) lock (gate) spilled++;
@@ -538,6 +595,7 @@ public sealed class AreaFrames
         var watch = clock();
         double next = Math.Ceiling(watch.Elapsed.TotalSeconds / frame) * frame;
         long pausedStep = 0;
+        var budget = ServerTrace.Budget ? new FrameHistogram() : null;
         List<Member> dueMembers = [];
         List<Player> duePlayers = [];
         List<Member> pausedMembers = [];
@@ -572,7 +630,7 @@ public sealed class AreaFrames
                         continue;
                     }
                     await EndPausedFrames(pausedMembers);
-                    await Task.Delay(Math.Max(1, Program.FrameMs / 3));
+                    await Task.Delay(Math.Max(16, Program.FrameMs / 2));
                     if (Stopwatch.GetElapsedTime(pausedStep).TotalMilliseconds >= Program.FrameMs)
                     {
                         pausedStep = Stopwatch.GetTimestamp();
@@ -600,13 +658,13 @@ public sealed class AreaFrames
                 while (running && watch.IsRunning)
                 {
                     double remaining = next - watch.Elapsed.TotalSeconds;
-                    if (remaining <= 0 || remaining > 0.001) break;
+                    if (remaining <= 0 || remaining > 0.0004) break;
                     Thread.Yield();
                 }
                 double now = watch.Elapsed.TotalSeconds;
                 if (now < next) continue;
-                // Massive stall (> 1 s, e.g. process suspend / debugger pause): resync onto the frame grid instead of spiraling catch-up.
-                if (now - next > frame * 30) next = Math.Floor(now / frame) * frame;
+                // Massive stall (> 5 s, e.g. process suspend / debugger pause): resync onto the frame grid instead of spiraling catch-up.
+                if (now - next > frame * 150) next = Math.Floor(now / frame) * frame;
                 // A frame missed by a late timer goes out now; cap catch-up burst per wake so we never starve IO/pause checks.
                 const int MaxCatchUpFrames = 2;
                 for (int caughtUp = 0; next <= now && caughtUp < MaxCatchUpFrames; next += frame, caughtUp++)
@@ -625,6 +683,7 @@ public sealed class AreaFrames
                     Input();
                     if (IsPaused()) break;
                     long t2 = Stopwatch.GetTimestamp();
+                    long t2a = t2, t2b = t2, t2c = t2;
                     // A member's first frame: the game puts what its client is missing in the area's frame, and its player
                     // for the others (Program.Joining).
                     var snap = Snapshot();
@@ -642,6 +701,7 @@ public sealed class AreaFrames
                                 OnFrame(() => m.Player.ApplyMovementSpeedAt(firstStart));
                             }
                         }
+                    t2a = Stopwatch.GetTimestamp();
                     // Start this ending frame's lockstep actions right after Input() and BEFORE EndWorldFrame so clicks
                     // and 0x0192 updates parsed above emit their 0x01ab + 0x01b1 in THIS frame's 0x02b7 instead of waiting
                     // an extra 33 ms frame.
@@ -671,6 +731,7 @@ public sealed class AreaFrames
                         if (ended is not null) await Pumping(ended);
                         Pump();
                     }
+                    t2b = Stopwatch.GetTimestamp();
                     // The frame's changes, made once, go to every member with its end. Never drain Area.Delta when no
                     // member is due to receive this frame (e.g. catch-up frames while a slow entry's First is ahead of
                     // boundary), or creates queued into Area.Delta during those frames are lost before the first frame.
@@ -687,6 +748,7 @@ public sealed class AreaFrames
                                 delta = components.Delta.Take(duePlayers);
                                 monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
                             });
+                        t2c = Stopwatch.GetTimestamp();
                         if (dueMembers.Count == 1)
                         {
                             var m = dueMembers[0];
@@ -716,26 +778,56 @@ public sealed class AreaFrames
                         dueMembers.Clear();
                         duePlayers.Clear();
                     }
+                    else t2c = t2b;
                     long t3 = Stopwatch.GetTimestamp();
                     // The frame's time first: the area's systems and the loops then see the same Now.
                     var due = BeginStep(boundary);
                     await Pumping(StepArea(boundary));
                     long t4 = Stopwatch.GetTimestamp();
                     OnFrame(() => Step(due));
+                    long afterLoops = Stopwatch.GetTimestamp();
                     Pump();
                     lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
-                    // A frame whose steps took 100 ms or more, by stage: what the client waited for.
-                    if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= 100)
-                        Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
-                            $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
+                    // Log any frame exceeding the 33 ms frame budget by stage.
+                    double totalFrameMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                    budget?.Record(totalFrameMs);
+                    if (totalFrameMs > Program.FrameMs && ServerTrace.Budget)
+                        Console.WriteLine($"[frames] slow frame {Frame} ({totalFrameMs:0} ms): settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
+                            $", frame ends {Ms(t2, t3):0} ms [join {Ms(t2, t2a):0} ended {Ms(t2a, t2b):0} delta {Ms(t2b, t2c):0} write {Ms(t2c, t3):0}], area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, afterLoops):0} ms, pump {Stopwatch.GetElapsedTime(afterLoops).TotalMilliseconds:0} ms" +
                             $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
-                            (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                            (Area is { TickCount: > 0 } slow ? "; slowest ticks: " + string.Join(", ", slow.SlowestTicks(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
                 }
                 if (next <= now && !IsPaused()) await Task.Yield();
             }
         }
         catch (Exception ex) { Console.WriteLine($"[frames] area driver failed: {ServerLog.Describe(ex)}"); }
-        finally { Stop(generation); }
+        finally { Stop(generation); budget?.Report(); }
+    }
+
+    // Per driver, including join and combat. Histogram buckets are upper bounds in tenths of a millisecond.
+    sealed class FrameHistogram
+    {
+        readonly int[] bins = new int[10001];
+        int count, over;
+        double sum, max;
+
+        public void Record(double ms)
+        {
+            bins[(int)Math.Min(bins.Length - 1, Math.Ceiling(ms * 10))]++;
+            sum += ms;
+            max = Math.Max(max, ms);
+            if (ms > Program.FrameMs) over++;
+            if (++count % 300 == 0) Report();
+        }
+
+        public void Report()
+        {
+            if (count == 0) return;
+            int rank = count - count / 100, bucket = 0;
+            while (bucket < bins.Length - 1 && (rank -= bins[bucket]) > 0) bucket++;
+            double p99 = bucket == bins.Length - 1 ? max : bucket / 10d;
+            Console.WriteLine($"[frame-budget] frames={count} mean={sum/count:F2} p99<={p99:F1} max={max:F2} over={over} budget={Program.FrameMs}");
+        }
     }
 
     void CompleteFrameEnd(Member m, double boundary)
@@ -796,7 +888,7 @@ public sealed class AreaFrames
         HashSet<uint>? monsterCreates = null;
         if (Area is { } area)
         {
-            OnFrame(() => area.Systems.Run(area, AreaPhase.Stats, AreaPhase.Stats));
+            OnFrame(() => area.StepStats());
             Pump();
             OnFrame(() =>
             {
@@ -812,7 +904,7 @@ public sealed class AreaFrames
 
     // Classifies non-shared-ID monster creates synchronously on the area frame so EndWorldFrame/EndPausedFrame never
     // read unsynchronized Area.Monsters/Area.DormantMonsters off-frame while Pumping runs continuations.
-    static HashSet<uint>? CollectMonsterCreates(GameArea area, IReadOnlyList<AreaDelta.Record> delta, IReadOnlyList<Player>? players)
+    static HashSet<uint>? CollectMonsterCreates(World area, IReadOnlyList<AreaDelta.Record> delta, IReadOnlyList<Player>? players)
     {
         HashSet<uint>? monsters = null;
         for (int i = 0; i < delta.Count; i++)
@@ -862,7 +954,17 @@ public sealed class AreaFrames
 
     Member[] Snapshot()
     {
-        lock (gate) return [.. members];
+        lock (gate)
+        {
+            if (cachedMembers is { } hit && hit.Length == members.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < hit.Length; i++)
+                    if (!ReferenceEquals(hit[i], members[i])) { same = false; break; }
+                if (same) return hit;
+            }
+            return cachedMembers = [.. members];
+        }
     }
 
     // Leaves the closed members; with none left the driver ends (running off under the same lock, so a Join starts a new one).
@@ -880,7 +982,7 @@ public sealed class AreaFrames
             foreach (var m in gone)
             {
                 members.Remove(m);
-                players.Remove(new EntityId(m.Player.Id));
+                players.Remove(m.Player.Id);
             }
             if (members.Count == 0)
             {
@@ -901,9 +1003,11 @@ public sealed class AreaFrames
             foreach (var m in gone)
             {
                 var id = new EntityId(m.Player.Id);
-                owned.Timers.DropOwner(id);
-                owned.Zones.DropOwner(id);
-                owned.Entities.Remove(id);
+                owned.Callbacks.DropOwner(id);
+                owned.Proximity.DropOwner(id);
+                owned.EntityManager.RemoveById(id.Value);
+                if (ReferenceEquals(m.Player.Entity?.World, owned))
+                    m.Player.Entity = null;
                 owned.Delta.RemoveViewer(m.Player);
                 owned.Objects.RemoveRecipient(m.Player);
                 owned.Life.RemovePlayer(m.Player);
@@ -924,7 +1028,7 @@ public sealed class AreaFrames
             for (int i = 0; i < members.Count; i++)
             {
                 var m = members[i];
-                if (!m.Framed || m.Detached || m.Player.Closed) continue;
+                if (!m.Framed || m.Detached || m.Player.Closed || !m.Player.HasClient) continue;
                 if (!m.Player.Paused) return false;
                 any = true;
             }
@@ -940,7 +1044,7 @@ public sealed class AreaFrames
             for (int i = 0; i < members.Count; i++)
             {
                 var m = members[i];
-                if (!m.Framed || m.Detached || m.Player.Closed) continue;
+                if (!m.Framed || m.Detached || m.Player.Closed || !m.Player.HasClient) continue;
                 if (!m.Player.Paused)
                 {
                     pausedMembers.Clear();
@@ -994,7 +1098,9 @@ public sealed class AreaFrames
             stepMs = settleMs = 0;
             // The loops the last step ran that have not waited again (still awaiting something else).
             unsettled = activeTotal;
-            unsettledRoles = string.Join(" ", Enumerable.Range(0, Roles).Where(r => active[r] > 0).Select(r => (PlayerUpdateRole)r));
+            unsettledRoles = unsettled > 0 && ServerTrace.Budget
+                ? string.Join(" ", Enumerable.Range(0, Roles).Where(r => active[r] > 0).Select(r => (PlayerUpdateRole)r))
+                : "";
             Array.Clear(active);
             activeTotal = 0;
             for (int i = waiting.Count - 1; i >= 0; i--)
@@ -1028,22 +1134,51 @@ public sealed class AreaFrames
     /// in it.</summary>
     async Task StepArea(double time)
     {
-        GameArea? area;
-        (EntityId Id, bool In)[] changes;
+        World? area;
+        (Player Player, bool In)[] changes;
         Member[] now;
         lock (gate)
         {
             if (!Running || Area is null) return;
             area = Area;
             changes = PlayerChanges();
-            now = [.. members];
+            now = Snapshot();
         }
         try
         {
-            foreach (var (id, joined) in changes)
-                if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
+            foreach (var (player, joined) in changes)
+            {
+                if (joined)
+                {
+                    player.PositionedComp.SpatialPayload = player;
+                    var entity = new Entity(area, player.Id, EntityFlags.IsPlayer) { ExtensionComponents = player.Components };
+                    // Full 1:1 native PoE Player entity component composition (04-player-entity.md).
+                    entity.AddComponent(player.PositionedComp);
+                    entity.AddComponent(player.StatsComp);
+                    entity.AddComponent(player.LifeComp);
+                    entity.AddComponent(player.BuffsComp);
+                    entity.AddComponent(player.ActorComp);
+                    entity.AddComponent(player.PathfindingComp);
+                    entity.AddComponent(player.MovementComp);
+                    entity.AddComponent(new PlayerComponent(player));
+                    entity.AddComponent(new PlayerClassComponent((byte)player.Character.ClassRow, player.Character.MainAscendancy.Selection));
+                    entity.AddComponent(new InventoriesComponent(player));
+                    entity.AddComponent(new AnimatedComponent());
+                    entity.AddComponent(new BaseEventsComponent());
+                    entity.AddComponent(new MinimapIconComponent("Player"));
+                    area.EntityManager.AddEntity(entity, awake: true);
+                    player.Entity = entity;
+                }
+                else
+                {
+                    area.EntityManager.RemoveById(player.Id);
+                    if (ReferenceEquals(player.Entity?.World, area))
+                        player.Entity = null;
+                }
+            }
             // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
             // the paused frames' ticks at once on the resume.
+            area.IsPaused = IsPaused();
             OnFrame(() => area.Step(area.Frame + 1, time));
         }
         catch (Exception ex) { Console.WriteLine($"[area] frame {Frame} failed: {ServerLog.Describe(ex)}"); }
@@ -1061,9 +1196,9 @@ public sealed class AreaFrames
     }
 
     // The members that joined or left since the last step, as the area's player entities.
-    readonly HashSet<EntityId> players = [];
-    readonly HashSet<EntityId> currentPlayers = [];
-    (EntityId Id, bool In)[] PlayerChanges()
+    readonly Dictionary<uint, Player> players = [];
+    readonly Dictionary<uint, Player> currentPlayers = [];
+    (Player Player, bool In)[] PlayerChanges()
     {
         currentPlayers.Clear();
         bool anyAdded = false;
@@ -1071,18 +1206,17 @@ public sealed class AreaFrames
         {
             var m = members[i];
             if (!m.Framed || m.Player.Closed) continue;
-            var id = new EntityId(m.Player.Id);
-            if (currentPlayers.Add(id) && !players.Contains(id)) anyAdded = true;
+            if (currentPlayers.TryAdd(m.Player.Id, m.Player) && !players.ContainsKey(m.Player.Id)) anyAdded = true;
         }
         if (!anyAdded && currentPlayers.Count == players.Count) return [];
 
-        List<(EntityId Id, bool In)>? changes = null;
-        foreach (var id in currentPlayers)
-            if (!players.Contains(id)) (changes ??= []).Add((id, true));
-        foreach (var id in players)
-            if (!currentPlayers.Contains(id)) (changes ??= []).Add((id, false));
+        List<(Player Player, bool In)>? changes = null;
+        foreach (var (id, player) in currentPlayers)
+            if (!players.ContainsKey(id)) (changes ??= []).Add((player, true));
+        foreach (var (id, player) in players)
+            if (!currentPlayers.ContainsKey(id)) (changes ??= []).Add((player, false));
         players.Clear();
-        players.UnionWith(currentPlayers);
+        foreach (var (id, player) in currentPlayers) players[id] = player;
         return changes is null ? [] : [.. changes];
     }
 
@@ -1096,7 +1230,8 @@ public sealed class AreaFrames
         {
             if (Frame == 0) { records = bytes = inputs = spilled = 0; writeMs = inputMs = 0; return; }
             entry = new(Frame, Time, members.Count, stepMs, settleMs, writeMs, records, bytes,
-                Monitor.LockContentionCount - contentionAtStep, unsettled, [.. roleMs], inputMs, inputs, spilled);
+                Monitor.LockContentionCount - contentionAtStep, unsettled,
+                ServerTrace.Budget ? [.. roleMs] : Array.Empty<double>(), inputMs, inputs, spilled);
             ring[ringCount++ % BudgetFrames] = entry;
             records = bytes = inputs = spilled = 0; writeMs = inputMs = 0;
         }

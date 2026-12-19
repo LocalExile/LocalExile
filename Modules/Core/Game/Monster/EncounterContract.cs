@@ -27,7 +27,7 @@ internal interface IEncounter
 /// groups (<c>Output</c>, <c>Combat</c>, <c>Math</c>) are added here only when a migrated family consumes them.</summary>
 internal sealed class EncounterContext
 {
-    public required GameArea Area { get; init; }
+    public required World Area { get; init; }
     public required InstanceState Instance { get; init; }
     public required EncounterRng Rng { get; init; }
     public required EncounterOutput Output { get; init; }
@@ -64,7 +64,7 @@ internal sealed class BossCombat
     public Task SetWorldHidden(Player player, uint id, SpawnedMonster monster, bool hidden) =>
         Game.SetWorldHidden(player, id, monster, hidden);
 
-    public void SetEncounterProximityShield(GameArea area, SpawnedMonster monster, int radius) =>
+    public void SetEncounterProximityShield(World area, SpawnedMonster monster, int radius) =>
         Game.SetEncounterProximityShield(area, monster, radius);
 
     public void SetChargeProjectileBlock(SpawnedMonster monster, double until) =>
@@ -89,9 +89,9 @@ internal sealed class EncounterRng(Random random)
 }
 
 /// <summary>A registered factory for one encounter family in one area. The host keeps one live object per
-/// <c>(GameArea, Name)</c> and replaces the factory, not the live object, on a repeated registration.</summary>
+/// <c>(World, Name)</c> and replaces the factory, not the live object, on a repeated registration.</summary>
 internal sealed record EncounterRegistration(string Area, string Name, Func<EncounterContext, IEncounter> Factory,
-    Func<GameArea, bool>? CanRun = null)
+    Func<World, bool>? CanRun = null)
 {
     /// <summary>Registered under this area id, the row runs in every area after that area's exact rows. The Atlas
     /// family needs it: its bosses appear in many map/arena areas, so a list of area ids would drift from the data.</summary>

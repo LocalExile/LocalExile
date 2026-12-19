@@ -31,7 +31,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, BootTrail> BootTrails = new();
-    static readonly RuleTable<GameArea, List<BootGround>> BootGrounds = new();
+    static readonly RuleTable<World, List<BootGround>> BootGrounds = new();
 
     static void LeaveBootGroundsLocked(Player player, double now)
     {

@@ -9,7 +9,7 @@ public static partial class Game
     const int HydraTurretEffect = 6012, HydraVariety = 5176, HydraLaneLength = 200;
     const ushort HydraTurretSkill = 0x4000;
     const double HydraTurretContact = 433d / 1166d; // cast_Hydra, DragonTotem/Gold/rig.amd
-    static readonly RuleTable<GameArea, HydraTurretSet> HydraTurrets = new();
+    static readonly RuleTable<World, HydraTurretSet> HydraTurrets = new();
 
     sealed class HydraTurretSet
     {

@@ -20,8 +20,14 @@ public sealed class SocialModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        GameEvents.WarmCharacterOffFrame.Add(module.Manifest.Id, player =>
+        {
+            GuildFeature.WarmOffFrame();
+            FriendsFeature.WarmOffFrame(player);
+        });
         GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, player =>
         {
+            PartyRoster.RestoreMembershipBeforeEnter(player);
             GuildFeature.SyncGuildLeagueFlagsInMemory(player);
             return GuildFeature.BeforeEnter(player);
         });
@@ -43,7 +49,7 @@ public sealed class SocialModule : IModule
             bool done = false;
             return async (c, _) =>
             {
-                if (done || !c.Connection.PlayerSent) return;
+                if (done || !c.HasClient || !c.Connection.PlayerSent) return;
                 done = true;
                 if (!SocialFeature.Rebound.TryAdd(c, null)) return;
                 await PartyRoster.Rebind(c);
@@ -511,6 +517,12 @@ static class SocialFeature
         // PlaceItem), which check the tree it holds up.
         if (row == PlayerInventories.PassiveJewels) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: item {itemId} is socketed in the passive tree"); return; }
         if (row is byte heldRow && GameEvents.HoldsItems(player, heldRow)) { Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: row {heldRow} keeps item {itemId}"); return; }
+        if (GameEvents.FirstItemTransferRefusal(player, it.Item, "trade") is { } transferRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer refused: item {itemId} ({transferRefused})");
+            await Send(player, InstanceChat.ChatLine(transferRefused), "0x0017 trade offer refused");
+            return;
+        }
         (byte X, byte Y)? cell = x is byte cx && y is byte cy && cx != 0xff ? (cx, cy) : null;
         if (cell is null)
         {

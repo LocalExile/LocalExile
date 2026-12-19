@@ -7,7 +7,7 @@ public static partial class Game
     const ushort ChillingBondSlow = 223, ChillingBondBeam = 17;
     const int ChillingBondWidth = 3;
     const double ChillingBondSampleSeconds = .10;
-    static readonly RuleTable<GameArea, PalaceArena> PalaceBonds = new();
+    static readonly RuleTable<World, PalaceArena> PalaceBonds = new();
 
     // Twinned bosses cast independently. Crossing two beams still holds just one Chilling Bond slow.
     sealed class PalaceArena(InstanceWorld world)

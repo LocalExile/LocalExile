@@ -58,7 +58,7 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
 /// instance ids, and the frame's end writes what changed since the frame before, in the frame's first phase: a new buff
 /// as 0x1c1, a changed one as 0x1c1 on its instance (a new duration on a new one), a cleared one as 0x1c2.
 /// </summary>
-public sealed class AreaBuffs(GameArea area)
+public sealed class AreaBuffs(World area)
 {
     // The client's own key of a buff on an object: its row, its source object, and whether it is the aura's source
     // (flags bit0) or the buff it gives.
@@ -140,7 +140,11 @@ public sealed class AreaBuffs(GameArea area)
     Buff? Current(Key key) => pending.TryGetValue(key, out var set) ? set
         : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Buff : null;
 
-    public void Set(uint entity, Buff buff) { lock (gate) Stage(KeyOf(entity, buff), buff); }
+    public void Set(uint entity, Buff buff)
+    {
+        lock (gate) Stage(KeyOf(entity, buff), buff);
+        area.EntityManager.FindById(entity)?.Buffs?.SyncFromWire(buff);
+    }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
 
@@ -149,13 +153,20 @@ public sealed class AreaBuffs(GameArea area)
     public void Keep(uint entity, Buff buff)
     {
         var key = KeyOf(entity, buff);
+        bool staged = false;
         lock (gate)
-            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
+            if (Current(key) is not { } current || !current.SameBesidesDuration(buff))
+            {
+                Stage(key, buff);
+                staged = true;
+            }
+        if (staged) area.EntityManager.FindById(entity)?.Buffs?.SyncFromWire(buff);
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
     {
         lock (gate) Stage(new(entity, row, source, auraSource, tag), null);
+        area.EntityManager.FindById(entity)?.Buffs?.ClearFromWire(row, source, auraSource, tag);
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>

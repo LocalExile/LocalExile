@@ -119,12 +119,87 @@ public static class AilmentPanelStats
         Func<uint, int> get, long additionalIncreased) =>
         Compute(context, raw, conversion, get, additionalIncreased, igniteOnly: true);
 
+    // Precomputed static stat IDs for the 4 hand contexts × 4 ailment slots × 2 (non-crit/crit), eliminating ~32
+    // string interpolations and Stat.Of dictionary lookups on every AilmentPanelStats.Compute and Rows() call.
+    sealed class AilmentHandKeys
+    {
+        public readonly (uint Min, uint Max) BleedNonCrit, BleedCrit;
+        public readonly (uint Min, uint Max) IgniteNonCrit, IgniteCrit;
+        public readonly (uint Min, uint Max) PoisonNonCrit, PoisonCrit;
+        public readonly (uint Min, uint Max) PoisonAlwaysNonCrit, PoisonAlwaysCrit;
+        public readonly uint[] AllRows;
+        public AilmentHandKeys(string hand)
+        {
+            static (uint, uint) Pair(string ailment, string kind, string hand, bool always = false)
+            {
+                string mid = always ? "always_" : "";
+                string suffix = $"{ailment}_damage_to_{mid}deal_per_minute_from_{kind}_{hand}_damage";
+                return (Stat.Of($"minimum_{suffix}"), Stat.Of($"maximum_{suffix}"));
+            }
+            bool attackHand = hand is "main_hand" or "off_hand";
+            BleedNonCrit = attackHand ? Pair("bleeding", "non_critical", hand) : default;
+            BleedCrit = attackHand ? Pair("bleeding", "critical", hand) : default;
+            IgniteNonCrit = Pair("ignite", "non_critical", hand);
+            IgniteCrit = Pair("ignite", "critical", hand);
+            PoisonNonCrit = Pair("poison", "non_critical", hand);
+            PoisonCrit = Pair("poison", "critical", hand);
+            PoisonAlwaysNonCrit = Pair("poison", "non_critical", hand, always: true);
+            PoisonAlwaysCrit = Pair("poison", "critical", hand, always: true);
+            var list = new List<uint>(16);
+            if (attackHand)
+            {
+                list.Add(BleedNonCrit.Min); list.Add(BleedNonCrit.Max);
+                list.Add(BleedCrit.Min); list.Add(BleedCrit.Max);
+            }
+            list.Add(IgniteNonCrit.Min); list.Add(IgniteNonCrit.Max);
+            list.Add(IgniteCrit.Min); list.Add(IgniteCrit.Max);
+            list.Add(PoisonNonCrit.Min); list.Add(PoisonAlwaysNonCrit.Min);
+            list.Add(PoisonNonCrit.Max); list.Add(PoisonAlwaysNonCrit.Max);
+            list.Add(PoisonCrit.Min); list.Add(PoisonAlwaysCrit.Min);
+            list.Add(PoisonCrit.Max); list.Add(PoisonAlwaysCrit.Max);
+            AllRows = [.. list];
+        }
+    }
+
+    static readonly AilmentHandKeys MainAilmentKeys = new("main_hand"), OffAilmentKeys = new("off_hand"),
+        SpellAilmentKeys = new("spell"), SecondaryAilmentKeys = new("secondary");
+
+    static AilmentHandKeys? KnownAilmentKeys(string hand) => hand switch
+    {
+        "main_hand" => MainAilmentKeys,
+        "off_hand" => OffAilmentKeys,
+        "spell" => SpellAilmentKeys,
+        "secondary" => SecondaryAilmentKeys,
+        _ => null,
+    };
+
+    static readonly uint[] TypeDotMultiplierKeys = BuildTypeDotMultiplierKeys();
+    static uint[] BuildTypeDotMultiplierKeys()
+    {
+        var arr = new uint[5];
+        arr[(int)DamageType.Physical] = Stat.Of("physical_dot_multiplier_+");
+        arr[(int)DamageType.Fire] = Stat.Of("fire_dot_multiplier_+");
+        arr[(int)DamageType.Cold] = Stat.Of("cold_dot_multiplier_+");
+        arr[(int)DamageType.Lightning] = Stat.Of("lightning_dot_multiplier_+");
+        arr[(int)DamageType.Chaos] = Stat.Of("chaos_dot_multiplier_+");
+        return arr;
+    }
+
+    static readonly uint BleedDotMultiKey = Stat.Of("bleeding_dot_multiplier_+"),
+        IgniteDotMultiKey = Stat.Of("ignite_dot_multiplier_+"),
+        PoisonDotMultiKey = Stat.Of("poison_dot_multiplier_+"),
+        CritBleedDotMultiKey = Stat.Of("critical_bleeding_dot_multiplier_+"),
+        CritIgniteDotMultiKey = Stat.Of("critical_ignite_dot_multiplier_+"),
+        CritPoisonDotMultiKey = Stat.Of("critical_poison_dot_multiplier_+");
+
+    static readonly DamageType[] PhysicalOnlySources = [DamageType.Physical];
+
     static List<(uint Stat, int Value)> Compute(Context context, DamagePacket raw, DamageConversion conversion,
         Func<uint, int> get, long additionalIncreased, bool igniteOnly)
     {
         get = WeaponAttributeDamage.Read(context.Attack && !context.Spell && WeaponAttributeDamage.Armed(
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
-        var rows = new List<(uint, int)>();
+        var rows = new List<(uint, int)>(16);
         var paths = conversion.Trace(raw);
         double more = Game.DotSupportMore(get) * ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
@@ -135,21 +210,40 @@ public static class AilmentPanelStats
                 dps = Quantities.OfDouble("ailment_panel_base_dps", dps, BaseDpsInputs, [damage, percent, more]);
             return PerMinute(dps);
         }
+        var known = KnownAilmentKeys(context.Hand);
 
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
-            foreach (bool critical in new[] { false, true })
+            for (int ci = 0; ci < 2; ci++)
             {
+                bool critical = ci == 1;
                 long increased = additionalIncreased + (ailment == "poison" ? context.PoisonOnlyIncrease : 0);
                 var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
-                string kind = critical ? "critical" : "non_critical";
-                string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
-                rows.Add((Stat.Of($"minimum_{name}"), DamageRow(min, percent)));
-                rows.Add((Stat.Of($"maximum_{name}"), DamageRow(max, percent)));
+                uint minKey, maxKey;
+                if (known is not null)
+                {
+                    (minKey, maxKey) = ailment switch
+                    {
+                        "bleeding" => critical ? known.BleedCrit : known.BleedNonCrit,
+                        "ignite" => critical ? known.IgniteCrit : known.IgniteNonCrit,
+                        _ => chaosOnly
+                            ? (critical ? known.PoisonAlwaysCrit : known.PoisonAlwaysNonCrit)
+                            : (critical ? known.PoisonCrit : known.PoisonNonCrit),
+                    };
+                }
+                else
+                {
+                    string kind = critical ? "critical" : "non_critical";
+                    string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
+                    minKey = Stat.Of($"minimum_{name}");
+                    maxKey = Stat.Of($"maximum_{name}");
+                }
+                rows.Add((minKey, DamageRow(min, percent)));
+                rows.Add((maxKey, DamageRow(max, percent)));
             }
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
-        if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
+        if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, PhysicalOnlySources, BleedPercent);
         DamageType[] ignite = MonsterElementalAilments.AllDamageCan("ignite", get)
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
             ? DamageTypes.ConversionOrder
@@ -274,20 +368,45 @@ public static class AilmentPanelStats
         if (attack && context.WeaponStats?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) is not (null or 0) and int localElemental)
             weaponExtra = weaponExtra with { Elemental = ActorScale.Saturate((long)weaponExtra.Elemental + localElemental) };
         common += weaponAny;
-        var more = SupportMore.Where(m => (m.Only is null || m.Only.Contains(ailment)) && (!m.MeleeHit || context.Melee)
-            && (!m.Attack || context.Attack) && get(m.Stat) != 0).ToList();
-        if (context.Dead) more.Add(new(Stat.CastOnDeathDamagePlusPctFinalWhileDead));
-        more.Add(new(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
+        // Pre-multiply unconditional ailment-wide more multipliers once (zero List/LINQ allocations),
+        // keeping only the few type-filtered more multipliers for the per-path loop.
+        double commonMoreFactor = 1.0;
+        if (context.Dead && get(Stat.CastOnDeathDamagePlusPctFinalWhileDead) is int codMore and not 0)
+            commonMoreFactor *= Math.Max(0, 1 + codMore / 100.0);
+        if (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int delMore and not 0)
+            commonMoreFactor *= Math.Max(0, 1 + delMore / 100.0);
         if (ailment == "poison")
         {
-            more.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
-            more.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
+            if (get(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal) is int hoaMore and not 0)
+                commonMoreFactor *= Math.Max(0, 1 + hoaMore / 100.0);
+            if (get(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison) is int csMore and not 0)
+                commonMoreFactor *= Math.Max(0, 1 + csMore / 100.0);
         }
-        if (ailmentType == DamageType.Physical) more.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
-        if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
-            more.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
-        if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)
-            more.Add(new(Stat.OccultistChaosDamagePlusPctFinal, DamageTypeHistory.Chaos));
+        if (ailmentType == DamageType.Physical && get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) is int hopMore and not 0)
+            commonMoreFactor *= Math.Max(0, 1 + hopMore / 100.0);
+        int occCold = get(Stat.OccultistColdDamagePlusPctFinal);
+        int occChaos = get(Stat.OccultistChaosDamagePlusPctFinal);
+        int typedMoreCount = 0;
+        Span<(DamageTypeHistory Type, double Factor)> typedMores = stackalloc (DamageTypeHistory, double)[16];
+        for (int si = 0; si < SupportMore.Length; si++)
+        {
+            var m = SupportMore[si];
+            if ((m.MeleeHit && !context.Melee) || (m.Attack && !context.Attack)) continue;
+            if (m.Only is not null)
+            {
+                bool match = false;
+                for (int oi = 0; oi < m.Only.Length; oi++)
+                    if (m.Only[oi] == ailment) { match = true; break; }
+                if (!match) continue;
+            }
+            int mv = get(m.Stat);
+            if (mv == 0) continue;
+            double f = Math.Max(0, 1 + mv / 100.0);
+            if (m.Type == DamageTypeHistory.None) commonMoreFactor *= f;
+            else typedMores[typedMoreCount++] = (m.Type, f);
+        }
+        if (occCold != 0) typedMores[typedMoreCount++] = (DamageTypeHistory.Cold, Math.Max(0, 1 + occCold / 100.0));
+        if (occChaos != 0) typedMores[typedMoreCount++] = (DamageTypeHistory.Chaos, Math.Max(0, 1 + occChaos / 100.0));
         // Elemental Overload: "Ailments never count as being from Critical Strikes" for as long as the keystone is
         // allocated, so the critical rows lose the critical ailment multipliers (the application side rolls the hit's
         // chance instead of a critical strike's guaranteed one, MonsterIgnites.Settings.NeverFromCrit).
@@ -322,15 +441,27 @@ public static class AilmentPanelStats
         }
         else
         {
-            double dotMultiSum = (double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
-                + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
+            uint ailmentDotKey = ailment switch
+            {
+                "bleeding" => BleedDotMultiKey,
+                "ignite" => IgniteDotMultiKey,
+                _ => PoisonDotMultiKey,
+            };
+            uint critAilmentDotKey = ailment switch
+            {
+                "bleeding" => CritBleedDotMultiKey,
+                "ignite" => CritIgniteDotMultiKey,
+                _ => CritPoisonDotMultiKey,
+            };
+            double dotMultiSum = (double)get(Stat.DotMultiplierPlus) + get(TypeDotMultiplierKeys[(int)ailmentType])
+                + get(Stat.AilmentDotMultiplierPlus) + get(ailmentDotKey) + localDotMultiplier
                 + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + attackDotMultiplier + (attack ? get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0)
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
                 + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)
-                + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(Stat.Of("critical_" + ailment + "_dot_multiplier_+")) : 0);
+                + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(critAilmentDotKey) : 0);
             dotMultiplier = Math.Max(0, 1 + dotMultiSum / 100);
             if (Quantities.HasOverrides)
                 dotMultiplier = Quantities.OfDouble("ailment_panel_dot_multiplier", dotMultiplier, DotMultiplierInputs, [0, 0, dotMultiSum]);
@@ -405,9 +536,10 @@ public static class AilmentPanelStats
             if (attackFire != 0 && (types & DamageTypeHistory.Fire) != 0) increased += attackFire;
             if (attackCold != 0 && (types & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (types & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
-            double factor = Math.Max(0, 1 + increased / 100) * multiplier * more
-                .Where(m => m.Type == DamageTypeHistory.None || (types & m.Type) != 0)
-                .Aggregate(1.0, (v, m) => v * Math.Max(0, 1 + get(m.Stat) / 100.0));
+            double typedMore = commonMoreFactor;
+            for (int ti = 0; ti < typedMoreCount; ti++)
+                if ((types & typedMores[ti].Type) != 0) typedMore *= typedMores[ti].Factor;
+            double factor = Math.Max(0, 1 + increased / 100) * multiplier * typedMore;
             if (context.TargetBleeding && context.Melee && attack && (path.History & DamageTypeHistory.Physical) != 0)
                 factor *= Math.Max(0, 1 + get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) / 100d);
             if (context.Prismatic) factor *= Game.CombatFocusMore(types, get);
@@ -436,15 +568,20 @@ public static class AilmentPanelStats
     /// <summary>Every row name of a context, for callers that clear the rows of a hand that is no longer swung.</summary>
     public static IEnumerable<uint> Rows(string hand)
     {
-        foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
+        if (KnownAilmentKeys(hand) is { } known) return known.AllRows;
+        return SlowRows(hand);
+        static IEnumerable<uint> SlowRows(string h)
         {
-            if (ailment == "bleeding" && hand is not ("main_hand" or "off_hand")) continue;
-            foreach (string kind in new[] { "non_critical", "critical" })
-                foreach (string bound in new[] { "minimum", "maximum" })
-                {
-                    yield return Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{hand}_damage");
-                    if (ailment == "poison") yield return Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage");
-                }
+            foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
+            {
+                if (ailment == "bleeding" && h is not ("main_hand" or "off_hand")) continue;
+                foreach (string kind in new[] { "non_critical", "critical" })
+                    foreach (string bound in new[] { "minimum", "maximum" })
+                    {
+                        yield return Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{h}_damage");
+                        if (ailment == "poison") yield return Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{h}_damage");
+                    }
+            }
         }
     }
 }

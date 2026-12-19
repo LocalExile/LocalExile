@@ -215,12 +215,31 @@ static partial class Game
         uint targetId, double now, int extraReach = 0)
     {
         int range = WeaponFor(player).Range + extraReach;
-        return player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
-                && (targetId == 0 || e.Key == targetId)
-                && SwingInReach(player, e.Value, from, e.Value.Walk.Position(now), range + 2)
-                && (targetId != 0 || Dist(e.Value.Walk.Position(now), aim) <= range + e.Value.StopRange))
-            .OrderBy(e => Dist(e.Value.Walk.Position(now), aim)).ThenBy(e => e.Key)
-            .Select(e => e.Key).FirstOrDefault();
+        if (targetId != 0)
+        {
+            if (player.Area.Monsters.TryGetValue(targetId, out var single)
+                && single.Hostile && !single.Dead && single.Life > 0 && single.OwnerId is null
+                && SwingInReach(player, single, from, single.Walk.Position(now), range + 2))
+                return targetId;
+            return 0;
+        }
+        var state = (Player: player, From: from, Aim: aim, Now: now, Range: range, BestId: 0u, BestDist: double.PositiveInfinity);
+        player.Area.ForEachMonsterNear(from, range + 12, ref state,
+            static (uint id, SpawnedMonster m, ref (Player Player, (int X, int Y) From, (int X, int Y) Aim, double Now, int Range, uint BestId, double BestDist) s) =>
+            {
+                if (!m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null) return true;
+                var pos = m.Walk.Position(s.Now);
+                if (!SwingInReach(s.Player, m, s.From, pos, s.Range + 2)) return true;
+                double d = Dist(pos, s.Aim);
+                if (d > s.Range + m.StopRange) return true;
+                if (d < s.BestDist || (d == s.BestDist && id < s.BestId))
+                {
+                    s.BestDist = d;
+                    s.BestId = id;
+                }
+                return true;
+            });
+        return state.BestId;
     }
 
     // Scheduled contacts commit rewards and queue charge gains before yielding to the outbox. A held socket must

@@ -62,7 +62,7 @@ public static class Yugul
         readonly uint id;
         readonly SpawnedMonster boss;
         readonly InstanceState instance;
-        readonly GameArea area;
+        readonly World area;
         readonly YugulHazards hazards;
         readonly List<GlyphQuest.Placement> imageSpawners;
         readonly HashSet<Player> players = [];

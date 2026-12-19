@@ -89,15 +89,18 @@ public static partial class Game
         AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
 
     static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
-        AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats, bool ownerAttack)
+        AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats, bool ownerAttack,
+        int? knownBlindLess = null)
     {
         if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)) return 100;
         int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0,
             at, ownerAttack ? player : null);
-        evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
+        evasion = knownBlindLess is int blindLess
+            ? TimedBlind.Apply(evasion, blindLess)
+            : MonsterBlindRating(player, id, target, evasion, at, playerStats);
         bool close = TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
         bool marked = profile.MoreVsMarked != 0 && target.HasCurses && target.Curses.HasMark(player.Id, at);
-        bool blinded = profile.CannotBeEvadedVsBlinded && Blinded(player, id, at);
+        bool blinded = profile.CannotBeEvadedVsBlinded && (knownBlindLess is int bl ? bl > 0 : Blinded(player, id, at));
         return MonsterAdditionalEvasion(target, profile.Chance(evasion, target.Rarity == MonsterRarity.Unique, close, marked, blinded));
     }
 
@@ -208,24 +211,24 @@ public static partial class Game
     // echo (the walk estimate leads the client's own walk, so the contact keyframe alone leaves the blood early). A fixed
     // offset is a compromise over the variable walk-sync; Game_HIT_OFFSET_MS overrides it (150 ms here covers most of the
     // walk-into-range error without overshooting a swing). A value that is not a finite number keeps the default.
-    public static double HitContactOffsetSeconds() =>
+    static readonly double CachedHitContactOffsetSeconds =
         (double.TryParse(Environment.GetEnvironmentVariable("Game_HIT_OFFSET_MS"), System.Globalization.CultureInfo.InvariantCulture, out var hitOff)
             && double.IsFinite(hitOff) ? hitOff : 150) / 1000.0;
+    public static double HitContactOffsetSeconds() => CachedHitContactOffsetSeconds;
 
-    // How much earlier than its contact an attack's server-created projectile is released. The client started the clip
-    // before the server read the action, and the release then waits for a 30 Hz tick and the output queue: Frida
-    // 2026-10-31 had Burning Arrow's object about 75 ms after the client's flash at the contact, the default arrow about
-    // 50 ms after the contact. Game_RELEASE_LEAD_MS overrides it; a value that is not a finite number keeps the default.
-    public static double AttackReleaseDelay(double contactDelay) => Math.Max(0, contactDelay
-        - (double.TryParse(Environment.GetEnvironmentVariable("Game_RELEASE_LEAD_MS"), System.Globalization.CultureInfo.InvariantCulture, out var lead)
-            && double.IsFinite(lead) ? lead : 60) / 1000.0);
+    static readonly double CachedReleaseLeadSeconds =
+        (double.TryParse(Environment.GetEnvironmentVariable("Game_RELEASE_LEAD_MS"), System.Globalization.CultureInfo.InvariantCulture, out var lead)
+            && double.IsFinite(lead) ? lead : 60) / 1000.0;
+    public static double AttackReleaseDelay(double contactDelay) => Math.Max(0, contactDelay - CachedReleaseLeadSeconds);
+
+    internal static readonly string? CachedPlayerAoOverride = Environment.GetEnvironmentVariable("Game_PLAYER_AO");
 
     // The attack's contact time in seconds (AttackTiming.ContactDelay): the attack time scaled to the active weapon's attack1
     // contact keyframe, plus the walk-in offset for an attack that approached its target first, and always before the next
     // attack may start (which would cancel the hit).
     public static double AttackContactDelay(Player player, double attackSeconds, bool approach)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = CachedPlayerAoOverride ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
         double contact = Animations.AttackContact(ao, AnimationWeaponProfileFor(player));
         return AttackTiming.ContactDelay(attackSeconds, contact, approach ? HitContactOffsetSeconds() : 0);
     }
@@ -238,7 +241,7 @@ public static partial class Game
     public static double GemAttackContactDelay(Player player, int effect, double attackSeconds,
         out string? clip, out double fraction)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = CachedPlayerAoOverride ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
         // A transfigured gem (Id + AltX / AltY) swings its base gem's clip: Holy Sweep of Hammerfalls (SweepAltX) shares
         // Sweep's Animation row (173) and its sweep_maul, whose contact is 350 of 1375 ms; without it the hit fell back
@@ -4096,7 +4099,7 @@ public static partial class Game
     // less damage. Holy Sweep's land on up to holy_sweep_number_of_holy_bolts_to_create enemies the sweep struck, once
     // each; Hammerfalls' waves fall on the monsters around where it swung (HolySweepHammers.Wave), one wave every rate
     // (faster with the main hand's attack speed) while its duration lasts. Both draw as the client draws its hammers, from
-    // the use's sequence, in the client's grid order (ClientEntityGrid). They outlive the swing (a later action does not
+    // the use's sequence, in the client's 23×23 tile grid order (SpatialGrid). They outlive the swing (a later action does not
     // stop them); a death, an area change or a closed connection does. The hammer hits send no 0x1af: the client draws
     // its own hammers (11-skills.md §9a). Its Holy Sweep candidates are the enemies its own hit roll accepted, which can
     // differ from the server's struck ones. The hammers are hits of the sweep's use, so they share its critical roll.
@@ -4118,7 +4121,7 @@ public static partial class Game
             if (!hammers.Hammerfall)
             {
                 List<(uint Id, (int X, int Y) At)> ordered;
-                ordered = ClientEntityGrid.Ordered(player, struck, s => s.Id, s => s.At);
+                ordered = player.Area.SpatialGrid.OrderInClientTileScan(struck, s => new EntityId(s.Id), s => s.At);
                 var picked = HolySweepHammers.Pick(ordered, hammers.Count, sequence, player.Id,
                     s => HolySweepHammers.SweepAngle(centre, facing, s.At), repeatsLeft);
                 if (picked.Count == 0) return;
@@ -4157,7 +4160,7 @@ public static partial class Game
                     foreach (var (id, m) in player.Area.Monsters)
                         if (m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null)
                             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127)));
-                    monsters = ClientEntityGrid.Ordered(player, monsters, m => m.Id, m => m.At);
+                    monsters = player.Area.SpatialGrid.OrderInClientTileScan(monsters, m => new EntityId(m.Id), m => m.At);
                     var wave = HolySweepHammers.Wave(monsters, taken, centre, sweepRadius, hammers.Count, Walkable,
                         sequence, player.Id, index, repeatsLeft);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: hammer wave at {at:0.##} s: "
@@ -4277,17 +4280,35 @@ public static partial class Game
     internal static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHit(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
         bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
-        int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false)
+        int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
+        bool describe = true) =>
+        ResolveMonsterHit(out _, m, rolled, critical, attack, now, mods, pen, invertElemental, random,
+            trapOrMine, additionalTakenPct, additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, describe);
+
+    static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHit(
+        out HitProjection projection, SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
+        bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
+        int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
+        bool describe = true)
     {
         List<string>? described = null;
         mods = ImpurityHitMods(m, now, mods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: attack);
-        var elemental = ReadElementalHitResistances(m, rolled, now, pen, strike, mods);
-        var mitigated = rolled.Select((type, range) =>
+        bool hasElemental = !rolled[DamageType.Fire].IsZero || !rolled[DamageType.Cold].IsZero || !rolled[DamageType.Lightning].IsZero;
+        var elemental = hasElemental ? ReadElementalHitResistances(m, rolled, now, pen, strike, mods) : default;
+        var mitigatedRanges = new DamageRange[5];
+        bool allUnchanged = true;
+        DamageRange? scaledPendingChaos = null;
+        for (int ti = 0; ti < 5; ti++)
         {
-            if (range.IsZero) return range;
-            if (m.Effects.IsImmuneTo(type)) return default;
-            if (AvoidsMonsterDamageType(m, random)) return default;
+            var type = (DamageType)ti;
+            var range = rolled[type];
+            if (range.IsZero) continue;
+            if (m.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(m, random))
+            {
+                allUnchanged = false;
+                continue;
+            }
             var (resistanceType, value) = ElementalHitResistance(m, type, pen, now, strike, mods, elemental);
             if (type == DamageType.Chaos
                 && mods.ChaosSelection != HitResistances.ResistanceSelection.Default)
@@ -4305,16 +4326,53 @@ public static partial class Game
                     value = candidate;
                 }
             }
-            if (HitResistances.Describe(resistanceType, value, strike, mods) is { } note) (described ??= []).Add(note);
+            if (describe && HitResistances.Describe(resistanceType, value, strike, mods) is { } note) (described ??= []).Add(note);
             double effective = HitResistances.FinalValue(resistanceType, value, strike, mods, invertElemental);
-            return range.Scale(Math.Max(0, 1 - effective / 100));
-        });
+            double factor = Math.Max(0, 1 - effective / 100);
+            var changed = factor == 1 ? range : range.Scale(factor).Normalized.NonNegative;
+            mitigatedRanges[ti] = changed;
+            if (factor != 1) allUnchanged = false;
+        }
+        var pendingChaos = rolled.PendingChaosGain;
+        if (!pendingChaos.IsZero)
+        {
+            if (m.Effects.IsImmuneTo(DamageType.Chaos) || AvoidsMonsterDamageType(m, random))
+            {
+                scaledPendingChaos = default;
+                allUnchanged = false;
+            }
+            else
+            {
+                var (resistanceType, value) = ElementalHitResistance(m, DamageType.Chaos, pen, now, strike, mods, elemental);
+                if (mods.ChaosSelection != HitResistances.ResistanceSelection.Default)
+                {
+                    bool highest = mods.ChaosSelection == HitResistances.ResistanceSelection.Highest;
+                    int selected = DamageModel.Capped(value.Value, value.Maximum);
+                    foreach (var alternative in DamageTypes.ConversionOrder)
+                    {
+                        if (!DamageTypes.IsElemental(alternative)) continue;
+                        var candidate = MonsterHitResistance(m, alternative, pen, now);
+                        int resistance = DamageModel.Capped(candidate.Value, candidate.Maximum);
+                        if (highest ? resistance <= selected : resistance >= selected) continue;
+                        selected = resistance;
+                        resistanceType = alternative;
+                        value = candidate;
+                    }
+                }
+                if (describe && HitResistances.Describe(resistanceType, value, strike, mods) is { } note) (described ??= []).Add(note);
+                double effective = HitResistances.FinalValue(resistanceType, value, strike, mods, invertElemental);
+                double factor = Math.Max(0, 1 - effective / 100);
+                scaledPendingChaos = factor == 1 ? pendingChaos : pendingChaos.Scale(factor).Normalized.NonNegative;
+                if (factor != 1) allUnchanged = false;
+            }
+        }
+        var mitigated = allUnchanged ? rolled : rolled.WithSelectedRanges(mitigatedRanges, scaledPendingChaos);
         int ignorePhysicalChance = ActorScale.Saturate((long)mods.IgnorePhysicalReductionChance
             + (attack ? mods.TincturedWeaponIgnorePhysicalReductionChance : 0));
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
-        int damage = MonsterTakesMitigatedCore(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
+        int damage = MonsterTakesMitigatedCore(out projection, m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
             additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress);
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
@@ -4402,10 +4460,10 @@ public static partial class Game
 
     const string OwnedEnemyHitRecently = "owned_enemy_hit";
 
-    static uint CaptureMonsterShieldForHitLocked(GameArea area, SpawnedMonster m) =>
+    static uint CaptureMonsterShieldForHitLocked(World area, SpawnedMonster m) =>
         HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
-    static uint CaptureMonsterShieldForDotLocked(GameArea area, SpawnedMonster m) =>
+    static uint CaptureMonsterShieldForDotLocked(World area, SpawnedMonster m) =>
         GameEvents.MonsterDamageOverTime.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
     static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
@@ -4942,7 +5000,7 @@ public static partial class Game
 
     // A hit's damage off a monster's life (in the area's frame): the new life, and whether the hit starts its boss stage
     // (BossFights; the stage is then taken, so it runs once).
-    public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, GameArea? area = null)
+    public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, World? area = null)
     {
         // While the stage runs the boss cannot die: its life fills up at the end anyway. The humanoid King also waits for
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the
@@ -5285,6 +5343,46 @@ public static partial class Game
             $"0x0261 actor on kill killer=0x{killerId:x} victim=0x{victimId:x}");
     }
 
+    sealed class PendingKillRewards
+    {
+        public int Depth;
+        public ulong Xp;
+        public ulong GemXp;
+        public string? LastXpWhy;
+        public double FlaskGain;
+        public int FlaskKillIncrease;
+        public string? LastFlaskWhy;
+        public bool FlaskFull;
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PendingKillRewards> HeldKillRewards = new();
+
+    static PendingKillRewards BeginHoldKillRewards(Player player)
+    {
+        var state = HeldKillRewards.GetOrCreateValue(player);
+        state.Depth++;
+        return state;
+    }
+
+    static async Task EndHoldKillRewards(Player player, PendingKillRewards state)
+    {
+        if (--state.Depth > 0) return;
+        ulong gemXp = state.GemXp; state.GemXp = 0;
+        ulong xp = state.Xp; state.Xp = 0;
+        string xpWhy = state.LastXpWhy ?? "kill batch"; state.LastXpWhy = null;
+        bool flaskFull = state.FlaskFull; state.FlaskFull = false;
+        double flaskGain = state.FlaskGain; state.FlaskGain = 0;
+        int flaskInc = state.FlaskKillIncrease; state.FlaskKillIncrease = 0;
+        string flaskWhy = state.LastFlaskWhy ?? "kill batch"; state.LastFlaskWhy = null;
+        if (gemXp > 0) await GainGemExperience(player, (uint)Math.Min(uint.MaxValue, gemXp));
+        if (xp > 0) await GainExperience(player, (uint)Math.Min(uint.MaxValue, xp), xpWhy);
+        if (flaskFull) await GainFlaskCharges(player, int.MaxValue, flaskWhy);
+        else if (flaskGain > 0)
+        {
+            double g = flaskGain;
+            await GainFlaskCharges(player, (_, _) => g, flaskWhy, flaskInc);
+        }
+    }
+
     static async Task MonsterKilledBy(Player player,
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false)
     {
@@ -5397,7 +5495,8 @@ public static partial class Game
                 MinionSoulEaterSoulLocked(player, m, at, now);
         // Kin-death charge grants (Dread Primates / Undying Grapplers) & generic CastsOnDeath skills.
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, m, now, player);
-        _ = AreaFrames.Start(() => MonsterKits.ExecuteDeathSkills(player, id, m, at));
+        if (MonsterKits.HasDeathSkills(player, m))
+            _ = AreaFrames.Start(() => MonsterKits.ExecuteDeathSkills(player, id, m, at));
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (!firstBossKill && player.Instance is { } killInstance)
         {
@@ -5417,13 +5516,23 @@ public static partial class Game
         await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage
         // (BossMods: Malachai, Shakari and Piety's escape give no experience; their own rows say so).
+        var heldRewards = HeldKillRewards.TryGetValue(player, out var hr) && hr.Depth > 0 ? hr : null;
         if (!MonsterGivesNoRewards(m) && player.PlayerLife > 0 && Dist(at, playerAt) <= ExperienceRange)
         {
             var (xp, gemXp) = ComputeKillExperience(player, m, variety, monster, PartyExperienceShareOf(partyShares, player));
             // The gems gain their share of the kill only (not a quest's level or /add_xp), at the character's cap too:
             // 10% of the kill's experience before the level penalty.
-            if (gemXp > 0) await GainGemExperience(player, gemXp);
-            if (xp > 0) await GainExperience(player, xp, $"{m.Rarity} {m.Label} 0x{id:x}");
+            if (heldRewards is not null)
+            {
+                heldRewards.GemXp += gemXp;
+                heldRewards.Xp += xp;
+                if (xp > 0) heldRewards.LastXpWhy = $"{m.Rarity} {m.Label} 0x{id:x}";
+            }
+            else
+            {
+                if (gemXp > 0) await GainGemExperience(player, gemXp);
+                if (xp > 0) await GainExperience(player, xp, $"{m.Rarity} {m.Label} 0x{id:x}");
+            }
         }
         // A quest kill that levels the character up (a1q1: Hillock → at least level 2), wherever the player stands.
         if (player.PlayerLife > 0 && QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int level and > 1
@@ -5434,8 +5543,22 @@ public static partial class Game
             if (have < needed) await GainExperience(player, needed - have, $"quest: {m.Label} killed, level {level}");
         }
         if (MonsterGrantsKillFlaskCharges(m))
-            await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+        {
+            int markedInc = MarkedKillFlaskGain(player, m);
+            if (heldRewards is not null)
+            {
+                if (FlaskCharges.FullShortcut) heldRewards.FlaskFull = true;
+                else
+                {
+                    heldRewards.FlaskGain += ScaledKillFlaskCharges(player, m.Rarity, flaskChargesPct);
+                    if (markedInc > heldRewards.FlaskKillIncrease) heldRewards.FlaskKillIncrease = markedInc;
+                }
+                heldRewards.LastFlaskWhy = $"{m.Rarity} {m.Label} 0x{id:x} killed";
+            }
+            else
+                await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
+                    flaskChargesPct, markedInc);
+        }
         await DropLoot(player, m, at, firstBossKill);
     }
 
@@ -5491,7 +5614,7 @@ public static partial class Game
 
     // An ordinary delay loses its continuation on rules unload. Finish the committed batch on
     // cancellation too, without retaining a connection or re-rolling its allocation.
-    internal static void ScheduleSharedDrops(GameArea area, InstanceGround ground,
+    internal static void ScheduleSharedDrops(World area, InstanceGround ground,
         List<(uint Id, WorldItemObject Item, string Log)> drops, double seconds)
     {
         void Publish()
@@ -5500,7 +5623,7 @@ public static partial class Game
         }
 
         if (CombatLifetime is not { IsActive: true } source) { Publish(); return; }
-        area.Timers.Add(new AreaTimer
+        area.Callbacks.Add(new ScheduledCallback
         {
             EndFrame = area.Frame + AreaDelayFrames(seconds),
             Source = source,
@@ -5568,10 +5691,10 @@ public static partial class Game
         if (area.Driven && !area.Owned) area.Defer(Share);
         else Share(area);
 
-        void Share(GameArea here) => RecordSharedDrop(here, ground, id, item, log, recipient);
+        void Share(World here) => RecordSharedDrop(here, ground, id, item, log, recipient);
     }
 
-    static void RecordSharedDrop(GameArea area, InstanceGround ground, uint id, WorldItemObject item, string log,
+    static void RecordSharedDrop(World area, InstanceGround ground, uint id, WorldItemObject item, string log,
         Player? directRecipient = null)
     {
         if (!ReferenceEquals(ground.Get(id), item) || !ground.Origin(id).Shared) return;

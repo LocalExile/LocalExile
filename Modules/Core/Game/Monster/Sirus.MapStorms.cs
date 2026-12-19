@@ -39,7 +39,7 @@ static partial class Sirus
         }
     }
 
-    static readonly RuleTable<GameArea, MapStorms> MapStormAreas = new();
+    static readonly RuleTable<World, MapStorms> MapStormAreas = new();
 
     internal static bool IsMapStorm(MonsterCatalog.Variety variety) => variety.Id == MapStorm;
 
@@ -63,7 +63,7 @@ static partial class Sirus
         return (p, _) => TickMapStorms(p, area, exposure);
     }
 
-    static async Task TickMapStorms(Player player, GameArea area, ArenaHazards.Exposure exposure)
+    static async Task TickMapStorms(Player player, World area, ArenaHazards.Exposure exposure)
     {
         bool Current() => CurrentGameWork && ReferenceEquals(player.Area, area) && !player.Closed && !player.LeavingArea;
         if (!Current() || !player.Connection.PlayerSent || player.Paused

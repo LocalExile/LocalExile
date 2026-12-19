@@ -7,11 +7,10 @@ static partial class HideoutEditingFeature
 {
     const string DecorationKeyPrefix = "deco:";
     const int MaxUncapturedCoordinate = 2048;
-    static readonly ConditionalWeakTable<GameArea, SemaphoreSlim> ImportGates = new();
+    static readonly ConditionalWeakTable<World, SemaphoreSlim> ImportGates = new();
 
     static Dictionary<uint, HideoutCatalog.Doodad> DecorationsOf(Player player) =>
-        player.Area.Store<Dictionary<uint, HideoutCatalog.Doodad>>("hideout.decorations")
-            .GetOrAdd(default, static _ => []);
+        player.Area.HideoutDoodads;
 
     static IEnumerable<Player> AreaPlayers(Player player) =>
         player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct();

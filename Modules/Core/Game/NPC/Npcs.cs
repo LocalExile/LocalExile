@@ -29,7 +29,23 @@ public static partial class Game
             }
             finally { Program.ViewOf.Value = previousView; }
         }
-        lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, x, y);
+        var spawned = new SpawnedNpc(npc, x, y);
+        spawned.PositionedComp.SpatialPayload = spawned;
+        spawned.PositionedComp.Rotation = rotation;
+        lock (player.Npcs) player.Npcs[id] = spawned;
+        var world = player.Area;
+        void AttachNpcEntity(World w)
+        {
+            var entity = new Entity(w, id, EntityFlags.IsNpc, npc.Id);
+            entity.AddComponent(spawned.PositionedComp);
+            entity.AddComponent(new StatsComponent());
+            entity.AddComponent(new NpcComponent(spawned));
+            entity.AddComponent(spawned.TransitionComp);
+            w.EntityManager.AddEntity(entity, awake: true);
+            spawned.Entity = entity;
+        }
+        if (world.Owned || !world.Driven) AttachNpcEntity(world);
+        else world.Defer(AttachNpcEntity);
         await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation,
             HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null, npc.Model);
         return id;

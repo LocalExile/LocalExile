@@ -139,7 +139,7 @@ static partial class Game
     }
 
     // The normal and Spectrum gems' intrinsic damage uses separate stats from global added attack damage.
-    static void ApplyElementalHitDamageStats(Dictionary<uint, int> stats)
+    static void ApplyElementalHitDamageStats(StatMap stats)
     {
         stats[Stat.DealNoNonElementalDamage] = 1;
         Add(Stat.AttackMinimumAddedFireDamage, Stat.AttackMinimumAddedFireDamageForElementalHit);

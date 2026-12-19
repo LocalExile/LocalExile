@@ -9,7 +9,7 @@ public static partial class Game
     const int AmbushReach = 60, AmbushCursorSearch = 15, AmbushNearbySearch = 40;
 
     readonly record struct AmbushTarget(uint Id, SpawnedMonster Monster);
-    sealed record AmbushBuff(GameArea Area, double Until, GemSourceLifetimes.SourceLifetime Source,
+    sealed record AmbushBuff(World Area, double Until, GemSourceLifetimes.SourceLifetime Source,
         int CriticalChance, int CriticalMultiplier);
 
     static readonly RuleTable<Player, AmbushBuff> AmbushBuffs = new();

@@ -11,9 +11,9 @@ public static class OwnAuraRestriction
         skill.GetValueOrDefault(BaseAura) != 0
         || skill.GetValueOrDefault(CurseAsAura) != 0 && skill.GetValueOrDefault(Curse) != 0;
 
-    public static void PublishSkill(Dictionary<uint, int> skill, int actorRestriction)
+    public static void PublishSkill(IDictionary<uint, int> skill, int actorRestriction)
     {
-        bool aura = IsAura(skill);
+        bool aura = IsAura((IReadOnlyDictionary<uint, int>)skill);
         skill[Aura] = aura ? 1 : 0;
         // Preserve independent disable reasons. In particular, never write zero over another restriction.
         if (aura && actorRestriction != 0) skill[SkillDisabled] = 1;

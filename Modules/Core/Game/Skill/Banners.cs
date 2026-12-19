@@ -15,7 +15,7 @@ public static partial class Game
     {
         public readonly HashSet<Player> Recipients = [];
         public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
-        public Zone? EnemyZone;
+        public ProximityZone? EnemyZone;
         public double NextCorruptedBloodAt;
     }
 
@@ -156,7 +156,7 @@ public static partial class Game
         int taken = get(Stat.BannerAffectedEnemiesDamageTakenPlusPct);
         if (!maim && taken == 0) return;
         var area = player.Area;
-        banner.EnemyZone = area.Zones.Add(new Zone
+        banner.EnemyZone = area.Proximity.Add(new ProximityZone
         {
             At = banner.At,
             Radius = () => banner.Radius,
@@ -179,7 +179,7 @@ public static partial class Game
         }, CombatLifetime);
     }
 
-    static void RemoveBannerEnemy(GameArea area, PlacedBanner banner, EntityId id)
+    static void RemoveBannerEnemy(World area, PlacedBanner banner, EntityId id)
     {
         if (!banner.Enemies.Remove(id, out var monster)) return;
         monster.SetSourceValue(banner.Object, BannerMaim, 0);
@@ -211,7 +211,7 @@ public static partial class Game
         if (banner.EnemyZone is { } zone)
         {
             foreach (var id in banner.Enemies.Keys.ToArray()) RemoveBannerEnemy(player.Area, banner, id);
-            player.Area.Zones.Remove(zone);
+            player.Area.Proximity.Remove(zone);
         }
         if (AreaBanners.TryGetValue(player.Instance, out var held)
             && ReferenceEquals(held.GetValueOrDefault(banner.Object), banner)) held.Remove(banner.Object);
@@ -260,7 +260,7 @@ public static partial class Game
     {
         if (!Banners.TryGetValue(player, out var state)) return;
         var area = player.Area;
-        void Cleanup(GameArea _)
+        void Cleanup(World _)
         {
             using var mutation = ProjectileMutation(player, advance: false);
             if (Banners.TryGetValue(player, out var current) && ReferenceEquals(current, state)) Banners.Remove(player);

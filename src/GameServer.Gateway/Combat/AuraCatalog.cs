@@ -338,20 +338,24 @@ public static class AuraCatalog
         => Math.Min((int)pools.Mana, RequiredMana(pools, auras));
 
     public static int RequiredMana(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Mana, pools.ManaReservationEfficiencyPct, auras.Where(a => !a.ReservesLife), false);
+        => RequiredCore(pools.Mana, pools.ManaReservationEfficiencyPct, auras, life: false, filterByResource: true);
 
     public static int RequiredLife(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Life, pools.LifeReservationEfficiencyPct, auras.Where(UsesLife), true);
+        => RequiredCore(pools.Life, pools.LifeReservationEfficiencyPct, auras, life: true, filterByResource: true);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras)
-        => Required(maximum, efficiencyPct, auras, false);
+        => RequiredCore(maximum, efficiencyPct, auras, life: false, filterByResource: false);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
+        => RequiredCore(maximum, efficiencyPct, auras, life, filterByResource: false);
+
+    static int RequiredCore(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life, bool filterByResource)
     {
         bool hasOverrides = Quantities.HasOverrides;
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
+            if (filterByResource && (life ? !UsesLife(aura) : aura.ReservesLife)) continue;
             bool isFixed = life ? aura.FixedLifeReservation : aura.FixedManaReservation;
             double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
             if (hasOverrides)

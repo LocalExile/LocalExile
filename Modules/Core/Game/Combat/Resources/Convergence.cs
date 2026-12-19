@@ -7,7 +7,7 @@ public static partial class Game
     const int ConvergenceDamageMore = 30;
     const double ConvergenceSeconds = 4, ConvergenceCooldown = 8;
 
-    sealed record ConvergenceWindow(GameArea Area, double Until, double NextGain);
+    sealed record ConvergenceWindow(World Area, double Until, double NextGain);
 
     static readonly RuleTable<Player, ConvergenceWindow> ConvergenceWindows = new();
 
@@ -49,7 +49,7 @@ public static partial class Game
 
     const ushort RetributionConfluxBuffRow = 626;
     const double RetributionConfluxSeconds = 4;
-    sealed record RetributionConfluxWindow(GameArea Area, double Until);
+    sealed record RetributionConfluxWindow(World Area, double Until);
     static readonly RuleTable<Player, RetributionConfluxWindow> RetributionConflux = new();
 
     public static void GrantRetributionConflux(KillContext kill)

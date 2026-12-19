@@ -14,16 +14,16 @@ public static partial class Game
     static readonly uint VaalCleaveExecutionerAoeStat = Stat.Of("vaal_cleave_executioner_area_of_effect_+%");
     static readonly uint VaalCleaveExecutionerLowLifeStat = Stat.Of("vaal_cleave_executioner_damage_against_enemies_on_low_life_+%");
 
-    sealed class VaalCleaveStolenState(GameArea area, uint owner)
+    sealed class VaalCleaveStolenState(World area, uint owner)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public uint Owner { get; } = owner;
         public double Until;
     }
 
-    sealed class VaalCleaveExecutionerState(GameArea area, uint owner)
+    sealed class VaalCleaveExecutionerState(World area, uint owner)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public uint Owner { get; } = owner;
         public double Until;
         public int AoeMorePct, LowLifeMorePct;

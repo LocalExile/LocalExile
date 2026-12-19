@@ -33,6 +33,8 @@ public static class AttributeOffenceSources
     static Table _table = new(new object(), []);
     static readonly RuleTable<LeagueRuntime, Table> _leagueTables = new();
 
+    internal static void Warm() => _ = FromTable(null);
+
     static (uint Input, uint Output, int Attribute, int Group, double Scale)[] FromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxPerAttributeFor(league);

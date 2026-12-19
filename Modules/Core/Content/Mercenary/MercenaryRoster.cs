@@ -878,9 +878,17 @@ public sealed partial class MercenaryModule
 
     async Task OnPlayerStatsChanged(Player player)
     {
+        if (!player.HasClient) return;
         // Guard against re-entrancy when SyncCompanionSharedAuras updates player aura buffs and re-fires PlayerStatsChanged
         lock (refreshingPlayer)
             if (refreshingPlayer.TryGetValue(player, out _)) return;
+
+        // Fast-exit before snapshot computation and SQLite roster load when this player has no active permanent
+        // companion and no town/hideout loadout mercenary NPCs to synchronize.
+        bool hasCompanion = companions.TryGetValue(player, out var existingComp) && existingComp.Mercenary.IsPermanent;
+        bool hasLoadoutNpcs = !hasCompanion && IsTownOrHideout(player) && loadoutNpcs.TryGetValue(player, out _);
+        if (!hasCompanion && !hasLoadoutNpcs)
+            return;
 
         PlayerMercenarySnapshot current;
         for (int attempt = 0; ; attempt++)

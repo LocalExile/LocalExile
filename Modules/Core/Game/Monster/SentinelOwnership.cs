@@ -67,11 +67,18 @@ public static partial class Game
         }
     }
 
+    static bool HasAnyMinionOwnershipWork(Player player) =>
+        player.Summons.Fighters.Count != 0
+        || player.Golems.All.Count != 0
+        || player.Reservations.Fighters.Count != 0
+        || player.Minions.All.Count != 0
+        || player.Summons.PresentedOwnership.Count != 0;
+
     internal static byte[]? SentinelOwnershipPresentation(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !HasAnyMinionOwnershipWork(player)) return null;
         var current = new Dictionary<uint, MinionOwnershipChange>();
-        var gems = GemSkillEffects(player);
+        IReadOnlyList<(ushort Id, int Effect, string? Name, int Level, int Quality, uint Gem)>? gems = null;
         foreach (var minion in player.Summons.Fighters.Values)
         {
             if (minion.Monster.Dead || minion.Monster.Life == 0) continue;
@@ -83,6 +90,7 @@ public static partial class Game
                     && !ReferenceEquals(minion.SourceIdentity, PlayerInventories.GemIdentity(regular.SourceGem))) continue;
                 string vaal = sentinelType is 50 or 51 ? "VaalAbsolution" : "VaalDomination";
                 ushort source = minion.Source;
+                gems ??= [.. GemSkillEffects(player)];
                 foreach (var gem in gems.Where(g => SkillsFor(player).EffectId(g.Effect) == vaal))
                 {
                     var companion = SupportedSkill(player, gem.Id);
@@ -113,6 +121,7 @@ public static partial class Game
             if (current.ContainsKey(minion.Id) || minion.Monster.Dead || minion.Monster.Life == 0
                 || !player.Area.Monsters.ContainsKey(minion.Id)) continue;
             if (ElementalRelicNativeType(minion.Kind) is not ushort relicType) continue;
+            gems ??= [.. GemSkillEffects(player)];
             ushort skillId = gems.FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == minion.Skill).Id;
             if (skillId != 0) current[minion.Id] = new(minion.Id, skillId, relicType);
         }
@@ -136,6 +145,8 @@ public static partial class Game
     }
 
     static Task SendSentinelOwnership(Player player,
-        Func<bool> current) => SendWorldRecord(player, player.Id, [], "owned minion roster",
+        Func<bool> current) => !HasAnyMinionOwnershipWork(player)
+        ? Task.CompletedTask
+        : SendWorldRecord(player, player.Id, [], "owned minion roster",
             atGate: () => current() ? SentinelOwnershipPresentation(player) : null);
 }

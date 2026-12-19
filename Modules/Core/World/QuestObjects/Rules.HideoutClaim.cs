@@ -15,7 +15,7 @@ static partial class QuestobjectsRules
         public bool Cleared;
     }
 
-    static readonly ConditionalWeakTable<GameArea, HideoutClaimState> ClaimStates = new();
+    static readonly ConditionalWeakTable<World, HideoutClaimState> ClaimStates = new();
 
     static DoodadRecord? FindHideoutClaimRecord(ServerLevels.Level? level)
     {

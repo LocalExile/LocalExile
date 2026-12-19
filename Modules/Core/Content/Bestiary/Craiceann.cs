@@ -27,10 +27,10 @@ static class Craiceann
         public (int X, int Y) Target;
     }
 
-    static readonly ConditionalWeakTable<GameArea, Cycle> Cycles = new();
+    static readonly ConditionalWeakTable<World, Cycle> Cycles = new();
 
     // The effect belongs to the area and outlives a removed monster or a change of runner.
-    static void EndRoar(GameArea area, Cycle cycle)
+    static void EndRoar(World area, Cycle cycle)
     {
         if (cycle.RoarEffect == 0) return;
         uint effect = cycle.RoarEffect;
@@ -38,7 +38,7 @@ static class Craiceann
         area.Delta.RemoveSharedObject(effect, InstanceProtocol.RemoveObject(effect), "0x02bd Craiceann roar ends");
     }
 
-    static void Cancel(GameArea area, Cycle cycle, double now)
+    static void Cancel(World area, Cycle cycle, double now)
     {
         EndRoar(area, cycle);
         var boss = cycle.Boss;

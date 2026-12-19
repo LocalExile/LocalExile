@@ -131,12 +131,49 @@ public static partial class Game
         InstanceEntities.CreateInWakeZone(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
 
     /// <summary>One gameplay pump and one presentation consumer per connection, regardless of projectile count.</summary>
-    public sealed partial class ProjectileSession : IOrderedProjectileWorld, IProjectileRuntime
+    public sealed partial class ProjectileSession : IOrderedProjectileWorld, IProjectileRuntime, ITimedEffect
     {
         public readonly Player Player;
         readonly int epoch;
-        readonly Channel<Func<Task>> output = Channel.CreateBounded<Func<Task>>(
-            new BoundedChannelOptions(8192) { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
+        readonly record struct OutputIntent(Func<Task> Work, bool Aftermath = false);
+        readonly Channel<OutputIntent> output = Channel.CreateBounded<OutputIntent>(
+            new BoundedChannelOptions(32768) { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
+        int outputPending;
+
+        List<OutputIntent>? inFrameOutputs;
+
+        bool TryWriteOutput(OutputIntent item)
+        {
+            if (stepping && Volatile.Read(ref outputPending) == 0 && openWorld is null)
+            {
+                (inFrameOutputs ??= new(32)).Add(item);
+                return true;
+            }
+            Interlocked.Increment(ref outputPending);
+            if (output.Writer.TryWrite(item)) return true;
+            Interlocked.Decrement(ref outputPending);
+            return false;
+        }
+
+        void FlushInFrameOutputs()
+        {
+            var pending = inFrameOutputs;
+            if (pending is not { Count: > 0 }) return;
+            for (int i = 0; i < pending.Count; i++)
+            {
+                var item = pending[i];
+                if (!Active) break;
+                Interlocked.Increment(ref outputPending);
+                if (!output.Writer.TryWrite(item))
+                {
+                    Interlocked.Decrement(ref outputPending);
+                    pending.Clear();
+                    OutputBacklogExceeded();
+                    return;
+                }
+            }
+            pending.Clear();
+        }
         // One experience update for as many kills as arrive before the record is written: a pack kill commits one per
         // corpse, and a hundred of them were a hundred packets and a hundred gate turns queued ahead of the same
         // burst's corpse explosions and loot (live 2026-11-17: the tail of a burst landed about two seconds late).
@@ -174,7 +211,7 @@ public static partial class Game
             public bool StaysAfterEnd;
         }
         readonly Dictionary<long, Visual> visuals = [];
-        readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
+        readonly Dictionary<long, ProjectileAimHeight.Ray?> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         readonly Dictionary<SpawnedMonster, int> generations = new(ReferenceEqualityComparer.Instance);
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
@@ -198,14 +235,50 @@ public static partial class Game
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
 
-        public void Start() => _ = Pump();
+        bool ITimedEffect.Active => Active;
+        bool ITimedEffect.Dead => !Active;
+        object? ITimedEffect.Source => CombatLifetime;
+        string? ITimedEffect.Label => $"ProjectileSession({Player.Connection.Remote})";
+
+        void ITimedEffect.Update(float dt)
+        {
+            try
+            {
+                if (Active) Advance();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile step failed: {ex}");
+                Player.Closed = true;
+                Invalidate();
+            }
+        }
+
+        void ITimedEffect.OnRemove() => Invalidate();
+
+        public void Start()
+        {
+            var area = Player.Area;
+            if (area.Driven)
+            {
+                if (area.Owned) area.Effects.Add(this);
+                else area.Defer(w => { if (Active) w.Effects.Add(this); else Invalidate(); });
+                return;
+            }
+            _ = Pump();
+        }
         async Task Pump()
         {
             try
             {
-                // The area's frame steps the flights (AreaFrames, after the other loops), not a timer of their own.
                 while (Active)
                 {
+                    if (Player.Area.Driven)
+                    {
+                        var area = Player.Area;
+                        area.Defer(w => { if (Active) w.Effects.Add(this); else Invalidate(); });
+                        return;
+                    }
                     await Player.Frames.Wait(Player, PlayerUpdateRole.Projectiles, 1000 / 30, CancellationToken.None);
                     if (Active) Advance();
                 }
@@ -215,7 +288,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile pump failed: {ex}");
                 Player.Closed = true;
             }
-            finally { Invalidate(); }
+            finally { if (!Player.Area.Driven || !Active) Invalidate(); }
         }
 
         uint pendingGemXp;
@@ -286,6 +359,7 @@ public static partial class Game
 
         void FlushPendingFlaskBar()
         {
+            if (Volatile.Read(ref flasksPending) is null) return;
             lock (flaskBarGate)
                 if (flasksPending is not { Count: > 0 } || flaskFlushQueued) return;
             if (!Active) return;
@@ -323,6 +397,7 @@ public static partial class Game
             lock (LevelUpdatesFor(Player).Gate)
             {
                 if (!Active) { Invalidate(); return; }
+                if (stepping) return;
                 if (!Player.Paused)
                 {
                     stepping = true;
@@ -340,7 +415,9 @@ public static partial class Game
                     }
                     finally
                     {
+                        FlushInFrameWorldBatch();
                         stepping = false;
+                        FlushInFrameOutputs();
                         FlushPendingGemExperience();
                         FlushPendingFlaskBar();
                     }
@@ -350,9 +427,14 @@ public static partial class Game
 
         public void AdvanceTo(long at)
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            long tDrain = t0, tRun = t0, tTail = t0, tXp = t0;
+            long beforeNow = Runtime.Now;
+            int beforeCount = Runtime.Projectiles.Count;
             lock (LevelUpdatesFor(Player).Gate)
             {
                 if (!Active) { Invalidate(); return; }
+                if (stepping) return;
                 stepping = true;
                 try
                 {
@@ -360,17 +442,31 @@ public static partial class Game
                     DrainEarthshatterDetonations();
                     DrainInfernalBlowDeaths();
                     DrainInfernalCryDeaths();
+                    tDrain = System.Diagnostics.Stopwatch.GetTimestamp();
+                    advanceHits = 0;
                     Runtime.AdvanceTo(at);
+                    tRun = System.Diagnostics.Stopwatch.GetTimestamp();
                     TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     ReconcileBladestorms();
                     ReconcileTrarthus();
+                    tTail = System.Diagnostics.Stopwatch.GetTimestamp();
                 }
                 finally
                 {
+                    FlushInFrameWorldBatch();
                     stepping = false;
+                    FlushInFrameOutputs();
                     FlushPendingGemExperience();
+                    tXp = System.Diagnostics.Stopwatch.GetTimestamp();
                     FlushPendingFlaskBar();
                 }
+            }
+            long tEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+            double totalMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0, tEnd).TotalMilliseconds;
+            if (GameServer.Core.Diagnostics.ServerTrace.Budget && totalMs >= 25)
+            {
+                var ab = Runtime.LastAdvance;
+                Console.WriteLine($"[proj-slow] {Player.Connection.Remote} total={totalMs:0} ms (projs={beforeCount}->{Runtime.Projectiles.Count}, dt={(at - beforeNow) * 1000.0 / ProjectileRuntime.QuantaPerSecond:0} ms, hits={advanceHits}): drain={System.Diagnostics.Stopwatch.GetElapsedTime(t0, tDrain).TotalMilliseconds:0}, runtime={System.Diagnostics.Stopwatch.GetElapsedTime(tDrain, tRun).TotalMilliseconds:0} [iters={ab.Iterations} actors={ab.MaxActors} sched={ab.ScheduledRuns}/{ab.ScheduledMs:0}ms collect={ab.CollectMs:0}ms contact={ab.ContactMs:0}ms resolve={ab.ResolveRuns}/{ab.ResolveMs:0}ms], tail={System.Diagnostics.Stopwatch.GetElapsedTime(tRun, tTail).TotalMilliseconds:0}, gemXp={System.Diagnostics.Stopwatch.GetElapsedTime(tTail, tXp).TotalMilliseconds:0}, flaskBar={System.Diagnostics.Stopwatch.GetElapsedTime(tXp, tEnd).TotalMilliseconds:0}");
             }
         }
 
@@ -381,18 +477,38 @@ public static partial class Game
             if (Active)
                 Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
                 {
-                    if (!Active || !valid()) return;
+                    long ts0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long tsV = ts0, tsR = ts0, tsN = ts0;
+                    string? label = null;
+                    bool validOk = false;
                     try
                     {
-                        if (release() is not { } use) return;
+                        if (!Active || !valid()) return;
+                        validOk = true;
+                        tsV = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (release() is not { } use) { tsR = System.Diagnostics.Stopwatch.GetTimestamp(); return; }
+                        tsR = System.Diagnostics.Stopwatch.GetTimestamp();
+                        label = (use.Payload as ProjectileOffense)?.Label ?? use.Profile.Id;
                         ReleaseNow(use);
+                        tsN = System.Diagnostics.Stopwatch.GetTimestamp();
+                        released?.Invoke();
                     }
                     catch (InvalidOperationException ex)
                     {
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
                         return;
                     }
-                    released?.Invoke();
+                    finally
+                    {
+                        double schedMs = System.Diagnostics.Stopwatch.GetElapsedTime(ts0).TotalMilliseconds;
+                        if (schedMs >= 10.0)
+                        {
+                            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                            if (!validOk) tsV = tsR = tsN = end;
+                            else if (tsN == ts0) tsN = end;
+                            Console.WriteLine($"[proj-sched] {Player.Connection.Remote} {label ?? release.Method.Name} valid={validOk} total={schedMs:0}ms (valid={System.Diagnostics.Stopwatch.GetElapsedTime(ts0, tsV).TotalMilliseconds:0}, capture={System.Diagnostics.Stopwatch.GetElapsedTime(tsV, tsR).TotalMilliseconds:0}, releaseNow={System.Diagnostics.Stopwatch.GetElapsedTime(tsR, tsN).TotalMilliseconds:0})");
+                        }
+                    }
                 });
         }
 
@@ -401,11 +517,19 @@ public static partial class Game
             if (!Active) return;
             Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
             {
+                long tc0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (!Active || !valid()) return;
+                long tcV = System.Diagnostics.Stopwatch.GetTimestamp();
                 try { contact(); }
                 catch (InvalidOperationException ex)
                 {
                     Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
+                }
+                double tcMs = System.Diagnostics.Stopwatch.GetElapsedTime(tc0).TotalMilliseconds;
+                if (tcMs >= 10.0)
+                {
+                    var m = contact.Method;
+                    Console.WriteLine($"[proj-contact] {Player.Connection.Remote} {m.DeclaringType?.Name}.{m.Name} total={tcMs:0}ms (valid={System.Diagnostics.Stopwatch.GetElapsedTime(tc0, tcV).TotalMilliseconds:0}, run={System.Diagnostics.Stopwatch.GetElapsedTime(tcV).TotalMilliseconds:0})");
                 }
             });
         }
@@ -525,7 +649,7 @@ public static partial class Game
                 else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
             vaalCausticTrailStarts?.Clear();
-            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
+            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); output.Writer.TryComplete();
         }
 
         void RetireSkillEffectObject(uint id)
@@ -539,21 +663,22 @@ public static partial class Game
         public void Enqueue(Func<Task> intent) =>
             Write(WrapCelestialAttackIntent(WrapMasterDistillerAsync(intent)), keepsWorldGroup: false);
 
-        // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a later item's marker);
+        // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a kill's aftermath);
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
         void Write(Func<Task> intent, bool keepsWorldGroup)
         {
             if (!Active) return;
+            if (!keepsWorldGroup && !stepping && inFrameWorldBatch is { Count: > 0 }) FlushInFrameWorldBatch();
             if (keepsWorldGroup)
             {
-                if (output.Writer.TryWrite(intent)) return;
+                if (TryWriteOutput(new(intent))) return;
             }
             else
             {
                 lock (worldGroupGate)
                 {
                     openWorld = null;
-                    if (output.Writer.TryWrite(intent)) return;
+                    if (TryWriteOutput(new(intent))) return;
                 }
             }
             OutputBacklogExceeded();
@@ -563,32 +688,15 @@ public static partial class Game
         {
             if (!Active) return; // Area retirement can complete the writer while an intent is being queued.
             // Never stall gameplay or silently lose ordered lifecycle/inventory packets on a slow socket.
-            Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 8192 intents; closing connection");
+            Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 32768 intents; closing connection");
             Player.Closed = true; Invalidate(); Player.Connection.Disconnect();
         }
-        // A kill's aftermath (its loot roll, its explosion, the remaining-monsters count) waits behind the presentation
-        // queued with it: one output queue ran them in order, so the next monster's life update of the same Fireball
-        // explosion waited for the loot roll of the one before (live 2026-11-17: 60-160 ms between the life updates of one
-        // explosion's kills). Such work goes back behind whatever was queued when its turn came, each item on its own turn,
-        // for at most LaterYield, and the later work keeps its own order. A shorter bound (250 ms) let one pile's twelve
-        // loot rolls run back to back and held the next Fireball's hits 300 ms.
-        readonly System.Collections.Concurrent.ConcurrentQueue<(Func<Task> Work, long Since)> later = new();
-        static readonly TimeSpan LaterYield = TimeSpan.FromSeconds(2);
+        // Death skills and loot follow the hit presentation already in the queue.
+        // Keep the callback itself in the bounded channel so it cannot lose its place
+        // to a later producer or repeatedly enqueue a marker under sustained combat.
         public void EnqueueLater(Func<Task> work)
         {
-            later.Enqueue((work, System.Diagnostics.Stopwatch.GetTimestamp()));
-            Write(RunLater, keepsWorldGroup: true);
-        }
-        Task RunLater()
-        {
-            if (!later.TryPeek(out var next)) return Task.CompletedTask;
-            // Each later item has one marker in the queue (this one runs): the rest of the queue's count is presentation.
-            if (output.Reader.Count > later.Count - 1 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
-            {
-                Write(RunLater, keepsWorldGroup: true);
-                return Task.CompletedTask;
-            }
-            return later.TryDequeue(out next) ? next.Work() : Task.CompletedTask;
+            if (Active && !TryWriteOutput(new(work, Aftermath: true))) OutputBacklogExceeded();
         }
 
         public void PresentCharges() => Packet(() =>
@@ -598,25 +706,103 @@ public static partial class Game
             if (changed) Player.Minions.StatRevision++;
             return packet;
         });
-        public void Packet(byte[] bytes, string? log = null) => Packet(() => bytes, log);
-        public void Packet(Func<byte[]?> snapshot, string? log = null) => Write(async () =>
+        bool CanEmitInFrame() => Active && !Player.Paused && InAreaFrame(Player)
+            && Volatile.Read(ref outputPending) == 0 && openWorld is null;
+
+        public void Packet(byte[] bytes, string? log = null)
         {
-            while (Active)
+            if (CanEmitInFrame())
             {
-                bool completed = false;
-                await Send(Player, [], log, atGate: () =>
-                {
-                    if (!Active || Player.Paused) return null;
-                    completed = true;
-                    return snapshot();
-                });
-                if (completed) return;
-                await AreaDelay(Player, 0.016);
+                FlushInFrameWorldBatch();
+                if (bytes.Length > 0) Program.ToArea(Player, bytes, log, only: Player);
+                return;
             }
-        }, keepsWorldGroup: true);
+            Packet(() => bytes, log);
+        }
+        public void Packet(Func<byte[]?> snapshot, string? log = null)
+        {
+            if (CanEmitInFrame())
+            {
+                FlushInFrameWorldBatch();
+                if (snapshot() is { Length: > 0 } bytes) Program.ToArea(Player, bytes, log, only: Player);
+                return;
+            }
+            Write(async () =>
+            {
+                while (Active)
+                {
+                    bool completed = false;
+                    await Send(Player, [], log, atGate: () =>
+                    {
+                        if (!Active || Player.Paused) return null;
+                        completed = true;
+                        return snapshot();
+                    });
+                    if (completed) return;
+                    await AreaDelay(Player, Program.FrameMs / 1000d);
+                }
+            }, keepsWorldGroup: true);
+        }
+
+        List<(uint Id, byte[] Bytes, string? Log)>? inFrameWorldBatch;
+        Dictionary<uint, WorldObject>? inFrameWorldDeps;
+
+        void FlushInFrameWorldBatch()
+        {
+            if (inFrameWorldBatch is not { Count: > 0 } batch) return;
+            var worldOutput = Player.Connection.WorldOutput;
+            int n = batch.Count;
+            var records = new OutputRecord[n];
+            bool needDeps = QuestKillCommitOutput is null;
+            WorldObject[] deps;
+            if (needDeps)
+            {
+                var depMap = inFrameWorldDeps ??= new Dictionary<uint, WorldObject>(32);
+                depMap.Clear();
+                for (int i = 0; i < n; i++)
+                {
+                    var (id, bytes, log) = batch[i];
+                    if (!depMap.TryGetValue(id, out var target))
+                        depMap[id] = target = worldOutput.PublishedObject(id);
+                    records[i] = PresentedRecord(target, bytes, log);
+                }
+                deps = new WorldObject[depMap.Count];
+                int di = 0;
+                foreach (var obj in depMap.Values) deps[di++] = obj;
+                depMap.Clear();
+            }
+            else
+            {
+                deps = [];
+                for (int i = 0; i < n; i++)
+                {
+                    var (id, bytes, log) = batch[i];
+                    records[i] = PresentedRecord(worldOutput.PublishedObject(id), bytes, log);
+                }
+            }
+            batch.Clear();
+            _ = SendWorldBatch(Player, deps, _ => new(records));
+        }
 
         public void World(uint id, byte[] bytes, string? log = null)
         {
+            if (CanEmitInFrame())
+            {
+                if (bytes.Length == 0) return;
+                if (RevivingLife(Player.Area.Monsters, id, bytes) is { } stale)
+                {
+                    Console.WriteLine($"[gateway] {Player.Connection.Remote} 0x01b1 monster 0x{id:x} life {stale} dropped: "
+                        + $"the server killed it before this frame's write (order key 0x{BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)):x8})");
+                    return;
+                }
+                if (stepping)
+                {
+                    (inFrameWorldBatch ??= new(64)).Add((id, bytes, log));
+                    return;
+                }
+                _ = SendWorldRecord(Player, id, bytes, log);
+                return;
+            }
             var prepared = bytes.ToArray();
             World(id, () => prepared, log);
         }
@@ -653,8 +839,16 @@ public static partial class Game
         // predictive client gets both records in one write. Neither waits for the birth: a lockstep create is written
         // at the next frame end, and holding the session's queue for every object was what left the presentation of a
         // 130 ms volley about a quarter of a second behind the simulation.
-        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null) =>
+        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null)
+        {
+            if (CanEmitInFrame())
+            {
+                FlushInFrameWorldBatch();
+                _ = SendWorldCreate(Player, id, create, log, awaitBirth: false, afterCreation: glide);
+                return;
+            }
             Enqueue(() => CreateFlightNow(id, create, glide, log));
+        }
 
         async Task CreateFlightNow(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log)
         {
@@ -669,12 +863,55 @@ public static partial class Game
                     return create();
                 }, log, awaitBirth: false, afterCreation: glide);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
-                await AreaDelay(Player, 0.016);
+                await AreaDelay(Player, Program.FrameMs / 1000d);
             }
         }
         public void WorldRecords(uint id, Func<byte[][]?> snapshot, string? log = null, bool create = false,
             bool remove = false, bool wake = false)
         {
+            if (CanEmitInFrame())
+            {
+                byte[][]? ProjectSync()
+                {
+                    if (!Active || Player.Paused) return null;
+                    if (snapshot() is not { } records) return null;
+                    if (create || remove) return records;
+                    List<byte[]>? kept = null;
+                    for (int i = 0; i < records.Length; i++)
+                        if (RevivingLife(Player.Area.Monsters, id, records[i]) is { } stale)
+                        {
+                            Console.WriteLine($"[gateway] {Player.Connection.Remote} 0x01b1 monster 0x{id:x} life {stale} dropped: "
+                                + $"the server killed it before this frame's write (order key 0x{BinaryPrimitives.ReadUInt32BigEndian(records[i].AsSpan(6)):x8})");
+                            kept ??= [.. records[..i]];
+                        }
+                        else kept?.Add(records[i]);
+                    if (kept is { Count: 0 }) return null;
+                    return kept is null ? records : [.. kept];
+                }
+                if (create)
+                {
+                    FlushInFrameWorldBatch();
+                    _ = SendWorldCreate(Player, id, () => ProjectSync() is { Length: > 0 } records ? records[0] : null,
+                        log, wake: wake, awaitBirth: false);
+                }
+                else if (remove)
+                {
+                    FlushInFrameWorldBatch();
+                    _ = SendWorldRecordsEndingInRemoval(Player, id, ProjectSync, log);
+                }
+                else if (stepping)
+                {
+                    if (ProjectSync() is { Length: > 0 } batch)
+                    {
+                        var list = inFrameWorldBatch ??= new(64);
+                        for (int i = 0; i < batch.Length; i++)
+                            if (batch[i].Length > 0) list.Add((id, batch[i], log));
+                    }
+                }
+                else
+                    _ = SendWorldRecords(Player, id, ProjectSync, log);
+                return;
+            }
             if (!Player.Connection.LockstepClient)
             {
                 Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake));
@@ -686,7 +923,7 @@ public static partial class Game
                 if (create || remove)
                 {
                     if (openWorld is { } active) (active.Barred ??= []).Add(id);
-                    if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                    if (TryWriteOutput(new(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake)))) return;
                 }
                 else if (openWorld is { } open && open.Barred?.Contains(id) != true)
                 {
@@ -696,7 +933,7 @@ public static partial class Game
                 else
                 {
                     var group = new WorldGroup(new(id, snapshot, log));
-                    if (output.Writer.TryWrite(() => SendWorldGroup(group)))
+                    if (TryWriteOutput(new(() => SendWorldGroup(group))))
                     {
                         openWorld = group;
                         return;
@@ -760,7 +997,7 @@ public static partial class Game
                 // the gate) and not for a pause: record by record, as before.
                 if (admitted || completed || world.Closed) return;
                 if (!paused) break;
-                await AreaDelay(Player, 0.016);
+                await AreaDelay(Player, Program.FrameMs / 1000d);
             }
             if (Active) foreach (var (id, snapshot, log) in group) await SendWorldRecordsNow(id, snapshot, log, false, false, false);
         }
@@ -796,7 +1033,7 @@ public static partial class Game
                 else
                     await SendWorldRecords(Player, id, Project, log);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
-                await AreaDelay(Player, 0.016);
+                await AreaDelay(Player, Program.FrameMs / 1000d);
             }
         }
 
@@ -804,13 +1041,39 @@ public static partial class Game
         {
             try
             {
-                await foreach (var intent in output.Reader.ReadAllAsync())
-                    if (Active)
+                var aftermath = new Queue<Func<Task>>();
+                var reader = output.Reader;
+                Func<bool> current = () => Active;
+                while (await reader.WaitToReadAsync())
+                {
+                    // Freeze the batch boundary. Newly published work belongs to the next
+                    // batch. Preserve FIFO within both the presentation and aftermath pass.
+                    int pending = reader.Count;
+                    while (pending-- > 0 && reader.TryRead(out var entry))
                     {
-                        ProjectileOutputGuard.Value = () => Active;
-                        try { await intent(); }
-                        finally { ProjectileOutputGuard.Value = null; }
+                        Interlocked.Decrement(ref outputPending);
+                        if (!Active) return;
+                        if (entry.Aftermath) aftermath.Enqueue(entry.Work);
+                        else await Execute(entry.Work);
                     }
+                    while (aftermath.TryDequeue(out var work))
+                    {
+                        if (!Active) return;
+                        await Execute(work);
+                    }
+                }
+
+                async ValueTask Execute(Func<Task> intent)
+                {
+                    ProjectileOutputGuard.Value = current;
+                    long start = ServerTrace.Budget ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    try { await intent(); }
+                    finally { ProjectileOutputGuard.Value = null; }
+                    if (!ServerTrace.Budget) return;
+                    double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    if (ms >= 10.0)
+                        Console.WriteLine($"[runout-slow] {Player.Connection.Remote} {ms:0}ms {intent.Method.DeclaringType?.Name}.{intent.Method.Name}");
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             { Player.Closed = true; Invalidate(); }
@@ -968,26 +1231,78 @@ public static partial class Game
             return result;
         }
 
+        struct ActorBoxCollectContext(ProjectileSession session, List<ProjectileActor> result)
+        {
+            public readonly ProjectileSession Session = session;
+            public readonly List<ProjectileActor> Result = result;
+        }
+
+        public void CollectActorsInBox(long from, long until, double minX, double minY, double maxX, double maxY,
+            List<ProjectileActor> result)
+        {
+            var area = Player.Area;
+            if (!area.Driven || area.SpatialGrid.Count == 0 || area.Monsters.Count < 48)
+            {
+                CollectActors(from, until, result);
+                return;
+            }
+            int pad = global::World.WalkSlack + AreaMaxMonsterRadius();
+            int left = (int)Math.Floor(minX) - pad;
+            int top = (int)Math.Floor(minY) - pad;
+            int right = (int)Math.Ceiling(maxX) + pad;
+            int bottom = (int)Math.Ceiling(maxY) + pad;
+            var ctx = new ActorBoxCollectContext(this, result);
+            area.SpatialGrid.ForEachInBox(left, top, right, bottom, SpatialGrid.RankBlockingActor, ref ctx,
+                static (in SpatialGrid.SpatialEntry e, ref ActorBoxCollectContext c) =>
+                {
+                    SpawnedMonster? monster = e.Entity as SpawnedMonster;
+                    if (monster is null)
+                    {
+                        if (e.Entity is not null || !c.Session.Player.Area.Monsters.TryGetValue(e.Id.Value, out monster))
+                            return true;
+                    }
+                    if (monster.Dead || monster.Life == 0 || monster.WorldHidden
+                        || ArenaHazards.Untargetable(c.Session.Player, monster))
+                        return true;
+                    c.Result.Add(c.Session.CachedMonsterActor(e.Id.Value, monster));
+                    return true;
+                });
+            if (result.Count > 1)
+                result.Sort(static (a, b) =>
+                {
+                    int cmp = a.Key.Id.CompareTo(b.Key.Id);
+                    return cmp != 0 ? cmp : a.Key.Generation.CompareTo(b.Key.Generation);
+                });
+            if (actorOf.Count > 2 * area.Monsters.Count + 64) PruneActors();
+            AddTotemsAndPlayer(result);
+            AddHydrosphereActors(result, from);
+            AddTornadoActors(result, from);
+        }
+
         public void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> result)
         {
-            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48)
+            var area = Player.Area;
+            if (!area.Driven || area.SpatialGrid.Count == 0 || area.Monsters.Count < 48)
             {
                 CollectActors(at, at, result);
                 return;
             }
-            nearActorIds.Clear();
-            Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
-            nearActorIds.Sort();
-            result.EnsureCapacity(nearActorIds.Count + Player.Totems.All.Count + 1);
-            var monsters = Player.Area.Monsters;
-            for (int i = 0; i < nearActorIds.Count; i++)
-            {
-                uint id = nearActorIds[i].Value;
-                if (!monsters.TryGetValue(id, out var monster) || monster.Dead || monster.Life == 0
-                    || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
-                result.Add(CachedMonsterActor(id, monster));
-            }
+            var ctx = new ActorBoxCollectContext(this, result);
+            area.ForEachMonsterNear((centre.X, centre.Y), radius + AreaMaxMonsterRadius(), ref ctx,
+                static (uint id, SpawnedMonster monster, ref ActorBoxCollectContext c) =>
+                {
+                    if (monster.Dead || monster.Life == 0 || monster.WorldHidden
+                        || ArenaHazards.Untargetable(c.Session.Player, monster))
+                        return true;
+                    c.Result.Add(c.Session.CachedMonsterActor(id, monster));
+                    return true;
+                });
+            if (result.Count > 1)
+                result.Sort(static (a, b) =>
+                {
+                    int cmp = a.Key.Id.CompareTo(b.Key.Id);
+                    return cmp != 0 ? cmp : a.Key.Generation.CompareTo(b.Key.Generation);
+                });
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, at);
             AddTornadoActors(result, at);
@@ -1034,13 +1349,15 @@ public static partial class Game
         void PruneActors()
         {
             Array.Clear(actorSlots);
-            var listed = new HashSet<SpawnedMonster>(Player.Area.Monsters.Values, ReferenceEqualityComparer.Instance);
-            foreach (var monster in actorOf.Keys.Where(m => m.Dead || m.Life == 0 || !listed.Contains(m)).ToArray())
-                actorOf.Remove(monster);
-            // A living monster that left the list (asleep, held back) keeps its generation, so a flight that already hit
-            // it does not see a new actor when it returns.
-            foreach (var monster in generations.Keys.Where(m => (m.Dead || m.Life == 0) && !listed.Contains(m)).ToArray())
-                generations.Remove(monster);
+            var monsters = Player.Area.Monsters;
+            bool Listed(SpawnedMonster m) => m.Entity is { } e
+                && monsters.TryGetValue(e.Id, out var body) && ReferenceEquals(m, body);
+            // Dictionary.Remove preserves active enumerators on this runtime.
+            foreach (var monster in actorOf.Keys)
+                if (monster.Dead || monster.Life == 0 || !Listed(monster)) actorOf.Remove(monster);
+            // Sleeping living actors retain generation across re-entry.
+            foreach (var monster in generations.Keys)
+                if ((monster.Dead || monster.Life == 0) && !Listed(monster)) generations.Remove(monster);
         }
 
         // A trace visits many cells. Share only the delegates, so each cell still checks the current
@@ -1052,15 +1369,24 @@ public static partial class Game
             ProjectileGeometry.TraceGrid(from, to, gridWall);
 
         ProjectileGrid.Area? blocking;
+        bool blockingResolved;
         readonly string? projectileHeightOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT");
         readonly int? projectileHeightOverrideSteps = int.TryParse(Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT"), out int up) ? up : null;
 
         bool Wall(int x, int y) => Wall(x, y, 1);
 
-        bool Wall(int x, int y, int clearance) => x < 0 || y < 0 || Player.Layout.GridW > 0 && x >= Player.Layout.GridW
-            || Player.Layout.GridH > 0 && y >= Player.Layout.GridH
-            || (blocking ??= ProjectileGrid.Of(Player.Layout.Id, Player.Seed))?.Blocks(x, y, clearance) == true
-            || Player.ProjectileWalls.Contains((x, y)) || Player.SightBarrier.Contains((x, y));
+        bool Wall(int x, int y, int clearance)
+        {
+            if (x < 0 || y < 0 || Player.Layout.GridW > 0 && x >= Player.Layout.GridW
+                || Player.Layout.GridH > 0 && y >= Player.Layout.GridH) return true;
+            if (!blockingResolved)
+            {
+                blocking = ProjectileGrid.Of(Player.Layout.Id, Player.Seed);
+                blockingResolved = true;
+            }
+            return blocking?.Blocks(x, y, clearance) == true
+                || Player.ProjectileWalls.Contains((x, y)) || Player.SightBarrier.Contains((x, y));
+        }
 
         int? Height(int x, int y) => Player.SurfaceSteps(x, y);
 
@@ -1095,7 +1421,10 @@ public static partial class Game
                     ? new(origin, p.Direction, ground + steps.LaunchHeight, 0) : null
                 : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight);
             if (primary is not { } launch)
+            {
+                flightRays[p.Id] = null;
                 return null;
+            }
             var ray = launch.WithLeg(p.Position, p.Direction);
             flightRays[p.Id] = ray;
             return ray;
@@ -1138,7 +1467,7 @@ public static partial class Game
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
                     contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
-                return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+                return EssenceDrainBurstLocked(Player.Area, contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
                 return ApplyFleshrendDamage(contact, target, fleshrend);
             if (contact.Phase == 0 && shot.ExcludedTarget == contact.Target) return ProjectileHitResult.Miss;
@@ -1215,33 +1544,178 @@ public static partial class Game
             return HitPlayerProjectile(contact, shot, target, random);
         }
 
+        int advanceHits;
+
+        sealed class VolleyHitPlan
+        {
+            public IReadOnlyDictionary<uint, int>? PlayerStats;
+            public IReadOnlyDictionary<uint, int>? ContactStats;
+            public long GraphRuleRuns = -1;
+            public bool IsArea;
+            public AttackAccuracyProfile BaseAccuracy;
+            public string? ShotEffectId;
+            public bool IsAttackEffect;
+            public bool IsElementalSkill;
+            public bool ProjectileAttack;
+            public bool IsClaw;
+            public int DeadeyeFarShot;
+            public int ChainedChaosPct;
+            public int PierceCritPct;
+            public bool Kineticism;
+            public int OverwhelmPhys;
+            public int ProfaneChance;
+            public HitRollModifiers HitRolls;
+            public bool Suppressed;
+            public HitRollModifiers PreRollNonFinal;
+            public HitRollModifiers PreRollFinal;
+            public long CriticalDoubleDamage;
+            public Penetration.PerType UnblindedPenetration;
+            public LeechSources ClawLeech = null!;
+            public Cull CullNormal;
+            public Cull CullCrit;
+            public KillLootSupport KillLoot;
+            public AttackAilmentGains AttackAilmentGains;
+            public IReadOnlyDictionary<uint, int>? DebuffSkillStats;
+            public BlindHitInput WeaponBlind;
+            public bool SummonSacredWisps;
+            public bool CanTotemLeechBase;
+            public bool SupportFullLifeBleed;
+            public bool CannotBeReflectedOrLeechTotem;
+            public bool HasGloveEnchant;
+            public bool HasRageOnHitBase;
+            public RageState.Inputs RageInputs;
+            public bool HasSoulGainPrevention;
+            public bool WeaponAllDamageChills;
+            public bool HasConditionalSupportDamage;
+            public int WitherElementalPerStack;
+        }
+
+        VolleyHitPlan GetVolleyHitPlan(ProjectileOffense shot, IReadOnlyDictionary<uint, int> player,
+            IReadOnlyDictionary<uint, int> contactStats, bool isArea)
+        {
+            long runs = Player.StatsComp.Graph?.RuleRuns ?? -1;
+            if (shot.CachedVolleyPlan is VolleyHitPlan existing
+                && ReferenceEquals(existing.PlayerStats, player)
+                && ReferenceEquals(existing.ContactStats, contactStats)
+                && existing.GraphRuleRuns == runs
+                && existing.IsArea == isArea)
+                return existing;
+
+            var skills = SkillsFor(Player);
+            var plan = new VolleyHitPlan
+            {
+                PlayerStats = player,
+                ContactStats = contactStats,
+                GraphRuleRuns = runs,
+                IsArea = isArea,
+                ShotEffectId = skills.EffectId(shot.Effect),
+                IsAttackEffect = shot.WeaponAttack || skills.IsAttack(shot.Effect),
+                IsElementalSkill = IsElementalSkill(Player, shot.Effect),
+                IsClaw = shot.WeaponAttack && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"),
+            };
+            plan.ProjectileAttack = !shot.Spell && (shot.ProjectileAttack ?? (shot.Effect < 0 || skills.IsProjectile(shot.Effect)));
+            if (!shot.Spell)
+            {
+                plan.BaseAccuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose,
+                    shot.AlwaysHits || AttackAccuracyProfile.AlwaysHits(contactStats, shot.SkillStats, shot.WeaponLocal))
+                {
+                    CannotBeEvadedVsBlinded = TargetStateModifiers.HasHitsCannotBeEvadedVsBlinded(contactStats, shot.SkillStats),
+                    MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(contactStats, shot.SkillStats),
+                };
+            }
+            plan.DeadeyeFarShot = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases);
+            plan.ChainedChaosPct = player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained);
+            plan.PierceCritPct = player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct);
+            plan.Kineticism = plan.ProjectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
+            var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
+            plan.OverwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(player, shot.SkillStats, weaponLocal, attack: !shot.Spell);
+            plan.ProfaneChance = FlaskGrounds.ProfaneChance(player.GetValueOrDefault);
+            plan.HitRolls = HitRollsFor(Player, player);
+            plan.Suppressed = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Suppressed;
+            var baseRoll = plan.HitRolls.WithoutDamageScaling();
+            bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
+            int shotExertWarcries = !exertedAttack ? 0 : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
+            plan.PreRollNonFinal = WithExertedAttackRollModifiers(
+                baseRoll.ForSkill(shot.SkillStats.GetValueOrDefault, shot.Spell, finalRepeat: false,
+                    elementalSkill: plan.IsElementalSkill, effectId: plan.ShotEffectId, area: isArea),
+                shot.IntimidatingCryExerted, shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal);
+            plan.PreRollFinal = WithExertedAttackRollModifiers(
+                baseRoll.ForSkill(shot.SkillStats.GetValueOrDefault, shot.Spell, finalRepeat: true,
+                    elementalSkill: plan.IsElementalSkill, effectId: plan.ShotEffectId, area: isArea),
+                shot.IntimidatingCryExerted, shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal);
+            plan.CriticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
+            plan.UnblindedPenetration = shot.Penetration.ResolveTarget(false);
+            plan.ClawLeech = MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon);
+            bool bowAttack = shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow";
+            AttackHand? hand = shot.WeaponAttack ? (shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main) : null;
+            plan.CullNormal = Cull.Of(player, shot.SkillStats, critical: false, shot.Spell, weaponHit: !shot.Spell, bowAttack: bowAttack)
+                .WithWeapon(weaponLocal).WithHand(player, hand);
+            plan.CullCrit = Cull.Of(player, shot.SkillStats, critical: true, shot.Spell, weaponHit: !shot.Spell, bowAttack: bowAttack)
+                .WithWeapon(weaponLocal).WithHand(player, hand);
+            plan.KillLoot = KillLootSupport.Read(shot.SkillStats);
+            plan.AttackAilmentGains = shot.ActualCaster is null && !shot.Spell ? AttackAilmentGains.Capture(player, attack: true) : default;
+            plan.DebuffSkillStats = WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon, weaponClass: shot.WeaponClass);
+            plan.WeaponBlind = WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon);
+            plan.SummonSacredWisps = shot.ActualCaster is null && !shot.Spell && !shot.FromTrapOrMine && !shot.FromTotem
+                && shot.SkillStats.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0;
+            plan.CannotBeReflectedOrLeechTotem = shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) != 0;
+            plan.CanTotemLeechBase = shot.FromTotem && !plan.CannotBeReflectedOrLeechTotem;
+            plan.SupportFullLifeBleed = shot.SkillStats.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0;
+            plan.HasGloveEnchant = HasWornGloveEnchant(Player, GloveOnHitEffects, UniqueInfernoOnCritEffect);
+            plan.WeaponAllDamageChills = MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal);
+            bool immolateResolvedPlan = shot.Spider is not null || shot.SpiderArea is not null;
+            plan.HasConditionalSupportDamage = HasConditionalSupportDamage(shot.SkillStats, !shot.Spell, immolateResolvedPlan, shot.Ignite.ControlledBlaze);
+            plan.WitherElementalPerStack = player.GetValueOrDefault(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
+            if (shot.ActualCaster is null)
+            {
+                int RageGet(uint name) => (int)Math.Clamp((long)RageStat(player, name)
+                    + (shot.SkillStats is null ? 0 : RageStat(shot.SkillStats, name)), int.MinValue, int.MaxValue);
+                var rageInputs = RageStats.Inputs(Player, RageGet);
+                if (!shot.Spell)
+                {
+                    string? fam = shot.FromTrapOrMine || shot.FromTotem ? null : WeaponTypeDamage.FamilyOf(shot.WeaponClass);
+                    if (fam is "axe" or "sword")
+                    {
+                        long weaponRage = RageGet(Stat.GainXRageOnHitWithAxesSwords);
+                        if (fam == "axe") weaponRage += RageGet(Stat.GainXRageOnHitWithAxes);
+                        rageInputs = rageInputs with { GainOnAttackHit = ActorScale.Saturate(rageInputs.GainOnAttackHit + weaponRage) };
+                    }
+                    if (RageGet(Stat.GloveImplicitGainRageOnAttackHitCooldownMs) > 0)
+                        rageInputs = rageInputs with { GainOnAttackHit = ActorScale.Saturate((long)rageInputs.GainOnAttackHit + 1) };
+                }
+                plan.RageInputs = rageInputs;
+                plan.HasSoulGainPrevention = RageGet(Stat.HasSoulGainPrevention) != 0;
+                plan.HasRageOnHitBase = !rageInputs.CannotGain && (rageInputs.GainOnHit > 0
+                    || (!shot.Spell && (rageInputs.GainOnAttackHit > 0 || rageInputs.GainOnAttackCritical > 0))
+                    || rageInputs.MaximumOnHitGainChance > 0);
+            }
+            shot.CachedVolleyPlan = plan;
+            return plan;
+        }
+
         ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
             SpawnedMonster target, Random random)
         {
+            advanceHits++;
             double at = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
             bool ownHit = shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false }
                 && contact.Projectile.Use.Emitter.Id == Player.Id;
             int hitChance = 100;
-            bool targetBlinded = Blinded(Player, contact.Target.Id, at);
+            int targetBlindLess = MonsterBlindValue(Player, contact.Target.Id, target, at).Less;
+            bool targetBlinded = targetBlindLess > 0;
+            // Resolve at contact so a weapon swap during flight still takes effect.
+            var contactStats = shot.ActualCaster ?? StatSourceValues(Player);
+            var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
+            var vplan = GetVolleyHitPlan(shot, player, contactStats, contact.IsArea);
             if (!shot.Spell)
             {
-                var accuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose,
-                    shot.AlwaysHits || AttackAccuracyProfile.AlwaysHits(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats, shot.WeaponLocal))
-                {
-                    CannotBeEvadedVsBlinded = TargetStateModifiers.HasHitsCannotBeEvadedVsBlinded(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),
-                    MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),
-                };
-                accuracy = AccuracyAgainst(Player, contact.Target.Id, at, accuracy);
-                hitChance = AttackHitChanceAt(Player, contact.Target.Id, target, at, accuracy, null, ownHit);
+                var accuracy = AccuracyAgainst(Player, contact.Target.Id, at, vplan.BaseAccuracy);
+                hitChance = AttackHitChanceAt(Player, contact.Target.Id, target, at, accuracy, null, ownHit, knownBlindLess: targetBlindLess);
                 if (!accuracy.CannotBeEvaded && !target.AttackEvasion.Hits(hitChance, at, Player.AttackAccuracyRandom))
                     return ProjectileHitResult.Miss;
             }
             bool projectileContact = !contact.IsArea;
-            var attacker = !shot.Spell && (target.Effects.BlockChance > 0
-                || projectileContact && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
-                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
-                ? shot.ActualCaster ?? StatSourceValues(Player) : null;
-            bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
+            bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, contactStats,
                 projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
             if (monsterBlocked && ownHit) QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
             if (monsterBlocked && MonsterBlockedDamagePct(target) == 0 && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
@@ -1251,7 +1725,7 @@ public static partial class Game
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
                 ? PoachersAddedPhysical(target, at)
-                    .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
+                    .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? contactStats, target))
                 : default;
             var immolateFire = shot.Spider is not null
                 ? ImmolateAddedFire(Player, shot.Spider.Stats, target, at)
@@ -1282,10 +1756,9 @@ public static partial class Game
             bool targetMaimed = EnemyMaimed(target, at);
             bool immolateResolved = shot.Spider is not null || shot.SpiderArea is not null;
             TargetStateEffects targetEffects = default;
-            string? shotEffectId = SkillsFor(Player).EffectId(shot.Effect);
-            if (shot.Spider is not null || shot.SpiderArea is not null)
+            string? shotEffectId = vplan.ShotEffectId;
+            if ((shot.Spider ?? shot.SpiderArea) is { HasTargetStateModifiers: true } tsSource)
             {
-                var tsSource = shot.Spider ?? shot.SpiderArea!;
                 var pEntity = contact.Projectile;
                 bool piercing = !pEntity.Profile.CannotPierce && !pEntity.Profile.StopOnEnemy
                     && (pEntity.PiercesRemaining != 0 || pEntity.Phase > 0 && pEntity.Profile.PierceAllOnReturn
@@ -1306,6 +1779,11 @@ public static partial class Game
                     EffectId: shotEffectId);
                 targetEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, tsSource.Stats, null, tsSource.Local);
             }
+            DamagePacket shotHit = shot.Hit;
+            DamagePacket? shotAreaHit = shot.AreaHit;
+            MonsterIgnites.Settings shotIgnite = shot.Ignite;
+            MonsterIgnites.Settings shotBleed = shot.Bleed;
+            MonsterPoisons.Settings shotPoison = shot.Poison;
             if (!immolateFire.IsZero && immolateResolved)
             {
                 var cone = contact.IsArea ? shot.ConeAilments : null;
@@ -1319,87 +1797,80 @@ public static partial class Game
                     var profile = SpiderDamageProfile(immolateSpider, targetWebs, targetBlinded, targetIgnited,
                         targetBleeding, targetLowLife, targetMaimed, contact: conditional, evaluatedEffects: targetEffects, random: random);
                     if (cone is not null)
-                        shot = shot with
-                        {
-                            AreaHit = profile.Hit.Scale(shot.HitProfileMore),
-                            Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
-                            Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
-                            Poison = profile.Poison.ScaleDamage(shot.AilmentProfileMore),
-                        };
+                    {
+                        shotAreaHit = profile.Hit.Scale(shot.HitProfileMore);
+                        shotIgnite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore);
+                        shotBleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore);
+                        shotPoison = profile.Poison.ScaleDamage(shot.AilmentProfileMore);
+                    }
                     else
                     {
-                        var areaHit = contact.IsArea && shot.SpiderArea is { } areaSpider
-                            ? SpiderDamageProfile(areaSpider with
+                        if (contact.IsArea && shot.SpiderArea is { } areaSpider)
+                            shotAreaHit = SpiderDamageProfile(areaSpider with
                                 {
                                     Raw = areaSpider.Raw.Add(DamageType.Fire, immolateFire.Scale(areaSpider.AddedDamageEffectiveness)),
                                 }, targetWebs, targetBlinded, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                                contact: conditional, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
-                            : shot.AreaHit;
-                        shot = shot with
-                        {
-                            Hit = profile.Hit.Scale(shot.HitProfileMore),
-                            AreaHit = areaHit,
-                            Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
-                            Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
-                            Poison = profile.Poison.ScaleDamage(shot.AilmentProfileMore),
-                        };
+                                contact: conditional, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore);
+                        shotHit = profile.Hit.Scale(shot.HitProfileMore);
+                        shotIgnite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore);
+                        shotBleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore);
+                        shotPoison = profile.Poison.ScaleDamage(shot.AilmentProfileMore);
                     }
                 }
             }
             else
             {
-                shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                    conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
+                shot.ResolveAgainst(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
+                    conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random,
+                    out shotHit, out shotAreaHit, out shotIgnite, out shotBleed, out shotPoison);
             }
             if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
-                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+                shotAreaHit = blast.ExplosionHit(addedPhysical);
+            double localScale = 1;
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
-                shot = shot.ScaleDamage(steel.RepeatMultiplier);
+                localScale *= steel.RepeatMultiplier;
             int projectileFreezeChance = 0;
             if (shot.FreezingPulseFalloff)
             {
                 // Damage falls by up to half; the inherent freeze chance fades over the first quarter.
                 double progress = FreezingPulseFlightProgress(contact.Projectile);
-                shot = shot.ScaleDamage(1 - progress * .5);
+                localScale *= (1 - progress * .5);
                 projectileFreezeChance = (int)Math.Round(25 * Math.Max(0, 1 - 4 * progress));
             }
+            if (shot.DamageMorePerGroundBounce != 0 && contact.Projectile.GroundBounces > 0)
+                localScale *= Math.Max(0, 1 + shot.DamageMorePerGroundBounce * (double)contact.Projectile.GroundBounces / 100);
+            if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)
+                localScale *= Math.Max(0, 1 + shot.DamageMoreAfterPierce / 100d);
             double chainsMore = Math.Max(0, 1 + (double)shot.RemainingChainDamagePercent * contact.Projectile.ChainsRemaining / 100);
             if (shot.CompletedChainDamagePercent != 0)
                 chainsMore *= Math.Max(0, 1 + (double)shot.CompletedChainDamagePercent
                     * (contact.Projectile.Profile.Chain - contact.Projectile.ChainsRemaining) / 100);
-            // One stat build per contact: every input below reads the same owner state (about 120 µs per build).
-            var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
+            // One stat build per contact: every input below reads the same owner state (captured above in vplan).
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
-            int shotExertWarcries = !exertedAttack ? 0 : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
             double returnMore = contact.Phase > 0 ? shot.ReturnMultiplier : 1;
             double elementalMore = shot.DamageMorePerElementalAilment == 0 ? 1
                 : ElementalHitDamageMore(shot.DamageMorePerElementalAilment, ElementalHitAilmentsOn(target, at));
             // Deadeye Far Shot: "up to X% more Damage with Hits and Ailments" as the projectile travels farther.
-            int deadeyeFarShot = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases);
+            int deadeyeFarShot = vplan.DeadeyeFarShot;
             double deadeyeFarShotMore = deadeyeFarShot > 0
                 ? 1 + (deadeyeFarShot / 100.0) * Math.Clamp((contact.Projectile.Distance - 35.0) / 35.0, 0.0, 1.0) : 1;
             if (Quantities.HasOverrides)
                 deadeyeFarShotMore = Quantities.OfDouble("deadeye_far_shot_multiplier", deadeyeFarShotMore,
                     s_deadeyeFarShotMultiplierInputs, [contact.Projectile.Distance, deadeyeFarShot]);
-            double ailmentMore = chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
+            double ailmentMore = localScale * chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
                 : ExertedAttackMore(shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions, shot.RallyingDamage,
                     player, ambush: shot.CriticalRoll?.AmbushExerted == true));
             if (ailmentMore != 1)
-                shot = shot with
-                {
-                    Ignite = RepeatAilment(shot.Ignite, ailmentMore),
-                    Bleed = RepeatAilment(shot.Bleed, ailmentMore),
-                    Poison = RepeatAilment(shot.Poison, ailmentMore),
-                };
+            {
+                shotIgnite = RepeatAilment(shotIgnite, ailmentMore);
+                shotBleed = RepeatAilment(shotBleed, ailmentMore);
+                shotPoison = RepeatAilment(shotPoison, ailmentMore);
+            }
             if (exertedAttack && shot.CriticalRoll is { } attackRoll
                 && InfernalIgniteMore(MeleeWarcryTriggersFor(attackRoll), player) is var igniteMore && igniteMore != 1)
-                shot = shot with { Ignite = RepeatAilment(shot.Ignite, igniteMore) };
-            if (shot.DamageMorePerGroundBounce != 0 && contact.Projectile.GroundBounces > 0)
-                shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMorePerGroundBounce * (double)contact.Projectile.GroundBounces / 100));
-            if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)
-                shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMoreAfterPierce / 100d));
-            double more = contact.Multiplier * returnMore * elementalMore;
+                shotIgnite = RepeatAilment(shotIgnite, igniteMore);
+            double more = localScale * contact.Multiplier * returnMore * elementalMore;
             if (!contact.IsArea && shot.CloseArrowHitMorePct != 0 && TargetAccuracy.InCloseRange(contact.Projectile.Distance))
                 more *= DamageFactor(shot.CloseArrowHitMorePct);
             if (ReferenceEquals(shot.BrandedTarget, target))
@@ -1416,36 +1887,31 @@ public static partial class Game
             more *= deadeyeFarShotMore;
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
-            var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            var baseHit = contact.IsArea ? shotAreaHit ?? shotHit : shotHit;
             // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
             // Damage": that share of the chaos a 100% gain adds, which PlayerHitDamage.Resolve put on the packet at
             // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
-            if (contact.Projectile.CompletedChains > 0
-                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
-                baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
-            var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
-            var hitRolls = HitRollsFor(player);
-            var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
-                .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
-                    finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
-                    elementalSkill: IsElementalSkill(Player, shot.Effect),
-                    effectId: shotEffectId, area: contact.IsArea), shot.IntimidatingCryExerted,
-                shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
+            if (contact.Projectile.CompletedChains > 0 && vplan.ChainedChaosPct > 0)
+                baseHit = baseHit.WithPendingChaosShare(vplan.ChainedChaosPct);
+            var hitRolls = vplan.HitRolls;
+            var packet = vplan.Suppressed ? DamagePacket.Empty
+                : hitRolls.DamageFactor == 1 ? baseHit.Scale(more * chainsMore) : baseHit.Scale(hitRolls.DamageFactor * more * chainsMore);
+            var damageRoll = (contact.Projectile.Use.RepeatsLeft == 0 ? vplan.PreRollFinal : vplan.PreRollNonFinal).Against(target, at);
             damageRoll = WithAilmentDoubleDamage(damageRoll, Player.Id, target, at, player);
-            long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
-            var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
-                GameEvents.WithOutgoingDamage(Player, player, target,
-                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage, out var lightningLuck)), at,
-                immolateResolved: immolateResolved, controlledBlaze: shot.Ignite.ControlledBlaze);
-            var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
+            long criticalDoubleDamage = vplan.CriticalDoubleDamage;
+            var rolled = GameEvents.WithOutgoingDamage(Player, player, target,
+                damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage, out var lightningLuck));
+            if (vplan.HasConditionalSupportDamage)
+                rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target, rolled, at,
+                    immolateResolved: immolateResolved, controlledBlaze: shotIgnite.ControlledBlaze);
+            var hallowingFlame = ownHit && !shot.Spell && vplan.IsAttackEffect
                 ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
-            var bleed = shot.Bleed;
+            var bleed = shotBleed;
             if (!shot.Spell && (bleed.Max > 0 || bleed.CriticalMax > 0))
             {
                 double bleedMore = ConditionalSupportMore(shot.SkillStats, attack: true,
                     chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0, lowLife: false,
-                    fullLife: shot.SkillStats.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
-                        && AttackSupportOnFullLife(Player), lifetap: false);
+                    fullLife: vplan.SupportFullLifeBleed && AttackSupportOnFullLife(Player), lifetap: false);
                 if (bleedMore != 1) bleed = bleed.ScaleDamage(bleedMore);
             }
             if (exertedAttack)
@@ -1471,7 +1937,7 @@ public static partial class Game
                     || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true
                     || contact.Projectile.Profile.PierceAllNearbyDistance > 0
                         && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance);
-            if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
+            if (vplan.PierceCritPct is int pierceCrit and not 0
                 && PiercesThisTarget())
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
@@ -1491,30 +1957,31 @@ public static partial class Game
             bool canBenefitResonance = !shot.FromTrapOrMine && (shot.ActualCaster is null || shot.Mirage);
             bool canGainResonance = canBenefitResonance && !shot.Mirage;
             double unholyMultiplier = 1;
+            var resolvedPen = targetBlinded ? shot.Penetration.ResolveTarget(true) : vplan.UnblindedPenetration;
             var resonance = canBenefitResonance
-                ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at, out unholyMultiplier)
-                : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded),
+                ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, resolvedPen, at, out unholyMultiplier)
+                : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: resolvedPen,
                     UnholyDamageMultiplier: 1d);
             if (unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0))
                 bleed = bleed.ScaleDamage(unholyMultiplier);
             rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, player);
-            bool projectileAttack = !shot.Spell
-                && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
-            bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
+            bool projectileAttack = vplan.ProjectileAttack;
+            bool kineticism = vplan.Kineticism;
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;
             if (shot.Spell || projectileAttack)
                 additionalTaken = ActorScale.Saturate((long)additionalTaken
                     + ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, at));
             bool playerAilmentOwned = ownHit || !shot.Mirage && (shot.FromTrapOrMine || shot.FromTotem);
-            int witheredElemental = ownHit ? WitheredElementalHitTaken(target, Player.Id, at, player) : 0;
-            int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(player, shot.SkillStats, weaponLocal, attack: !shot.Spell);
+            int witheredElemental = ownHit && vplan.WitherElementalPerStack != 0
+                ? WitheredElementalHitTaken(target, Player.Id, at, vplan.WitherElementalPerStack) : 0;
+            int overwhelmPhys = vplan.OverwhelmPhys;
             bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(target, at, Player.Id, player, shot.SkillStats);
-            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, !shot.Spell, at, resonance.Mods,
+            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(out var projection, target, rolled, critical, !shot.Spell, at, resonance.Mods,
                 PenetrationAgainst(Player, contact.Target.Id, at, resonance.Penetration),
                 damageRoll.InvertsResistance(random, shot.SkillResistanceInversionChance),
                 random, trapOrMine: shot.FromTrapOrMine,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
-                overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
+                overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress, describe: false);
             if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
             if (monsterBlocked)
             {
@@ -1529,32 +1996,31 @@ public static partial class Game
                 {
                     bool owned = shot.ActualCaster is not null || shot.FromTrapOrMine || shot.FromTotem || shot.Mirage;
                     ApplyMonsterBlockedDamageLocked(Player, target, blockedPct, damage,
-                        MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
+                        projection.Bypass(damage), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
-                        cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).CannotKill,
+                        cannotKill: (critical ? vplan.CullCrit : vplan.CullNormal).CannotKill,
                         byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
                 }
                 return ProjectileHitResult.Blocked;
             }
             int directDamage = damage;
-            int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
+            int chaosDamage = projection.Bypass(damage);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
-            bool canTotemLeech = shot.FromTotem && !immune && directDamage > 0
-                && shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
+            bool canTotemLeech = vplan.CanTotemLeechBase && !immune && directDamage > 0;
             double totemPhysicalLeech = canTotemLeech
                 ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
                 LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, critical, contact.Target.Id, takenRules);
             else if (canTotemLeech)
-                taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
+                taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules, projection);
             else if (!shot.FromTrapOrMine && !shot.FromTotem)
             {
-                taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
-                LeechOnHitTargetLocked(Player, target, taken, damage,
-                    MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
-                    contact.Target.Id, critical);
+                if (vplan.ClawLeech.HasAnyEffect || (vplan.ClawLeech.Attack && target.HasCurses))
+                {
+                    taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules, projection);
+                    LeechOnHitTargetLocked(Player, target, taken, damage, vplan.ClawLeech, contact.Target.Id, critical);
+                }
             }
             ulong impaleToken = 0;
             bool impaledBeforeBowHit = shot.WeaponAttack && !shot.Spell && shot.WeaponClass == "Bow"
@@ -1580,9 +2046,7 @@ public static partial class Game
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
-                cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
-                    .WithHand(player, shot.WeaponAttack ? shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main : null),
+                cull: critical ? vplan.CullCrit : vplan.CullNormal,
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
@@ -1622,17 +2086,18 @@ public static partial class Game
                 && (critical || hit.Value.Life == 0))
                 TriggerKineticFluxLocked(Player, this, shot.SourceSkill, driver, critical, hit.Value.Life == 0,
                     target.Walk.Position(at), at);
-            KillLootSupport.Read(shot.SkillStats).Record(target);
+            vplan.KillLoot.Record(target);
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
             if (ownHit) SoulEaterHit(Player, target);
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
-                TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
+                if (vplan.HasGloveEnchant)
+                    TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
                 TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, targetFrozen, melee: false, impaledBeforeBowHit);
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
-                if (ownHit && !immune && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"))
+                if (ownHit && !immune && vplan.IsClaw)
                     Player.RecentEvents.Record(ClawHitRecently, at);
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource, ownHit && !immune && critical);
                 if (ownHit && !immune && shot.WeaponAttack)
@@ -1657,28 +2122,26 @@ public static partial class Game
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
                 MirageOnArrowHit(shot);
-            if (!immune && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id
-                && shot.ActualCaster is null && !shot.Spell && !shot.FromTrapOrMine && !shot.FromTotem
-                && shot.SkillStats.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
+            if (!immune && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id && vplan.SummonSacredWisps)
                 SacredWispsOnHit(shot);
             if (!immune && shot.SourceSkill == 0 && shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine)
                 CaptureEquippedHitExplosionLocked(target, player);
             if (!immune && hit.Value.Life == 0 && !shot.Spell && shot.ActualCaster is null
-                && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
-                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage && vplan.IsAttackEffect)
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
             if (ownHit && !immune && target.Hostile)
             {
                 bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;
                 bool isProjectileHit = !contact.IsArea || shot.ProjectileAttack == true;
-                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player,
-                    shot.SkillStats, spell: shot.Spell, secondary: secondary, projectile: isProjectileHit);
-                if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken ?? mitigated, directDamage, critical, at, player,
+                    shot.SkillStats, takenRules: taken is null ? takenRules : null, spell: shot.Spell, secondary: secondary, projectile: isProjectileHit);
+                if (!shot.Spell && vplan.IsAttackEffect)
                     ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, monster: target, projectile: isProjectileHit);
             }
             bool froze = false;
             int ignitedBleedChance = IgnitedBleedChance(target, at, shot.WeaponLocal);
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);
+            var attackAilmentGains = !immune ? vplan.AttackAilmentGains : default;
             string who = shot.FromTotem ? CombatActors.Totem
                 : shot.FromMine ? CombatActors.Mine
                 : shot.FromTrapOrMine ? CombatActors.Trap
@@ -1688,19 +2151,18 @@ public static partial class Game
                 var emitterTotem = shot.FromTotem
                     ? Player.Totems.All.FirstOrDefault(t => t.Id == contact.Projectile.Use.Emitter.Id)
                     : null;
-                var poison = shot.FromTrapOrMine ? shot.Poison with
+                var poison = shot.FromTrapOrMine ? shotPoison with
                 {
                     PlacedChance = ActorScale.Saturate((long)player.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
                         + (shot.SkillStats?.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison) ?? 0)),
-                } : shot.Poison;
+                } : shotPoison;
                 froze = AilmentsOnHitLocked(Player, contact.Target.Id, target, mitigated, shot.Spell, critical, multiplier, player,
-                    WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon,
-                        weaponClass: shot.WeaponClass),
+                    vplan.DebuffSkillStats,
                     at, contact.Projectile.ReactionRandomSource, poison: poison,
                     sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill,
-                    blind: WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon),
+                    blind: vplan.WeaponBlind,
                     playerHit: !shot.FromTotem,
-                    attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
+                    attackGains: attackAilmentGains,
                     hitOrigin: emitterTotem?.At,
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
                     attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
@@ -1713,7 +2175,7 @@ public static partial class Game
                         && (player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) != 0
                             || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
                         && InCloseRange(Player, target, at),
-                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal),
+                    weaponAllDamageChills: vplan.WeaponAllDamageChills,
                     who: who);
                 if (!shot.FromTotem)
                     MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
@@ -1727,7 +2189,7 @@ public static partial class Game
                 at: at, damage: mitigated, playerStats: player, monsterId: contact.Target.Id,
                 enemyWasFullLife: target.MaxLife > 0 && lifeBefore >= target.MaxLife);
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
-                EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
+                EssenceDrainOnHitLocked(Player.Area, contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)
             {
                 if (shot.TrarthusBurn is { } burn)
@@ -1747,10 +2209,10 @@ public static partial class Game
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault);
-            if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
-                IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
+            if (!immune && hit.Value.Life > 0 && shotIgnite.CanIgnite(rolled))
+                IgniteOnHitLocked(this, contact.Target.Id, target, shotIgnite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
-                    attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
+                    attackGains: attackAilmentGains,
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
@@ -1762,37 +2224,40 @@ public static partial class Game
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                     attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken,
                     ignitedBleedChance: ignitedBleedChance);
-            if (shot.ActualCaster is null)
-                RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
-                    shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,
-                    contact.Projectile.ReactionRandomSource, player,
-                    target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
+            if (shot.ActualCaster is null && Player.Character.Name is not null && !Player.Closed && !Player.LeavingArea
+                && !Player.RageRetired && !Player.Paused && Player.PlayerLife > 0)
+            {
+                int trarthusRage = !shot.Spell && !shot.FromTrapOrMine && !shot.FromTotem
+                    ? TrarthusAttachmentRage(Player, target) : 0;
+                if (vplan.HasRageOnHitBase || trarthusRage > 0)
+                {
+                    var rInputs = trarthusRage > 0
+                        ? vplan.RageInputs with { GainOnAttackHit = ActorScale.Saturate((long)vplan.RageInputs.GainOnAttackHit + trarthusRage) }
+                        : vplan.RageInputs;
+                    Player.Rage.Hit(at, rInputs, attack: !shot.Spell, melee: false, critical,
+                        contact.Projectile.ReactionRandomSource.Next(100), soulGainPrevention: vplan.HasSoulGainPrevention);
+                }
+            }
             if (ownHit)
                 ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
                     primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
-            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
-                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
-            if (ownHit)
-            {
-                var priorStun = projStun.OnStunDuration;
-                bool twoHandedMeleeStun = !immune && shot.WeaponAttack && target.Hostile && IsTwoHandMeleeClass(shot.WeaponClass);
-                projStun = projStun with
-                {
-                    OnStunDuration = seconds =>
-                    {
-                        priorStun?.Invoke(seconds);
-                        Player.RecentEvents.Record("stunned_an_enemy", at);
-                        if (twoHandedMeleeStun) Player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
-                    }
-                };
-            }
-            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
+            StunHit projStun = default;
+            bool hasProjStun = damage > 0 && HitReaction.CanStun(target, at)
+                && TryOwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
+                    ref projStun, lifeBefore,
+                    localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass,
+                    takenOverride: taken,
+                    recordOwnStun: ownHit,
+                    recordTwoHandedMeleeStun: ownHit && !immune && shot.WeaponAttack && target.Hostile && IsTwoHandMeleeClass(shot.WeaponClass),
+                    stunAt: at);
+            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, in projStun, hasStun: hasProjStun);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
-            if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            if (ownHit && critical && vplan.ProfaneChance > 0)
+                Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }
 
@@ -1911,8 +2376,8 @@ public static partial class Game
                 var area = Player.Area;
                 Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), reason));
             }
-            // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
-            // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
+            // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (GroundEffects.cs) using the
+            // native GroundEffectObject; only non-CausticArrow callers use PlaceCausticCloud directly.
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
                 PlaceCausticCloud(value.Position, cloud, KillLootSupport.Read(cloudShot.SkillStats));
@@ -1943,7 +2408,7 @@ public static partial class Game
             ProjectileAimHeight.Ray? endRay = null;
             if (value.Kind == ProjectileEventKind.Spawn)
                 _ = FlightRayFor(p);
-            else if (value.Kind == ProjectileEventKind.Redirect && flightRays.TryGetValue(p.Id, out var prevRay))
+            else if (value.Kind == ProjectileEventKind.Redirect && flightRays.TryGetValue(p.Id, out var prevRayNullable) && prevRayNullable is { } prevRay)
             {
                 double currentSteps = prevRay.StepsAt(p.Position);
                 if (p.Phase > 0 && p.Use.ReturnPosition(this, value.At) is { } destination)
@@ -1972,7 +2437,7 @@ public static partial class Game
             {
                 string? flightVisual = (p.Use.Payload as ProjectileOffense)?.FlightVisual ?? presentation.FlightVisual;
                 uint id = Player.TakeObjectId();
-                var height = flightRays.TryGetValue(p.Id, out var spawnRay)
+                var height = flightRays.TryGetValue(p.Id, out var spawnRayNullable) && spawnRayNullable is { } spawnRay
                     ? spawnRay.MarkerAt(value.Position)
                     : IsTerrainFollowingProjectile(p)
                         ? ProjectileHeight.Terrain
@@ -2278,7 +2743,7 @@ public static partial class Game
             var start = first ? visual.SpawnedAt : p.Position;
             if (visual.Arc is null)
             {
-                if (flightRays.TryGetValue(p.Id, out var glideRay))
+                if (flightRays.TryGetValue(p.Id, out var glideRayNullable) && glideRayNullable is { } glideRay)
                 {
                     startHeight = glideRay.MarkerAt(start);
                     endHeight = glideRay.MarkerAt(end);
@@ -2347,12 +2812,12 @@ public static partial class Game
     public static void AdvanceProjectiles(Player player) => player.ProjectileRuntime?.Advance();
 
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
-    // change, so the pump cannot read the replacement as past movement.
-    public static IDisposable ProjectileMutation(Player player, bool advance = true, string? phase = null) => new ProjectileMutationScope(player, advance, phase);
+    // change, so the pump cannot read the replacement as past movement. Struct scope avoids 7-10 heap allocations/frame.
+    public static ProjectileMutationScope ProjectileMutation(Player player, bool advance = true, string? phase = null) => new(player, advance, phase);
     public static double ProjectileWorldTime(Player player) => player.ProjectileRuntime is { Active: true } session
         ? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond : AreaTime(player);
 
-    public sealed class ProjectileMutationScope : IDisposable
+    public readonly struct ProjectileMutationScope : IDisposable
     {
         readonly System.Threading.Lock experience;
         public ProjectileMutationScope(Player player, bool advance, string? phase)
@@ -2366,7 +2831,7 @@ public static partial class Game
                     session.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))));
                 if (ChargeSessions.TryGetValue(player, out var charges)) charges.SettleDegeneration(ResourceEffectsTime(player));
             }
-            catch { Dispose(); throw; }
+            catch { experience.Exit(); throw; }
         }
         public void Dispose() => experience.Exit();
     }

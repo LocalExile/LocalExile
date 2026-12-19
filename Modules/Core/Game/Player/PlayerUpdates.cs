@@ -71,7 +71,6 @@ public static partial class Game
         try
         {
             StartResourceRecovery(player, state);
-            StartMonsterAi(player, state);
             StartLivingCollisions(player, state);
             StartContentTick(player, state);
             StartFlaskChargeRegen(player, state);

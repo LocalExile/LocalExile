@@ -437,12 +437,19 @@ public static partial class Game
     /// </summary>
     public static IEnumerable<(uint Stat, int Value)> SkillCosmeticDerivedStats(Player player, IReadOnlyDictionary<uint, int> skill)
     {
-        var worn = new Dictionary<uint, int>();
-        foreach (var w in WornCosmetics(player).Where(w => w.Slot != 49))
-            foreach (var (stat, value) in MtxEffects.Of(w.MtxTypeHash)?.Stats ?? [])
+        Dictionary<uint, int>? worn = null;
+        foreach (var w in WornCosmetics(player))
+        {
+            if (w.Slot == 49) continue;
+            var fx = MtxEffects.Of(w.MtxTypeHash)?.Stats;
+            if (fx is null) continue;
+            worn ??= [];
+            foreach (var (stat, value) in fx)
                 worn[stat] = worn.GetValueOrDefault(stat) + value;
-        return DerivedArtStats(name => !(name is var key) ? 0 : skill.TryGetValue(key, out int own) ? own : worn.GetValueOrDefault(key),
-            skill: true);
+        }
+        if (worn is null)
+            return DerivedArtStats(key => skill.TryGetValue(key, out int own) ? own : 0, skill: true);
+        return DerivedArtStats(key => skill.TryGetValue(key, out int own) ? own : worn.GetValueOrDefault(key), skill: true);
     }
 
     /// <summary>

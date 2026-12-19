@@ -279,9 +279,47 @@ public partial class Program
                 player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot
                     : TakeArrivalKind(ticket) is byte arrivalKind ? GameEvents.ResolveArrivalSpot(player, arrivalKind) : null;
                 string pinnedName = CharacterName(player);
-                Saves.PinSession(pinnedName, player.Character.Account, player.Character.League);
-                pinnedSession = (pinnedName, player.Character.Account, player.Character.League);
-                int level = Logic.PrepareCharacter(player, resolved.Level);
+                // Admission must finish before loading the previous session's save.
+                var pinAccount = player.Character.Account;
+                var pinLeague = player.Character.League;
+                string stashAccount = string.IsNullOrEmpty(pinAccount) ? pinnedName : pinAccount;
+                bool ssf = player.Character.Ssf;
+                Task pinWork;
+                void DoPin()
+                {
+                    Saves.PinSession(pinnedName, pinAccount, pinLeague);
+                    _ = AccountStash.For(AccountStash.Key(stashAccount, pinLeague), Items);
+                    if (!string.IsNullOrEmpty(pinLeague))
+                    {
+                        _ = AccountStash.For(AccountStash.Key(stashAccount, null), Items);
+                        _ = AccountStash.ForLeague(pinLeague, Items);
+                    }
+                    if (!ssf) _ = AccountStash.ForTrade(stashAccount, Items, pinLeague, solo: false);
+                    Logic.WarmCharacterOffFrame(player);
+                    foreach (var warm in GameEvents.WarmCharacterOffFrame.For(player))
+                    {
+                        try { warm(player); }
+                        catch (Exception ex) { Console.WriteLine($"[gateway] warm off-frame: {ex.Message}"); }
+                    }
+                }
+                if (ExecutionContext.IsFlowSuppressed())
+                    pinWork = Task.Run(DoPin);
+                else
+                    using (ExecutionContext.SuppressFlow())
+                        pinWork = Task.Run(DoPin);
+                await pinWork;
+                pinnedSession = (pinnedName, pinAccount, pinLeague);
+                if (player.Closed) return false;
+                // PrepareCharacter loads passives, builds initial Pools and vitals off-frame so it never stalls the
+                // area's frame pump (neither on first login nor when joining an active party combat instance).
+                Task<int> prepWork;
+                if (ExecutionContext.IsFlowSuppressed())
+                    prepWork = Task.Run(() => Logic.PrepareCharacter(player, resolved.Level));
+                else
+                    using (ExecutionContext.SuppressFlow())
+                        prepWork = Task.Run(() => Logic.PrepareCharacter(player, resolved.Level));
+                int level = await prepWork;
+                if (player.Closed) return false;
                 prepared = true;
                 byte requestAreaLevel = areaLevel;
                 var layoutBeforeHeader = player.Layout;
@@ -556,16 +594,6 @@ public partial class Program
                         saved = false;
                         Console.WriteLine($"[gateway] {remote} unsaved progress not saved at disconnect (kept for the next save): {ServerLog.Describe(e)}");
                     }
-                    if (pinnedSession is { } pin)
-                    {
-                        pinnedSession = null;
-                        try { Saves.UnpinAndFlushSession(pin.Character, pin.Account, pin.League); }
-                        catch (Exception e)
-                        {
-                            saved = false;
-                            Console.WriteLine($"[gateway] {remote} session save flush failed at disconnect (kept for the next save): {ServerLog.Describe(e)}");
-                        }
-                    }
                     // What follows must run whatever the rules do, or the player stays in the instance.
                     try { if (!left.BuildFinalized) Logic.Left(left); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} leaving failed: {ServerLog.Describe(e)}"); }
@@ -573,6 +601,16 @@ public partial class Program
                     left.Instance.Ground.ReleaseOwner(left);
                 }
                 if (attached is not null) await attached.Run(Leave); else Leave();
+                if (pinnedSession is { } pin)
+                {
+                    pinnedSession = null;
+                    try { Saves.UnpinAndFlushSession(pin.Character, pin.Account, pin.League); }
+                    catch (Exception e)
+                    {
+                        saved = false;
+                        Console.WriteLine($"[gateway] {remote} session save flush failed at disconnect (kept for the next save): {ServerLog.Describe(e)}");
+                    }
+                }
                 // The character has left the game with its save written (not an area change, whose next connection holds
                 // it already). It is still listed in game here, so a login of it waits on Ended below. Not for a
                 // connection that never loaded it (a refused login): another one may still hold the character.
@@ -1029,7 +1067,7 @@ public partial class Program
     // instance's other clients. Its move trace, if traced, for after the write.
     static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record)
     {
-            if (log is not null)
+            if (log is not null && (ServerTrace.Packets || !HasNoWire(ciphers)))
             {
                 string line = $"[gateway] {remote} => {log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
                 // Explicit traces retain synchronous output; normal summaries cannot stall the wire on disk IO.
@@ -1102,7 +1140,7 @@ public partial class Program
                 if (bytes.Length == 0) continue;
                 if (item.Sync is not null) performance.SyncPublished(item.Sync);
                 SupersedeQueuedTalks(ciphers, bytes);
-                if (item.Log is not null)
+                if (item.Log is not null && (ServerTrace.Packets || !HasNoWire(ciphers)))
                 {
                     string line = $"[gateway] {remote} => {item.Log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
                     if (ServerTrace.Packets) Console.WriteLine(line);

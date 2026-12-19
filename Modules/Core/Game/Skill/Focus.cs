@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const string FocusEffect = "Focus";
-    sealed record FocusState(GameArea Area, ushort Row, double Until, SingleUseCooldownState? Cooldown);
+    sealed record FocusState(World Area, ushort Row, double Until, SingleUseCooldownState? Cooldown);
     static readonly RuleTable<Player, FocusState> FocusBuffs = new();
     static readonly IReadOnlyDictionary<uint, int> FocusStats = new Dictionary<uint, int> { [Stat.HasFocus] = 1 };
 

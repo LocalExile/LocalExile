@@ -231,28 +231,63 @@ public static partial class Game
         player.Character.ClusterPassives.Count == 0 ? []
             : ClusterJewelStats.AllocatedNotableGraphIds(player, ItemsOf(player).Items(PlayerInventories.PassiveJewels));
 
+    sealed record RelevantPassiveBuffsSnap(
+        PlayerInventories Items, long Mutations, bool HardMode,
+        int PassivesCount, int AscCount, int DescCount, int ClusterCount,
+        int PassivesHash, bool Result);
+    sealed class RelevantPassiveBuffsMemo { public RelevantPassiveBuffsSnap? Current; }
+    static readonly RuleTable<Player, RelevantPassiveBuffsMemo> RelevantPassiveBuffsMemos = new();
+
+    static int PassiveSetQuickHash(Character c)
+    {
+        int h = c.Passives.Count * 397 ^ c.MainAscendancy.Allocated.Count * 31 ^ c.DescendancyNodes.Count;
+        var p = c.Passives;
+        if (p.Count > 0) h = unchecked(h * 31 + p[0] + p[^1] * 17);
+        var a = c.MainAscendancy.Allocated;
+        for (int i = 0; i < a.Count; i++) h = unchecked(h * 31 + a[i]);
+        return h;
+    }
+
     /// <summary>Zero-allocation fast-out: true only when the character has a passive/ascendancy/descendancy node
-    /// with a <c>PassiveSkillBuffs</c> row or any allocated Cluster Jewel passives.</summary>
+    /// with a <c>PassiveSkillBuffs</c> row or any allocated Cluster Jewel passives. Cached per player.</summary>
     static bool HasRelevantPassiveBuffs(Player player)
     {
         var c = player.Character;
         if (c.ClusterPassives.Count > 0) return true;
+        var items = ItemsOf(player);
+        long mutations = items.Mutations;
         bool hardMode = LeagueFor(player).HardMode;
-        if (PassiveBuffAuras.AnyFor(c.Passives, hardMode)
+        int quickHash = PassiveSetQuickHash(c);
+        var memo = RelevantPassiveBuffsMemos.GetOrCreateValue(player);
+        var snap = Volatile.Read(ref memo.Current);
+        if (snap is not null && ReferenceEquals(snap.Items, items) && snap.Mutations == mutations
+            && snap.HardMode == hardMode && snap.PassivesCount == c.Passives.Count
+            && snap.AscCount == c.MainAscendancy.Allocated.Count && snap.DescCount == c.DescendancyNodes.Count
+            && snap.ClusterCount == 0 && snap.PassivesHash == quickHash)
+            return snap.Result;
+
+        bool result = PassiveBuffAuras.AnyFor(c.Passives, hardMode)
             || PassiveBuffAuras.AnyFor(c.MainAscendancy.Allocated, hardMode)
             || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode)
-            || PassiveBuffAuras.AnyFor(Game.JewelAllocatedNodes(player), hardMode))
-            return true;
-        return ForbiddenPassives.GrantedFor(player) is ushort fg
-            && PassiveBuffAuras.AnyFor((IReadOnlyList<ushort>)[fg], hardMode);
+            || PassiveBuffAuras.AnyFor(Game.JewelAllocatedNodes(player), hardMode)
+            || (ForbiddenPassives.GrantedFor(player) is ushort fg
+                && PassiveBuffAuras.AnyFor((IReadOnlyList<ushort>)[fg], hardMode));
+        Volatile.Write(ref memo.Current, new RelevantPassiveBuffsSnap(
+            items, mutations, hardMode, c.Passives.Count, c.MainAscendancy.Allocated.Count,
+            c.DescendancyNodes.Count, 0, quickHash, result));
+        return result;
     }
 
     static bool AnyPeerHasRelevantPassiveBuffs(Player player)
     {
         if (player.Instance is not { } instance) return false;
-        var peers = instance.PlayersExcept(player.Id);
-        for (int i = 0; i < peers.Length; i++)
-            if (HasRelevantPassiveBuffs(peers[i])) return true;
+        var snap = instance.PlayersSnapshot;
+        for (int i = 0; i < snap.Length; i++)
+        {
+            var peer = snap[i];
+            if (peer.Id != player.Id && InstancePresence.IsInGame(peer) && HasRelevantPassiveBuffs(peer))
+                return true;
+        }
         return false;
     }
 

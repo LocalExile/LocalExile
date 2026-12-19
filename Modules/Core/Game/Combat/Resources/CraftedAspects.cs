@@ -45,13 +45,14 @@ public static partial class Game
     sealed class CraftedAspectBundle
     {
         public readonly Dictionary<string, CraftedAspectSlot> Active = new(StringComparer.Ordinal);
-        public bool RestoredFromSave;
+        public volatile int ActiveCount;
+        public volatile bool RestoredFromSave;
         public bool Reconciling;
     }
 
     sealed class SolarisExposureState
     {
-        public GameArea? Area;
+        public World? Area;
         public uint MonsterId;
         public double Until;
         public int ReductionPct;
@@ -70,7 +71,7 @@ public static partial class Game
     /// <summary>Whether the specified crafted Aspect is currently toggled on for <paramref name="player"/>.</summary>
     public static bool CraftedAspectActive(Player player, string effectId)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return false;
         lock (bundle)
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
     }
@@ -84,7 +85,7 @@ public static partial class Game
 
     static int CraftedAspectsReservedMana(Player player, CharacterStats.Pools pools)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return 0;
         long total = 0;
         lock (bundle)
         {
@@ -99,7 +100,7 @@ public static partial class Game
 
     static int CraftedAspectsReservedLife(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return 0;
         long total = 0;
         lock (bundle)
         {
@@ -237,18 +238,23 @@ public static partial class Game
             bundle.RestoredFromSave = true;
             foreach (var (effectId, slot) in remembered)
                 if (!bundle.Active.ContainsKey(effectId)) bundle.Active[effectId] = slot;
+            bundle.ActiveCount = bundle.Active.Count;
             return;
         }
         if (bundle.RestoredFromSave) return;
         bundle.RestoredFromSave = true;
+        if (!player.HasClient) return;
         foreach (string effectId in CharacterSaves.RememberedCraftedAspects(CharacterName(player)))
             if (IsCraftedAspectEffect(effectId) && !bundle.Active.ContainsKey(effectId))
                 bundle.Active[effectId] = new CraftedAspectSlot();
+        bundle.ActiveCount = bundle.Active.Count;
     }
 
     static void ReconcileCraftedAspectsLocked(Player player)
     {
         var bundle = CraftedAspectBundles.GetOrCreateValue(player);
+        if (bundle.ActiveCount == 0 && bundle.RestoredFromSave && !RememberedAspects.ContainsKey(CharacterName(player)))
+            return;
         lock (bundle)
         {
             if (bundle.Reconciling) return;
@@ -259,6 +265,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                     if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
+                bundle.ActiveCount = bundle.Active.Count;
             }
             finally { bundle.Reconciling = false; }
         }
@@ -266,7 +273,7 @@ public static partial class Game
 
     static void PresentCraftedAspectsLocked(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return;
         lock (bundle)
         {
             foreach (var (effectId, slot) in bundle.Active)
@@ -279,7 +286,7 @@ public static partial class Game
     {
         reservesLife = false;
         if (!IsCraftedAspectBuffRow(buff.Row) || buff.Source != player.Id
-            || !CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+            || !CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return false;
         lock (bundle)
         {
             foreach (var (effectId, slot) in bundle.Active.ToArray())
@@ -288,6 +295,7 @@ public static partial class Game
                 reservesLife = slot.ReservesLife;
                 DeactivateCraftedAspectLocked(player, effectId, slot);
                 bundle.Active.Remove(effectId);
+                bundle.ActiveCount = bundle.Active.Count;
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, false);
                 return true;
             }
@@ -326,6 +334,7 @@ public static partial class Game
             foreach (var (effectId, slot) in bundle.Active)
                 DeactivateCraftedAspectLocked(player, effectId, slot);
             bundle.Active.Clear();
+            bundle.ActiveCount = 0;
         }
     }
 
@@ -364,6 +373,7 @@ public static partial class Game
                 reservesLife = existing.ReservesLife;
                 DeactivateCraftedAspectLocked(player, effectId, existing);
                 bundle.Active.Remove(effectId);
+                bundle.ActiveCount = bundle.Active.Count;
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, false);
                 started = false;
             }
@@ -386,6 +396,7 @@ public static partial class Game
                 };
                 PopulateCraftedAspectSlot(player, effectId, skillId, effect, grant.Host, reservation, gem, slot);
                 bundle.Active[effectId] = slot;
+                bundle.ActiveCount = bundle.Active.Count;
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, true);
                 ClampReservedResources(player);
                 started = true;
@@ -415,6 +426,8 @@ public static partial class Game
     static void ApplyCraftedAspectStats(Player player, StatMap stats)
     {
         var bundle = CraftedAspectBundles.GetOrCreateValue(player);
+        if (bundle.ActiveCount == 0 && bundle.RestoredFromSave && !RememberedAspects.ContainsKey(CharacterName(player)))
+            return;
         lock (bundle)
         {
             if (bundle.Reconciling) return;
@@ -442,6 +455,7 @@ public static partial class Game
                             (long)stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) + slot.SecondaryValue);
                     }
                 }
+                bundle.ActiveCount = bundle.Active.Count;
             }
             finally { bundle.Reconciling = false; }
         }
@@ -451,7 +465,7 @@ public static partial class Game
     // (row 2788) or Lunar Resistance (row 2787), respectively, stacking up to 8 times (-2% less taken per stack, 3 s).
     static (int Physical, int Elemental) ApplyLunarisAspectMitigation(Player player, int physical, int elemental, double now)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle))
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0)
             return (physical, elemental);
 
         lock (bundle)
@@ -490,8 +504,19 @@ public static partial class Game
         }
     }
 
-    static Task SendCraftedAspects(Player player) =>
-        SendWorldRecords(player, player.Id, () => CraftedAspectsPresentationRecords(player));
+    static Task SendCraftedAspects(Player player)
+    {
+        if (CraftedAspectBundles.TryGetValue(player, out var bundle))
+        {
+            if (bundle.ActiveCount == 0 && (bundle.RestoredFromSave || !player.HasClient || !RememberedAspects.ContainsKey(CharacterName(player))))
+                return Task.CompletedTask;
+        }
+        else if (!player.HasClient || !RememberedAspects.ContainsKey(CharacterName(player)))
+        {
+            return Task.CompletedTask;
+        }
+        return SendWorldRecords(player, player.Id, () => CraftedAspectsPresentationRecords(player));
+    }
 
     static byte[][]? CraftedAspectsPresentationRecords(Player player)
     {
@@ -534,6 +559,7 @@ public static partial class Game
                         }
                     }
                 }
+                bundle.ActiveCount = bundle.Active.Count;
             }
             finally { bundle.Reconciling = false; }
         }

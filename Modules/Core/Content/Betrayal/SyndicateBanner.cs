@@ -29,11 +29,11 @@ internal sealed class SyndicateBanner
     double next;
     readonly List<(int X, int Y)> banners = [];
 
-    internal bool NeedsTick(GameArea area) => banners.Count != 0 || area.MonstersVersion != version;
+    internal bool NeedsTick(World area) => banners.Count != 0 || area.MonstersVersion != version;
 
     // One area runner. Rebuild on spawn/removal, then only sample movement while
     // a banner lives. The first scan after a module reload also removes stale buffs.
-    internal void Step(GameArea area, double now)
+    internal void Step(World area, double now)
     {
         if (!NeedsTick(area) || (now < next && area.MonstersVersion == version)) return;
         bool clear = banners.Count != 0 || version == -1;

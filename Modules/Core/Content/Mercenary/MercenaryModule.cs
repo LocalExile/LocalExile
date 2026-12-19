@@ -116,7 +116,7 @@ public sealed partial class MercenaryModule : IModule
         {
             foreach (var (p, comp) in companions)
             {
-                void Clear(GameArea area)
+                void Clear(World area)
                 {
                     if (!ReferenceEquals(p.Area, area)) return;
                     HashSet<Player>? allyRefresh = null;
@@ -154,7 +154,7 @@ public sealed partial class MercenaryModule : IModule
             }
             foreach (var (p, holder) in playerAllyBuffs)
             {
-                void Clear(GameArea area)
+                void Clear(World area)
                 {
                     if (!ReferenceEquals(p.Area, area)) return;
                     HashSet<Player>? allyRefresh = null;

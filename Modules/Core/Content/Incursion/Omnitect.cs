@@ -29,14 +29,14 @@ static class Omnitect
         public bool Running;
         public bool Finished;
     }
-    static readonly ConditionalWeakTable<GameArea, Fight> Fights = new();
+    static readonly ConditionalWeakTable<World, Fight> Fights = new();
 
     // Ticks and party arrivals can precede monster placement. Caching a missing
     // boss then would skip the half-life phase and turrets for the entire instance.
     static Fight? FightFor(Player player) =>
         player.Instance.World.Populated ? Fights.GetValue(player.Area, Find) : null;
 
-    static Fight Find(GameArea area)
+    static Fight Find(World area)
     {
         foreach (var (id, monster) in area.Monsters.Concat(area.DormantMonsters))
         {

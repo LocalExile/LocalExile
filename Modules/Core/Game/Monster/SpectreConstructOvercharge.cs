@@ -8,7 +8,7 @@ public static partial class Game
     // GE[9712] is server-side GEAL with a 15 s cooldown; retail measurements put Overcharge at ~8 s.
     const double SpectreOverchargeSeconds = 8;
 
-    sealed record SpectreOvercharge(GameArea Area, double Until, (uint Id, SpawnedMonster Body)[] Recipients);
+    sealed record SpectreOvercharge(World Area, double Until, (uint Id, SpawnedMonster Body)[] Recipients);
     static readonly RuleTable<GolemState.Golem, SpectreOvercharge> SpectreOvercharges = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, (GolemState.Golem Source, double Until)>> SpectreOverchargeRecipients = new();
     static HashSet<int> SpectreConstructRows = [];
@@ -59,7 +59,7 @@ public static partial class Game
                 Values: [SpectreOverchargeDamagePct, SpectreOverchargeSpeedPct],
                 U68: Buff.Seconds(SpectreOverchargeSeconds)));
         }
-        area.Timers.After(area.Frame, (long)Math.Ceiling(SpectreOverchargeSeconds / FrameSeconds), _ =>
+        area.Callbacks.After(area.Frame, (long)Math.Ceiling(SpectreOverchargeSeconds / FrameSeconds), _ =>
         {
             if (SpectreOvercharges.TryGetValue(caster, out var current) && ReferenceEquals(current, grant)) ClearSpectreOvercharge(caster);
         }, owner: new EntityId(caster.Id), source: CombatLifetime);
@@ -86,7 +86,7 @@ public static partial class Game
         return false;
     }
 
-    static void RetireSpectreOvercharges(Action<GameArea, Action> inArea)
+    static void RetireSpectreOvercharges(Action<World, Action> inArea)
     {
         foreach (var (source, grant) in SpectreOvercharges)
             inArea(grant.Area, () =>

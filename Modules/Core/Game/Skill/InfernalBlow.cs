@@ -195,7 +195,7 @@ public static partial class Game
 
         internal void ShowInfernalBlowExplosion((int X, int Y) at, int radius, bool corpse)
         {
-            if (Player.Connection.Connected && TakeExplosionArt(Player, ProjectileWorldTime(Player)))
+            if (Player.Connection.Connected)
                 Effect(at.X, at.Y, corpse ? InfernalBlowCorpseArt : InfernalBlowChargeArt,
                     ProjectileRuntime.Time(2), radius);
         }

@@ -83,7 +83,7 @@ public static partial class Game
 
     sealed class PeriodicRetaliation
     {
-        public GameArea? Area;
+        public World? Area;
         public int IntervalMilliseconds;
         public double NextAt;
     }
@@ -112,7 +112,7 @@ public static partial class Game
     }
 
     // Arsenal of Vengeance: every sixth enemy hit (counted per area) opens the windows of damaging Retaliation Skills.
-    sealed class ArsenalHits { public GameArea? Area; public int Count; }
+    sealed class ArsenalHits { public World? Area; public int Count; }
     static readonly RuleTable<Player, ArsenalHits> ArsenalOfVengeanceHits = new();
 
     static void CountArsenalHitLocked(Player player, double now)

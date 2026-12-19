@@ -24,6 +24,10 @@ static class FriendsFeature
         public ConcurrentDictionary<string, string> Status { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<string, HashSet<string>> Ignores { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<string, object> AccountGates { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, Account?> AccountsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<Guid, Account?> AccountsById { get; } = new();
+        public ConcurrentDictionary<Guid, Guid[]> FriendsByAccount { get; } = new();
+        public ConcurrentDictionary<Guid, Guid[]> IncomingByAccount { get; } = new();
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, SocialDbCache> DbCaches = new();
@@ -33,6 +37,61 @@ static class FriendsFeature
     static readonly ConcurrentDictionary<string, long> HideoutInvites = new(StringComparer.OrdinalIgnoreCase);
     static SqliteAccountStore Accounts => new(Saves.Db);
     static SqliteFriendStore Store => new(Saves.Db);
+
+    static Account? CachedFindAccount(string name)
+    {
+        var cache = Cache;
+        if (cache.AccountsByName.TryGetValue(name, out var cached)) return cached;
+        var acc = Accounts.FindAccount(name);
+        cache.AccountsByName[name] = acc;
+        if (acc is not null) cache.AccountsById[acc.Id] = acc;
+        return acc;
+    }
+
+    static Account? CachedGetAccount(Guid id)
+    {
+        var cache = Cache;
+        if (cache.AccountsById.TryGetValue(id, out var cached)) return cached;
+        var acc = Accounts.GetAccount(id);
+        cache.AccountsById[id] = acc;
+        if (acc is not null) cache.AccountsByName[acc.Name] = acc;
+        return acc;
+    }
+
+    static Guid[] CachedFriends(Guid accountId)
+    {
+        var cache = Cache;
+        if (cache.FriendsByAccount.TryGetValue(accountId, out var cached)) return cached;
+        var arr = Store.Friends(accountId).ToArray();
+        cache.FriendsByAccount[accountId] = arr;
+        return arr;
+    }
+
+    static Guid[] CachedIncoming(Guid accountId)
+    {
+        var cache = Cache;
+        if (cache.IncomingByAccount.TryGetValue(accountId, out var cached)) return cached;
+        var arr = Store.Incoming(accountId).ToArray();
+        cache.IncomingByAccount[accountId] = arr;
+        return arr;
+    }
+
+    public static void WarmOffFrame(Player c)
+    {
+        if (c.Character.Account is not { Length: > 0 } name) return;
+        _ = StatusOf(name);
+        _ = IgnoredSet(name);
+        if (CachedFindAccount(name) is not { } me) return;
+        var friends = CachedFriends(me.Id);
+        var incoming = CachedIncoming(me.Id);
+        foreach (Guid id in friends)
+            if (CachedGetAccount(id) is { } acc) _ = StatusOf(acc.Name);
+        foreach (Guid id in incoming)
+        {
+            if (CachedGetAccount(id) is { } acc) _ = StatusOf(acc.Name);
+            _ = CachedFriends(id);
+        }
+    }
 
     static void Register(Player c)
     {
@@ -85,6 +144,11 @@ static class FriendsFeature
         cache.Status.TryRemove(accountName, out _);
         cache.Ignores.TryRemove(accountName, out _);
         cache.AccountGates.TryRemove(accountName, out _);
+        if (cache.AccountsByName.TryRemove(accountName, out var evictedAcc) && evictedAcc is not null)
+        {
+            cache.FriendsByAccount.TryRemove(evictedAcc.Id, out _);
+            cache.IncomingByAccount.TryRemove(evictedAcc.Id, out _);
+        }
         ClearHideoutInvitesFor(accountName);
         if (!string.IsNullOrWhiteSpace(characterName)
             && !string.Equals(characterName, accountName, StringComparison.OrdinalIgnoreCase))
@@ -162,14 +226,13 @@ static class FriendsFeature
     public static IEnumerable<(string Log, byte[] Message)> Enter(Player c)
     {
         Discover(c);
-        if (c.Character.Account is not { } name || Accounts.FindAccount(name) is not { } me) yield break;
-        var store = Store;
-        var friends = store.Friends(me.Id).ToHashSet();
-        foreach (var id in friends.Union(store.Incoming(me.Id)))
+        if (c.Character.Account is not { } name || CachedFindAccount(name) is not { } me) yield break;
+        var friends = CachedFriends(me.Id).ToHashSet();
+        foreach (var id in friends.Union(CachedIncoming(me.Id)))
         {
-            if (Accounts.GetAccount(id) is not { } account) continue;
+            if (CachedGetAccount(id) is not { } account) continue;
             bool accepted = friends.Contains(account.Id);
-            if (!accepted && !store.Friends(account.Id).Contains(me.Id)) continue;
+            if (!accepted && !CachedFriends(account.Id).Contains(me.Id)) continue;
             yield return ($"0x00a7 friend details {account.Name}", Details(account));
             yield return ($"0x00c9 friend relation {account.Name}", InstanceSocial.FriendRelation(account.Name, accepted));
         }
@@ -186,10 +249,10 @@ static class FriendsFeature
     // player's first tick after the entry (SocialModule), the friends' presence as it is then.
     public static async Task AfterEntry(Player c)
     {
-        if (c.Closed || c.LeavingArea || c.Character.Account is not { } name || Accounts.FindAccount(name) is not { } me) return;
+        if (c.Closed || c.LeavingArea || c.Character.Account is not { } name || CachedFindAccount(name) is not { } me) return;
         Register(c);
-        foreach (var id in Store.Friends(me.Id))
-            if (Accounts.GetAccount(id) is { } friend) await RefreshSafely(c, friend);
+        foreach (var id in CachedFriends(me.Id))
+            if (CachedGetAccount(id) is { } friend) await RefreshSafely(c, friend);
         // And every friend in game, wherever they are, gets this player's presence now (an entry is a status update for
         // them too, the leave its other one: Leaving).
         foreach (var other in Online.Values.Where(o => !ReferenceEquals(o, c) && !o.Closed && !o.LeavingArea).ToList())
@@ -205,10 +268,9 @@ static class FriendsFeature
 
     static async Task Refresh(Player viewer, Account about, bool removal = false)
     {
-        if (viewer.Closed || viewer.LeavingArea || viewer.Character.Account is not { } name || Accounts.FindAccount(name) is not { } me) return;
-        var store = Store;
-        bool accepted = store.Friends(me.Id).Contains(about.Id);
-        bool incoming = store.Friends(about.Id).Contains(me.Id);
+        if (viewer.Closed || viewer.LeavingArea || viewer.Character.Account is not { } name || CachedFindAccount(name) is not { } me) return;
+        bool accepted = CachedFriends(me.Id).Contains(about.Id);
+        bool incoming = CachedFriends(about.Id).Contains(me.Id);
         if (!accepted && !incoming && !removal) return;
         if (accepted || incoming) await SocialFeature.SendTo(viewer, Details(about), $"0x00a7 friend details {about.Name}");
         await SocialFeature.SendTo(viewer, InstanceSocial.FriendRelation(about.Name, accepted, !accepted && !incoming),
@@ -270,10 +332,13 @@ static class FriendsFeature
             return;
         }
         var store = Store;
-        if (action == 2 && !store.Incoming(me.Id).Contains(friend.Id)) return;
+        if (action == 2 && !CachedIncoming(me.Id).Contains(friend.Id)) return;
         bool add = action is 0 or 2;
         if (add) store.Add(me.Id, friend.Id);
         else store.Remove(me.Id, friend.Id);
+        var cache = Cache;
+        cache.FriendsByAccount.TryRemove(me.Id, out _);
+        cache.IncomingByAccount.TryRemove(friend.Id, out _);
         Console.WriteLine($"[gateway] friends: {me.Name} {(add ? "added" : "removed")} {friend.Name}");
         await Refresh(c, friend, removal: !add);
         if (Connected(friend.Name) is { } other) await RefreshSafely(other, me, removal: !add);
@@ -472,7 +537,7 @@ static class FriendsFeature
     public static async Task Leaving(Player c)
     {
         if (c.Character.Account is not { } name || !Online.TryRemove(new KeyValuePair<string, Player>(name, c))) return;
-        if (Accounts.FindAccount(name) is not { } me)
+        if (CachedFindAccount(name) is not { } me)
         {
             if (!c.LeavingArea && !c.TransferAccepted) EvictAccountCaches(name, CharacterName(c));
             return;

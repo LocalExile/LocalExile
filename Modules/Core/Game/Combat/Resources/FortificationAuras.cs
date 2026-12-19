@@ -66,7 +66,7 @@ public static partial class Game
     sealed class PresentedActionSpeedFloor
     {
         public uint? Source;
-        public GameArea? Area;
+        public World? Area;
     }
 
     static bool ReadGarbActionSpeedFloor(Item item, ModCatalog mods)
@@ -172,20 +172,33 @@ public static partial class Game
     public static uint? SelfAllyActionSpeedFloorSourceLocked(Player player, double now)
     {
         if (player.PlayerLife == 0 || InTown(player)) return null;
-        var peers = player.Instance?.PlayersExcept(player.Id);
+        var snap = player.Instance?.PlayersSnapshot;
+        bool anyPeerFloor = false;
+        if (snap is { Length: > 1 })
+        {
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var p = snap[i];
+                if (p.Id != player.Id && InstancePresence.IsInGame(p) && p.PlayerLife > 0 && p.ActionSpeedFloor is not null)
+                {
+                    anyPeerFloor = true;
+                    break;
+                }
+            }
+        }
         var comp = LiveCompanionWithGarbLocked(player);
-        if (player.Summons.GuardianEquipment.Count == 0 && comp is null && (peers is null || peers.Length == 0)) return null;
+        if (player.Summons.GuardianEquipment.Count == 0 && comp is null && !anyPeerFloor) return null;
         var here = player.Walk.Position(now);
         if (LiveAnimatedGuardianWithGarbLocked(player) is { } ag
             && Dist(here, ag.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
             return ag.Id;
         if (comp is not null && Dist(here, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
             return comp.EntityId;
-        if (peers is not null)
-            for (int i = 0; i < peers.Length; i++)
+        if (anyPeerFloor && snap is not null)
+            for (int i = 0; i < snap.Length; i++)
             {
-                var peer = peers[i];
-                if (peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
+                var peer = snap[i];
+                if (peer.Id == player.Id || !InstancePresence.IsInGame(peer) || peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
                 if (share.OwnAura && Dist(here, peer.Walk.Position(now)) <= share.Radius)
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.Radius)
@@ -214,9 +227,12 @@ public static partial class Game
             && Dist(allyAt, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
             return comp.EntityId;
         if (player.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(player.Id))
+        {
+            var snap = instance.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
             {
-                if (peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
+                var peer = snap[i];
+                if (peer.Id == player.Id || !InstancePresence.IsInGame(peer) || peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
                 if (share.OwnAura && Dist(allyAt, peer.Walk.Position(now)) <= share.Radius)
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(allyAt, peerAg) <= share.Radius)
@@ -224,6 +240,7 @@ public static partial class Game
                 if (share.CompanionAt is { } peerComp && Dist(allyAt, peerComp) <= share.Radius)
                     return peer.Id;
             }
+        }
         return null;
     }
 
@@ -235,9 +252,21 @@ public static partial class Game
             || player.Summons.GuardianEquipment.Count > 0 || comp is not null || OwnEquippedGarbActionSpeedFloorLocked(player)))
             UpdateActionSpeedFloorShareLocked(player, now);
         bool hadPresented = PresentedGarbFloor.TryGetValue(player, out var presented) && presented.Source is not null;
-        var peers = player.Instance?.PlayersExcept(player.Id);
-        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null
-            && (peers is null || peers.Length == 0 || !peers.Any(p => p.PlayerLife > 0 && p.ActionSpeedFloor is not null)))
+        bool anyPeerFloor = false;
+        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null && player.Instance is { } instFloor)
+        {
+            var snap = instFloor.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var p = snap[i];
+                if (p.Id != player.Id && InstancePresence.IsInGame(p) && p.PlayerLife > 0 && p.ActionSpeedFloor is not null)
+                {
+                    anyPeerFloor = true;
+                    break;
+                }
+            }
+        }
+        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null && !anyPeerFloor)
             return Task.CompletedTask;
 
         uint? source = !CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
@@ -389,26 +418,55 @@ public static partial class Game
         if (player.Summons.GuardianEquipment.Count > 0 && player.Summons.Fighters.Values.Any(g =>
             g.Definition.Kind == "AnimatedGuardian" && !g.Monster.Dead && g.Monster.Life > 0))
             return true;
-        if (player.Instance is { } instance && instance.PlayersExcept(player.Id).Any(p => p.PlayerLife > 0 && p.Fortification is not null))
-            return true;
+        if (player.Instance is { } instance)
+        {
+            var snap = instance.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var p = snap[i];
+                if (p.Id != player.Id && InstancePresence.IsInGame(p) && p.PlayerLife > 0 && p.Fortification is not null)
+                    return true;
+            }
+        }
         return false;
     }
 
     public static AllyFortificationBonus SelfAllyFortificationBonusLocked(Player player, double now)
     {
         if (player.PlayerLife == 0 || InTown(player)) return default;
+        var snap = player.Instance?.PlayersSnapshot;
+        bool anyPeerFort = false;
+        if (snap is { Length: > 1 })
+        {
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var p = snap[i];
+                if (p.Id != player.Id && InstancePresence.IsInGame(p) && p.PlayerLife > 0 && p.Fortification is not null)
+                {
+                    anyPeerFort = true;
+                    break;
+                }
+            }
+        }
+        bool hasAg = player.Summons.GuardianEquipment.Count > 0;
+        if (!hasAg && !anyPeerFort) return default;
+
         var here = player.Walk.Position(now);
         int championFort = 0;
         KingmakerAura km = default;
 
-        var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
-        if (ag is not null && agKm.Active && Dist(here, ag.Monster.Walk.Position(now)) <= agKm.Radius)
-            km = MergeKingmaker(km, agKm);
+        if (hasAg)
+        {
+            var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
+            if (ag is not null && agKm.Active && Dist(here, ag.Monster.Walk.Position(now)) <= agKm.Radius)
+                km = MergeKingmaker(km, agKm);
+        }
 
-        if (player.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(player.Id))
+        if (anyPeerFort && snap is not null)
+            for (int i = 0; i < snap.Length; i++)
             {
-                if (peer.PlayerLife == 0 || peer.Fortification is not { } share) continue;
+                var peer = snap[i];
+                if (peer.Id == player.Id || !InstancePresence.IsInGame(peer) || peer.PlayerLife == 0 || peer.Fortification is not { } share) continue;
                 var peerPos = peer.Walk.Position(now);
                 if (share.ChampionFortification > 0 && Dist(here, peerPos) <= share.ChampionRadius)
                     championFort = Math.Max(championFort, share.ChampionFortification);
@@ -498,7 +556,7 @@ public static partial class Game
             return stats;
 
         var next = new Dictionary<uint, int>(stats);
-        if (countsChanged) AddFortificationCounts(new PlainStatMap(next), eval.Value);
+        if (countsChanged) AddFortificationCounts(new StatsScratchMap(next), eval.Value);
         if (allyActionFloor)
             next[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
         if (ally.KingmakerCulling)

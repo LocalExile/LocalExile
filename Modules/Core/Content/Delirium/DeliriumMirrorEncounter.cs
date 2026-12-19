@@ -9,7 +9,7 @@ namespace GameServer.Modules.Delirium;
 
 /// <summary>
 /// Map Delirium Mirror encounter (<c>Rulesets</c> row 102 <c>AfflictionEncounterRules</c> via S→C <c>0x1d</c> / <c>0x2c9</c>
-/// and skip/end button C→S <c>0x260</c>). State belongs to <see cref="InstanceState"/> (per-<see cref="GameArea"/>),
+/// and skip/end button C→S <c>0x260</c>). State belongs to <see cref="InstanceState"/> (per-<see cref="World"/>),
 /// safe across re-entry, party join, and module hot-reload.
 /// </summary>
 public sealed class DeliriumMirrorEncounter
@@ -77,14 +77,19 @@ public sealed class DeliriumMirrorEncounter
     static readonly string[] BossVarieties = [SimulacrumRules.Omniphobia, SimulacrumRules.Kosis];
 
     readonly ConditionalWeakTable<InstanceState, MirrorState> _states = new();
-    readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
+    static readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
     IModuleContext _context = null!;
 
     public enum MirrorStage { None = 0, Ready = 1, Active = 2, Ended = 3 }
 
     public sealed class MirrorState
     {
-        public MirrorStage Stage { get; set; }
+        int _stage;
+        public MirrorStage Stage
+        {
+            get => (MirrorStage)Volatile.Read(ref _stage);
+            set => Volatile.Write(ref _stage, (int)value);
+        }
         public uint EntityId { get; set; }
         public int MirrorX { get; set; }
         public int MirrorY { get; set; }
@@ -126,7 +131,7 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool SuppressRewardTypes;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
-        [System.Text.Json.Serialization.JsonIgnore] internal GameArea? FogArea;
+        [System.Text.Json.Serialization.JsonIgnore] internal World? FogArea;
         [System.Text.Json.Serialization.JsonIgnore] internal readonly Dictionary<SpawnedMonster, int> FogMonsters = [];
         [System.Text.Json.Serialization.JsonIgnore] internal double NextFogDifficultyAt;
 
@@ -251,7 +256,12 @@ public sealed class DeliriumMirrorEncounter
         }
     }
 
-    public void Attach(IModuleContext context) => _context = context;
+    public void Attach(IModuleContext context)
+    {
+        _context = context;
+        // Pre-build System.Text.Json metadata for MirrorState at module load so first map entry never stalls ~77 ms.
+        _ = JsonSerializer.Serialize(new MirrorState(), _json);
+    }
 
     readonly ConditionalWeakTable<SpawnedMonster, object> _spawnedByMirror = new();
     static readonly object MirrorSpawn = new();
@@ -365,13 +375,11 @@ public sealed class DeliriumMirrorEncounter
     {
         if (player.Instance is not { } instance) return null;
         if (_states.TryGetValue(instance, out var state))
-        {
-            lock (state) return state.Stage != MirrorStage.None ? state : null;
-        }
+            return state.Stage != MirrorStage.None ? state : null;
         return instance.ContentState.ContainsKey(StateKey) ? For(player) : null;
     }
 
-    static bool IsActive(MirrorState state) { lock (state) return state.Stage == MirrorStage.Active; }
+    static bool IsActive(MirrorState state) => state.Stage == MirrorStage.Active;
 
     // Must be called while holding lock (state).
     void SaveLocked(Player player, MirrorState state) => SaveLocked(player.Instance, state);
@@ -1238,7 +1246,7 @@ public sealed class DeliriumMirrorEncounter
                 }
             }
             state.Monsters.Remove(kill.Monster.ObjectId);
-            SaveLocked(kill.Player, state);
+            state.TilesDirty = true;
         }
     }
 

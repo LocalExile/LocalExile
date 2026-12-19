@@ -10,7 +10,7 @@ public static partial class Game
     {
         readonly ushort tag = unchecked((ushort)action);
         bool cleared;
-        public readonly GameArea Area = player.Area;
+        public readonly World Area = player.Area;
         public readonly Dictionary<SpawnedMonster, Wounds> Targets = [];
 
         public sealed class Wounds(uint id)

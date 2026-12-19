@@ -48,9 +48,9 @@ static class LegionStasis
 
     /// <summary>The members that woke and fight, by the new monster's id, per AREA (ids restart in every area instance; the table goes with its area).
     /// Also persisted in Instance.ContentState["LegionFighters"] so module hot-reloads keep sergeant/general rewards intact.</summary>
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter>> FightersByArea = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter>> FightersByArea = new();
     /// <summary>Map generals whose Defeat line was already claimed in this area (guards against duplicate speech when both Killed and Drops run).</summary>
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<uint, byte>> DefeatSpokenByArea = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, System.Collections.Concurrent.ConcurrentDictionary<uint, byte>> DefeatSpokenByArea = new();
     static volatile bool anyFighter;
     const string FightersSaveKey = "LegionFighters";
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
@@ -130,7 +130,7 @@ static class LegionStasis
 
     /// <summary>Areas whose fighter table lost a fighter to a kill since it was last saved; the next area tick saves it
     /// (RestoreFighters), so a battle does not re-serialise every remaining fighter on each kill.</summary>
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, Unsaved> UnsavedAreas = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, Unsaved> UnsavedAreas = new();
     sealed record Unsaved(InstanceState Instance, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter> Fighters);
     static volatile bool unloading;
 

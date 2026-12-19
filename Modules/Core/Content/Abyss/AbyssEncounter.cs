@@ -76,7 +76,7 @@ public sealed partial class AbyssEncounter
         /// <summary>One tick or one click at a time.</summary>
         [JsonIgnore] public readonly SemaphoreSlim Gate = new(1, 1);
         /// <summary>The area the objects are in: a kept instance generated again has none of them (<see cref="Sync"/>).</summary>
-        [JsonIgnore] public GameArea? Area;
+        [JsonIgnore] public World? Area;
         public uint Pit;
         public byte PitState = AbyssTables.PitClosed;
         /// <summary>The pit's walk cell: what its create, the wave, the plinth, the chest and the drop stand on.</summary>

@@ -242,7 +242,7 @@ public static partial class Game
     static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill, bool award)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
+        if (CachedDropsDisabled) return [];
         if (MonsterGivesNoItems(m)) return [];
         // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
         if (MapModsOf(player)?.Get(Stat.MapMonsterNoDrops) > 0) return [];

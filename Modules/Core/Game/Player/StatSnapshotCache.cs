@@ -22,7 +22,7 @@ public static partial class Game
         /// <summary>The active set's hands, rows 2 and 3 (immutable item records), and which of them are inactive.</summary>
         public required IReadOnlyList<InventoryItem> MainRow, OffRow;
         public required bool[] MainInactive, OffInactive;
-        public required Dictionary<uint, int> MainLocal, OffLocal;
+        public required IReadOnlyDictionary<uint, int> MainLocal, OffLocal;
         public required uint PlayerLife, PlayerMaxLife;
         public int ReservedLife;
         public required bool EnergyShieldRecharging;
@@ -45,6 +45,7 @@ public static partial class Game
         public double ActionFactor;
         public required int SuppressionChance;
         public required string? AttackEffectId;
+        public bool HasClient = true;
 
         public IReadOnlyList<InventoryItem> Row(byte row) => row switch
         {
@@ -64,6 +65,7 @@ public static partial class Game
     /// <summary>Same keys and values in the same enumeration order.</summary>
     public static bool SameInOrder<TKey>(Dictionary<TKey, int> a, Dictionary<TKey, int> b) where TKey : notnull
     {
+        if (ReferenceEquals(a, b)) return true;
         if (a.Count != b.Count) return false;
         using var x = a.GetEnumerator();
         using var y = b.GetEnumerator();
@@ -75,13 +77,34 @@ public static partial class Game
         return !y.MoveNext();
     }
 
+    /// <summary>Same keys and values for any <see cref="IReadOnlyDictionary{TKey, TValue}"/> (fast paths for identical
+    /// references and <see cref="StatsMap"/>).</summary>
+    public static bool SameInOrder(IReadOnlyDictionary<uint, int> a, IReadOnlyDictionary<uint, int> b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is StatsMap smA && b is StatsMap smB)
+        {
+            if (smA.Parent is not null || smB.Parent is not null)
+            {
+                if (smA.Count != smB.Count) return false;
+                foreach (var (k, v) in smA) if (!smB.TryGetValue(k, out int bv) || bv != v) return false;
+                return true;
+            }
+            return smA.OwnSpan.SequenceEqual(smB.OwnSpan);
+        }
+        if (a is Dictionary<uint, int> da && b is Dictionary<uint, int> db) return SameInOrder(da, db);
+        if (a.Count != b.Count) return false;
+        foreach (var (k, v) in a) if (!b.TryGetValue(k, out int bv) || bv != v) return false;
+        return true;
+    }
+
     public enum StatSnapshotStage { Panels, Offence, Critical }
 
     /// <summary>Game_STAT_SNAPSHOT_VERIFY=1 (or a test): a reused result is also computed again and compared.</summary>
     public static bool VerifyStatSnapshotTail = Environment.GetEnvironmentVariable("Game_STAT_SNAPSHOT_VERIFY") == "1";
     // Reads the tail's inputs. Called where the tail starts, after the head; stats is the head's (not copied).
     public static StatSnapshotTailInputs ReadStatSnapshotTailInputs(Player player, StatMap stats,
-        Dictionary<uint, int> mainLocal, Dictionary<uint, int> offLocal,
+        IReadOnlyDictionary<uint, int> mainLocal, IReadOnlyDictionary<uint, int> offLocal,
         double lifeRegenerationToEnergyShield, bool moving)
     {
         var items = ItemsOf(player);
@@ -119,6 +142,7 @@ public static partial class Game
             BloodChargeCapacityBonus = player.BloodChargeCapacityBonus,
             Ailments = [], SuppressionChance = 0,
             AttackEffectId = SkillEffectId(player, SkillCatalog.FirstSkillId),
+            HasClient = player.HasClient,
         };
     }
 
@@ -159,51 +183,60 @@ public static partial class Game
 
         if (stage == StatSnapshotStage.Panels)
         {
-            bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
-            // Calculate every row against the same snapshot before publishing any of them.
-            var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
-                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
-                offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
-                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
-            var poolRows = PanelStats.FromPools(Get, pools);
-            var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
-                Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level));
-            var recoveryRows = PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
-                LifeRegenerationKeystoneFactor(Get), pools.EnergyShield);
-            // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
-            // recovery actually applied, not the instance's contribution or its displayed cap.
-            var leechRows = LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife);
-            var flaskRows = FlaskCharges.GainStats(Get);
-            ReadOnlySpan<(uint, int)> shieldRows =
-            [
-                (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
-                (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
-                (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
-                (Stat.EnergyShieldRechargeActive, 0)
-            ];
-            var maxima = ChargeMaxima.Compute(Get);
-            void PublishRows(List<(uint Stat, int Value)> rows)
+            if (inputs.HasClient)
             {
-                foreach (var (stat, value) in rows) stats[stat] = value;
+                bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
+                // Calculate every row against the same snapshot before publishing any of them.
+                var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
+                    playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
+                    offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
+                    offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
+                var poolRows = PanelStats.FromPools(Get, pools);
+                var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
+                    Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level));
+                var recoveryRows = PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
+                    LifeRegenerationKeystoneFactor(Get), pools.EnergyShield);
+                // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
+                // recovery actually applied, not the instance's contribution or its displayed cap.
+                var leechRows = LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife);
+                var flaskRows = FlaskCharges.GainStats(Get);
+                ReadOnlySpan<(uint, int)> shieldRows =
+                [
+                    (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
+                    (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
+                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
+                    (Stat.EnergyShieldRechargeActive, 0)
+                ];
+                var maxima = ChargeMaxima.Compute(Get);
+                void PublishRows(List<(uint Stat, int Value)> rows)
+                {
+                    foreach (var (stat, value) in rows) stats[stat] = value;
+                }
+                PublishRows(panel);
+                PublishRows(poolRows);
+                PublishRows(defenceRows);
+                PublishRows(recoveryRows);
+                PublishRows(leechRows);
+                PublishRows(flaskRows);
+                foreach (var (stat, value) in shieldRows) stats[stat] = value;
+                PublishRows(maxima);
+                // Special maxima mirror completed standard maxima, including explicit final replacements.
+                foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
+                    if (stat is var key) stats[key] = value;
+                // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
+                foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
+                    if (stat is var key) stats[key] = value;
+                // Petrified Blood and "cannot recover above X%": the client's Life step reads life_recovery_per_minute, not
+                // the display total, and it only clamps to the maximum pool. Publish 0 while recovery stops at the boundary.
+                if (inputs.LifeRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
+                    stats[lifeRecovery] = 0;
             }
-            PublishRows(panel);
-            PublishRows(poolRows);
-            PublishRows(defenceRows);
-            PublishRows(recoveryRows);
-            PublishRows(leechRows);
-            PublishRows(flaskRows);
-            foreach (var (stat, value) in shieldRows) stats[stat] = value;
-            PublishRows(maxima);
-            // Special maxima mirror completed standard maxima, including explicit final replacements.
-            foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
-                if (stat is var key) stats[key] = value;
-            // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
-            foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
-                if (stat is var key) stats[key] = value;
-            // Petrified Blood and "cannot recover above X%": the client's Life step reads life_recovery_per_minute, not
-            // the display total, and it only clamps to the maximum pool. Publish 0 while recovery stops at the boundary.
-            if (inputs.LifeRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
-                stats[lifeRecovery] = 0;
+            else
+            {
+                // Headless server-driven actors (no client UI sheet): compute only gameplay-read charge maxima.
+                foreach (var (stat, value) in ChargeMaxima.Compute(Get))
+                    stats[stat] = value;
+            }
             // Requirement checks read virtual_*_for_requirements (0x3d1b-0x3d1d, 0x1421f3a40); default them to the
             // resolved attributes without clobbering pre-existing overrides.
             // Supreme Ostentation (keystone_supreme_prodigy) ignores attribute requirements: the client checks only these
@@ -217,18 +250,21 @@ public static partial class Game
             stats.TryAdd(Stat.VirtualStrengthForRequirements, Get(Stat.Strength));
             stats.TryAdd(Stat.VirtualDexterityForRequirements, Get(Stat.Dexterity));
             stats.TryAdd(Stat.VirtualIntelligenceForRequirements, Get(Stat.Intelligence));
-            // Client player light (0x141659b80 / 0x141656e50) reads virtual_light_radius_+% (0x1e59, calculator
-            // 0x142745510: light_radius_+% + light_radius_+%_while_phased while phased) and
-            // virtual_blind_does_not_affect_light_radius (0x2fa8, calculator 0x1428b52f0: keystone_blind_monk ||
-            // blind_does_not_affect_light_radius). Direct light stats (blinded, unique_loris_lantern_golden_light,
-            // disable_player_light, light_radius_scales_with_energy_shield) pass through from character stat sources.
-            bool phased = inputs.IsPhasing || Get(Stat.PhaseThroughObjects) != 0;
-            int virtualLight = ActorScale.Saturate((long)Get(Stat.LightRadiusPlusPct)
-                + (phased ? Get(Stat.LightRadiusPlusPctWhilePhased) : 0) + inputs.MapLightRadiusPct);
-            if (virtualLight != 0)
-                stats[Stat.VirtualLightRadiusPlusPct] = virtualLight;
-            if (Get(Stat.KeystoneBlindMonk) != 0 || Get(Stat.BlindDoesNotAffectLightRadius) != 0)
-                stats[Stat.VirtualBlindDoesNotAffectLightRadius] = 1;
+            if (inputs.HasClient)
+            {
+                // Client player light (0x141659b80 / 0x141656e50) reads virtual_light_radius_+% (0x1e59, calculator
+                // 0x142745510: light_radius_+% + light_radius_+%_while_phased while phased) and
+                // virtual_blind_does_not_affect_light_radius (0x2fa8, calculator 0x1428b52f0: keystone_blind_monk ||
+                // blind_does_not_affect_light_radius). Direct light stats (blinded, unique_loris_lantern_golden_light,
+                // disable_player_light, light_radius_scales_with_energy_shield) pass through from character stat sources.
+                bool phased = inputs.IsPhasing || Get(Stat.PhaseThroughObjects) != 0;
+                int virtualLight = ActorScale.Saturate((long)Get(Stat.LightRadiusPlusPct)
+                    + (phased ? Get(Stat.LightRadiusPlusPctWhilePhased) : 0) + inputs.MapLightRadiusPct);
+                if (virtualLight != 0)
+                    stats[Stat.VirtualLightRadiusPlusPct] = virtualLight;
+                if (Get(Stat.KeystoneBlindMonk) != 0 || Get(Stat.BlindDoesNotAffectLightRadius) != 0)
+                    stats[Stat.VirtualBlindDoesNotAffectLightRadius] = 1;
+            }
             // Derive once from the resolved final rating, after pools and explicit stat replacements. Only this
             // temporary dictionary changes; repeated builds and removal cannot feed the bonus back into raw sources.
             if ((Get(ArmourAttackDamage.Per450Armour) != 0 || Get(ArmourAttackDamage.Per450Evasion) != 0)
@@ -253,9 +289,8 @@ public static partial class Game
             stats.TryAdd(Stat.OffHandWeaponType, offType);
             stats.TryAdd(Stat.IsDualWielding, WeaponTypeStats.IsDualWielding(mainType, offType,
                 Get(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
-            foreach (var (identity, local) in new[] { (WeaponIdentity.MainAllOneHandMelee, mainLocal),
-                (WeaponIdentity.OffAllOneHandMelee, offLocal) })
-                stats[identity] = WeaponIdentity.AllOneHandMelee(local) ? 1 : 0;
+            stats[WeaponIdentity.MainAllOneHandMelee] = WeaponIdentity.AllOneHandMelee(mainLocal) ? 1 : 0;
+            stats[WeaponIdentity.OffAllOneHandMelee] = WeaponIdentity.AllOneHandMelee(offLocal) ? 1 : 0;
             // Dual Wielding Mastery's generic increase applies to hits and damage over time, once per fresh snapshot.
             if (Get(Stat.DamagePlusPctWhileWieldingTwoDifferentWeaponTypes) is int differentDamage and not 0
                 && WeaponIdentity.WieldingDifferentTypes(Get))
@@ -275,8 +310,9 @@ public static partial class Game
             foreach (var (conditional, plain, higher, lower) in AttributeAilmentConditions)
                 if (Get(conditional) != 0 && Get(higher) > Get(lower) && plain is var plainKey)
                     stats[plainKey] = 1;
-            // Publish the default attack's hit for each hand that can swing.
             if (Stat.SkillUsesMainHand is var usesMainHand) stats[usesMainHand] = 1;
+            if (!inputs.HasClient) return stats;
+            // Publish the default attack's hit for each hand that can swing (client Character Sheet Offence tab).
             var equipped = Profile();
             var mainWeapon = WeaponFor();
             var mainProfile = AttackWeaponProfile(equipped, mainWeapon);
@@ -316,8 +352,13 @@ public static partial class Game
         // virtual_action_speed_+%, derived natively from the intermediary (0x142822e80) only in a calculator; network
         // stats hold what is sent (04 §4.1a), so it is sent too. Only a clamp to -100 applies, so a reversed chill's
         // positive value goes through. A freeze stays on is_frozen: -100 there would divide the native clip by zero.
-        foreach (var (name, value) in new[] { Stat.IsIgnited, Stat.IsChilled, Stat.IsFrozen, Stat.IsShocked }.Zip(inputs.Ailments))
-            if (name is var key && value != 0) stats[key] = stats.GetValueOrDefault(key) + value;
+        if (inputs.Ailments.Length == 4)
+        {
+            if (inputs.Ailments[0] != 0) stats[Stat.IsIgnited] = stats.GetValueOrDefault(Stat.IsIgnited) + inputs.Ailments[0];
+            if (inputs.Ailments[1] != 0) stats[Stat.IsChilled] = stats.GetValueOrDefault(Stat.IsChilled) + inputs.Ailments[1];
+            if (inputs.Ailments[2] != 0) stats[Stat.IsFrozen] = stats.GetValueOrDefault(Stat.IsFrozen) + inputs.Ailments[2];
+            if (inputs.Ailments[3] != 0) stats[Stat.IsShocked] = stats.GetValueOrDefault(Stat.IsShocked) + inputs.Ailments[3];
+        }
         if (Stat.ActionSpeedMinusPct is var actionSpeedKey)
             stats[actionSpeedKey] = (int)Math.Round(100 * (1 - inputs.ActionFactor));
         if (Stat.IntermediaryCombinedActionSpeedPlusPct is var actionCombinedKey)
@@ -327,6 +368,14 @@ public static partial class Game
         // The conditions as they are now: full life, full Energy Shield and moving are stat conditions, and "hit an
         // enemy recently" marks and times the step (StatInput.EnemyHit).
         foreach (uint key in SuppressionChanceKeys) stats[key] = inputs.SuppressionChance;
+        if (!inputs.HasClient)
+        {
+            if (Stat.VirtualOnLowLife is var botLowLife)
+                stats[botLowLife] = OnLowLife(stats) ? 1 : 0;
+            if (Stat.VirtualExtraCriticalRolls is var botRolls)
+                stats[botRolls] = CriticalExtraRollsFor(OnLowLife(stats), stats);
+            return stats;
+        }
         var criticalEquipped = Profile();
         var criticalMainWeapon = WeaponFor();
         var criticalMainProfile = AttackWeaponProfile(criticalEquipped, criticalMainWeapon);

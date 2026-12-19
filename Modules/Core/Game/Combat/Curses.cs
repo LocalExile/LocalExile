@@ -432,7 +432,7 @@ public static partial class Game
         return stats;
     }
 
-    static readonly RuleTable<Player, Dictionary<ushort, (GameArea Area, double At)>> ReflectedHexTimes = new();
+    static readonly RuleTable<Player, Dictionary<ushort, (World Area, double At)>> ReflectedHexTimes = new();
 
     static void ReflectSocketedHexLocked(Player player, string effect, ushort row,
         IReadOnlyDictionary<uint, int> curseStats, double now, double seconds, int casterIncreased, double casterMore)
@@ -691,7 +691,7 @@ public static partial class Game
                     cascadeFrom: player.Walk.Position(now), extraAreas: CastingBeidatSpell(player, skill)?.ExtraAreas ?? 0);
                 break;
             }
-            await AreaWait(PlayerUpdateRole.Minions, 25);
+            await PlayerAreaDelay(player, FrameSeconds);
         }
         await EnemyDebuffsTick(player, AreaTime(player));
         return true;

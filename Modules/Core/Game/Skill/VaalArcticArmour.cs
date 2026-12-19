@@ -5,10 +5,10 @@ public static partial class Game
     const ushort VaalArcticArmourIceRow = 2175;
     const ushort VaalArcticArmourRecoveryRow = 2178;
 
-    sealed class VaalArcticArmourState(GameArea area, int epoch, double until, double castFinishes, ushort skill,
+    sealed class VaalArcticArmourState(World area, int epoch, double until, double castFinishes, ushort skill,
         int hits, int hitDamageChange, int manaRegen, int shieldRegen)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly int Epoch = epoch;
         public readonly double Until = until, CastFinishes = castFinishes;
         public readonly ushort Skill = skill;

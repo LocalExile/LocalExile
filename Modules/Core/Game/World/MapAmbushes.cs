@@ -77,7 +77,7 @@ public static partial class MapAmbushes
         Task Spawn(Field field, Variation variation, Player runner, (int X, int Y) at, double now);
         /// <summary>Called every step while the ambush is active; <paramref name="present"/> is every player in the instance.</summary>
         Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now);
-        void Retire(Field field, GameArea world);
+        void Retire(Field field, World world);
         /// <summary>A player left the instance; drop what is kept for them.</summary>
         void Leave(Player player) { }
     }
@@ -85,7 +85,7 @@ public static partial class MapAmbushes
     sealed class Field(Player first)
     {
         readonly InstanceState instance = first.Instance;
-        readonly GameArea area = first.Area;
+        readonly World area = first.Area;
         readonly IModuleLifetime? lifetime = CombatLifetime;
         readonly Random rng = new(unchecked((int)first.Seed ^ 0x414d4253));
         readonly List<Player> players = [];
@@ -177,7 +177,7 @@ public static partial class MapAmbushes
             else Retire(area);
         }
 
-        void Retire(GameArea world)
+        void Retire(World world)
         {
             shaper?.Retire(this, world);
             foreach (var (_, _, ambush) in active) ambush.Retire(this, world);
@@ -320,7 +320,7 @@ public static partial class MapAmbushes
 
         public void Leave(Player player) => exposures.Remove(player);
 
-        public void Retire(Field field, GameArea world)
+        public void Retire(Field field, World world)
         {
             foreach (var b in blades)
             {
@@ -403,7 +403,7 @@ public static partial class MapAmbushes
             }
         }
 
-        public void Retire(Field field, GameArea world)
+        public void Retire(Field field, World world)
         {
             foreach (var orb in orbs) world.Delta.RemoveSharedObject(orb.Id, InstanceProtocol.RemoveObject(orb.Id), "Ambush module unloaded");
             orbs.Clear(); drowned.Clear();
@@ -537,7 +537,7 @@ public static partial class MapAmbushes
             foreach (var key in reapply.Keys.Where(k => k.Player == player).ToArray()) reapply.Remove(key);
         }
 
-        public void Retire(Field field, GameArea world)
+        public void Retire(Field field, World world)
         {
             foreach (var zone in zones)
             {

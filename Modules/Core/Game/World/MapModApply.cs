@@ -25,14 +25,20 @@ public static partial class Game
     public static MapMods? MapModsOf(Player player)
     {
         if (MapRunOf(player) is not { } run) return null;
-        if (player.Instance?.KeptAreaStats is not { Count: > 0 } stats) return run.Mods;
-        return MapModsByStats.GetOrAdd(stats, static (s, run) =>
+        var instance = player.Instance;
+        if (instance?.KeptAreaStats is not { Count: > 0 } stats) return run.Mods;
+        if (ReferenceEquals(instance.CachedMapModsKey, stats) && instance.CachedMapMods is MapMods cached)
+            return cached;
+        var mods = MapModsByStats.GetOrAdd(stats, static (s, run) =>
         {
             var byId = new Dictionary<uint, int>();
             foreach (var (key, value) in s)
                 if (key >= 1 && key <= Stats.Names.Count) byId[key] = byId.GetValueOrDefault(key) + value;
             return new MapMods(byId, run.Mods.Quality) { ContentFlags = run.Mods.ContentFlags };
         }, run);
+        instance.CachedMapMods = mods;
+        instance.CachedMapModsKey = stats;
+        return mods;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<uint, int>, MapMods> MapModsByStats = new();
@@ -135,6 +141,26 @@ public static partial class Game
             scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
                 MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
         gain.Experience = (uint)scaled;
+    }
+
+    // One projection per immutable area stat snapshot. A league table replacement or
+    // rule reload invalidates it without changing the caller-owned public dictionary.
+    sealed record SpawnProjection(object Pairs, object? Rules, LeagueRuntime? League, IReadOnlyDictionary<uint, int> Stats);
+    sealed class SpawnProjectionSlot { public SpawnProjection? Current; }
+    static readonly RuleTable<MapMods, SpawnProjectionSlot> SpawnProjections = new();
+
+    static IReadOnlyDictionary<uint, int> SpawnMapEffects(MapMods mods, LeagueRuntime? league)
+    {
+        var slot = SpawnProjections.GetValue(mods, static _ => new());
+        var pairs = TableMonsterPairs(league);
+        object? rules = EffectRules.Enabled ? EffectRules.CacheKeyFor(league) : null;
+        var snapshot = Volatile.Read(ref slot.Current);
+        if (snapshot is not null && ReferenceEquals(snapshot.Pairs, pairs)
+            && ReferenceEquals(snapshot.Rules, rules) && ReferenceEquals(snapshot.League, league))
+            return snapshot.Stats;
+        var stats = MapMonsterEffects(mods, league);
+        Volatile.Write(ref slot.Current, new SpawnProjection(pairs, rules, league, stats));
+        return stats;
     }
 
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>

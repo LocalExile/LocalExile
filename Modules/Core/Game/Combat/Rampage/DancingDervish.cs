@@ -9,9 +9,9 @@ public static partial class Game
     const int DancingDervishMinTierKills = 15;
     const double DancingDervishAttackRange = 18.0;
 
-    sealed class DancingDervishState(GameArea area, long epoch)
+    sealed class DancingDervishState(World area, long epoch)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly long Epoch = epoch;
         public readonly List<uint> ActorIds = [];
         public double NextAttackAt;

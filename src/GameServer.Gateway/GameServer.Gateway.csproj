@@ -28,6 +28,10 @@
          of CPU a second for its first seconds (after a start or a module reload) against 190 without; steady state is
          the same or better (PerfBench busy, 2026-11-20: 159 against 128 ms a second after 30 s). -->
     <TieredPGO>false</TieredPGO>
+    <!-- Server GC with concurrent background Gen2 sweeps prevents multi-second Workstation GC stop-the-world pauses
+         over the ~1.2 GB client-table heap during 6-man party combat. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
 
 </Project>

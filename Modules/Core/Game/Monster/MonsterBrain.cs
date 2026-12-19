@@ -18,6 +18,7 @@ enum MonsterState
 /// one commit at a time.</summary>
 sealed class MonsterBrain
 {
+    static readonly Dictionary<int, double> EmptyCooldowns = [];
     public MonsterState State { get; private set; } = MonsterState.Idle;
     public Player? Target;
     public bool Aggro;
@@ -25,7 +26,10 @@ sealed class MonsterBrain
     public double NextThinkAt; // owned by the area scheduler; the planner never writes it
     public int Phase;
     public double PhaseEnteredAt;
-    public readonly Dictionary<int, double> Cooldowns = [];
+    internal SpawnedMonster? Body;
+    internal uint ObjectId;
+    internal long DueStamp;
+    public Dictionary<int, double> Cooldowns => EmptyCooldowns;
 
     /// <summary>Updates the mirror used while the old fields are still authoritative. It records what the existing
     /// code already decided, so it cannot reject a real state.</summary>
@@ -48,18 +52,19 @@ sealed class MonsterBrain
 
 }
 
-/// <summary>Per-monster brains, kept in the Game module so the Gateway does not learn AI rules. The table is
-/// transient: a hot reload creates new brains, as it already does for <c>BossKits.KitState</c>. Durable encounter
-/// state stays in <c>Area</c>/<c>InstanceState</c> and is migrated in a later stage.</summary>
+/// <summary>Per-monster brains stored directly on <see cref="SpawnedMonster.AiComp"/> (<see cref="MonsterAiComponent.Brain"/>).</summary>
 static class MonsterBrains
 {
-    static readonly RuleTable<SpawnedMonster, MonsterBrain> Table = new();
-
-    public static MonsterBrain Of(SpawnedMonster monster) =>
-        Table.GetOrCreateValue(monster);
+    public static MonsterBrain Of(SpawnedMonster monster)
+    {
+        if (monster.AiComp.Brain is MonsterBrain existing) return existing;
+        var created = new MonsterBrain { Body = monster, ObjectId = monster.ObjectId };
+        monster.AiComp.Brain = created;
+        return created;
+    }
 
     public static MonsterBrain? Find(SpawnedMonster monster) =>
-        Table.TryGetValue(monster, out var brain) ? brain : null;
+        monster.AiComp.Brain as MonsterBrain;
 
     /// <summary>Writes aggro to the old field and to the brain. One setter keeps the two in step while reads still come
     /// from the field.</summary>

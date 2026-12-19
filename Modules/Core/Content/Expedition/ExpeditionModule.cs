@@ -75,7 +75,7 @@ public sealed class ExpeditionModule : IModule
 
     sealed class HideoutState { public uint Locker; }
     sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
-    readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
+    readonly ConditionalWeakTable<World, HideoutState> _hideouts = new();
 
     /// <summary>This module's game data, built when it loads.</summary>
     public static void LoadData()

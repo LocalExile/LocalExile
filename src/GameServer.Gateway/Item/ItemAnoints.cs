@@ -33,11 +33,21 @@ public static class ItemAnoints
         return hash is > 0 and <= ushort.MaxValue ? (ushort)hash : null;
     }
 
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, CachedAnoint> ReadCache = new();
+    sealed class CachedAnoint(ModCatalog mods, IReadOnlyList<ushort> passives)
+    {
+        public readonly ModCatalog Mods = mods;
+        public readonly IReadOnlyList<ushort> Passives = passives;
+    }
+
     /// <summary>Every valid <c>PassiveSkillGraphId</c> carried by <paramref name="item"/>'s
     /// <c>mod_granted_passive_hash*</c> modifiers, in mod order. Enchantment mods are always readable; non-enchantment
     /// mods require the item to be identified.</summary>
     public static IReadOnlyList<ushort> Read(Item item, ModCatalog mods)
     {
+        if (item.Mods.Count == 0) return [];
+        if (ReadCache.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+            return cached.Passives;
         List<ushort>? found = null;
         foreach (var itemMod in item.Mods)
         {
@@ -50,7 +60,9 @@ public static class ItemAnoints
                     (found ??= []).Add(graphId);
             }
         }
-        return found ?? (IReadOnlyList<ushort>)[];
+        IReadOnlyList<ushort> result = found ?? (IReadOnlyList<ushort>)[];
+        ReadCache.AddOrUpdate(item, new CachedAnoint(mods, result));
+        return result;
     }
 
     /// <summary>The sum of <c>local_item_can_have_x_additional_enchantments</c> on <paramref name="item"/> (e.g. 1 on

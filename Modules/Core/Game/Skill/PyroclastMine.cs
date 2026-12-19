@@ -41,9 +41,9 @@ public static partial class Game
 
     const ushort IcicleMineBuff = 1400, HighImpactMineBuff = 1402;
     const int IcicleMineCriticalCap = 500;
-    sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
+    sealed record EnemyMineAura(World Area, Player Owner, PlacedSkills.Placed Mine, ProximityZone Zone,
         int Exposure, int DamageTaken, int DoubleDamage, int CriticalChance);
-    static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
+    static readonly RuleTable<World, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
 
     internal static void KeepEnemyMineAura(Player player, PlacedSkills.Placed mine, bool pyroclast)
@@ -81,7 +81,7 @@ public static partial class Game
             spell: doubleDamage <= 0 || !SkillsFor(player).IsAttack(mine.Effect));
         bool showsBuff = doubleDamage > 0 || criticalChance > 0;
         EnemyMineAura? aura = null;
-        var zone = new Zone
+        var zone = new ProximityZone
         {
             At = mine.At,
             // Changing the radius wakes zone membership when the mine arms beside a stationary enemy.
@@ -104,10 +104,10 @@ public static partial class Game
         };
         aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage, criticalChance);
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
-        area.Zones.Add(zone, CombatLifetime);
+        area.Proximity.Add(zone, CombatLifetime);
     }
 
-    static void DropRecipient(GameArea area, uint mineId, EntityId id)
+    static void DropRecipient(World area, uint mineId, EntityId id)
     {
         if (area.Monsters.GetValueOrDefault(id.Value) is { } target
             && EnemyMineAuraRecipients.TryGetValue(target, out var sources))
@@ -125,11 +125,11 @@ public static partial class Game
         }
     }
 
-    internal static void RemoveEnemyMineAura(GameArea area, uint mineId)
+    internal static void RemoveEnemyMineAura(World area, uint mineId)
     {
         if (!EnemyMineAuras.TryGetValue(area, out var active) || !active.Remove(mineId, out var aura)) return;
         foreach (var id in aura.Zone.Inside) DropRecipient(area, mineId, id);
-        area.Zones.Remove(aura.Zone);
+        area.Proximity.Remove(aura.Zone);
         if (active.Count == 0) EnemyMineAuras.Remove(area);
     }
 
@@ -138,7 +138,7 @@ public static partial class Game
     internal static void ClearEnemyMineAuras(Player player, bool pyroclastOnly = false)
     {
         var area = player.Area;
-        void Clear(GameArea oldArea)
+        void Clear(World oldArea)
         {
             if (!EnemyMineAuras.TryGetValue(oldArea, out var active)) return;
             foreach (var (id, _) in active.Where(pair => ReferenceEquals(pair.Value.Owner, player)

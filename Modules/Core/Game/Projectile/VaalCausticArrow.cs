@@ -79,10 +79,10 @@ public static partial class Game
                 segmentEnd: value.Position, loot: KillLootSupport.Read(shot.SkillStats));
             var lastArt = previous.Art;
             if ((lastArt is null || (value.Position - lastArt.Value).Length >= ground.Radius)
-                && (GroundArt.Of("CausticCloud", ground.ArtVariation) ?? GroundArt.Of("CausticCloud", 14)) is { } art)
+                && (GroundKindOf("CausticCloud", ground.ArtVariation) ?? GroundKindOf("CausticCloud", 14)) is { Art.Length: > 0 } kind)
             {
-                Effect((int)Math.Round(previous.At.X), (int)Math.Round(previous.At.Y), art.Pieces[0],
-                    ProjectileRuntime.Time(ground.Duration), ground.Radius, artRadius: art.PieceRadius);
+                Effect((int)Math.Round(previous.At.X), (int)Math.Round(previous.At.Y), kind.Art,
+                    ProjectileRuntime.Time(ground.Duration), ground.Radius, artRadius: (int)Math.Round(kind.ArtRadius));
                 lastArt = previous.At;
             }
             if (!ended) starts[projectile.Id] = (value.Position, lastArt);

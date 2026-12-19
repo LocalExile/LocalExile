@@ -40,6 +40,30 @@ public static partial class Game
         if (state.Degenerating != active) { state.Degenerating = active; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning); }
     }
 
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StatSourcesResult, System.Runtime.CompilerServices.StrongBox<bool>> SiphoningHostPresent = new();
+
+    static bool HasAnySiphoningHost(Player player, StatSourcesResult? sources)
+    {
+        if (sources is null) return false;
+        if (SiphoningHostPresent.TryGetValue(sources, out var cached)) return cached.Value;
+        bool found = false;
+        var mods = ItemsFor(player).Mods;
+        foreach (var w in sources.Worn)
+        {
+            if (sources.Inactive.Contains(w.Id)) continue;
+            foreach (var m in w.Item.Mods)
+            {
+                if (mods.ByHash(m.Hash) is not { } def) continue;
+                var stats = def.Stats;
+                for (int i = 0; i < stats.Count; i++)
+                    if (stats[i].Id == SiphoningGain || stats[i].Id == SiphoningMaximum) { found = true; goto Done; }
+            }
+        }
+    Done:
+        SiphoningHostPresent.AddOrUpdate(sources, new(found));
+        return found;
+    }
+
     static SiphoningState SiphoningAt(Player player, double now, IReadOnlyDictionary<uint, int>? raw = null)
     {
         var state = player.Siphoning;
@@ -60,6 +84,9 @@ public static partial class Game
             return state;
         }
         var sources = player.StatSourcesCache;
+        // O(1) zero-allocation fast path when no worn item grants Siphoning Charges (99.9% of characters).
+        if (raw is null && state.Sources.Count == 0 && !HasAnySiphoningHost(player, sources))
+        { state.At = Math.Max(state.At, now); return state; }
         var active = (sources?.Worn ?? []).Where(w => sources?.Inactive.Contains(w.Id) != true).ToArray();
         var hosts = active.Where(w => w.Item.Mods.Any(m => ItemsFor(player).Mods.ByHash(m.Hash)?.Stats
             .Any(s => s.Id == SiphoningGain || s.Id == SiphoningMaximum) == true)).Select(w => w.Id).ToHashSet();

@@ -19,7 +19,7 @@ public static partial class Game
         public void Dispose() { if (Player.StatsChanged == mark) Player.StatsChanged = null; }
     }
 
-    public static void StartStats(GameArea area, Player player, object source)
+    public static void StartStats(World area, Player player, object source)
     {
         var monsters = player.Area.Monsters;
         var frames = player.Frames;
@@ -28,7 +28,7 @@ public static partial class Game
             foreach (var peer in frames.Players())
                 if (peer.Id == e.Entity.Value) PlayerStatBuffsChanged(peer);
         }, source);
-        area.Systems.Add("stats", AreaPhase.Stats, _ =>
+        area.AddTick("stats", WorldTickStage.Stats, _ =>
         {
             // Players first, in the order they joined; then the monsters.
             foreach (var peer in frames.Players()) StepPlayerStats(peer);

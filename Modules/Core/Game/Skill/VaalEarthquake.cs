@@ -61,11 +61,11 @@ public static partial class Game
         const string VaalEarthquakeCrack = "Metadata/Effects/Spells/quake_slam/lod/marker_animations.ao";
         const string VaalEarthquakeAftershock = "Metadata/Effects/Spells/quake_slam/lod/quakeslamshockwave.ao";
 
-        sealed class VaalEarthquakeRun(GameArea area, ushort skill, double until, double delay, int remaining,
+        sealed class VaalEarthquakeRun(World area, ushort skill, double until, double delay, int remaining,
             Func<bool> current, Action<(int X, int Y)> step, Action<(int X, int Y)> aftershock, int radius,
             AnimationClip? runClip)
         {
-            public readonly GameArea Area = area;
+            public readonly World Area = area;
             public readonly ushort Skill = skill;
             public readonly double Until = until, Delay = delay;
             public readonly int Radius = radius;

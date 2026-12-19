@@ -10,7 +10,7 @@ static partial class Game
         public long PulseGeneration;
         public long ExpiryGeneration;
         public bool Running;
-        public GameArea? Area;
+        public World? Area;
         public double Until;
         public int IntervalMs;
         public ushort SkillId;

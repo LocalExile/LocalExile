@@ -149,7 +149,7 @@ public static class BrineKing
         public readonly SemaphoreSlim Gate = new(1);
         uint id;
         SpawnedMonster boss;
-        readonly GameArea area;
+        readonly World area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> waveViews = [];

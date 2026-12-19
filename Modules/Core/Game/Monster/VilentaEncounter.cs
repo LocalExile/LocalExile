@@ -154,7 +154,7 @@ internal sealed class VilentaEncounter : IEncounter
         EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
 
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<GasPool> gasPools = [];
         readonly List<DelayedAttack> attacks = [];

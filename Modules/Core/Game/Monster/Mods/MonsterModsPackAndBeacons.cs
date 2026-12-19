@@ -93,7 +93,7 @@ public static partial class Game
     sealed class UnionOfSoulsState { public int Stacks; }
     static readonly RuleTable<SpawnedMonster, UnionOfSoulsState> UnionOfSoulsStates = new();
 
-    public static int ApplyUnionOfSoulsOnDeathLocked(GameArea area, uint deadId, SpawnedMonster dead)
+    public static int ApplyUnionOfSoulsOnDeathLocked(World area, uint deadId, SpawnedMonster dead)
     {
         if (!dead.Hostile || dead.PackId == 0) return 0;
         int scalePct = dead.Effects[Stat.ActorScalePlusPctGrantedToPackMembersOnDeath];
@@ -124,7 +124,7 @@ public static partial class Game
 
     // -------------------------------------------------------------------------
     // Soul Conduit queues revival from the kill commit so it works for player and minion kills alike.
-    static readonly RuleTable<GameArea, Queue<(int X, int Y)>> SoulConduitDeaths = new();
+    static readonly RuleTable<World, Queue<(int X, int Y)>> SoulConduitDeaths = new();
     const int SoulConduitLimit = 30;
     // shortcut: radius is calibrated from nearby effects; use the measured radius when a retail trace is available.
     const int SoulConduitRadius = 60;
@@ -202,7 +202,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, BeaconMinionTag> BeaconMinionTags = new();
-    static readonly RuleTable<GameArea, PackLeaderIndex> PackLeaderIndexes = new();
+    static readonly RuleTable<World, PackLeaderIndex> PackLeaderIndexes = new();
 
     static bool HasStrongerMinionsMod(SpawnedMonster monster)
     {
@@ -249,7 +249,7 @@ public static partial class Game
         return true;
     }
 
-    public static int ApplyPackLeaderMinionModsLocked(GameArea area, SpawnedMonster spawned)
+    public static int ApplyPackLeaderMinionModsLocked(World area, SpawnedMonster spawned)
     {
         if (!spawned.Hostile || spawned.Dead) return 0;
         EnsurePackBeaconHashes();

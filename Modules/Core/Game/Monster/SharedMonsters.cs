@@ -211,7 +211,7 @@ public static partial class Game
             foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
     }
 
-    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(int X, int Y)> players, double now)
+    static void StepMonsterWake(Player view, World area, uint id, SpawnedMonster m, ReadOnlySpan<(int X, int Y)> players, double now)
     {
         if (m.OwnerId is not null || m.WorldHidden || m.CorpseConsumed || m.Ailments.Shattered) return;
         // Corpses join the wake zone too: the official wakes and sleeps them like live monsters, but they get
@@ -229,6 +229,7 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            if (m.Entity is { } sleepEntity) area.EntityManager.SleepEntity(sleepEntity);
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
@@ -245,6 +246,7 @@ public static partial class Game
         else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
+            if (m.Entity is { } wakeEntity) area.EntityManager.WakeEntity(wakeEntity);
             MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
@@ -286,7 +288,7 @@ public static partial class Game
     {
         public readonly HashSet<uint> BossBars = [], Scenes = [], Stances = [], EquipmentStances = [];
     }
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaShown> Shown = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, AreaShown> Shown = new();
     /// <summary>The bosses whose life bar the area's clients were shown.</summary>
     public static HashSet<uint> BossBars(Player player) => Shown.GetOrCreateValue(player.Area).BossBars;
     /// <summary>The bosses whose second stance the area's clients were shown (Arakaali).</summary>
@@ -318,7 +320,7 @@ public static partial class Game
     }
     static readonly Func<Player, uint> ReservedManaOf = p => (uint)ReservedMana(p);
     static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p));
-    static readonly Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
+    static readonly Action<World, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
     sealed class JoiningRelease(IDisposable returning) : IDisposable
     {
         public void Dispose()

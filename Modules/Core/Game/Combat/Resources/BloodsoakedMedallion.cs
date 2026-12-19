@@ -1,6 +1,6 @@
 public static partial class Game
 {
-    sealed record EquipmentRotation(GameArea Area, int Epoch, double Started)
+    sealed record EquipmentRotation(World Area, int Epoch, double Started)
     {
         public bool Current(Player player) =>
             Epoch == player.ProjectileEpoch && ReferenceEquals(Area, player.Area);

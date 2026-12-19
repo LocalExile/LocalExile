@@ -8,7 +8,7 @@ using GameServer.Core.Protocol.Instance;
 /// alone (a player's quest view) are that player's, and Buffs/Stats managed by <see cref="AreaBuffs"/> and
 /// <see cref="AreaStats"/> join themselves without duplication.
 /// </summary>
-public sealed class AreaObjectRecords(GameArea area)
+public sealed class AreaObjectRecords(World area)
 {
     readonly Dictionary<uint, List<AreaDelta.Record>> objects = [];
     readonly Dictionary<uint, HashSet<Player>> directRecipients = [];
@@ -124,19 +124,23 @@ public sealed class AreaObjectRecords(GameArea area)
         return true;
     }
 
-    internal void Written(AreaDelta.Record record)
+    internal void Written(in AreaDelta.Record record)
     {
         if (record.Only is not null || record.Except is not null || record.Kind == AreaDelta.Kind.Message || record.Bytes.Length < 12) return;
+        uint id = record.Entity;
+        if (record.Kind != AreaDelta.Kind.Remove && (IsPlayer(id) || IsSharedMonster(id))) return;
         lock (objects)
         {
-            uint id = record.Entity;
             if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
-            if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
+            if (area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
             if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (!objects.TryGetValue(id, out var records)) return;
             if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
-            int same = records.FindIndex(1, r => Kind(r) == Kind(record));
+            var targetKind = Kind(record);
+            int same = -1;
+            for (int i = 1; i < records.Count; i++)
+                if (Kind(records[i]) == targetKind) { same = i; break; }
             if (same >= 0) records[same] = record; else records.Add(record);
         }
     }

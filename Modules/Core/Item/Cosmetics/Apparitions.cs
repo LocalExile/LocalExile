@@ -43,9 +43,9 @@ internal sealed class Apparitions : IDisposable
         return result;
     }
 
-    sealed class Cycle(GameArea area)
+    sealed class Cycle(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public List<InstanceMicrotransactions.Equipped>? Worn;
         public Art? Art;
         public uint Entity;
@@ -58,7 +58,7 @@ internal sealed class Apparitions : IDisposable
             Entity = 0;
             var bytes = InstanceProtocol.RemoveObject(id);
             BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-            void Retire(GameArea area) => area.Delta.RemoveSharedObject(id, bytes, "remove apparition");
+            void Retire(World area) => area.Delta.RemoveSharedObject(id, bytes, "remove apparition");
             if (Area.Driven && !Area.Owned)
             {
                 // A kept area may have no next frame until the next join. Drop its replay immediately.

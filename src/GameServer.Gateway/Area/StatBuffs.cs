@@ -1,103 +1,117 @@
 /// <summary>
-/// Buffs on an area's entity that add stats while it is in that area, for as long as their owner keeps them (no
-/// duration); a new area starts without them. Each owner (any object: a module's, a mod's) holds one set of stats per
-/// entity. A change is made in the area's next frame (GameArea.Defer), from any thread, and raises
-/// <see cref="StatBuffsChanged"/> for the entity, whose stats are built again in that frame's Stats phase. No client buff
-/// is shown: the stats themselves are.
+/// Area-scoped stat buffs attached directly to each entity's native <see cref="StatsComponent"/> (zero side-table
+/// <c>Store&lt;T&gt;</c> hashing). If a caller sets a stat buff on an entity before it has been registered in
+/// <see cref="World.EntityManager"/>, a lightweight world-side staging entry attaches automatically or resolves directly.
 /// </summary>
 public static class AreaStatBuffs
 {
-    static readonly object Key = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, Dictionary<uint, Dictionary<object, Dictionary<uint, int>>>> Fallback = new();
 
-    static Store<Dictionary<object, IReadOnlyDictionary<uint, int>>> Buffs(GameArea area) =>
-        area.Store<Dictionary<object, IReadOnlyDictionary<uint, int>>>(Key);
+    static StatsComponent? StatsOf(World world, EntityId entity) =>
+        world.EntityManager.FindById(entity.Value)?.Stats;
 
-    /// <summary>Changes the owner's stats on the entity (by stat id) in the area's next frame; left empty, they are removed.</summary>
-    public static void ChangeStatBuff(this GameArea area, EntityId entity, object owner, Action<Dictionary<uint, int>> change) =>
-        area.Defer(a =>
+    public static void ChangeStatBuff(this World world, EntityId entity, object owner, Action<Dictionary<uint, int>> change) =>
+        world.Defer(w =>
         {
-            var store = Buffs(a);
-            if (!store.TryGet(entity, out var buffs))
+            if (StatsOf(w, entity) is { } stats)
+            {
+                if (stats.ChangeAreaStatBuff(owner, change))
+                    w.Events.Raise(new StatBuffsChanged(entity));
+                return;
+            }
+            var map = Fallback.GetOrCreateValue(w);
+            if (!map.TryGetValue(entity.Value, out var layers))
             {
                 var probe = new Dictionary<uint, int>();
                 change(probe);
                 if (probe.Count == 0) return;
-                buffs = new Dictionary<object, IReadOnlyDictionary<uint, int>>(ReferenceEqualityComparer.Instance) { [owner] = probe };
-                store.Set(entity, buffs);
-                a.Events.Raise(new StatBuffsChanged(entity));
+                map[entity.Value] = new Dictionary<object, Dictionary<uint, int>>(ReferenceEqualityComparer.Instance) { [owner] = probe };
+                w.Events.Raise(new StatBuffsChanged(entity));
                 return;
             }
-            var stats = buffs.TryGetValue(owner, out var had) ? new Dictionary<uint, int>(had) : [];
-            change(stats);
-            if (stats.Count == 0)
+            var next = layers.TryGetValue(owner, out var had) ? new Dictionary<uint, int>(had) : [];
+            change(next);
+            if (next.Count == 0)
             {
-                if (!buffs.Remove(owner)) return;
-                if (buffs.Count == 0) store.Remove(entity);
+                if (!layers.Remove(owner)) return;
+                if (layers.Count == 0) map.Remove(entity.Value);
             }
-            else
-            {
-                buffs[owner] = stats;
-            }
-            a.Events.Raise(new StatBuffsChanged(entity));
+            else layers[owner] = next;
+            w.Events.Raise(new StatBuffsChanged(entity));
         });
 
-    /// <summary>The owner's stats on the entity, replacing what it had (in the area's next frame); empty removes them.</summary>
-    public static void SetStatBuff(this GameArea area, EntityId entity, object owner, IReadOnlyDictionary<uint, int> stats)
+    public static void SetStatBuff(this World world, EntityId entity, object owner, IReadOnlyDictionary<uint, int> stats)
     {
         var copy = new Dictionary<uint, int>(stats);
-        area.ChangeStatBuff(entity, owner, s => { s.Clear(); foreach (var (id, value) in copy) s[id] = value; });
+        world.ChangeStatBuff(entity, owner, s => { s.Clear(); foreach (var (id, value) in copy) s[id] = value; });
     }
 
-    /// <summary>Takes the owner's stats off the entity (in the area's next frame).</summary>
-    public static void RemoveStatBuff(this GameArea area, EntityId entity, object owner) =>
-        area.Defer(a =>
+    public static void RemoveStatBuff(this World world, EntityId entity, object owner) =>
+        world.Defer(w =>
         {
-            var store = Buffs(a);
-            if (!store.TryGet(entity, out var buffs) || !buffs.Remove(owner)) return;
-            if (buffs.Count == 0) store.Remove(entity);
-            a.Events.Raise(new StatBuffsChanged(entity));
+            if (StatsOf(w, entity) is { } stats)
+            {
+                if (stats.RemoveAreaStatBuff(owner))
+                    w.Events.Raise(new StatBuffsChanged(entity));
+                return;
+            }
+            if (Fallback.TryGetValue(w, out var map) && map.TryGetValue(entity.Value, out var layers) && layers.Remove(owner))
+            {
+                if (layers.Count == 0) map.Remove(entity.Value);
+                w.Events.Raise(new StatBuffsChanged(entity));
+            }
         });
 
-    /// <summary>True when the entity currently holds at least one stat buff in this area (zero allocation).</summary>
-    public static bool HasStatBuffs(this GameArea area, EntityId entity) =>
-        Buffs(area).TryGet(entity, out var buffs) && buffs.Count > 0;
-
-    /// <summary>The owner's stats on the entity as of the last frame, null when none.</summary>
-    public static IReadOnlyDictionary<uint, int>? StatBuff(this GameArea area, EntityId entity, object owner) =>
-        Buffs(area).TryGet(entity, out var buffs) ? buffs.GetValueOrDefault(owner) : null;
-
-    /// <summary>Combined value of one area-buff stat without building the full combined dictionary.</summary>
-    public static int StatBuffValue(this GameArea area, EntityId entity, uint stat)
+    public static bool HasStatBuffs(this World world, EntityId entity)
     {
-        if (!Buffs(area).TryGet(entity, out var buffs)) return 0;
-        int value = 0;
-        foreach (var stats in buffs.Values)
-            value = (int)Math.Clamp((long)value + stats.GetValueOrDefault(stat), int.MinValue, int.MaxValue);
-        return value;
+        if (StatsOf(world, entity) is { } stats && stats.HasAreaStatBuffs) return true;
+        return Fallback.TryGetValue(world, out var map) && map.TryGetValue(entity.Value, out var layers) && layers.Count > 0;
     }
 
-    /// <summary>Returns the entity's combined stat buffs, or null when none are active (zero allocation when 0 or 1 buff is active).</summary>
-    public static IReadOnlyDictionary<uint, int>? CombinedStatBuffs(this GameArea area, EntityId entity)
+    public static IReadOnlyDictionary<uint, int>? StatBuff(this World world, EntityId entity, object owner)
     {
-        if (!Buffs(area).TryGet(entity, out var buffs) || buffs.Count == 0) return null;
-        if (buffs.Count == 1)
+        if (StatsOf(world, entity) is { } stats && stats.GetAreaStatBuff(owner) is { } found) return found;
+        return Fallback.TryGetValue(world, out var map) && map.TryGetValue(entity.Value, out var layers)
+            ? layers.GetValueOrDefault(owner) : null;
+    }
+
+    public static int StatBuffValue(this World world, EntityId entity, uint stat)
+    {
+        int total = StatsOf(world, entity)?.GetAreaStatBuffValue(stat) ?? 0;
+        if (Fallback.TryGetValue(world, out var map) && map.TryGetValue(entity.Value, out var layers))
         {
-            foreach (var only in buffs.Values) return only;
+            foreach (var layer in layers.Values)
+                total = (int)Math.Clamp((long)total + layer.GetValueOrDefault(stat), int.MinValue, int.MaxValue);
+        }
+        return total;
+    }
+
+    public static IReadOnlyDictionary<uint, int>? CombinedStatBuffs(this World world, EntityId entity)
+    {
+        var fromComp = StatsOf(world, entity)?.CombinedAreaStatBuffs();
+        Dictionary<object, Dictionary<uint, int>>? layers = null;
+        bool hasFallback = Fallback.TryGetValue(world, out var map) && map.TryGetValue(entity.Value, out layers) && layers.Count > 0;
+        if (!hasFallback) return fromComp;
+        if (fromComp is null && layers!.Count == 1)
+        {
+            foreach (var only in layers.Values) return only;
         }
         var combined = new Dictionary<uint, int>();
-        AddStatBuffs(area, entity, combined);
+        AddStatBuffs(world, entity, combined);
         return combined;
     }
 
-    /// <summary>Adds every stat buff on the entity into <paramref name="into"/>.</summary>
-    public static void AddStatBuffs(this GameArea area, EntityId entity, IDictionary<uint, int> into)
+    public static void AddStatBuffs(this World world, EntityId entity, IDictionary<uint, int> into)
     {
-        if (!Buffs(area).TryGet(entity, out var buffs)) return;
-        foreach (var stats in buffs.Values)
-            foreach (var (id, value) in stats)
-                into[id] = (int)Math.Clamp((into.TryGetValue(id, out int had) ? had : 0L) + value, int.MinValue, int.MaxValue);
+        StatsOf(world, entity)?.AddAreaStatBuffsInto(into);
+        if (Fallback.TryGetValue(world, out var map) && map.TryGetValue(entity.Value, out var layers))
+        {
+            foreach (var layer in layers.Values)
+                foreach (var (id, value) in layer)
+                    into[id] = (int)Math.Clamp((into.TryGetValue(id, out int had) ? had : 0L) + value, int.MinValue, int.MaxValue);
+        }
     }
 }
 
-/// <summary>An entity's stat buffs changed (AreaStatBuffs).</summary>
+/// <summary>An entity's stat buffs changed (<see cref="AreaStatBuffs"/>).</summary>
 public readonly record struct StatBuffsChanged(EntityId Entity);

@@ -95,7 +95,7 @@ public static partial class Game
     }
 
     // The instance is the area: an SSF town's solo worlds each have their own InstanceState (so their own frames and
-    // GameArea) and share only its presence, which PlayersExcept lists. The caster drops out once they left, so the
+    // World) and share only its presence, which PlayersExcept lists. The caster drops out once they left, so the
     // removal goes to whoever is still in the area.
     internal static IEnumerable<Player> EffectViewers(Player player, InstanceState instance) =>
         instance.PlayersExcept(player.Id).Prepend(player).Distinct()

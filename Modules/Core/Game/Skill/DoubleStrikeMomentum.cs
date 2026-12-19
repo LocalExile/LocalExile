@@ -7,7 +7,7 @@ public static partial class Game
 
     sealed class DoubleStrikeMomentumState(Player owner, double now)
     {
-        public readonly GameArea Area = owner.Area;
+        public readonly World Area = owner.Area;
         public readonly PlayerWalk Walk = owner.Walk;
         public readonly int Epoch = owner.ProjectileEpoch;
         public readonly (double Moving, int Teleports) Travel = owner.Walk.ObserveTravel(now);

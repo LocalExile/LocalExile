@@ -21,10 +21,12 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Own(uint key) => supported.Stats.GetValueOrDefault(key);
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
+        var costScope = SkillCostScopeFor(SkillsFor(player), supported);
         var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
-            AdditionalLifeCostPercent(SkillCostScopeFor(SkillsFor(player), supported), playerStats, supported.Stats));
-        var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
-            SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
+            AdditionalLifeCostPercent(costScope, playerStats, supported.Stats));
+        var merged = new StatsOverlay(playerStats, Math.Max(32, ownCostStats.Count + 8));
+        MergeSkillStatsInto(merged.GetValueOrDefault, (k, v) => merged[k] = v, ownCostStats,
+            SkillsFor(player).IsChannelled(supported.Effect), SkillCostMore(player, supported.Stats), costScope);
         int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
         Func<uint, int> rawGet = lifeCostChaos <= 0 ? get : stat =>
             stat is Stat.GlobalMinimumAddedChaosDamage or Stat.GlobalMaximumAddedChaosDamage

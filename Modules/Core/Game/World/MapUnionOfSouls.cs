@@ -38,7 +38,7 @@ public static partial class Game
         }
     }
 
-    static readonly RuleTable<GameArea, ConcurrentDictionary<int, UnionOfSoulsPack>> UnionOfSoulsAreas = new();
+    static readonly RuleTable<World, ConcurrentDictionary<int, UnionOfSoulsPack>> UnionOfSoulsAreas = new();
 
     static UnionOfSoulsPack? UnionOfSoulsPackForSpawn(Player player, int packId, MonsterRarity rarity, MonsterModEffects effects)
     {
@@ -58,7 +58,7 @@ public static partial class Game
                 effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad], stacks * UnionOfSoulsSizePermyriad),
             limit: effects[Stat.ActorScalePlusPctLimit]);
 
-    static void RegisterUnionOfSoulsMember(GameArea area, UnionOfSoulsPack pack, uint id, SpawnedMonster monster,
+    static void RegisterUnionOfSoulsMember(World area, UnionOfSoulsPack pack, uint id, SpawnedMonster monster,
         int baseLife, int partyLifePct)
     {
         var member = new UnionOfSoulsMember(monster, baseLife, partyLifePct);
@@ -66,7 +66,7 @@ public static partial class Game
         if (pack.Deaths > 0 && monster.Life > 0) ApplyUnionOfSouls(area, pack, id, member);
     }
 
-    static void UnionOfSoulsDeathLocked(GameArea area, uint id, SpawnedMonster monster)
+    static void UnionOfSoulsDeathLocked(World area, uint id, SpawnedMonster monster)
     {
         if (!monster.Hostile || !monster.Dead || monster.Life != 0 || monster.PackId <= 0
             || !UnionOfSoulsAreas.TryGetValue(area, out var packs)
@@ -82,7 +82,7 @@ public static partial class Game
                 ApplyUnionOfSouls(area, pack, allyId, ally);
     }
 
-    static void ApplyUnionOfSouls(GameArea area, UnionOfSoulsPack pack, uint id, UnionOfSoulsMember member)
+    static void ApplyUnionOfSouls(World area, UnionOfSoulsPack pack, uint id, UnionOfSoulsMember member)
     {
         var monster = member.Monster;
         int stacks = pack.Deaths;

@@ -112,12 +112,12 @@ internal sealed class GemlingLegionEncounter : IEncounter
     sealed class Fight
     {
         readonly GemlingLegionEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         BossCombat Combat => encounter.Combat;
         EncounterRng Rng => encounter.Rng;
-        public Fight(GemlingLegionEncounter encounter, GameArea area)
+        public Fight(GemlingLegionEncounter encounter, World area)
         {
             this.encounter = encounter;
             this.area = area;

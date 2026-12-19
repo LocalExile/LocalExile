@@ -58,7 +58,7 @@ public static partial class Game
     }
 
     public static void PublishVaalSoulInputs(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int> own, Dictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> own, IDictionary<uint, int> stats)
     {
         foreach (uint key in VaalSoulCost.Inputs) stats[key] = VaalSoulInput(player, playerStats, own, key);
     }

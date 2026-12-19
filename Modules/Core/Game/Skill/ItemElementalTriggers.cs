@@ -736,7 +736,7 @@ public static partial class Game
                 return;
             }
             long delayFrames = AreaDelayFrames(delay);
-            InArea(player, a => a.Timers.Add(new AreaTimer
+            InArea(player, a => a.Callbacks.Add(new ScheduledCallback
             {
                 EndFrame = a.Frame + delayFrames,
                 Owner = new EntityId(player.Id),
@@ -836,7 +836,7 @@ public static partial class Game
         return true;
     }
 
-    static void ShowWeepingBlack(GameArea area, uint target, ItemBowDotState state, double now)
+    static void ShowWeepingBlack(World area, uint target, ItemBowDotState state, double now)
     {
         var active = state.Physical.Where(stack => stack.Until > now).ToArray();
         if (active.Length == 0) area.Buffs.Clear(target, WeepingBlackBuffRow, target);

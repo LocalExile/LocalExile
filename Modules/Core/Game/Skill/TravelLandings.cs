@@ -148,7 +148,7 @@ public static partial class Game
             if (!Walkable(destination)) destination = landing;
             if (!Walkable(destination)) continue;
             target.Walk.Teleport(destination.X, destination.Y, now);
-            player.Area.Grid.Set(new(id), destination);
+            player.Area.SpatialGrid.Set(new(id), destination);
             target.ActionGeneration++;
             Game.CancelMonsterAction(player.Area, target);
             target.LastTarget = null;

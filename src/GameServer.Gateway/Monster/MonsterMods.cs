@@ -893,11 +893,52 @@ public sealed class MonsterModCatalog
         return tags;
     }
 
+    ModCatalog.Mod[]? _supportedAffixes;
+    ModCatalog.Mod[]? _allAffixes;
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported), IReadOnlyList<(ModCatalog.Mod Mod, int Weight)>> _poolCache = new();
+
+    ModCatalog.Mod[] AffixTable(bool unsupported)
+    {
+        if (unsupported)
+        {
+            if (_allAffixes is { } existing) return existing;
+            var built = mods.All.Where(m => m.Domain == Domain && m.GenerationType is Prefix or Suffix)
+                .OrderBy(m => m.Level).ToArray();
+            return _allAffixes = built;
+        }
+        else
+        {
+            if (_supportedAffixes is { } existing) return existing;
+            var built = mods.All.Where(m => m.Domain == Domain && m.GenerationType is Prefix or Suffix && PoolSupport(m) != Support.None)
+                .OrderBy(m => m.Level).ToArray();
+            return _supportedAffixes = built;
+        }
+    }
+
     /// <summary>The affixes that can roll on a monster with these tags at this level, with their weights.</summary>
-    public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(IReadOnlySet<string> tags, int level, bool unsupported = false) =>
-        [.. mods.All.Where(m => m.Domain == Domain && m.GenerationType is Prefix or Suffix && m.Level <= level
-                && (unsupported || PoolSupport(m) != Support.None))
-            .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0)];
+    public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(IReadOnlySet<string> tags, int level, bool unsupported = false)
+    {
+        var table = AffixTable(unsupported);
+        var result = new List<(ModCatalog.Mod Mod, int Weight)>(64);
+        for (int i = 0; i < table.Length; i++)
+        {
+            var m = table[i];
+            if (m.Level > level) break;
+            int w = m.WeightFor(tags);
+            if (w > 0) result.Add((m, w));
+        }
+        return result;
+    }
+
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> PoolFor(MonsterCatalog.Variety variety, MonsterRarity rarity, bool alone,
+        IReadOnlySet<string> tags, int level, bool unsupported)
+    {
+        var key = (variety.Row, rarity, alone, level, unsupported);
+        if (_poolCache.TryGetValue(key, out var cached)) return cached;
+        var built = Pool(tags, level, unsupported);
+        if (_poolCache.Count < 4096) _poolCache.TryAdd(key, built);
+        return built;
+    }
 
     /// <summary>
     /// How many affixes a monster rolls; the client's data has no count (Rarity.dat's 1–2 / 4–6 are the items'). Magic:
@@ -950,7 +991,7 @@ public sealed class MonsterModCatalog
         {
             int want = count ?? AffixCount(rarity, level, rng);
             var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-            var pool = Pool(tags, level, RollUnsupported);
+            var pool = PoolFor(variety, rarity, alone, tags, level, RollUnsupported);
             while (chosen.Count < want)
             {
                 var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)

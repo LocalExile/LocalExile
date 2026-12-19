@@ -27,7 +27,7 @@ public static partial class Game
         SendShatter(player, id, m, at, player.Area, player.Instance, player.ProjectileEpoch);
 
     internal static async Task SendShatter(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
-        GameArea area, InstanceState? instance, int epoch)
+        World area, InstanceState? instance, int epoch)
     {
         Player? LiveViewer()
         {

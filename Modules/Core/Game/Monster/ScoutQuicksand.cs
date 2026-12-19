@@ -30,7 +30,7 @@ internal static class ScoutQuicksand
             LaunchMonsterProjectile(player, id, scout, attack, projectile, action, orderedAim: at, sequence: sequence);
     }
 
-    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster scout,
+    internal static async Task Land(Player player, World area, uint id, SpawnedMonster scout,
         (int X, int Y) at, (int X, int Y) target)
     {
         if (ArenaHazards.Distance(at, target) > 2 || scout.Variety is not { } variety

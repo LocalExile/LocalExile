@@ -792,7 +792,40 @@ public static class UtilityFlasks
         /// <summary>What the running effects apply: of the same effect, only the strongest (<see cref="Strongest"/>).</summary>
         public IReadOnlyList<(uint Stat, int Value)> Stats()
         {
-            lock (_lock) return Strongest(_active.SelectMany(a => a.Stats));
+            lock (_lock)
+            {
+                int n = _active.Count;
+                if (n == 0) return [];
+                if (n == 1)
+                {
+                    var only = _active[0].Stats;
+                    if (only.Count == 0) return [];
+                    var arr = new (uint Stat, int Value)[only.Count];
+                    for (int i = 0; i < only.Count; i++) arr[i] = (only[i].Stat, only[i].Value);
+                    return arr;
+                }
+                int total = 0;
+                for (int i = 0; i < n; i++) total += _active[i].Stats.Count;
+                if (total == 0) return [];
+                var best = new Dictionary<(string Effect, uint Stat), int>(total);
+                for (int i = 0; i < n; i++)
+                {
+                    var list = _active[i].Stats;
+                    for (int j = 0; j < list.Count; j++)
+                    {
+                        var s = list[j];
+                        var key = (s.Effect, s.Stat);
+                        if (!best.TryGetValue(key, out int cur)
+                            || Math.Abs((long)s.Value) > Math.Abs((long)cur)
+                            || (Math.Abs((long)s.Value) == Math.Abs((long)cur) && s.Value > cur))
+                            best[key] = s.Value;
+                    }
+                }
+                var result = new (uint Stat, int Value)[best.Count];
+                int k = 0;
+                foreach (var kv in best) result[k++] = (kv.Key.Stat, kv.Value);
+                return result;
+            }
         }
 
         /// <summary>The running effects' sources, unreduced: callers that also have other sources of the same effects
@@ -872,9 +905,43 @@ public static class UtilityFlasks
     /// effect has an independent duration, and only the strongest applies"; different effects stack. Path of Building
     /// merges flask buffs the same way (CalcPerform mergeBuff: per effect, the highest value of each stat). So per
     /// (effect, stat) the value with the largest size wins, a bonus over an equal penalty.</summary>
-    public static IReadOnlyList<(uint Stat, int Value)> Strongest(IEnumerable<Source> sources) =>
-        [.. sources.GroupBy(s => (s.Effect, s.Stat))
-            .Select(g => (g.Key.Stat, g.OrderByDescending(s => Math.Abs((long)s.Value)).ThenByDescending(s => s.Value).First().Value))];
+    public static IReadOnlyList<(uint Stat, int Value)> Strongest(IEnumerable<Source> sources)
+    {
+        if (sources is IReadOnlyList<Source> list)
+        {
+            int n = list.Count;
+            if (n == 0) return [];
+            if (n == 1) return [(list[0].Stat, list[0].Value)];
+            var best = new Dictionary<(string Effect, uint Stat), int>(n);
+            for (int i = 0; i < n; i++)
+            {
+                var s = list[i];
+                var key = (s.Effect, s.Stat);
+                if (!best.TryGetValue(key, out int cur)
+                    || Math.Abs((long)s.Value) > Math.Abs((long)cur)
+                    || (Math.Abs((long)s.Value) == Math.Abs((long)cur) && s.Value > cur))
+                    best[key] = s.Value;
+            }
+            var result = new (uint Stat, int Value)[best.Count];
+            int k = 0;
+            foreach (var kv in best) result[k++] = (kv.Key.Stat, kv.Value);
+            return result;
+        }
+        var map = new Dictionary<(string Effect, uint Stat), int>();
+        foreach (var s in sources)
+        {
+            var key = (s.Effect, s.Stat);
+            if (!map.TryGetValue(key, out int cur)
+                || Math.Abs((long)s.Value) > Math.Abs((long)cur)
+                || (Math.Abs((long)s.Value) == Math.Abs((long)cur) && s.Value > cur))
+                map[key] = s.Value;
+        }
+        if (map.Count == 0) return [];
+        var outArr = new (uint Stat, int Value)[map.Count];
+        int idx = 0;
+        foreach (var kv in map) outArr[idx++] = (kv.Key.Stat, kv.Value);
+        return outArr;
+    }
 
     /// <summary>The character's pool bonuses with the running flasks' stats: resistances and their maxima, armour and
     /// evasion (flat, and the Basalt / Stibnite more multipliers on top of any others), movement and attack speed,

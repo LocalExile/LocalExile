@@ -32,7 +32,7 @@ public static partial class Game
         public int Remaining = remaining;
     }
 
-    internal sealed class SomaticShellState(ProjectileSession session, GameArea area, SpawnedMonster target,
+    internal sealed class SomaticShellState(ProjectileSession session, World area, SpawnedMonster target,
         ProjectileUse use, ProjectileAreaRecipe areaHit, int remaining, int percent, double until, int immunityMs)
     {
         public int Remaining = remaining;
@@ -40,7 +40,7 @@ public static partial class Game
         public double Until { get; } = until;
         public int ImmunityMs { get; } = immunityMs;
         public ProjectileSession Session { get; } = session;
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public SpawnedMonster Target { get; } = target;
         public ProjectileUse Use { get; } = use;
         public ProjectileAreaRecipe AreaHit { get; } = areaHit;

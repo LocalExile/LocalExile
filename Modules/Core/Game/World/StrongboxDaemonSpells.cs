@@ -399,9 +399,9 @@ public static partial class MapStrongboxes
     /// <summary>Takes a daemon away when no player of its area is left to send the removal through (everyone left, or the
     /// module ends): off the area's monsters and the instance's origins, and off every client through the area's shared
     /// delta. Off the area's frame it waits for the frame, as the ambushes' clean-up does.</summary>
-    internal static void DropDaemon(GameArea area, InstanceState? instance, uint id, SpawnedMonster body, string log)
+    internal static void DropDaemon(World area, InstanceState? instance, uint id, SpawnedMonster body, string log)
     {
-        void Drop(GameArea world)
+        void Drop(World world)
         {
             if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;
             body.Dead = true; body.Life = 0; body.ActionGeneration++;

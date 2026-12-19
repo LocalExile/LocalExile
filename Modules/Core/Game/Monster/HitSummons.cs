@@ -7,7 +7,7 @@ public static partial class Game
     sealed record HolyArmamentTarget(uint Id, SpawnedMonster Monster);
     static readonly RuleTable<Player, Dictionary<ushort, HolyArmamentTarget>> HolyArmamentTargets = new();
     static readonly RuleTable<SpawnedMonster, object> HitMarkedMonsters = new();
-    static readonly RuleTable<GameArea, object> IndexedHitMarkAreas = new();
+    static readonly RuleTable<World, object> IndexedHitMarkAreas = new();
     static readonly object HitMarkPresent = new();
 
     // The marks are connection state and can survive a Game module reload. Rebuild the weak lookups

@@ -610,7 +610,7 @@ public sealed partial class BestiaryEncounter
     /// <summary>Arms a mission beast once (it replaces a Final Gasp arming: a beast never dies before its capture): the first
     /// damage that would kill it, of any kind, leaves it at 1 life and starts Einhar's net (<see cref="Netted"/>). A beast
     /// found held at 1 life with no net (a module reload mid-net) is netted again.</summary>
-    void ArmNet(GameArea area, Live live, uint id, SpawnedMonster body)
+    void ArmNet(World area, Live live, uint id, SpawnedMonster body)
     {
         if (body.Dead || body.Life == 0 || armed.TryGetValue(body, out var armedFor) && ReferenceEquals(armedFor, live)) return;
         armed.AddOrUpdate(body, live);
@@ -622,7 +622,7 @@ public sealed partial class BestiaryEncounter
 
     // In the area's frame, under the hit's lock (TakeDamageLocked's OnFirstLethal): the beast is at 1 life already. It is
     // held where it stands, damage-immune, until the capture.
-    static void Netted(GameArea area, Live live, uint id, SpawnedMonster m)
+    static void Netted(World area, Live live, uint id, SpawnedMonster m)
     {
         double now = area.Time;
         uint killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;

@@ -11,7 +11,7 @@ public static class FlaskCharges
 {
     /// <summary>Game_FLASK_CHARGES=full: the old shortcut for local play, every kill fills every flask and a flask put on
     /// the bar keeps its charges. Otherwise (default) the game's rules.</summary>
-    public static bool FullShortcut => Environment.GetEnvironmentVariable("Game_FLASK_CHARGES") == "full";
+    public static readonly bool FullShortcut = Environment.GetEnvironmentVariable("Game_FLASK_CHARGES") == "full";
 
     /// <summary>A flask put on the flask bar: in a hostile area (not a town or a hideout) it has no charges (poewiki: "If a
     /// player equips a flask within a hostile area, the flask has zero active charges by default"); Game_FLASK_CHARGES=full

@@ -60,6 +60,8 @@ public static class LesserShrines
         public Request? ActiveRequest;
         public ItemCatalog? CachedCatalog;
         public SkillCatalog? CachedSkills;
+        public long CachedItemChanges = -1;
+        public StatSourcesResult? CachedStatSources;
         public (uint Id, Item Item)[]? CachedActiveItems;
         public int CachedPassivesCount = -1, CachedAscendancyCount = -1, CachedDescendancyCount = -1, CachedNodeHash;
         public bool CachedHardMode;
@@ -88,9 +90,18 @@ public static class LesserShrines
         var catalog = ItemsFor(player);
         var skills = SkillsFor(player);
         bool hardMode = LeagueFor(player).HardMode;
+        long itemChanges = items.Changes;
+        var statSources = player.StatSourcesCache;
         int passivesCount = player.Character.Passives.Count;
         int ascendancyCount = player.Character.MainAscendancy.Allocated.Count;
         int descendancyCount = player.Character.DescendancyNodes.Count;
+        // O(1) lock-free fast path when equipment, item-activity snapshot, passives and catalogs are unchanged.
+        if (state.CachedItemChanges == itemChanges && ReferenceEquals(state.CachedStatSources, statSources)
+            && ReferenceEquals(state.CachedCatalog, catalog) && ReferenceEquals(state.CachedSkills, skills)
+            && state.CachedHardMode == hardMode && state.CachedPassivesCount == passivesCount
+            && state.CachedAscendancyCount == ascendancyCount && state.CachedDescendancyCount == descendancyCount
+            && state.CachedActiveItems is not null)
+            return state.CachedGrant;
         int nodeHash = PassiveNodeHash(player);
         // Fast check against the last scanned active equipment & passive snapshot; avoids rescanning on every kill/tick.
         lock (state)
@@ -113,7 +124,12 @@ public static class LesserShrines
                     }
                     if (!same) break;
                 }
-                if (same && idx == prev.Length) return state.CachedGrant;
+                if (same && idx == prev.Length)
+                {
+                    state.CachedItemChanges = itemChanges;
+                    state.CachedStatSources = statSources;
+                    return state.CachedGrant;
+                }
             }
             var active = new List<(uint Id, Item Item)>();
             Grant? grant = null;
@@ -139,6 +155,8 @@ public static class LesserShrines
             }
             state.CachedCatalog = catalog;
             state.CachedSkills = skills;
+            state.CachedItemChanges = itemChanges;
+            state.CachedStatSources = statSources;
             state.CachedHardMode = hardMode;
             state.CachedPassivesCount = passivesCount;
             state.CachedAscendancyCount = ascendancyCount;
@@ -240,6 +258,7 @@ public static class LesserShrines
         Request[] requests;
         var state = States.GetOrCreateValue(ItemsOf(player));
         var grant = Equipped(player, state);
+        if (grant is null && state.Trigger.Source.Length == 0 && !Pending.TryGetValue(player, out _)) return;
         double cooldown = Cooldown(player, grant);
         lock (state)
         {

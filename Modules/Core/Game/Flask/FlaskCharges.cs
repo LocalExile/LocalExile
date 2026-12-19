@@ -106,7 +106,10 @@ public static partial class Game
                 return null;
             if (IsFlaskSlotBlockedByAffix(slot, key => CharacterPlayerStats(player).GetValueOrDefault(key)))
                 return null;
-            var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
+            // Charge deductions stay in memory and flush on area exit / disconnect / next real item save,
+            // matching GainFlaskCharges and SettleAreaEntryFlasks (avoids a synchronous full-inventory SQLite
+            // commit and ActiveSkillSet/StatInput.Items invalidation on every flask press during combat).
+            var done = items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i =>
             {
                 if (i.Charges < charges.ChargesPerUse) return i;
                 enough = true;
@@ -318,7 +321,7 @@ public static partial class Game
     // Field Medicine gives the owner's life flasks a charge when the owner hits an enemy.
     sealed class LifeFlaskHitCooldown
     {
-        public GameArea? Area;
+        public World? Area;
         public double ReadyAt;
     }
 

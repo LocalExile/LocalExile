@@ -23,11 +23,10 @@ public static partial class Game
     }
 
     // Inventory mutations change the candidates. Socket allocation and ascendancy rules can change independently.
+    sealed record JewelGrantsSnapshot(long Mutations, ModCatalog Mods, IReadOnlyList<InventoryItem> Candidates);
     sealed class JewelGrants
     {
-        public long Mutations = -1;
-        public ModCatalog? Mods;
-        public IReadOnlyList<InventoryItem> Candidates = [];
+        public JewelGrantsSnapshot? Current;
     }
 
     static readonly RuleTable<PlayerInventories, JewelGrants> GrantsByInventory = new();
@@ -45,19 +44,17 @@ public static partial class Game
         var mods = ItemsFor(player).Mods;
         var memo = GrantsByInventory.GetOrCreateValue(items);
         long mutations = items.Mutations;
-        IReadOnlyList<InventoryItem>? jewels;
-        lock (memo)
-            jewels = memo.Mutations == mutations && memo.Mods == mods ? memo.Candidates : null;
-        if (jewels is null)
+        var snap = Volatile.Read(ref memo.Current);
+        IReadOnlyList<InventoryItem> jewels;
+        if (snap is not null && snap.Mutations == mutations && ReferenceEquals(snap.Mods, mods))
+        {
+            jewels = snap.Candidates;
+        }
+        else
         {
             var socketed = items.Items(PlayerInventories.PassiveJewels);
             jewels = HasGrants(socketed, mods) ? socketed : [];
-            lock (memo)
-            {
-                memo.Candidates = jewels;
-                memo.Mutations = mutations;
-                memo.Mods = mods;
-            }
+            Volatile.Write(ref memo.Current, new JewelGrantsSnapshot(mutations, mods, jewels));
         }
         if (jewels.Count == 0) return [];
         var tree = PassivesFor(player);

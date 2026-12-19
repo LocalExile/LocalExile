@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const ushort ConversionTrapBuffRow = 165; // trap_convert_buff
-    static readonly ConditionalWeakTable<GameArea, HashSet<uint>> ConvertedMonsters = new();
+    static readonly ConditionalWeakTable<World, HashSet<uint>> ConvertedMonsters = new();
 
     static bool TemporaryAllyAttackCurrent(PlayerMinions.Attack attack, double at) =>
         attack.TemporaryAllyUntil is not double until || at < until && attack.Monster.TemporaryAllyUntil == until;

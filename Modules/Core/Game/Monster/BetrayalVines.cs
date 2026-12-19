@@ -26,7 +26,7 @@ public static partial class Game
         }
     }
 
-    static async Task BindBetrayalVines(Player player, GameArea area, uint source)
+    static async Task BindBetrayalVines(Player player, World area, uint source)
     {
         if (!ReferenceEquals(player.Area, area) || HasPlayerDebuff(player, BetrayalVines.Buff)) return;
         var holder = new object();

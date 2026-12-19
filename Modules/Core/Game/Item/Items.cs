@@ -1231,7 +1231,15 @@ public static partial class Game
     // C→S 0x16 /destroy (the town popup's Destroy): the held item is gone.
     public static async Task DestroyHeldItem(Player player)
     {
-        if (await TakeHeld(player, ItemsOf(player), "destroyed") is null)
+        var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is { } cursorItem
+            && GameEvents.FirstItemTransferRefusal(player, cursorItem.Item, "destroy") is { } refused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0016 /destroy: refused ({refused})");
+            await Send(player, InstanceChat.ChatLine(refused), "0x0017 /destroy refused");
+            return;
+        }
+        if (await TakeHeld(player, items, "destroyed") is null)
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0016 /destroy: nothing held");
     }
 
@@ -1413,7 +1421,15 @@ public static partial class Game
     // C→S 0x29: drop the held item where the player stands, as a WorldItem object (0x2bb + wake zone 0x1a9).
     public static async Task DropItem(Player player)
     {
-        if (await TakeHeld(player, ItemsOf(player), "dropped") is not { } held)
+        var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is { } cursorItem
+            && GameEvents.FirstItemTransferRefusal(player, cursorItem.Item, "drop") is { } refused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0029 drop: refused ({refused})");
+            await Send(player, InstanceChat.ChatLine(refused), "0x0017 drop refused");
+            return;
+        }
+        if (await TakeHeld(player, items, "dropped") is not { } held)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0029 drop: nothing held");
             return;

@@ -64,63 +64,54 @@ public sealed partial class Player
 
             AddWalkingTotems(owner);
             // Another player stands where its own walk has it: every client runs the same player from the same orders.
-            foreach (var peer in owner.Instance?.PlayersExcept(owner.Id) ?? [])
-                if (peer.PlayerLife > 0 && peer is { } other)
+            if (owner.Instance is { } inst)
+            {
+                var snap = inst.PlayersSnapshot;
+                for (int i = 0; i < snap.Length; i++)
                 {
-                    var p = other.Walk.Position(now);
-                    ClientPathfinder.Blocker peerBody = new(p.X, p.Y, LivingCollision.PlayerSize);
-                    Fixed.Add(peerBody);
-                    if (HasSeparatePlayerFixed) PlayerFixed.Add(peerBody);
-                    AddWalkingTotems(other);
+                    var other = snap[i];
+                    if (other.Id != owner.Id && InstancePresence.IsInGame(other) && other.PlayerLife > 0)
+                    {
+                        var p = other.Walk.Position(now);
+                        ClientPathfinder.Blocker peerBody = new(p.X, p.Y, LivingCollision.PlayerSize);
+                        Fixed.Add(peerBody);
+                        if (HasSeparatePlayerFixed) PlayerFixed.Add(peerBody);
+                        AddWalkingTotems(other);
+                    }
                 }
+            }
             bool phasing = owner.IsPhasing;
             if (owner.Connection.PlayerSent && owner.PlayerLife > 0 && !phasing) Player = owner.Walk.Position(now);
             // Runtime collision follows native bodies. Proposed spawning deliberately retains its existing
             // clearance policy; it is not evidence of GGG's authoritative spawn-placement algorithm.
-            var living = owner.Area.SyncLivingMonsters();
-            if (placement)
+            // Read each registered body once in entity ID order (0x141ec5880). A retained corpse is
+            // the same entity with different blocking rules, never a second collision body.
+            foreach (var (id, m) in owner.Area.Monsters)
             {
-                for (int i = 0; i < living.Count; i++)
+                if (placement)
                 {
-                    var (id, m) = living[i];
-                    if (!LivingCollision.StepsWithBodies(m)) continue;
+                    if (m.Dead || m.Life == 0 || !LivingCollision.StepsWithBodies(m)) continue;
                     var p = m.Walk.Position(now);
-                    bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
-                    if (!blocksPlayer) HasAlliedMinion = true;
-                    Monsters.Add((id, new(p.X, p.Y, LivingCollision.Size(m)), blocksPlayer));
+                    AddBody(id, m, new(p.X, p.Y, LivingCollision.Size(m)));
+                }
+                else if (owner.MonsterBody(id, m, now) is { } body)
+                    AddBody(id, m, body);
+            }
+            if (!placement)
+            {
+                foreach (var entity in owner.Area.EntityManager.BuriedMonsterEntities())
+                {
+                    var m = entity.MonsterComp!.Body;
+                    if (owner.MonsterBody(entity.Id, m, now) is { } body)
+                        AddBody(entity.Id, m, body);
                 }
             }
-            else
+
+            void AddBody(uint id, SpawnedMonster monster, ClientPathfinder.Blocker body)
             {
-                for (int i = 0; i < living.Count; i++)
-                {
-                    var (id, m) = living[i];
-                    if (owner.MonsterBody(id, m, now) is { } body)
-                    {
-                        bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
-                        if (!blocksPlayer) HasAlliedMinion = true;
-                        Monsters.Add((id, body, blocksPlayer));
-                    }
-                }
-                if (owner.HasCorpses)
-                {
-                    foreach (uint id in owner.KeptCorpseIds)
-                        if (owner.Area.Monsters.TryGetValue(id, out var m) && (m.Dead || m.Life == 0)
-                            && owner.MonsterBody(id, m, now) is { } body)
-                        {
-                            bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
-                            if (!blocksPlayer) HasAlliedMinion = true;
-                            Monsters.Add((id, body, blocksPlayer));
-                        }
-                }
-                if (owner.Area.DormantMonsters.Count > 0)
-                    foreach (var (id, m) in owner.Area.DormantMonsters)
-                        if (owner.MonsterBody(id, m, now) is { } body)
-                        {
-                            bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
-                            if (!blocksPlayer) HasAlliedMinion = true;
-                            Monsters.Add((id, body, blocksPlayer));
-                        }
+                bool blocksPlayer = !LivingCollision.PlayerPassesThrough(monster);
+                if (!blocksPlayer) HasAlliedMinion = true;
+                Monsters.Add((id, body, blocksPlayer));
             }
             // Phasing (Quartz Flask): the player and the monsters pass each other.
             Phasing = phasing;
@@ -155,22 +146,24 @@ public sealed partial class Player
         readonly BlockerSet playerCurrent = new();
         readonly Dictionary<uint, (int Body, int Current, int PlayerCurrent)> indices = [];
         readonly Dictionary<uint, IReadOnlyList<ClientPathfinder.Blocker>> views = [];
+        readonly List<(uint Id, int X, int Y, int Size)> bodies = [];
         int playerBody = -1;
         IReadOnlyList<ClientPathfinder.Blocker> forPlayer = [];
-        public readonly List<(uint Id, int X, int Y, int Size)> Bodies = [];
-        public IReadOnlyList<ClientPathfinder.Blocker> FixedBlockers => fixedBlockers;
+        bool populated;
+        double pendingNow;
+        bool pendingPlacement;
+        bool pendingPlayerView;
+
+        public List<(uint Id, int X, int Y, int Size)> Bodies { get { EnsurePopulated(); return bodies; } }
+        public IReadOnlyList<ClientPathfinder.Blocker> FixedBlockers { get { EnsurePopulated(); return fixedBlockers; } }
         /// <summary>What the frame was made from. Not to be changed while the frame is in use.</summary>
         internal readonly BodyList Read;
 
         public MonsterBlockerFrame(Player owner, double now, MonsterBlockerFrame? outer, bool placement = false)
-            : this(owner, outer, ReadBodies(owner, now, placement, out long startedAt), startedAt, !placement) { }
-
-        static BodyList ReadBodies(Player owner, double now, bool placement, out long startedAt)
         {
-            startedAt = Stopwatch.GetTimestamp();
-            var read = new BodyList();
-            read.Read(owner, now, placement);
-            return read;
+            this.owner = owner;
+            Read = new BodyList();
+            Reset(now, outer, placement);
         }
 
         // Only a pass frame (BeginMonsterBlockerFrame) is asked for ForPlayer; the others skip the player sets.
@@ -179,22 +172,34 @@ public sealed partial class Player
         {
             this.owner = owner;
             Read = read;
-            Populate(outer, startedAt, playerView);
+            this.outer = outer;
+            populated = true;
+            Populate(startedAt, playerView);
         }
 
         internal void Reset(double now, MonsterBlockerFrame? nextOuter, bool placement = false)
         {
-            long startedAt = Stopwatch.GetTimestamp();
-            Read.Read(owner, now, placement);
-            Populate(nextOuter, startedAt, playerView: !placement);
+            outer = nextOuter;
+            pendingNow = now;
+            pendingPlacement = placement;
+            pendingPlayerView = !placement;
+            populated = false;
         }
 
-        void Populate(MonsterBlockerFrame? nextOuter, long startedAt, bool playerView)
+        void EnsurePopulated()
         {
-            outer = nextOuter;
+            if (populated) return;
+            populated = true;
+            long startedAt = Stopwatch.GetTimestamp();
+            Read.Read(owner, pendingNow, pendingPlacement);
+            Populate(startedAt, pendingPlayerView);
+        }
+
+        void Populate(long startedAt, bool playerView)
+        {
             indices.Clear();
             views.Clear();
-            Bodies.Clear();
+            bodies.Clear();
             playerBody = -1;
             fixedBlockers.Reset(Read.Fixed);
             current.Reset(Read.Fixed);
@@ -211,16 +216,16 @@ public sealed partial class Player
                 var (id, x, y) = Read.Copies[i];
                 ClientPathfinder.Blocker copyBody = new(x, y, LivingCollision.PlayerSize);
                 int pIndex = buildPlayerCurrent ? playerCurrent.Add(copyBody) : -1;
-                indices.Add(id, (Bodies.Count, current.Add(copyBody), pIndex));
-                Bodies.Add((id, x, y, LivingCollision.PlayerSize));
+                indices.Add(id, (bodies.Count, current.Add(copyBody), pIndex));
+                bodies.Add((id, x, y, LivingCollision.PlayerSize));
             }
             if (Read.Player is { } player) playerBody = current.Add(new(player.X, player.Y, LivingCollision.PlayerSize));
             for (int i = 0; i < Read.Monsters.Count; i++)
             {
                 var (id, blocker, blocksPlayer) = Read.Monsters[i];
                 int pIndex = buildPlayerCurrent && blocksPlayer ? playerCurrent.Add(blocker) : -1;
-                indices.Add(id, (Bodies.Count, current.Add(blocker), pIndex));
-                Bodies.Add((id, blocker.X, blocker.Y, blocker.Size));
+                indices.Add(id, (bodies.Count, current.Add(blocker), pIndex));
+                bodies.Add((id, blocker.X, blocker.Y, blocker.Size));
             }
             forPlayer = !separatePlayer
                 ? (Read.Phasing ? fixedBlockers : playerBody >= 0 ? current.Without(playerBody) : current)
@@ -229,15 +234,17 @@ public sealed partial class Player
         }
 
         /// <summary>What stands in the player's way.</summary>
-        public IReadOnlyList<ClientPathfinder.Blocker> ForPlayer => forPlayer;
+        public IReadOnlyList<ClientPathfinder.Blocker> ForPlayer { get { EnsurePopulated(); return forPlayer; } }
 
         public void MovePlayer(int x, int y)
         {
+            if (!populated) return;
             if (playerBody >= 0) current.Replace(playerBody, new(x, y, LivingCollision.PlayerSize));
         }
 
         public IReadOnlyList<ClientPathfinder.Blocker> For(uint self)
         {
+            EnsurePopulated();
             // A monster that phases through objects is stopped by no living body (LivingCollision.Phases).
             if (owner.Area.Monsters.TryGetValue(self, out var mover) && LivingCollision.Phases(mover)) return fixedBlockers;
             if (!indices.TryGetValue(self, out var index)) return current;
@@ -247,22 +254,24 @@ public sealed partial class Player
 
         public void Move(uint id, int x, int y)
         {
+            if (!populated) return;
             // A nonblocking actor still takes movement turns, but has no body entry to update.
             if (!indices.TryGetValue(id, out var index)) return;
-            var before = Bodies[index.Body];
+            var before = bodies[index.Body];
             ClientPathfinder.Blocker moved = new(x, y, before.Size);
             current.Replace(index.Current, moved);
             if (index.PlayerCurrent >= 0) playerCurrent.Replace(index.PlayerCurrent, moved);
-            Bodies[index.Body] = (id, x, y, before.Size);
+            bodies[index.Body] = (id, x, y, before.Size);
         }
 
         /// <summary>The body is gone from here on (a corpse cleared in its own turn of a frame).</summary>
         public void Remove(uint id)
         {
+            if (!populated) return;
             if (!indices.Remove(id, out var index)) return;
             current.Remove(index.Current);
             if (index.PlayerCurrent >= 0) playerCurrent.Remove(index.PlayerCurrent);
-            Bodies[index.Body] = (id, current[index.Current].X, current[index.Current].Y, -1);
+            bodies[index.Body] = (id, current[index.Current].X, current[index.Current].Y, -1);
         }
 
         public void Dispose()

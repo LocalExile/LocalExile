@@ -157,7 +157,7 @@ public static class EarlyActBossPolish
         public bool IsUberHillock;
         public bool OniDropped;
 
-        readonly GameArea gameArea;
+        readonly World gameArea;
         readonly string area;
         readonly List<TimedEffect> effects = [];
         readonly HashSet<uint> adds = [];
@@ -182,7 +182,7 @@ public static class EarlyActBossPolish
         int banditWaves;
         double nextBanditWaveAt;
 
-        public AreaEncounter(GameArea gameArea, string area, uint seed)
+        public AreaEncounter(World gameArea, string area, uint seed)
         {
             this.gameArea = gameArea;
             this.area = area;

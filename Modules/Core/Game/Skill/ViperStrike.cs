@@ -1,7 +1,7 @@
 public static partial class Game
 {
     const ushort TimedUnholyMightBuff = 297;
-    sealed record TimedUnholyMight(GameArea Area, int Epoch, double Until);
+    sealed record TimedUnholyMight(World Area, int Epoch, double Until);
     static readonly RuleTable<Player, TimedUnholyMight> TimedUnholyMights = new();
 
     static bool IsViperStrike(string? effect) =>

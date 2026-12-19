@@ -120,7 +120,7 @@ public sealed class MonsterEmerge
 
     /// <summary>The buried monsters of a connection by object id: not in <see cref="Player.Monsters"/> until they
     /// rise. Owned by the area's frame.</summary>
-    public static SortedDictionary<uint, SpawnedMonster> Buried(Player player) => player.Area.DormantMonsters;
+    public static DormantMonsterTable Buried(Player player) => player.Area.DormantMonsters;
 
     /// <summary>Every monster that has not risen yet, buried or lurking (for the instance's saved state). Under the
     /// Monsters lock.</summary>

@@ -18,13 +18,13 @@ public static partial class Game
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_traps_allowed 3, every monster's.</summary>
     public const int MonsterTrapsAllowed = 3;
     // Jeinei and duel traps can outlive the party member who was targeted by the throw.
-    static readonly RuleTable<GameArea, MonsterPlacedObjects> SharedMonsterTraps = new();
+    static readonly RuleTable<World, MonsterPlacedObjects> SharedMonsterTraps = new();
 
     internal static void RemoveSharedMonsterTrapsOnUnload()
     {
         foreach (var (area, placed) in SharedMonsterTraps)
         {
-            void Remove(GameArea world)
+            void Remove(World world)
             {
                 ArenaHazards.RetireObjects(world, [.. placed.Traps.Keys]);
                 placed.Traps.Clear();

@@ -64,7 +64,7 @@ public static partial class Game
 
     static readonly RuleTable<Player, CorruptingFeverState> CorruptingFevers = new();
     static readonly RuleTable<SpawnedMonster, MonsterCorruptedBloodState> MonsterCorruptedBloods = new();
-    static readonly RuleTable<GameArea, HashSet<uint>> ActiveCorruptedBloodAreas = new();
+    static readonly RuleTable<World, HashSet<uint>> ActiveCorruptedBloodAreas = new();
 
     static DegenLootSource? EarliestCorruptedBloodLootAt(SpawnedMonster monster, double at) =>
         MonsterCorruptedBloods.TryGetValue(monster, out var state) ? state.EarliestLootAt(at) : null;
@@ -257,7 +257,7 @@ public static partial class Game
     internal static int MonsterCorruptedBloodStacks(SpawnedMonster monster, double now) =>
         MonsterCorruptedBloods.TryGetValue(monster, out var cb) && cb.ActiveAt(now) ? cb.Stacks.Count : 0;
 
-    internal static bool HasCorruptedBloodDamage(GameArea area) =>
+    internal static bool HasCorruptedBloodDamage(World area) =>
         ActiveCorruptedBloodAreas.TryGetValue(area, out var active) && active.Count > 0;
 
     internal static async Task TickMonsterCorruptedBlood(Player player)

@@ -55,7 +55,7 @@ public static partial class Game
         && ExtinguishedMonsters.TryGetValue(monster, out var state) && now < state.Until;
 
     /// <summary>Clears Extinguished state and its buff icon (row 2055) immediately on monster death.</summary>
-    public static void ClearExtinguishedLocked(GameArea area, uint monsterId, SpawnedMonster monster)
+    public static void ClearExtinguishedLocked(World area, uint monsterId, SpawnedMonster monster)
     {
         if (!ExtinguishedMonsters.TryGetValue(monster, out var state)) return;
         if (state.BuffShown && monsterId != 0)
@@ -69,7 +69,7 @@ public static partial class Game
 
     /// <summary>Synchronizes the <c>extinguished</c> buff icon (row 2055) on <paramref name="monster"/> during enemy
     /// debuff stepping. Keyed by stable <paramref name="monsterId"/> source so co-op refreshes overwrite cleanly.</summary>
-    public static void StepExtinguishedBuffLocked(GameArea area, uint monsterId, SpawnedMonster monster, double now)
+    public static void StepExtinguishedBuffLocked(World area, uint monsterId, SpawnedMonster monster, double now)
     {
         if (!ExtinguishedMonsters.TryGetValue(monster, out var state)) return;
         if (!double.IsFinite(now) || monster.Dead || monster.Life == 0 || !monster.Hostile || now >= state.Until)
@@ -182,7 +182,7 @@ public static partial class Game
         var here = player.Walk.Position(now);
         var candidates = retaliationFireCandidates ??= [];
         candidates.Clear();
-        area.Grid.Near(here, RetaliationFireAoeRadius + GameArea.WalkSlack, candidates);
+        area.SpatialGrid.Near(here, RetaliationFireAoeRadius + World.WalkSlack, candidates);
         if (candidates.Count == 0) return 0;
 
         var packet = DamagePacket.Of(DamageType.Fire, fireDamage, fireDamage);

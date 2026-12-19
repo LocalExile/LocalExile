@@ -77,7 +77,7 @@ public static partial class Game
     // and tells the stat's listeners whether the value changed or not; for a movement stat (0x141ea3840 / 0x141e827a0:
     // movement_velocity_+%, virtual_action_speed_+%, movement_velocity_cap and 0x7b5) the Actor runs its active MoveTo's
     // piece again from the cell the actor stands on at the newly published speed.
-    static void RelayWalkForStats(GameArea area, uint id, IReadOnlyList<(uint Key, int Value)> stats)
+    static void RelayWalkForStats(World area, uint id, IReadOnlyList<(uint Key, int Value)> stats)
     {
         bool hasWalkStat = false;
         for (int i = 0; i < stats.Count; i++)

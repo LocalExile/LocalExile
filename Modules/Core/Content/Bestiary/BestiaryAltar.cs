@@ -80,7 +80,7 @@ public static class BestiaryAltar
     /// the level has no room objects.</summary>
     static readonly (int X, int Y)[] GateOffsets = [(51, -50), (-52, 49), (49, 50), (-50, -52)];
     const double EffectSeconds = 2.5;
-    static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
+    static readonly ConditionalWeakTable<World, Altar> Altars = new();
     static readonly ConditionalWeakTable<Player, ushort[]> ManualBeasts = new();
 
     public static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;

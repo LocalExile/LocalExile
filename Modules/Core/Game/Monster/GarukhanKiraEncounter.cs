@@ -161,7 +161,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
         EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
 
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<RoamingTornado> tornadoes = [];
         readonly List<DelayedSweep> sweeps = [];

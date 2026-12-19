@@ -237,22 +237,52 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         return p;
     }
 
+    public readonly record struct AdvanceBreakdown(
+        int Iterations, int ScheduledRuns, int ResolveRuns, int MaxActors,
+        double ScheduledMs, double CollectMs, double ContactMs, double ResolveMs);
+
+    public AdvanceBreakdown LastAdvance { get; private set; }
+
     public void AdvanceTo(long until)
     {
         if (until < Now) throw new ArgumentOutOfRangeException(nameof(until));
+        // Fast path: nothing active and no scheduled work due at or before until.
+        if (projectiles.Count == 0 && (!scheduled.TryPeek(out _, out var peekDue) || peekDue.At > until))
+        {
+            Now = until;
+            LastAdvance = default;
+            return;
+        }
         terrainEpoch++;
         var search = Interlocked.Exchange(ref spareSearch, null) ?? new ContactSearch();
         var outer = activeSearch;
         activeSearch = search;
+        int iters = 0, schedRuns = 0, resolveRuns = 0, maxActors = 0;
+        long schedTicks = 0, collectTicks = 0, contactTicks = 0, resolveTicks = 0;
         try
         {
             while (true)
             {
-                while (scheduled.TryPeek(out _, out var due) && due.At <= Now)
+                iters++;
+                if (scheduled.TryPeek(out _, out var due0) && due0.At <= Now)
                 {
-                    contactEpoch++;
-                    terrainEpoch++;
-                    scheduled.Dequeue()();
+                    long ts0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    while (scheduled.TryPeek(out _, out var due) && due.At <= Now)
+                    {
+                        contactEpoch++;
+                        terrainEpoch++;
+                        schedRuns++;
+                        var cb = scheduled.Dequeue();
+                        long cbStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        cb();
+                        double cbMs = System.Diagnostics.Stopwatch.GetElapsedTime(cbStart).TotalMilliseconds;
+                        if (GameServer.Core.Diagnostics.ServerTrace.Budget && cbMs >= 15.0)
+                        {
+                            var m = cb.Method;
+                            Console.WriteLine($"[rt-sched-slow] {cbMs:0}ms {m.DeclaringType?.Name}.{m.Name}");
+                        }
+                    }
+                    schedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ts0;
                 }
                 if (projectiles.Count == 0)
                 {
@@ -262,14 +292,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 long horizon = Math.Min(until, (Now / TickQuanta + 1) * TickQuanta);
                 if (scheduled.TryPeek(out _, out var next)) horizon = Math.Min(horizon, next.At);
-                var actors = search.Actors(world, Now, horizon);
+                long tc0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                var actors = CollectStepActors(search, Now, horizon);
+                if (actors.Count > maxActors) maxActors = actors.Count;
                 // Every projectile used to sort the same actors and evaluate their walks repeatedly.
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
                 bool track = KeepContacts && projectiles.Count >= 8
                     && Interactions.Count == 0 && search.TrackAreaWalls(areaInteractions);
                 if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
+                long tc1 = System.Diagnostics.Stopwatch.GetTimestamp();
+                collectTicks += tc1 - tc0;
                 Contact? first = FirstContact(horizon, search);
+                long tc2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                contactTicks += tc2 - tc1;
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
                 if (first is null && Now == until) break;
                 long at = first?.At ?? horizon;
@@ -282,13 +318,19 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 if (first is { } contact)
                 {
+                    long tr0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    resolveRuns++;
                     Resolve(contact, actors);
                     if (track && projectiles.ContainsKey(contact.Projectile.Id)) search.Pending.Add(contact.Projectile);
+                    resolveTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tr0;
                 }
             }
         }
         finally
         {
+            double toMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LastAdvance = new(iters, schedRuns, resolveRuns, maxActors,
+                schedTicks * toMs, collectTicks * toMs, contactTicks * toMs, resolveTicks * toMs);
             contactEpoch++;
             activeSearch = outer;
             search.Release();
@@ -314,6 +356,37 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             foreach (var id in pendingEmissions) activeGroups.Add(id);
             ledger.RetainGroups(activeGroups);
         }
+    }
+
+    IReadOnlyList<ProjectileActor> CollectStepActors(ContactSearch search, long from, long horizon)
+    {
+        if (world is not IOrderedProjectileWorld) return search.Actors(world, from, horizon);
+        double dt = Math.Max(0, (horizon - from) / (double)QuantaPerSecond);
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        foreach (var p in projectiles.Values)
+        {
+            if (p.Profile.Steering is not null)
+                return search.Actors(world, from, horizon);
+            double travel = Math.Max(0, p.Speed * dt + 0.5 * Math.Max(0, p.Profile.Acceleration) * dt * dt);
+            double x0 = p.Position.X, y0 = p.Position.Y;
+            double x1 = x0 + p.Direction.X * travel, y1 = y0 + p.Direction.Y * travel;
+            double pad = Math.Max(p.Profile.Radius, p.Profile.ContactCells ?? 0) + 12.0;
+            if (p.Chain > 0 || p.Profile.TerrainChainChance > 0)
+                pad = Math.Max(pad, p.Profile.ChainRange + 8.0);
+            if (p.Split > 0)
+                pad = Math.Max(pad, (p.Profile.SplitRange ?? p.Profile.ChainRange) + 8.0);
+            if (p.Profile.Pulse is { Radius: > 0 } pulse)
+                pad = Math.Max(pad, pulse.Radius + 8.0);
+            double loX = Math.Min(x0, x1) - pad, hiX = Math.Max(x0, x1) + pad;
+            double loY = Math.Min(y0, y1) - pad, hiY = Math.Max(y0, y1) + pad;
+            if (loX < minX) minX = loX;
+            if (hiX > maxX) maxX = hiX;
+            if (loY < minY) minY = loY;
+            if (hiY > maxY) maxY = hiY;
+        }
+        if (minX > maxX) return search.Actors(world, from, horizon);
+        return search.ActorsInBox(world, from, horizon, minX, minY, maxX, maxY);
     }
 
     readonly record struct Contact(long At, ProjectileEntity Projectile, ProjectileActor? Target,
@@ -755,19 +828,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
         contactEpoch++;
-        var result = ProjectileHitResult.Blocked;
-        ledger.TryHit(g, admissionPhase ?? p.Phase, admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
+        int phase = admissionPhase ?? p.Phase;
+        string key = admissionStage ?? stage;
+        long at = Now;
+        if (!ledger.CanHit(g, phase, key, target.Key, at, p.CreatedAt, rule))
+            return ProjectileHitResult.Blocked;
+        if (p.Profile.LifetimeDamageGainPercent != 0)
         {
-            if (p.Profile.LifetimeDamageGainPercent != 0)
-            {
-                long life = Math.Max(1, p.ExpiresAt - p.CreatedAt);
-                multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
-                    * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
-            }
-            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
-                { IsArea = isArea, IsDirectContact = isDirectContact });
-            return result != ProjectileHitResult.Miss;
-        });
+            long life = Math.Max(1, p.ExpiresAt - p.CreatedAt);
+            multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
+                * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
+        }
+        var result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
+            { IsArea = isArea, IsDirectContact = isDirectContact });
+        // Misses remain eligible. Record after the synchronous hit, preserving nested contact order.
+        if (result != ProjectileHitResult.Miss) ledger.Record(g, phase, key, target.Key, at);
         if (result == ProjectileHitResult.Hit)
         {
             p.SuccessfulHits++;

@@ -151,6 +151,15 @@ static class BenchFeature
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen) return;
         var items = ItemsOf(player);
+        if (request.IntoBench
+            && items.RowOf(request.ItemId) is byte srcRow
+            && items.Items(srcRow).FirstOrDefault(i => i.Id == request.ItemId) is { } moving
+            && GameEvents.FirstInventoryRefusal(player, PlayerInventories.CraftingBench, moving.Item) is { } benchRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e9 Ctrl + click item {request.ItemId} onto the crafting bench: refused ({benchRefused})");
+            await Send(player, InstanceChat.ChatLine(benchRefused), "0x0017 bench move refused");
+            return;
+        }
         if (ItemMoves.MoveToBench(items, request.ItemId, request.IntoBench, ShapeOf,
                 fromExpanded, global::Game.ExpandedInventoryGranted(player)) is not { } move)
         {

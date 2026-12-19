@@ -12,7 +12,7 @@ public static partial class Game
         public int EnemyCurseEffect, EnemyCurseRadius;
         public readonly HashSet<(uint Recipient, ushort Row)>? PublishedSpectreBuffs = Source.Kind == "Spectre" ? [] : null;
     }
-    static readonly RuleTable<GameArea, Dictionary<uint, MinionAuraEmitter>> SharedMinionAuraEmitters = new();
+    static readonly RuleTable<World, Dictionary<uint, MinionAuraEmitter>> SharedMinionAuraEmitters = new();
 
     static void LoadDivineSentinelAuraData()
     {

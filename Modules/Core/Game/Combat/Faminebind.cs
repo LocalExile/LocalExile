@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    sealed record FaminebindSource(GameArea Area, object? Owner, Item Item, int PerMinute);
+    sealed record FaminebindSource(World Area, object? Owner, Item Item, int PerMinute);
 
     static readonly RuleTable<Player, FaminebindSource> FaminebindSources = new();
 

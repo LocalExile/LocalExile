@@ -83,7 +83,7 @@ public static partial class Game
             CurseOnHitLocked(player, attacker, HexNamed("random", random), 1, stats, now, resend: 0, ignoreCurseLimit: true);
     }
 
-    readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
+    internal readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
 
     static SocketedHitHex[] CaptureSocketedHitHexes(Player player, ActiveSkillSet? active)
     {

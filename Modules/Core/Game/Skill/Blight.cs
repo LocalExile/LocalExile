@@ -5,7 +5,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort BlightBuffRow = 813; // new_blight has no per-record recovery values.
-    static readonly RuleTable<GameArea, BlightArea> BlightMonsters = new();
+    static readonly RuleTable<World, BlightArea> BlightMonsters = new();
     static readonly RuleTable<SpawnedMonster, BlightDebuff> BlightDebuffs = new();
 
     sealed class BlightArea
@@ -77,7 +77,7 @@ public static partial class Game
     }
 
     static bool IsBlightChannel(string? effect) => effect is "Blight" or "BlightAltX" or "BlightAltY" or "BlightRoyale";
-    static bool HasBlightDamage(GameArea area) =>
+    static bool HasBlightDamage(World area) =>
         BlightMonsters.TryGetValue(area, out var monsters) && monsters.Monsters.Count != 0;
 
     static (double Until, int Slow) BlightHinder(SpawnedMonster monster, double now)
@@ -110,7 +110,7 @@ public static partial class Game
         return 1 + overlap / (to - from) * Math.Clamp(state.Regeneration / 100d, -1, 0);
     }
 
-    static BlightDebuff BlightOn(GameArea area, uint id, SpawnedMonster monster, double now)
+    static BlightDebuff BlightOn(World area, uint id, SpawnedMonster monster, double now)
     {
         BlightMonsters.GetOrCreateValue(area).Monsters[id] = monster;
         return BlightDebuffs.GetValue(monster, _ => new(now));
@@ -207,7 +207,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static void SpreadBlightLocked(GameArea area, SpawnedMonster source, uint targetId, SpawnedMonster target, double now)
+    static void SpreadBlightLocked(World area, SpawnedMonster source, uint targetId, SpawnedMonster target, double now)
     {
         if (!BlightDebuffs.TryGetValue(source, out var origin)) return;
         BlightDebuff? recipient = null;
@@ -224,7 +224,7 @@ public static partial class Game
         if (recipient is not null) PresentBlight(area, targetId, recipient);
     }
 
-    static void PresentBlight(GameArea area, uint id, BlightDebuff state, bool living = true)
+    static void PresentBlight(World area, uint id, BlightDebuff state, bool living = true)
     {
         int count = living ? state.Layers.Count : 0;
         if (count == state.ShownCount) return;

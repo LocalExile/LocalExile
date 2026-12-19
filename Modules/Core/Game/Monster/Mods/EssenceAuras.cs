@@ -35,23 +35,42 @@ public static partial class Game
         return value > 0 ? new(template.Int("AuraRadius"), checked((ushort)buff), mod.Hash, mod.Row, value) : null;
     }
 
-    // Companion cadence gathers sources once; resource recovery examines only aura carriers, with its prepared stats.
-    // Rebuilding also admits retained monsters after module replacement and notices changed mod sets.
+    sealed class AreaEssenceAuraCache
+    {
+        public int Count = -1;
+        public int Version = -1;
+        public readonly List<EssenceAuraSource> Sources = [];
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, AreaEssenceAuraCache> AreaEssenceAuras = new();
+
+    // Companion cadence gathers sources once per area version; resource recovery examines only aura carriers.
     public static void RefreshEssenceAuraSourcesLocked(Player player)
     {
         var state = EssenceAuraExposures.GetOrCreateValue(player);
-        state.Sources.Clear();
-        if (EssenceDegenDefinition is null && SpeciesDegenDefinition is null) return;
-        foreach (var (id, monster) in player.Area.Monsters)
+        if (EssenceDegenDefinition is null && SpeciesDegenDefinition is null) { state.Sources.Clear(); return; }
+        var area = player.Area;
+        var areaCache = AreaEssenceAuras.GetOrCreateValue(area);
+        int count = area.Monsters.Count;
+        int version = area.MonstersVersion;
+        if (areaCache.Count != count || areaCache.Version != version)
         {
-            if (!monster.Hostile || monster.Dead || monster.Life == 0
-                || monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] <= 0) continue;
-            if (EssenceDegenDefinition is { } essence && HasMod(monster.Mods, essence.Mod))
-                state.Sources.Add(new(id, monster, essence));
-            if (SpeciesDegenDefinition is { } innate && monster.Mods.SpeciesApplied
-                && monster.Variety?.ActiveSpeciesModsOrEmpty.Contains(innate.ModRow) == true)
-                state.Sources.Add(new(id, monster, innate));
+            areaCache.Sources.Clear();
+            foreach (var (id, monster) in area.Monsters)
+            {
+                if (!monster.Hostile || monster.Dead || monster.Life == 0
+                    || monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] <= 0) continue;
+                if (EssenceDegenDefinition is { } essence && HasMod(monster.Mods, essence.Mod))
+                    areaCache.Sources.Add(new(id, monster, essence));
+                if (SpeciesDegenDefinition is { } innate && monster.Mods.SpeciesApplied
+                    && monster.Variety?.ActiveSpeciesModsOrEmpty.Contains(innate.ModRow) == true)
+                    areaCache.Sources.Add(new(id, monster, innate));
+            }
+            areaCache.Count = count;
+            areaCache.Version = version;
         }
+        if (areaCache.Sources.Count == 0 && state.Sources.Count == 0) return;
+        state.Sources.Clear();
+        state.Sources.AddRange(areaCache.Sources);
     }
 
     static EssenceAuraSource? EssenceAuraAt(Player player, EssenceAuraExposure state, (int X, int Y) at, double now)

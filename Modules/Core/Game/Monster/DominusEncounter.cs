@@ -162,7 +162,7 @@ public static class DominusEncounter
     sealed class Fight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedHit> hits = [];
         readonly HashSet<uint> totems = [];
@@ -188,7 +188,7 @@ public static class DominusEncounter
         double nextBloodRainAt, bloodRainEndsAt, nextSplashAt, nextAddAt;
         volatile bool stopped; // set by the module unload, off the gate
 
-        public Fight(GameArea area, uint seed)
+        public Fight(World area, uint seed)
         {
             this.area = area;
             var placements = LoadAreaPlacements(Area, seed);
@@ -250,7 +250,7 @@ public static class DominusEncounter
             if (area.Driven && !area.Owned) area.Defer(Retire);
             else Retire(area);
 
-            void Retire(GameArea current)
+            void Retire(World current)
             {
                 RetireMonsters(current, world, totems);
                 totems.Clear();

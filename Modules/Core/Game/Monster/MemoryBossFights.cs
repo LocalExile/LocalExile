@@ -1069,7 +1069,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         solarOrbs.Clear();
         orbs.Clear();
         fissures.Clear();
-        void Remove(GameArea area)
+        void Remove(World area)
         {
             foreach (var (objectId, body) in bodies)
             {
@@ -1715,7 +1715,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         bool tracked = bursting.Remove(id);
         bool present = player.Area.Monsters.Remove(id, out var orb);
-        if (present) orb.Dead = true;
+        if (present && orb is not null) orb.Dead = true;
         if (!tracked && !present) return;
         await SendWorldRemoval(player, id, $"0x02bd Dread volatile orb 0x{id:x} removed");
     }
@@ -1741,7 +1741,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         orbs.Clear(); bursting.Clear(); iceSpikes.Clear();
         if (orbIds.Length == 0 && spikes.Length == 0) return;
         var area = fightWorld.Area;
-        void Drop(GameArea world)
+        void Drop(World world)
         {
             foreach (uint orb in orbIds)
                 if (world.Monsters.Remove(orb, out var monster)) monster.Dead = true;
@@ -2346,7 +2346,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         uint[] pieceIds = [.. pieces.Select(p => p.Id)];
         var players = barred.ToArray();
         barred.Clear();
-        void Strip(GameArea _)
+        void Strip(World _)
         {
             ArenaBarriers.Retire(pieceIds);
             if (door is not null) CampaignBossHelpers.ReleaseGatesForArea(fightWorld.Area, [door]);

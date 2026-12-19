@@ -125,9 +125,9 @@ public static class BreachHub
 
     sealed class HideoutState { public uint LockerId; }
 
-    static readonly ConditionalWeakTable<GameArea, HubAreaState> HubAreas = new();
+    static readonly ConditionalWeakTable<World, HubAreaState> HubAreas = new();
     static readonly ConditionalWeakTable<Player, HubState> States = new();
-    static readonly ConditionalWeakTable<GameArea, HideoutState> HideoutLockers = new();
+    static readonly ConditionalWeakTable<World, HideoutState> HideoutLockers = new();
 
     static StateMachineData? TreeStates, LockerStates, HideoutLockerStates;
 
@@ -246,7 +246,7 @@ public static class BreachHub
         var areaState = HubAreas.GetOrCreateValue(player.Area);
         bool backDoorOpen = player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPart9);
 
-        // Spawn Monastery world objects once per GameArea instance so re-entering the same area does not duplicate them.
+        // Spawn Monastery world objects once per World instance so re-entering the same area does not duplicate them.
         if (areaState.TreeId == 0 && areaState.LockerId == 0)
         {
             var roomObjects = player.Layout.Level?.RoomObjects ?? [];

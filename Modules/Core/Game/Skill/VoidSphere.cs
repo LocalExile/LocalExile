@@ -14,9 +14,9 @@ public static partial class Game
         public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0;
     }
 
-    static readonly RuleTable<GameArea, Dictionary<uint, VoidSphere>> VoidSpheres = new();
+    static readonly RuleTable<World, Dictionary<uint, VoidSphere>> VoidSpheres = new();
 
-    static int VoidSphereHinder(GameArea area, SpawnedMonster target, double now)
+    static int VoidSphereHinder(World area, SpawnedMonster target, double now)
     {
         if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null
@@ -54,7 +54,7 @@ public static partial class Game
     {
         const string VoidSphereArt = "Metadata/Effects/Spells/black_hole/void.ao";
         const string VoidSpherePulseArt = "Metadata/Effects/Spells/black_hole/void_shockwave.ao";
-        GameArea? voidSphereArea;
+        World? voidSphereArea;
 
         internal bool HasVoidSphere(uint caster) => VoidSpheres.TryGetValue(Player.Area, out var spheres)
             && spheres.ContainsKey(caster);
@@ -179,7 +179,7 @@ public static partial class Game
             voidSphereArea = null;
             if (area.Driven && !area.Owned) area.Defer(Remove);
             else Remove(area);
-            void Remove(GameArea target)
+            void Remove(World target)
             {
                 if (!VoidSpheres.TryGetValue(target, out var spheres)) return;
                 foreach (var sphere in spheres.Values.Where(sphere => sphere.Source == this).ToArray())

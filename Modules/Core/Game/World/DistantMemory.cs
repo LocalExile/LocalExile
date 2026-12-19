@@ -15,7 +15,7 @@ internal static class DistantMemory
     {
         [Stat.BaseDamageTakenPlusPct] = -90,
     };
-    static readonly RuleTable<GameArea, Dictionary<SpawnedMonster, Wave>> Waves = new();
+    static readonly RuleTable<World, Dictionary<SpawnedMonster, Wave>> Waves = new();
 
     sealed class Wave(Player player, uint id)
     {
@@ -167,7 +167,7 @@ internal static class DistantMemory
         }
     }
 
-    static void EndWave(GameArea area, SpawnedMonster boss, Wave wave, Player player)
+    static void EndWave(World area, SpawnedMonster boss, Wave wave, Player player)
     {
         boss.ScriptHeld = false;
         boss.BusyUntil = area.Time;
@@ -183,7 +183,7 @@ internal static class DistantMemory
     {
         foreach (var (area, waves) in Waves)
         {
-            void Clear(GameArea world)
+            void Clear(World world)
             {
                 foreach (var (boss, wave) in waves)
                     EndWave(world, boss, wave, wave.Player);

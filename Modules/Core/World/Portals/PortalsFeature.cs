@@ -154,6 +154,8 @@ static class PortalsFeature
         // portal stays at the map entrance, clear of the gate back into the side area.
         var (x, y) = player.Layout.Near(player.Layout.Anchor);
         uint id = player.TakeObjectId();
+        player.Area.RegisterWorldObject(id, x, y, SpatialGrid.RankStatic, MapPortalObject.MetadataPath,
+            new PortalComponent($"0x{destination:x4}", player.Id), new MinimapIconComponent("Portal"));
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
         string? owner = ReturnOwner(player, origin);
         await global::Game.ListStandingPortal(player, id, destination, "the return portal", owner, variation);
@@ -654,6 +656,8 @@ static class PortalsFeature
         string bossLabel = resolvedBossOption switch { 1 => ", boss Maven", 2 => ", boss Eater of Worlds", 3 => ", boss Searing Exarch", _ => "" };
         Console.WriteLine($"[gateway] {player.Connection.Remote} map device opened {area.Name} ({area.Id}, 0x{area.Hash16:x4}, tier {area.Tier}, {opening.Mods}{extra}{bossLabel}): {open.PortalsLeft} portals");
         await ShowActivatedMap(player, open);
+        if (GameEvents.MapActivated.Any)
+            await GameEvents.RunMapActivated(player, open, [.. consumedIndices.Select(i => checkedSlots[i])]);
     }
 
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
@@ -883,6 +887,8 @@ static class PortalsFeature
             {
                 var (x, y) = TownPortalPosition(player);
                 uint id = player.TakeObjectId();
+                player.Area.RegisterWorldObject(id, x, y, SpatialGrid.RankStatic, MapPortalObject.MetadataPath,
+                    new PortalComponent($"0x{open.Area:x4}", player.Id), new MinimapIconComponent("Portal"));
                 var previousView = Program.ViewOf.Value;
                 Program.ViewOf.Value = player;
                 try
@@ -1010,6 +1016,8 @@ static class PortalsFeature
         // Beside the player, so the click that opens it is not on the player (a reopened portal stands where it stood).
         var (x, y) = !replace || player.Layout.Walkable is not { } walkable || !walkable(px + 3, py) ? (px, py) : (px + 3, py);
         uint id = player.TakeObjectId();
+        player.Area.RegisterWorldObject(id, x, y, SpatialGrid.RankStatic, MapPortalObject.MetadataPath,
+            new PortalComponent($"0x{(toHideout ? mapOrigin?.Area ?? home!.AreaHash16 : town):x4}", player.Id), new MinimapIconComponent("Portal"));
         ushort variation = global::Game.PortalVariation(player, id);
         ushort leadsTo = toHideout ? mapOrigin?.Area ?? home!.AreaHash16 : town;
         string? destinationOwner = ReturnOwner(player, mapOrigin);
@@ -1183,6 +1191,7 @@ static class PortalsFeature
     // The client closes a portal (0x8f with area 0) and its object goes after the close VFX has played.
     static async Task ClosePortalObject(Player viewer, uint id)
     {
+        viewer.Area.RemoveWorldObject(id);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = viewer;
         try

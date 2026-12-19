@@ -7,11 +7,11 @@ public static partial class Game
     const string ForceWallType = "Metadata/Effects/Spells/kinetic_barrier/KineticBarrier";
     const int ForceWallSegmentWidth = 7;
 
-    static readonly RuleTable<GameArea, List<ProjectileInteraction>> ProjectileSurfaces = new();
+    static readonly RuleTable<World, List<ProjectileInteraction>> ProjectileSurfaces = new();
 
     public sealed partial class ProjectileSession
     {
-        sealed record ForceWall(GameArea Area, List<ProjectileInteraction> Surfaces, uint[] Objects)
+        sealed record ForceWall(World Area, List<ProjectileInteraction> Surfaces, uint[] Objects)
         {
             public ProjectileInteraction Surface = null!;
             public bool Ended;
@@ -84,7 +84,7 @@ public static partial class Game
             foreach (uint id in wall.Objects) RemoveTemporaryWallObject(wall.Area, id);
         }
 
-        void RemoveTemporaryWallObject(GameArea area, uint id)
+        void RemoveTemporaryWallObject(World area, uint id)
         {
             Player.UntrackProjectileObject(id);
             var remove = InstanceProtocol.RemoveObject(id);
@@ -97,7 +97,7 @@ public static partial class Game
         {
             if (forceWalls.Count == 0) return;
             var area = forceWalls[0].Area;
-            void Remove(GameArea _)
+            void Remove(World _)
             {
                 while (forceWalls.Count > 0) EndForceWall(forceWalls[^1]);
             }

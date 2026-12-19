@@ -296,7 +296,7 @@ static class KitavaActFive
             // Buff 350 grants base_cannot_be_damaged. Publish its value alongside the resolved stat.
             SetProtectionStats(c.Area, actor, active);
         }
-        static void SetProtectionStats(GameArea area, uint actor, bool active)
+        static void SetProtectionStats(World area, uint actor, bool active)
         {
             area.Stats.Set(actor, global::Stat.BaseCannotBeDamaged, active ? 1 : 0);
             area.Stats.Set(actor, global::Stat.CannotBeDamaged, active ? 1 : 0);

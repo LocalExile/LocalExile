@@ -8,7 +8,7 @@ public sealed partial class UltimatumModule
     readonly object playerEffectOwner = new();
     readonly object enemyAuraProjectionOwner = new();
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, TrialEnemyAuraProjection> trialEnemyAuraProjections = new();
-    sealed class TrialEnemyAuraProjection { public GameArea? Area; public int Value; }
+    sealed class TrialEnemyAuraProjection { public World? Area; public int Value; }
 
     public static int Vulnerability(double elapsed) => (int)Math.Clamp(Math.Floor(Math.Max(0, elapsed)) * 2, 0, 50);
     public static bool DamageDisabled(double elapsed) => elapsed >= 8 && (elapsed - 8) % 8 < 2;

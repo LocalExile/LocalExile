@@ -70,7 +70,7 @@ public sealed partial class MercenaryModule
 
     sealed record ActiveAllyBuff(
         Player Recipient,
-        GameArea Area,
+        World Area,
         uint SourceEntityId,
         int Effect,
         ushort BuffRow,
@@ -1154,7 +1154,8 @@ public sealed partial class MercenaryModule
 
     async Task TickCompanion(Player player, double now)
     {
-        if (player.Closed || player.LeavingArea || player.Paused) return;
+        if (!player.HasClient || player.Closed || player.LeavingArea || player.Paused) return;
+        if (!companions.TryGetValue(player, out var comp) || comp.Closed) return;
 
         List<uint>? removals = null;
         List<(uint Id, byte[] Create, byte[] Wake)>? spawns = null;
@@ -1165,7 +1166,7 @@ public sealed partial class MercenaryModule
 
         using (ProjectileMutation(player))
         {
-            if (!companions.TryGetValue(player, out var comp) || comp.Closed) return;
+            if (!companions.TryGetValue(player, out comp) || comp.Closed) return;
             var m = comp.Monster;
             if (player.Closed || player.LeavingArea) return;
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(comp.EntityId, out var held) || !ReferenceEquals(held, m))

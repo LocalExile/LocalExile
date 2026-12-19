@@ -64,6 +64,32 @@ public static class Saves
     static string? _atomicPinnedStash;
     static List<string>? _atomicExtraStashes;
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _dbInFrameCounts = new(StringComparer.Ordinal);
+    static void NoteDbInFrame(string sql)
+    {
+        string key = sql.Length > 90 ? sql[..90] : sql;
+        int n = _dbInFrameCounts.AddOrUpdate(key, 1, static (_, c) => c + 1);
+        if (n is 1 or 10 or 100 or 1000)
+        {
+            string caller = "";
+            if (n is 1 or 10)
+            {
+                var st = new System.Diagnostics.StackTrace(2, false);
+                for (int i = 0; i < st.FrameCount; i++)
+                {
+                    var m = st.GetFrame(i)?.GetMethod();
+                    var dt = m?.DeclaringType;
+                    if (dt is null) continue;
+                    string tn = dt.Name;
+                    if (tn is "SaveDatabase" or "Saves" or "SaveRows" or "CharacterSaves" || tn.StartsWith("<>c", StringComparison.Ordinal)) continue;
+                    caller = $" @ {tn}.{m!.Name}";
+                    break;
+                }
+            }
+            Console.WriteLine($"[db-in-frame] (x{n}){caller} {key}");
+        }
+    }
+
     public static bool IsOpen => _db is not null;
 
     public static SaveDatabase Db => _db ?? throw new InvalidOperationException("the save database is not open (Saves.Open)");
@@ -86,6 +112,11 @@ public static class Saves
         {
             BeforeCommit = FlushCrossEntityLocked,
             AfterAtomic = _ => ResetAtomicScope(),
+            OnCommand = static sql =>
+            {
+                if (World.Current is not null && sql.Length > 0)
+                    NoteDbInFrame(sql);
+            },
         };
         _db = next;
         old?.Dispose();
@@ -257,8 +288,20 @@ public static class Saves
     {
         if (string.IsNullOrEmpty(character) || _db is null) return;
         string baseKey = string.IsNullOrEmpty(account) ? character : account;
-        Db.Read(() =>
+        var db = Db;
+        db.Read(() =>
         {
+            // Eagerly warm the character's in-memory save at session/area entry so runtime World.Step frames
+            // make zero SQLite reads for CharacterSaves.Load/Look/Experience/ModuleData.
+            if (FailWrite is null && !_characters.ContainsKey(character))
+            {
+                _characterReads++;
+                _characters[character] = new(SaveRows.LoadCharacter(db, character));
+            }
+            // Warm the personal stash header alongside the character. Tabs remain lazy.
+            string personal = AccountStash.Key(baseKey, league);
+            if (FailWrite is null && !_stashes.ContainsKey(personal))
+                _stashes[personal] = new(SaveRows.LoadStash(db, personal));
             _pinnedCharacters[character] = _pinnedCharacters.GetValueOrDefault(character) + 1;
             _characterOwners[character] = baseKey;
             foreach (string key in StashKeys(character, account, league))
@@ -669,6 +712,33 @@ public static class Saves
                     return loaded;
                 }
                 return SaveRows.LoadStashTab(db, account, tab);
+            });
+        });
+
+    /// <summary>All stash tabs' items in one bulk read (null when the stash has no row).</summary>
+    public static Dictionary<int, List<CharacterSaves.SavedPlacement>>? LoadAllStashTabs(string account, int tabCount) =>
+        Readable(SaveDatabase.Table.Stashes, $"{account} tabs", () =>
+        {
+            var db = Db;
+            return db.Read(() =>
+            {
+                var bulk = SaveRows.LoadAllStashTabs(db, account);
+                if (bulk is null) return null;
+                bool pinned = FailWrite is null && _pinnedStashes.ContainsKey(account);
+                var result = new Dictionary<int, List<CharacterSaves.SavedPlacement>>(tabCount);
+                for (int i = 0; i < tabCount; i++)
+                {
+                    var key = (account, i);
+                    if (_stashTabs.TryGetValue(key, out var cached) && (pinned || cached.Dirty))
+                    {
+                        if (cached.Items is not null) result[i] = cached.Items;
+                        continue;
+                    }
+                    var list = bulk.TryGetValue(i, out var found) ? found : [];
+                    if (pinned) _stashTabs[key] = (list, false);
+                    if (list.Count > 0) result[i] = list;
+                }
+                return result;
             });
         });
 

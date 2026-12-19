@@ -117,7 +117,7 @@ static partial class KitavaActTen
         readonly HashSet<uint> guards = [];
         readonly uint id;
         readonly SpawnedMonster body;
-        readonly GameArea area;
+        readonly World area;
         readonly AreaPopulation.RoomPoint anchor;
         readonly (int X, int Y) heartAt, sinAt, innocenceAt;
         uint heartId, sinId, innocenceId;

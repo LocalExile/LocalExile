@@ -10,7 +10,7 @@ public static partial class Game
 
     sealed class BladeFlurryChannel(SupportedGem source, ushort skill, int action, int generation, int epoch,
         int interruption, ushort sequence, (int X, int Y) aim, int maximum, bool vaal,
-        GameArea area, VaalUseReservation? payment)
+        World area, VaalUseReservation? payment)
     {
         public readonly SupportedGem Source = source;
         public readonly ushort Skill = skill;
@@ -21,7 +21,7 @@ public static partial class Game
         public readonly ushort Sequence = sequence;
         public readonly int Maximum = maximum;
         public readonly bool Vaal = vaal;
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly VaalUseReservation? Payment = payment;
         public readonly HashSet<SpawnedMonster>? Blinded = vaal ? [] : null;
         public readonly Dictionary<uint, int> PreviousTargets = [];

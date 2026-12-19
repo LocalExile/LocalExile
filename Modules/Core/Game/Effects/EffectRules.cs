@@ -109,6 +109,12 @@ public static partial class EffectRules
     /// <summary>One check of a rule: a fact of the event, or a number of the event held against bounds ("at_least",
     /// "at_most": values, worked out for the actor with the rule's other numbers). Checks of one group must all hold;
     /// the rule passes when any group does.</summary>
+    internal enum ParsedFactKind : byte
+    {
+        Unparsed = 0, Unknown = 1, LowLife, FullLife, WasNotChilledBefore,
+        AreaIs, DuringFlask, HasBuff, ItemIs, WornSlot, EnemyImmune, EnemyAvoids, Recently,
+    }
+
     public sealed record Check(string Fact, bool Not)
     {
         internal Func<Player, CombatEvent, Source?, bool>? Predicate { get; init; }
@@ -117,6 +123,8 @@ public static partial class EffectRules
         public Value? AtLeast { get; init; }
         public Value? AtMost { get; init; }
         public bool Counts => AtLeast is not null || AtMost is not null;
+        internal ParsedFactKind ParsedKind;
+        internal string? ParsedArg;
     }
 
     /// <summary>What an effect kind takes and does: its value parameters (numbers) and name parameters (words), by name.</summary>
@@ -348,7 +356,18 @@ public static partial class EffectRules
     static readonly LiveRule[][] NoRules = [.. WhatNames.Select(_ => Array.Empty<LiveRule>())];
     static int _nextTableIdentity;
     [ThreadStatic] static HashSet<Player>? _configuring;
-    static readonly RuleTable<Player, Live> Lives = new();
+    readonly struct LivesAccessor
+    {
+        public bool TryGetValue(Player player, out Live value)
+        {
+            if (player.EffectLivesComponent is Live live) { value = live; return true; }
+            value = null!;
+            return false;
+        }
+
+        public void AddOrUpdate(Player player, Live live) => player.EffectLivesComponent = live;
+    }
+    static readonly LivesAccessor Lives = default;
     sealed record EquippedRules(PlayerInventories Items, long Changes);
     static readonly RuleTable<Player, EquippedRules> ConfiguredEquipment = new();
     static readonly Dictionary<string, Kind> Kinds = new(StringComparer.Ordinal);
@@ -771,6 +790,9 @@ public static partial class EffectRules
 
     static Table CurrentFor(Player? player) =>
         Current(_scopedCount == 0 || player is null ? null : Program.LeagueFor(player));
+
+    /// <summary>Pre-compiles the base effect/monster rule table at startup so the first area frame pays zero parse cost.</summary>
+    public static void Warm() => _ = Current(null);
 
     static Table Current(LeagueRuntime? league = null)
     {
@@ -1477,10 +1499,52 @@ public static partial class EffectRules
     static bool Holds(LiveRule live, int i, CombatEvent e, Player player)
     {
         var check = live.Rule.Checks[i];
-        if (!check.Counts) return (check.Predicate?.Invoke(player, e, live.Source) ?? Fact(check.Fact, e, player, live.Source)) != check.Not;
+        if (!check.Counts) return (check.Predicate?.Invoke(player, e, live.Source) ?? FactCheck(check, e, player, live.Source)) != check.Not;
         double n = Number(live, i, e, player);
         bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
         return within != check.Not;
+    }
+
+    static bool FactCheck(Check check, CombatEvent e, Player player, Source? source = null)
+    {
+        var kind = check.ParsedKind;
+        if (kind == ParsedFactKind.Unparsed)
+        {
+            string f = check.Fact;
+            if (f == "low_life") kind = ParsedFactKind.LowLife;
+            else if (f == "full_life") kind = ParsedFactKind.FullLife;
+            else if (f == "was_not_chilled_before") kind = ParsedFactKind.WasNotChilledBefore;
+            else if (f.StartsWith("area_is:", StringComparison.Ordinal)) { kind = ParsedFactKind.AreaIs; check.ParsedArg = f[8..]; }
+            else if (f.StartsWith("during_flask:", StringComparison.Ordinal)) { kind = ParsedFactKind.DuringFlask; check.ParsedArg = f[13..]; }
+            else if (f.StartsWith("has_buff:", StringComparison.Ordinal)) { kind = ParsedFactKind.HasBuff; check.ParsedArg = f[9..]; }
+            else if (f.StartsWith("item_is:", StringComparison.Ordinal)) { kind = ParsedFactKind.ItemIs; check.ParsedArg = f[8..]; }
+            else if (f.StartsWith("worn_slot:", StringComparison.Ordinal)) { kind = ParsedFactKind.WornSlot; check.ParsedArg = f[10..]; }
+            else if (f.StartsWith("enemy_immune:", StringComparison.Ordinal)) { kind = ParsedFactKind.EnemyImmune; check.ParsedArg = f[13..]; }
+            else if (f.StartsWith("enemy_avoids:", StringComparison.Ordinal)) { kind = ParsedFactKind.EnemyAvoids; check.ParsedArg = f[13..]; }
+            else if (f.StartsWith("recently:", StringComparison.Ordinal)) { kind = ParsedFactKind.Recently; check.ParsedArg = f[9..]; }
+            else kind = ParsedFactKind.Unknown;
+            check.ParsedKind = kind;
+        }
+        return kind switch
+        {
+            ParsedFactKind.LowLife => Game.PlayerIsLowLife(player),
+            ParsedFactKind.FullLife => Game.PlayerIsFullLife(player),
+            ParsedFactKind.WasNotChilledBefore => e switch
+            {
+                ChargeEvent.Inflict inf => inf.WasNotChilledBefore,
+                HitLanded { Monster: { } hm } hl => hm.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, hl.At ?? Game.ProjectileWorldTime(player)) <= 0,
+                _ => false,
+            },
+            ParsedFactKind.AreaIs => Game.AreaMatchesKind(player, e, check.ParsedArg!),
+            ParsedFactKind.DuringFlask => Game.PlayerDuringFlask(player, check.ParsedArg!, source),
+            ParsedFactKind.HasBuff => Game.PlayerHasBuff(player, check.ParsedArg!),
+            ParsedFactKind.ItemIs => Game.ItemMatchesCheck(player, source, e, check.ParsedArg!),
+            ParsedFactKind.WornSlot => Game.MatchesWornSlot(player, source, check.ParsedArg!),
+            ParsedFactKind.EnemyImmune => Game.MonsterIsImmune(e.Monster, check.ParsedArg!),
+            ParsedFactKind.EnemyAvoids => Game.MonsterAvoids(player, e.Monster, check.ParsedArg!),
+            ParsedFactKind.Recently => Game.PlayerRecentEvent(player, check.ParsedArg!),
+            _ => Fact(check.Fact, e, player, source),
+        };
     }
 
     // A check's number: a live count now, or a build-time one worked out with the rule (LiveRule.Counted).

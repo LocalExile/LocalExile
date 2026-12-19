@@ -70,6 +70,10 @@ public static partial class Game
         internal int CooldownVersion = -1;
         public readonly double[] AilmentReadyAt = new double[7];
 
+        public object? PassivesRef;
+        public object? AscendancyRef;
+        public object? ItemsRef;
+        public long ItemChanges = -1;
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
         public int NodeHash;
@@ -308,13 +312,29 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
-        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
+        var items = ItemsOfUnread(player);
+        long itemChanges = items.Changes;
         bool hardMode = LeagueFor(player).HardMode;
+        if (ReferenceEquals(state.PassivesRef, passives) && state.PassivesCount == passives.Count
+            && ReferenceEquals(state.AscendancyRef, ascendancy) && state.AscendancyCount == ascendancy.Count
+            && ReferenceEquals(state.ItemsRef, items) && state.ItemChanges == itemChanges
+            && state.HardMode == hardMode)
+            return state.HasGrant;
+
+        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
             && state.NodeHash == hash && state.HardMode == hardMode)
+        {
+            state.PassivesRef = passives; state.AscendancyRef = ascendancy;
+            state.ItemsRef = items; state.ItemChanges = itemChanges;
             return state.HasGrant;
+        }
 
+        state.PassivesRef = passives;
+        state.AscendancyRef = ascendancy;
+        state.ItemsRef = items;
+        state.ItemChanges = itemChanges;
         state.PassivesCount = passives.Count;
         state.AscendancyCount = ascendancy.Count;
         state.NodeHash = hash;
@@ -385,6 +405,9 @@ public static partial class Game
         double now)
     {
         if (elemental.Count == 0 && alternate.Count == 0) return;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        var state = UnboundAvatarStates.GetOrCreateValue(player);
+        if (!HasAilmentBearerGrant(player, state)) return;
         for (int i = 0; i < elemental.Count; i++)
         {
             var kind = elemental[i].Kind switch

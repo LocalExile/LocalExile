@@ -36,7 +36,7 @@ public static partial class MapStrongboxes
         return AreaFrames.Start(() => RunBarrelBlast(player, instance, area, frames, at));
     }
 
-    static async Task RunBarrelBlast(Player player, InstanceState? instance, GameArea area, AreaFrames frames, (int X, int Y) at)
+    static async Task RunBarrelBlast(Player player, InstanceState? instance, World area, AreaFrames frames, (int X, int Y) at)
     {
         Player? Runner()
         {

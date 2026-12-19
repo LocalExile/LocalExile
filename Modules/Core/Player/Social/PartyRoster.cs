@@ -36,6 +36,9 @@ public static class PartyRoster
         Keep("Invites", () => new Dictionary<(uint, string), (Player, Player)>());
     static readonly Dictionary<uint, HashSet<Player>> Removed = Keep("Removed", () => new Dictionary<uint, HashSet<Player>>());
     static readonly Dictionary<uint, string> PublicDescriptions = Keep("PublicDescriptions", () => new Dictionary<uint, string>());
+    // Parties that include module-owned companions (e.g. bot allies): their party size changes update PartySize and
+    // send 0x0231 modifiers silently without spamming the human-co-op "Party bonus (...)" chat line.
+    static readonly HashSet<uint> CompanionParties = Keep("CompanionParties", () => new HashSet<uint>());
     // The party's item allocation mode and level scaling (C→S 0x99 from its leader), and what each player last asked for:
     // a new party starts with its leader's preference. BCL-only types, so they survive a Social reload.
     static readonly Dictionary<uint, (byte Mode, byte Scaling)> Options = Keep("Options", () => new Dictionary<uint, (byte, byte)>());
@@ -122,6 +125,22 @@ public static class PartyRoster
     }
 
     public static uint PartyOf(Player c) { lock (Gate) return Find(c); }
+
+    /// <summary>Restores the player's party membership fields before <c>SendPlayer</c> and <c>PopulateArea</c> run on
+    /// area entry so initial monster spawns and the initial <c>0x0231</c> modifiers reflect the live party size.</summary>
+    internal static void RestoreMembershipBeforeEnter(Player player)
+    {
+        lock (Gate)
+        {
+            uint party = Find(player);
+            if (party == 0) return;
+            var options = OptionsOf(party);
+            player.PartyId = party;
+            player.PartySize = Math.Max(1, Count(party));
+            player.PartyAllocationMode = options.Mode;
+            player.PartyLevelDownscaling = options.Scaling == 0;
+        }
+    }
     public static bool SameParty(Player a, Player b)
     {
         lock (Gate)
@@ -176,6 +195,7 @@ public static class PartyRoster
             if (existing < 0 && Count(party) >= Capacity) return false;
             var entry = (member.Account, member.Character, member.KnownPlayer);
             if (existing >= 0) guests[existing] = entry; else guests.Add(entry);
+            CompanionParties.Add(party);
             return true;
         }
     }
@@ -310,6 +330,7 @@ public static class PartyRoster
             (string Account, string Character, byte[] Known)[] guests;
             string? description;
             (byte Mode, byte Scaling) options;
+            bool hadCompanions;
             lock (Gate)
             {
                 options = OptionsOf(party);
@@ -317,6 +338,9 @@ public static class PartyRoster
                 humans = Humans.TryGetValue(party, out var list) ? [.. list] : [];
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
+                bool hasCompanions = guests.Length > 0;
+                hadCompanions = hasCompanions || CompanionParties.Contains(party);
+                if (!hasCompanions) CompanionParties.Remove(party);
             }
             // Only the visitor's view is temporary. Leaving the party does not close the owner's run.
             if (removed.Length != 0)
@@ -333,7 +357,7 @@ public static class PartyRoster
                     c.PartyId = 0;
                     c.PartyAllocationMode = 0;
                     c.PartyLevelDownscaling = false;
-                    await SetPartySize(c, 1);
+                    await ApplyPartySize(c, 1, announceChat: !hadCompanions);
                 });
             if (humans.Length == 0) return;
             var leader = humans[0];
@@ -351,13 +375,26 @@ public static class PartyRoster
                     to.PartyId = party;
                     to.PartyAllocationMode = options.Mode;
                     to.PartyLevelDownscaling = options.Scaling == 0;
-                    await SetPartySize(to, entries.Length);
+                    await ApplyPartySize(to, entries.Length, announceChat: !hadCompanions);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
                         ownIndex, options.Mode, options.Scaling, 0, entries));
                 });
             }
         }
         finally { Output.Release(); }
+    }
+    static async Task ApplyPartySize(Player player, int size, bool announceChat)
+    {
+        size = Math.Max(1, size);
+        if (player.PartySize == size) return;
+        if (announceChat)
+        {
+            await SetPartySize(player, size);
+            return;
+        }
+        player.PartySize = size;
+        if (player.Connection.Outbox is not null)
+            await SendPartyModifiers(player, player.PartyLevelDownscaling ? player.PartyDownscaledLevelSent : (byte)0);
     }
     static async Task Deliver(Player c, Func<Task> action)
     {

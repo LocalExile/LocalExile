@@ -14,7 +14,7 @@ public static partial class Game
         public HashSet<uint> Protected { get; } = [];
     }
 
-    static readonly RuleTable<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
+    static readonly RuleTable<World, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
 
     static bool InsideMonsterCastShield((int X, int Y) at, (int X, int Y) centre)
     {
@@ -26,11 +26,11 @@ public static partial class Game
     static bool CanShareMonsterAura(SpawnedMonster m) =>
         m.Hostile && !m.Dead && m.Life > 0 && !m.EntranceGrace && m.OnNonLethalZero is null && !m.ScriptHeld;
 
-    static bool MonsterCastShieldCurrent(GameArea area, uint id, MonsterCastShield shield, double now) =>
+    static bool MonsterCastShieldCurrent(World area, uint id, MonsterCastShield shield, double now) =>
         now < shield.Until && CanShareMonsterAura(shield.Source)
         && ReferenceEquals(area.Monsters.GetValueOrDefault(id), shield.Source);
 
-    internal static void StartMonsterCastProximityShieldLocked(GameArea area, uint id, SpawnedMonster source, double now, double seconds)
+    internal static void StartMonsterCastProximityShieldLocked(World area, uint id, SpawnedMonster source, double now, double seconds)
     {
         if (!CanShareMonsterAura(source) || seconds <= 0) return;
         var shields = MonsterCastShields.GetValue(area, _ => []);
@@ -41,7 +41,7 @@ public static partial class Game
         area.Buffs.Set(id, new(MonsterCastShieldAura, id, U68: double.IsPositiveInfinity(seconds) ? null : Buff.Seconds(seconds)));
     }
 
-    static void StepMonsterCastShieldsLocked(GameArea area, double now)
+    static void StepMonsterCastShieldsLocked(World area, double now)
     {
         if (!MonsterCastShields.TryGetValue(area, out var shields) || shields.Count == 0) return;
         foreach (var (sourceId, shield) in shields.ToArray())
@@ -67,7 +67,7 @@ public static partial class Game
         }
     }
 
-    static void ClearCastShield(GameArea area, uint sourceId, MonsterCastShield shield)
+    static void ClearCastShield(World area, uint sourceId, MonsterCastShield shield)
     {
         foreach (uint id in shield.Protected) area.Buffs.Clear(id, MonsterCastShieldBuff, sourceId);
         area.Buffs.Clear(sourceId, MonsterCastShieldAura, sourceId);
@@ -77,7 +77,7 @@ public static partial class Game
     {
         foreach (var (area, shields) in MonsterCastShields)
         {
-            void Remove(GameArea world)
+            void Remove(World world)
             {
                 foreach (var (id, shield) in shields) ClearCastShield(world, id, shield);
                 shields.Clear();
@@ -88,7 +88,7 @@ public static partial class Game
         foreach (var (monster, state) in MonsterAuraStates)
             if (state.BannerArea is { } area)
             {
-                void Remove(GameArea world) => ClearEmpireBanner(world, monster, state);
+                void Remove(World world) => ClearEmpireBanner(world, monster, state);
                 if (area.Driven && !area.Owned) area.Defer(Remove);
                 else Remove(area);
             }

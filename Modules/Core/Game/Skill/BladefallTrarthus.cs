@@ -283,7 +283,7 @@ public static partial class Game
         // timer cancellation on reload and must never clear a replacement activation.
         if (player.Area.Owned && player.Area.Frame == state.BuffsSetFrame && !player.Closed && !player.LeavingArea
             && CurrentGameWork && player.ProjectileRuntime is { Active: true })
-            player.Area.Timers.After(player.Area.Frame, 1, _ => ClearBuffs());
+            player.Area.Callbacks.After(player.Area.Frame, 1, _ => ClearBuffs());
         else ClearBuffs();
     }
 

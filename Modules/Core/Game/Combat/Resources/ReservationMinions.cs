@@ -144,7 +144,11 @@ public static partial class Game
     static async Task ReservationFightersTick(Player player, double now)
     {
         var state = player.Reservations;
-        using (ProjectileMutation(player))
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+        if (state.Fighters.Count == 0 && state.Virulence == 0 && state.ShownVirulence == 0 && state.VirulenceBuff == 0
+            && ReservationAura(player, "HeraldOfAgony") is null)
+            return;
+        using (ProjectileMutation(player, advance: false))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             var agony = ReservationAura(player, "HeraldOfAgony");

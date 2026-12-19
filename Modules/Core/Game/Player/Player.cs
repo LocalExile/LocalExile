@@ -193,14 +193,27 @@ public static partial class Game
 
     /// <summary>Commits all unsaved in-memory progress (XP, inventory, vitals, golems, and cached character/stash saves)
     /// to the permanent SQLite database when leaving an area or exiting.</summary>
-    public static void FlushAreaProgress(Player player)
+    static string StageAreaProgress(Player player)
     {
         string name = CharacterName(player);
         CharacterSaves.SaveExperience(name);
         ItemsOf(player).SaveUnsaved();
         PersistVitals(player, bestEffort: true);
         SaveGolems(player);
-        Saves.FlushSession(name, player.Character.Account, player.Character.League);
+        return name;
+    }
+
+    public static void FlushAreaProgress(Player player) =>
+        Saves.FlushSession(StageAreaProgress(player), player.Character.Account, player.Character.League);
+
+    static Task FlushAreaProgressAsync(Player player)
+    {
+        // Capture mutable state on the area thread. Only the database transaction
+        // runs on a worker. The handoff still waits for the durable commit.
+        var name = StageAreaProgress(player);
+        var account = player.Character.Account;
+        var league = player.Character.League;
+        return Task.Run(() => Saves.FlushSession(name, account, league));
     }
 
     public static async Task EndGracePeriod(Player player, bool action = false)
@@ -536,7 +549,8 @@ public static partial class Game
     {
         if (lifeToo) player.Frames.Area?.Life.Resend(player); else player.Frames.Area?.Life.ResendPools(player);
         Note(log);
-        if (!player.Closed && !player.LeavingArea && !player.RageRetired)
+        if (!player.Closed && !player.LeavingArea && !player.RageRetired
+            && (player.HasClient || player.AuraStatsDirty))
             await SendWorldRecords(player, player.Id, () => WithOwnAuraRecords(player, () => []), null);
         await SendPlayerEnergyShield(player);
     }
@@ -572,8 +586,14 @@ public static partial class Game
         });
 
     // Energy Shield's recovery rate (the client's prediction between pool updates; the pool itself is the Life component).
-    public static Task SendPlayerEnergyShield(Player player) =>
-        SendWorldRecords(player, player.Id, () =>
+    public static Task SendPlayerEnergyShield(Player player)
+    {
+        if (!player.HasClient)
+        {
+            if (player.PlayerLife == 0) player.EnergyShield.Empty();
+            return Task.CompletedTask;
+        }
+        return SendWorldRecords(player, player.Id, () =>
         {
             if (player.Closed || player.LeavingArea || player.RageRetired) return null;
             var stats = CharacterPlayerStats(player);
@@ -597,6 +617,7 @@ public static partial class Game
             SetStats(player, player.Id, [(Stat.EnergyShieldRecoveryPerMinute, rate)]);
             return null;
         }, "0x01b3 player energy shield recovery rate", sync: "energy-shield");
+    }
 
     // The base mana a gem skill costs at its level (its mana_cost stat), before supports: the client spends it at the
     // start of every use, including a use that becomes a walk (attack-move), so the cost the server gives back must be
@@ -853,10 +874,14 @@ public static partial class Game
 
     static SpellCastTiming? SpellTimingNow(Player player, int effect, ushort skillId)
     {
-        var own = skillId == 0 ? new Dictionary<uint, int>() : SupportedSkill(player, skillId).Stats;
+        IReadOnlyDictionary<uint, int> own = skillId == 0 ? StatsMap.Empty : SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
-        var merged = MergeSkillStats(playerStats, own);
-        return SpellTiming(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault, merged.GetValueOrDefault);
+        if (own.Count == 0)
+            return SpellTiming(player, effect, playerStats.GetValueOrDefault, static _ => 0, playerStats.GetValueOrDefault);
+        var overrides = new Dictionary<uint, int>(own.Count);
+        int Merged(uint key) => overrides.TryGetValue(key, out int v) ? v : playerStats.GetValueOrDefault(key);
+        MergeSkillStatsInto(Merged, (key, value) => overrides[key] = value, own);
+        return SpellTiming(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault, Merged);
     }
 
     // A spell's cast time from the player's stats, the skill's own and the two merged (a skill graph's rule reads them).
@@ -1626,7 +1651,7 @@ public static partial class Game
         int masteryRecoveryDivisor = 0;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
         double defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
-        Dictionary<uint, int> recoveryStats = [];
+        IReadOnlyDictionary<uint, int> recoveryStats = StatsMap.Empty;
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         (long Flat, long Percent) timedLifeRegeneration = default;
         int MasteryBaselineStat(uint key) => key switch
@@ -1640,6 +1665,7 @@ public static partial class Game
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
+            long srT0 = System.Diagnostics.Stopwatch.GetTimestamp();
             AdvanceUtilityFlasks(player, updates);
             await PublishFlaskChanges(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
@@ -1650,6 +1676,8 @@ public static partial class Game
             }
             await EndGracePeriod(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
+            long srT1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            long srT2 = srT1, srT3 = srT1, srT4 = srT1;
             RighteousFireState? rf = null;
             uint lifeBefore, lifeAfter, manaBefore, manaAfter, manaCap;
             bool dead, instantLifeChanged, instantManaChanged, trapDeath = false;
@@ -1667,6 +1695,7 @@ public static partial class Game
             List<uint>? deactivatedTinctures = null;
             using (ProjectileMutation(player))
             {
+                srT2 = System.Diagnostics.Stopwatch.GetTimestamp();
                 // Commit earlier projectile hits before advancing leech/recovery to this resource boundary.
                 now = updates.Schedule.ResourceNow(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
@@ -1701,7 +1730,7 @@ public static partial class Game
                 if (rates.Stale || rf != cachedRf || cachedSelfBurn != selfBurn)
                 {
                     rates.Stale = false; ratesRead = true;
-                    recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
+                    recoveryStats = RecoveryStatValues(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
                     manaRate = PanelStats.ManaPerMinute(
                         PanelStats.WhileMoving(RecoveryStat, recoverySampleMoving), player.Pools.Mana) / 60;
@@ -1799,6 +1828,7 @@ public static partial class Game
                     cachedRf = rf;
                     cachedSelfBurn = selfBurn;
                 }
+                srT3 = System.Diagnostics.Stopwatch.GetTimestamp();
                 double recoveryFrom = last;
                 passiveVaalSoulCarry = AdvancePassiveVaalSoulsLocked(player, recoveryFrom, now, recoveryStats, passiveVaalSoulCarry);
                 bool lifeFlaskActive = player.FlaskEffects.AnyLife;
@@ -2302,6 +2332,7 @@ public static partial class Game
                             player.Frames.Area?.Life.LifePredicted(player);
                     }
                 }
+                srT4 = System.Diagnostics.Stopwatch.GetTimestamp();
             }
             if (pulseCleanseCurses && !dead)
             {
@@ -2355,6 +2386,10 @@ public static partial class Game
             if (ended.Count > 0)
                 await EndFlaskEffects(player, ended, $"life {lifeAfter}/{LifeCap(player)}, mana {manaAfter}/{manaCap}");
             if (!PlayerUpdatesCurrent(player, updates)) return;
+            long srT5 = System.Diagnostics.Stopwatch.GetTimestamp();
+            double srTotal = System.Diagnostics.Stopwatch.GetElapsedTime(srT0, srT5).TotalMilliseconds;
+            if (GameServer.Core.Diagnostics.ServerTrace.Budget && srTotal >= 25)
+                Console.WriteLine($"[recovery-slow] {player.Connection.Remote} total={srTotal:0} ms: flasks={System.Diagnostics.Stopwatch.GetElapsedTime(srT0, srT1).TotalMilliseconds:0}, proj={System.Diagnostics.Stopwatch.GetElapsedTime(srT1, srT2).TotalMilliseconds:0}, rates={System.Diagnostics.Stopwatch.GetElapsedTime(srT2, srT3).TotalMilliseconds:0}, body={System.Diagnostics.Stopwatch.GetElapsedTime(srT3, srT4).TotalMilliseconds:0}, post={System.Diagnostics.Stopwatch.GetElapsedTime(srT4, srT5).TotalMilliseconds:0}");
         });
     }
 
@@ -2988,6 +3023,16 @@ public static partial class Game
         pools = player.Pools;
         var stats = CharacterPlayerStatsSnapshot(player, out _, out var panelSources, capturePanelSources: true);
         var characterInputs = new Dictionary<uint, int>(stats);
+        var outerScope = StatsScope.Value;
+        var creationScope = new SkillBuildScope(player, characterInputs)
+        {
+            Building = true,
+            GemSources = panelSources?.Raw as Dictionary<uint, int> ?? (panelSources?.Raw is { } rawMap ? new Dictionary<uint, int>(rawMap) : null),
+            GemSourcesAt = GameEventOwners.OutsideRuns,
+        };
+        StatsScope.Value = creationScope;
+        try
+        {
         // The equipped weapon's attack with its own local mods (WeaponFor), as SendSkills sends it after an equipment change:
         // before, every area started with the class's unarmed attack, so a weapon's added damage and attack speed showed only
         // after taking it off and putting it back. After the stats, which mark the inactive items WeaponFor skips.
@@ -3002,12 +3047,16 @@ public static partial class Game
         bool washedUp = player.ArriveAt is null && player.CameFrom is null && !player.ArriveAtWaypoint
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
+        var combinedStats = new List<(uint, int)>(weaponStats.Count + statList.Count);
+        combinedStats.AddRange(weaponStats);
+        combinedStats.AddRange(statList);
+        creationScope.Final = combinedStats;
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
             Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: (uint)reservedMana,
             LifeReserved: (uint)reservedLife,
             Experience: player.Character.Experience,
             AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
-            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!)], Stats: [.. weaponStats, .. statList],
+            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, combinedStats, characterInputs, panelSources!)], Stats: combinedStats,
             Equipped: Looks(player, PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player))),
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
@@ -3029,6 +3078,8 @@ public static partial class Game
         };
         RefreshVaalSouls(player);
         return playerObject with { Souls = player.VaalSouls.Read() };
+        }
+        finally { creationScope.Active = false; StatsScope.Value = outerScope; }
     }
 
     public static async Task SendPlayer(Player player)
@@ -3189,7 +3240,7 @@ public static partial class Game
                 var personal = PersonalStashOf(player);
                 for (int t = 0; t < personal.Count; t++)
                 {
-                    if (!personal.IsShownTab(t)) continue;
+                    if (!personal.IsShownTab(t) || !personal.HasItems(t)) continue;
                     var (slot, inside) = personal.Inventory(t);
                     if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
                     player.Connection.StashTabsPreloadedOnly.Add(t);

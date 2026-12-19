@@ -75,7 +75,7 @@ public static partial class Game
         var here = player.Walk.Position(now);
         var candidates = nearbyRareCandidates ??= [];
         candidates.Clear();
-        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        area.SpatialGrid.Near(here, PresenceRadius + World.WalkSlack, candidates);
         foreach (var id in candidates)
         {
             if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
@@ -94,7 +94,7 @@ public static partial class Game
         var here = player.Walk.Position(now);
         var candidates = nearbyRareCandidates ??= [];
         candidates.Clear();
-        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        area.SpatialGrid.Near(here, PresenceRadius + World.WalkSlack, candidates);
         foreach (var id in candidates)
         {
             if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0

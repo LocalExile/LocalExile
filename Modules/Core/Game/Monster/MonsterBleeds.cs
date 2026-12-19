@@ -8,7 +8,7 @@ public static partial class Game
         BleedFasterInputs = ["faster"];
     // A later hit can settle a bleed without a player argument. Keep the instance's roster and area, which
     // outlive the attacker changing area, so any wearer in that same area can affect the enemy.
-    sealed record BleedPresence(GameArea Area, InstanceState? Instance, WeakReference<Player> Origin);
+    sealed record BleedPresence(World Area, InstanceState? Instance, WeakReference<Player> Origin);
     static readonly RuleTable<SpawnedMonster, BleedPresence> BleedAreas = new();
     static bool Has(IReadOnlyDictionary<uint, int> player, uint stat) =>
         stat is var key && player.GetValueOrDefault(key) != 0;

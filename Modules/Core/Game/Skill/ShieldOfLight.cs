@@ -43,7 +43,7 @@ public static partial class Game
                     seekAllies = false;
                     double at = ProjectileWorldTime(player);
                     var anchor = targets.Select(id => (Id: id, At: player.Area.Monsters[id].Walk.Position(at)))
-                        .MinBy(target => player.Area.Grid.ClientTileScanOrder(new(target.Id), target.At)).At;
+                        .MinBy(target => player.Area.SpatialGrid.ClientTileScanOrder(new(target.Id), target.At)).At;
                     foreach (var ally in ShieldOfLightAllies(player, anchor, at, allyRadius).Take(allyLimit))
                         StartWave(ally, GroundSlamWave.Direction(ally, anchor), alliedAttack, primary: false);
                 }
@@ -81,6 +81,6 @@ public static partial class Game
                 && stats.Any(s => s.Key == Stat.IsSemanticMinion && s.Value != 0))
                 eligible.Add((id, at));
         }
-        return eligible.OrderBy(ally => player.Area.Grid.ClientTileScanOrder(new(ally.Id), ally.At)).Select(ally => ally.At);
+        return eligible.OrderBy(ally => player.Area.SpatialGrid.ClientTileScanOrder(new(ally.Id), ally.At)).Select(ally => ally.At);
     }
 }

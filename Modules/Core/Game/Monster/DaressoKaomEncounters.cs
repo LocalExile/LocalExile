@@ -478,7 +478,7 @@ public static class DaressoKaomEncounters
     sealed class GrandArenaFight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly List<SwordVortex> vortexes = [];
         readonly List<GlyphQuest.Placement> trioDoorPlacements;
@@ -516,7 +516,7 @@ public static class DaressoKaomEncounters
             return null;
         }
 
-        public GrandArenaFight(GameArea area, uint seed)
+        public GrandArenaFight(World area, uint seed)
         {
             this.area = area;
             var placements = LoadAreaPlacements(GrandArena, seed);

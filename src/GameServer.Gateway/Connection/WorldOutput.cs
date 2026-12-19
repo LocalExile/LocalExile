@@ -22,13 +22,51 @@ public sealed class WorldObject
     /// <summary>Whether this object's create was admitted/written through this connection's own output rather than only
     /// marked ready via shared AreaDelta (which may drain before a newly-joining client receives its first frame).</summary>
     public bool Direct;
-    public readonly TaskCompletionSource<bool> Invalidated = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public readonly TaskCompletionSource<bool> Removal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public readonly TaskCompletionSource<bool> Birth = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Lazy completion signals: 99%+ of spawned projectiles, monsters, and effects are never awaited via TCS,
+    // so storing completion bits avoids allocating 3 TaskCompletionSource objects per spawned WorldObject.
+    // Bits: 0=birthSet, 1=birthVal, 2=invSet, 3=invVal, 4=remSet, 5=remVal.
+    int signalBits;
+    TaskCompletionSource<bool>? birthTcs, invalidatedTcs, removalTcs;
+
+    static TaskCompletionSource<bool> MaterializeTcs(ref TaskCompletionSource<bool>? slot, ref int bits, int setBit, int valBit)
+    {
+        var existing = Volatile.Read(ref slot);
+        if (existing is not null) return existing;
+        var fresh = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int snap = Volatile.Read(ref bits);
+        if ((snap & setBit) != 0) fresh.TrySetResult((snap & valBit) != 0);
+        var raced = Interlocked.CompareExchange(ref slot, fresh, null);
+        if (raced is not null) return raced;
+        snap = Volatile.Read(ref bits);
+        if ((snap & setBit) != 0) fresh.TrySetResult((snap & valBit) != 0);
+        return fresh;
+    }
+
+    static void CompleteSignal(ref TaskCompletionSource<bool>? slot, ref int bits, int setBit, int valBit, bool result)
+    {
+        int prev;
+        do
+        {
+            prev = Volatile.Read(ref bits);
+            if ((prev & setBit) != 0) return;
+        }
+        while (Interlocked.CompareExchange(ref bits, prev | setBit | (result ? valBit : 0), prev) != prev);
+        Volatile.Read(ref slot)?.TrySetResult(result);
+    }
+
+    public TaskCompletionSource<bool> Invalidated => MaterializeTcs(ref invalidatedTcs, ref signalBits, 4, 8);
+    public TaskCompletionSource<bool> Removal => MaterializeTcs(ref removalTcs, ref signalBits, 16, 32);
+    public TaskCompletionSource<bool> Birth => MaterializeTcs(ref birthTcs, ref signalBits, 1, 2);
+
+    internal bool BirthCompleted => (Volatile.Read(ref signalBits) & 1) != 0;
+    internal void CompleteBirth(bool result) => CompleteSignal(ref birthTcs, ref signalBits, 1, 2, result);
+    internal void CompleteInvalidated(bool result) => CompleteSignal(ref invalidatedTcs, ref signalBits, 4, 8, result);
+    internal void CompleteRemoval(bool result) => CompleteSignal(ref removalTcs, ref signalBits, 16, 32, result);
+
     public WorldObject(WorldOutput owner, uint id, bool ready, bool placeholder = false)
     {
         Owner = owner; Id = id; State = ready ? BirthState.Ready : BirthState.Reserved; Placeholder = placeholder;
-        if (ready) Birth.SetResult(true);
+        if (ready) signalBits = 1 | 2;
     }
     public uint Id { get; }
     /// <summary>Inserted by a record that named an ID before this connection saw its create; the real create retires it.</summary>
@@ -138,15 +176,15 @@ public sealed class WorldOutput
 {
     public sealed record Packet(byte[] Bytes, string? Log, WorldOrder Order, WorldObject? Creates = null, WorldObject? Removes = null, bool IsWorld = true, bool SharedView = false);
     public sealed record Frame(IReadOnlyList<Packet> Packets, IReadOnlyList<WorldObject> Births, IReadOnlyList<WorldObject> Removals);
-    readonly object sync = new();
+    readonly Lock sync = new();
     readonly Dictionary<uint, WorldObject> objects = [];
     readonly TaskCompletionSource<bool> closedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<Packet> frame = [];
     readonly List<OutputRecord> prepared = [];
-    bool closed, started;
+    volatile bool closed, started;
     long number;
-    public bool Started { get { lock (sync) return started; } }
-    public bool Closed { get { lock (sync) return closed; } }
+    public bool Started => started;
+    public bool Closed => closed;
     public Task ClosedTask => closedSignal.Task;
 
     public WorldObject NewObject(uint id)
@@ -219,10 +257,37 @@ public sealed class WorldOutput
 
     public async Task<bool> AwaitBirths(IReadOnlyList<WorldObject> targets)
     {
-        var pending = targets.Select(t => t.Birth.Task).Where(t => !t.IsCompleted).Distinct().ToList();
-        bool Invalid() { lock (sync) return closed || targets.Any(t => t.State == WorldObject.BirthState.Retired || t.RemovalRequested); }
+        if (targets.Count == 0) return !closed;
+        List<Task<bool>>? pending = null;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            if (!t.BirthCompleted)
+            {
+                var task = t.Birth.Task;
+                if (!task.IsCompleted)
+                {
+                    pending ??= [];
+                    if (!pending.Contains(task)) pending.Add(task);
+                }
+            }
+        }
+        bool Invalid()
+        {
+            lock (sync)
+            {
+                if (closed) return true;
+                for (int i = 0; i < targets.Count; i++)
+                    if (targets[i].State == WorldObject.BirthState.Retired || targets[i].RemovalRequested) return true;
+                return false;
+            }
+        }
         if (Invalid()) return false;
-        if (pending.Count == 0) return targets.All(IsReady);
+        if (pending is null)
+        {
+            for (int i = 0; i < targets.Count; i++) if (!IsReady(targets[i])) return false;
+            return true;
+        }
         // A later prerequisite's retirement must cancel this wait even if the first birth never completes.
         Task invalidated = Task.WhenAny(targets.Select(t => (Task)t.Invalidated.Task).Append(closedSignal.Task));
         while (pending.Count > 0)
@@ -235,7 +300,8 @@ public sealed class WorldOutput
                 pending.Remove(ready);
             }
         }
-        return targets.All(IsReady);
+        for (int i = 0; i < targets.Count; i++) if (!IsReady(targets[i])) return false;
+        return true;
     }
     public void CheckOwner(WorldObject target)
     {
@@ -258,9 +324,9 @@ public sealed class WorldOutput
                 throw new InvalidOperationException("An admitted object needs an explicit Remove record; accepted creation/presentation cannot be cancelled.");
             target.State = WorldObject.BirthState.Retired;
             if (objects.GetValueOrDefault(target.Id) == target) objects.Remove(target.Id);
-            target.Invalidated.TrySetResult(false);
-            target.Birth.TrySetResult(false);
-            target.Removal.TrySetResult(false);
+            target.CompleteInvalidated(false);
+            target.CompleteBirth(false);
+            target.CompleteRemoval(false);
         }
     }
     public void Close()
@@ -271,8 +337,10 @@ public sealed class WorldOutput
             closed = true;
             foreach (var target in objects.Values)
             {
-                target.State = WorldObject.BirthState.Retired; target.Birth.TrySetResult(false);
-                target.Invalidated.TrySetResult(false); target.Removal.TrySetResult(false);
+                target.State = WorldObject.BirthState.Retired;
+                target.CompleteBirth(false);
+                target.CompleteInvalidated(false);
+                target.CompleteRemoval(false);
             }
             closedSignal.TrySetResult(false);
             objects.Clear(); frame.Clear(); prepared.Clear();
@@ -297,22 +365,38 @@ public sealed class WorldOutput
 
     internal bool TryShared(OutputBatch batch, WorldAdmission admission)
     {
-        var born = new List<WorldObject>();
-        var removed = new List<WorldObject>();
+        List<WorldObject>? born = null;
+        List<WorldObject>? removed = null;
         lock (sync)
         {
             if (closed) return false;
-            foreach (var birth in admission.Births) { birth.State = WorldObject.BirthState.Ready; born.Add(birth); }
-            foreach (var record in batch.Records)
+            var births = admission.Births;
+            for (int i = 0; i < births.Count; i++)
+            {
+                var birth = births[i];
+                birth.State = WorldObject.BirthState.Ready;
+                (born ??= []).Add(birth);
+            }
+            var recs = batch.Records;
+            for (int i = 0; i < recs.Count; i++)
+            {
+                var record = recs[i];
                 if (record.Kind == OutputRecord.RecordKind.Remove && record.Object is { } target && ReferenceEquals(target.Owner, this))
                 {
                     target.State = WorldObject.BirthState.Retired;
                     if (objects.GetValueOrDefault(target.Id) == target) objects.Remove(target.Id);
-                    removed.Add(target);
+                    (removed ??= []).Add(target);
                 }
+            }
         }
-        foreach (var birth in born) birth.Birth.TrySetResult(true);
-        foreach (var target in removed) { target.Invalidated.TrySetResult(false); target.Removal.TrySetResult(true); }
+        if (born is not null)
+            for (int i = 0; i < born.Count; i++) born[i].CompleteBirth(true);
+        if (removed is not null)
+            for (int i = 0; i < removed.Count; i++)
+            {
+                removed[i].CompleteInvalidated(false);
+                removed[i].CompleteRemoval(true);
+            }
         return true;
     }
 
@@ -326,40 +410,51 @@ public sealed class WorldOutput
         {
             if (closed) return null;
             var births = admission.Births;
-            if (births.Distinct().Count() != births.Count) throw new ArgumentException("Duplicate birth declaration.");
-            foreach (var birth in births)
+            HashSet<WorldObject>? declared = births.Count == 0 ? null : new(births.Count);
+            for (int i = 0; i < births.Count; i++)
             {
+                var birth = births[i];
                 CheckOwner(birth);
-                if (birth.State != WorldObject.BirthState.Reserved
-                    || batch.Records.Count(r => r.Kind == OutputRecord.RecordKind.Create && ReferenceEquals(r.Object, birth)) != 1)
+                if (!declared!.Add(birth)) throw new ArgumentException("Duplicate birth declaration.");
+                if (birth.State != WorldObject.BirthState.Reserved)
                     throw new ArgumentException("Every reserved birth needs exactly one create in its admitted batch.");
             }
-            // Two producers can each notice one object leave (its taker, and a view's synchronisation of what is left).
-            // A Remove of an incarnation whose removal is already admitted or written repeats that removal and adds
-            // nothing; the rest of its batch is admitted. Any other record for a leaving incarnation is still refused.
-            var repeated = new HashSet<WorldObject>();
-            var records = batch.Records.Where(r => r.Kind != OutputRecord.RecordKind.Remove || r.Object is not { } leaving
-                || !(leaving.State == WorldObject.BirthState.Retired || leaving.RemovalRequested || !repeated.Add(leaving))).ToArray();
-            var precedingCreates = new HashSet<WorldObject>();
-            var removing = new HashSet<WorldObject>();
-            foreach (var record in records)
+            // Validate in wire order. Allocate a filtered batch only if removals repeat.
+            HashSet<WorldObject>? removing = null;
+            HashSet<WorldObject>? precedingCreates = null;
+            List<OutputRecord>? filtered = null;
+            var records = batch.Records;
+            for (int i = 0; i < records.Count; i++)
             {
+                var record = records[i];
+                if (record.Kind == OutputRecord.RecordKind.Remove && record.Object is { } leaving
+                    && (leaving.State == WorldObject.BirthState.Retired || leaving.RemovalRequested || removing?.Contains(leaving) == true))
+                {
+                    if (filtered is null)
+                    {
+                        filtered = new(records.Count - 1);
+                        for (int j = 0; j < i; j++) filtered.Add(records[j]);
+                    }
+                    continue;
+                }
+                filtered?.Add(record);
                 if (record.Object is not { } target) continue;
                 CheckOwner(target);
-                if (target.State == WorldObject.BirthState.Retired || target.RemovalRequested || removing.Contains(target))
+                if (target.State == WorldObject.BirthState.Retired || target.RemovalRequested || removing?.Contains(target) == true)
                     throw new ArgumentException("Retired or removing World incarnation.");
                 if (record.Kind == OutputRecord.RecordKind.Create)
                 {
-                    if (!births.Contains(target)) throw new ArgumentException("Undeclared World birth.");
+                    if (declared?.Contains(target) != true) throw new ArgumentException("Undeclared World birth.");
                     if (framed && record.Order != WorldOrder.Last)
                         throw new ArgumentException("An active lockstep create must carry ffffffff/0000; output never rekeys bytes.");
-                    precedingCreates.Add(target);
+                    if (!(precedingCreates ??= new()).Add(target))
+                        throw new ArgumentException("Every reserved birth needs exactly one create in its admitted batch.");
                 }
                 else if (record.Kind == OutputRecord.RecordKind.World && !IsReady(target))
                     throw new ArgumentException("A stateful World update must await its birth before admission.");
                 else if (record.Kind is OutputRecord.RecordKind.AfterBirth or OutputRecord.RecordKind.Remove)
                 {
-                    if (!Published(target) && !precedingCreates.Contains(target) && target.State != WorldObject.BirthState.Admitted)
+                    if (!Published(target) && precedingCreates?.Contains(target) != true && target.State != WorldObject.BirthState.Admitted)
                         throw new ArgumentException("Prepared output needs an admitted or preceding birth.");
                     if (record.Kind == OutputRecord.RecordKind.Remove)
                     {
@@ -367,12 +462,15 @@ public sealed class WorldOutput
                         // checkpoints include 0, 4 and 8, which this whole phase ignores.
                         if (framed && record.Order.Key != uint.MaxValue)
                             throw new ArgumentException("An active lockstep removal must carry key ffffffff; output never rekeys bytes.");
-                        removing.Add(target);
+                        (removing ??= new()).Add(target);
                     }
                 }
             }
+            if ((precedingCreates?.Count ?? 0) != births.Count)
+                throw new ArgumentException("Every reserved birth needs exactly one create in its admitted batch.");
+            if (filtered is not null) records = filtered;
             foreach (var birth in births) { birth.State = WorldObject.BirthState.Admitted; birth.Direct = true; birth.CreationFrame = framed ? number : null; }
-            foreach (var target in removing) { target.RemovalRequested = true; target.Invalidated.TrySetResult(false); }
+            if (removing is not null) foreach (var target in removing) { target.RemovalRequested = true; target.Invalidated.TrySetResult(false); }
             List<Packet> immediate = [];
             foreach (var record in records)
             {
@@ -401,15 +499,50 @@ public sealed class WorldOutput
         }
     }
 
+    static readonly Frame EmptyFrame = new(Array.Empty<Packet>(), Array.Empty<WorldObject>(), Array.Empty<WorldObject>());
+
     public Frame TakeFrame()
     {
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(closed, this);
-            // LINQ OrderBy is stable: checkpoints ignored by a native whole phase retain their admission order too.
-            var packets = frame.OrderBy(p => p.Order).ToArray(); frame.Clear();
-            return new(packets, packets.Select(p => p.Creates).OfType<WorldObject>().ToArray(),
-                packets.Select(p => p.Removes).OfType<WorldObject>().ToArray());
+            if (frame.Count == 0) return EmptyFrame;
+            int n = frame.Count;
+            var packets = new Packet[n];
+            frame.CopyTo(packets);
+            frame.Clear();
+            bool sorted = true;
+            for (int i = 1; i < n; i++)
+                if (packets[i - 1].Order.CompareTo(packets[i].Order) > 0) { sorted = false; break; }
+            if (!sorted)
+            {
+                if (n <= 64)
+                {
+                    for (int i = 1; i < n; i++)
+                    {
+                        var key = packets[i];
+                        int j = i - 1;
+                        while (j >= 0 && packets[j].Order.CompareTo(key.Order) > 0) { packets[j + 1] = packets[j]; j--; }
+                        packets[j + 1] = key;
+                    }
+                }
+                else packets = packets.OrderBy(p => p.Order).ToArray();
+            }
+            int birthCount = 0, removeCount = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (packets[i].Creates is not null) birthCount++;
+                if (packets[i].Removes is not null) removeCount++;
+            }
+            WorldObject[] births = birthCount == 0 ? Array.Empty<WorldObject>() : new WorldObject[birthCount];
+            WorldObject[] removes = removeCount == 0 ? Array.Empty<WorldObject>() : new WorldObject[removeCount];
+            int bi = 0, ri = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (packets[i].Creates is { } b) births[bi++] = b;
+                if (packets[i].Removes is { } r) removes[ri++] = r;
+            }
+            return new(packets, births, removes);
         }
     }
     public void Written(IReadOnlyList<WorldObject> births, IReadOnlyList<WorldObject> removals, bool frameEnded)
@@ -418,20 +551,31 @@ public sealed class WorldOutput
         {
             if (closed) return;
             if (frameEnded) number++;
-            foreach (var birth in births)
+            for (int i = 0; i < births.Count; i++)
+            {
+                var birth = births[i];
                 if (birth.State == WorldObject.BirthState.Admitted)
                     birth.State = WorldObject.BirthState.Ready;
-            foreach (var target in removals)
+            }
+            for (int i = 0; i < removals.Count; i++)
             {
+                var target = removals[i];
                 target.State = WorldObject.BirthState.Retired;
                 if (objects.GetValueOrDefault(target.Id) == target) objects.Remove(target.Id);
             }
             // Accepted presentations survive logical retirement and precede the removal in N+1.
-            foreach (var record in prepared.Where(r => Published(r.Object!))) frame.Add(PacketOf(record));
-            prepared.RemoveAll(r => Published(r.Object!) || r.Object!.State == WorldObject.BirthState.Retired);
+            if (prepared.Count > 0)
+            {
+                for (int i = 0; i < prepared.Count; i++)
+                {
+                    var record = prepared[i];
+                    if (Published(record.Object!)) frame.Add(PacketOf(record));
+                }
+                prepared.RemoveAll(r => Published(r.Object!) || r.Object!.State == WorldObject.BirthState.Retired);
+            }
             // Populate the next queue before any continuation can admit an action or a same-ID replacement.
-            foreach (var birth in births) birth.Birth.TrySetResult(true);
-            foreach (var target in removals) target.Removal.TrySetResult(true);
+            for (int i = 0; i < births.Count; i++) births[i].CompleteBirth(true);
+            for (int i = 0; i < removals.Count; i++) removals[i].CompleteRemoval(true);
         }
     }
 }

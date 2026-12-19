@@ -8,16 +8,16 @@ public static partial class Game
     const int ShapersPresenceExpiry = -20;
     const int ShapersPresenceRadius = 60;
 
-    sealed class ShapersPresenceWindow(GameArea area)
+    sealed class ShapersPresenceWindow(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly HashSet<EntityId> Recipients = [];
-        public Zone? Zone;
+        public ProximityZone? Zone;
         public int Refresh;
     }
 
     static readonly RuleTable<Player, ShapersPresenceWindow> ShapersPresenceWindows = new();
-    static readonly RuleTable<GameArea, Dictionary<EntityId, int>> ShapersPresenceRecipients = new();
+    static readonly RuleTable<World, Dictionary<EntityId, int>> ShapersPresenceRecipients = new();
     static readonly object ShapersPresenceStatOwner = new();
     static readonly IReadOnlyDictionary<uint, int> ShapersPresenceStats =
         new Dictionary<uint, int> { [Stat.BuffTimePassedPlusPct] = ShapersPresenceExpiry };
@@ -32,7 +32,7 @@ public static partial class Game
         ApplyShapersPresence(player, area);
     }
 
-    static void ApplyShapersPresence(Player player, GameArea area)
+    static void ApplyShapersPresence(Player player, World area)
     {
         var window = ShapersPresenceWindows.GetValue(player, _ => new(area));
         if (!ReferenceEquals(window.Area, area))
@@ -43,7 +43,7 @@ public static partial class Game
         var self = new EntityId(player.Id);
         if (window.Zone is null)
         {
-            window.Zone = area.Zones.Add(new Zone
+            window.Zone = area.Proximity.Add(new ProximityZone
             {
                 Follows = self,
                 At = player.Walk.Position(AreaTime(player)),
@@ -84,14 +84,14 @@ public static partial class Game
             minion.PresentationChanged?.Invoke();
     }
 
-    static int ShapersPresenceForAlly(GameArea area, uint id) =>
+    static int ShapersPresenceForAlly(World area, uint id) =>
         ShapersPresenceRecipients.TryGetValue(area, out var recipients) && recipients.ContainsKey(new(id)) ? ShapersPresenceExpiry : 0;
 
     static void ClearShapersPresence(Player player)
     {
         if (!ShapersPresenceWindows.TryGetValue(player, out var window)) return;
         ShapersPresenceWindows.Remove(player);
-        if (window.Zone is { } zone) window.Area.Zones.Remove(zone);
+        if (window.Zone is { } zone) window.Area.Proximity.Remove(zone);
         foreach (var entity in window.Recipients.ToArray()) SetShapersPresenceRecipient(player, window, entity, false);
     }
 }

@@ -22,9 +22,9 @@ public static partial class Game
         return new(shieldLost, lifeLost);
     }
 
-    sealed class VaalRighteousFireState(GameArea area, int epoch, double until, int spellMore)
+    sealed class VaalRighteousFireState(World area, int epoch, double until, int spellMore)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly int Epoch = epoch;
         public readonly double Until = until;
         public readonly int SpellMore = spellMore;
@@ -111,7 +111,7 @@ public static partial class Game
             state.Area.Buffs.Clear(player.Id, VaalRighteousFireBuff, player.Id);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-        void Remove(GameArea area)
+        void Remove(World area)
         {
             if (state.Aura is { } aura)
             {

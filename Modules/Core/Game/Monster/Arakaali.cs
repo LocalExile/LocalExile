@@ -145,7 +145,7 @@ public static class Arakaali
         readonly uint id;
         readonly SpawnedMonster boss;
         readonly InstanceState instance;
-        readonly GameArea area;
+        readonly World area;
         readonly HashSet<Player> players = [];
         readonly HashSet<Player> webAffected = [];
         readonly object webHolder = new();

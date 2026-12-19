@@ -70,19 +70,16 @@ public static partial class Game
 
     static void ReservationHitLocked(Player player, SpawnedMonster target)
     {
-        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
+        var playerStats = CharacterPlayerStats(player);
+        if (RandomRolls.Chance(GolemStat(playerStats, Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy), 100, AreaRng(player)))
         {
-            var playerStats = CharacterPlayerStats(player);
-            if (RandomRolls.Chance(GolemStat(playerStats, Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy), 100, AreaRng(player)))
-            {
-                double now = AreaTime(player);
-                var at = target.Walk.Position(now);
-                player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, at, 14, now + 8, playerStats));
-                PresentNearby(player);
-            }
+            double now = AreaTime(player);
+            var at = target.Walk.Position(now);
+            player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, at, 14, now + 8, playerStats));
+            PresentNearby(player);
         }
-        if (ReservationAura(player, "HeraldOfPurity") is { } purity && !target.Dead
-            && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+        if (!target.Dead && ReservationAura(player, "HeraldOfPurity") is { } purity
             && RandomRolls.Chance(ReservationStat(player, purity, Stat.HeraldOfLightSummonChampionOnUniqueOrRareEnemyHitPct), 100, AreaRng(player)))
             player.Reservations.Procs.Enqueue(new(purity.SkillId, target.Walk.Position(AreaTime(player))));
     }
@@ -498,10 +495,16 @@ public static partial class Game
 
     public static async Task ReservationSkillsTick(Player player, double now)
     {
-        var summons = new List<AuraCatalog.Aura>();
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+        List<AuraCatalog.Aura>? summons = null;
         bool catChanged = false, thunderHitOwner = false, thunderChangedLife = false, thunderChangedMana = false;
         int? thunderDeathEpoch = null;
-        using (ProjectileMutation(player))
+        // StartResourceRecovery already advances projectiles each frame; only enter ProjectileMutation(advance: false)
+        // unless this tick actually fires a Herald proc or Herald of Thunder strike.
+        bool hasProcs = player.Reservations.Procs.Count > 0;
+        bool hasThunder = hasProcs || (ReservationAura(player, "HeraldOfThunder") is not null
+            && now < player.Reservations.ThunderUntil && now >= player.Reservations.NextThunder);
+        using (ProjectileMutation(player, advance: hasThunder))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             var state = player.Reservations;
@@ -518,7 +521,7 @@ public static partial class Game
             {
                 var proc = state.Procs.Dequeue();
                 if (!player.Auras.TryGetValue(proc.Skill, out var aura) || player.PlayerLife == 0) continue;
-                if (aura.EffectId == "HeraldOfPurity") summons.Add(aura);
+                if (aura.EffectId == "HeraldOfPurity") (summons ??= []).Add(aura);
                 else if (aura.EffectId == "HeraldOfAsh")
                 {
                     ShowHeraldOfAshExplosionLocked(player, aura, proc.At);
@@ -576,7 +579,7 @@ public static partial class Game
         await DrainTwisterGains(player);
         await DrainCatCryLosses(player);
         await PresentSiphoningCharges(player);
-        foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
+        if (summons is not null) foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
         await ReservationFightersTick(player, now);
         await TickStrongestDots(player, player.Area.ActiveHeraldBurnMonsters, m => m.HeraldBurns,
             (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash", DamageType.Fire);
@@ -586,9 +589,19 @@ public static partial class Game
     static void ReservationArcticTrailLocked(Player player, double now)
     {
         var state = player.Reservations;
-        state.Trail.RemoveAll(patch => patch.Epoch is int epoch && epoch != player.ProjectileEpoch);
-        foreach (var expired in state.Trail.Where(t => t.Until <= now).ToArray())
-        { state.Trail.Remove(expired); if (expired.Object is uint obj) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true)); }
+        if (state.Trail.Count > 0)
+        {
+            state.Trail.RemoveAll(patch => patch.Epoch is int epoch && epoch != player.ProjectileEpoch);
+            for (int i = state.Trail.Count - 1; i >= 0; i--)
+            {
+                var patch = state.Trail[i];
+                if (patch.Until <= now)
+                {
+                    state.Trail.RemoveAt(i);
+                    if (patch.Object is uint obj) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true));
+                }
+            }
+        }
         var arctic = ReservationAura(player, "ArcticArmour");
         bool stationary = arctic is not null && !player.Walk.Moving(now);
         if (!stationary && state.StationaryBuff != 0)

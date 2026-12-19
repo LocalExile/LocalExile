@@ -41,6 +41,7 @@ public static partial class Game
         public long LastTickTimestamp;
         public bool EscapePaused;
         public bool StallPaused;
+        public readonly HashSet<string> PanelPauses = new(StringComparer.Ordinal);
     }
 
     static readonly RuleTable<Player, PauseState> PauseStates = new();
@@ -83,9 +84,11 @@ public static partial class Game
         return !NonPausableAreaHashes.Contains(here);
     }
 
-    static bool IsSoloPausable(Player player) =>
+    /// <summary>Whether <paramref name="player"/> is the only live human client in their instance (server-driven
+    /// bot bodies with <see cref="Player.HasClient"/> == false never veto a human player's solo pause).</summary>
+    public static bool IsSoloPausable(Player player) =>
         player.Instance is { } instance
-        && !instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false })
+        && !instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false, HasClient: true })
         && !instance.Presence.TransferInFlight(player.Id);
 
     static async Task SendPauseStateSafe(Player player, bool paused, string log)
@@ -101,7 +104,7 @@ public static partial class Game
         GameEvents.PlayerEntered.Add(owner, OnPlayerEnteredPauseState);
         GameEvents.AreaTick.Add(owner, GameEvents.Always((player, _) => TickClientStallPause(player)));
         GameEvents.PausedTick.Add(owner, TickClientStallPause);
-        GameEvents.PlayerLeaving.Add(owner, (player, _) => { PauseStates.Remove(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(owner, (player, _) => { EndEscapePause(player); PauseStates.Remove(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(owner, player => PauseStates.Remove(player));
     }
 
@@ -114,6 +117,7 @@ public static partial class Game
         state.LastTickTimestamp = Stopwatch.GetTimestamp();
         state.EscapePaused = false;
         state.StallPaused = false;
+        state.PanelPauses.Clear();
         if (!CanPauseArea(player)) return;
         if (player.Paused || player.PauseHeld || player.Instance?.World.HasModulePause == true) return;
         await SendPauseStateSafe(player, false, $"0x01d3 initial unpaused state ({player.Layout.Id})");
@@ -139,7 +143,7 @@ public static partial class Game
             if (!state.StallPaused) return;
             state.StallPaused = false;
             var world = instance.World;
-            if (state.EscapePaused || player.PauseHeld || world.HasModulePause
+            if (state.EscapePaused || state.PanelPauses.Count > 0 || player.PauseHeld || world.HasModulePause
                 || !ReferenceEquals(world.PausedBy, player) || world.Clock.IsRunning)
                 return;
             using (ProjectileMutation(player))
@@ -153,7 +157,7 @@ public static partial class Game
             return;
         }
 
-        if (state.StallPaused || state.EscapePaused || player.Paused || player.PauseHeld
+        if (state.StallPaused || state.EscapePaused || state.PanelPauses.Count > 0 || player.Paused || player.PauseHeld
             || instance.World.HasModulePause || !IsSoloPausable(player))
             return;
         var stalledFor = Stopwatch.GetElapsedTime(state.LastTickTimestamp, nowTs);
@@ -196,12 +200,13 @@ public static partial class Game
         // A module-owned pause (the Survivors reward window) must not be released by the client's own Escape-menu
         // unpause: the window's opening can close that menu, and restarting the clock under the open choice would let
         // the horde kill the player while they pick. Only the module that holds it resumes the clock.
-        if (!pause && (player.PauseHeld || player.Instance.World.HasModulePause))
+        if (!pause && (state.PanelPauses.Count > 0 || player.PauseHeld || player.Instance.World.HasModulePause))
         {
-            if (player.Instance?.World is { } held && ReferenceEquals(held.PausedBy, player)) held.PausedBy = null;
+            if (state.PanelPauses.Count == 0 && player.Instance?.World is { } held && ReferenceEquals(held.PausedBy, player))
+                held.PausedBy = null;
             if (player.Connection.Connected)
                 await SendPausedWorldPacket(player, InstancePause.State(true),
-                    "0x01d3 still paused (C→S 0x01d4 0 ignored; a module holds the pause)");
+                    "0x01d3 still paused (C→S 0x01d4 0 ignored; an open panel or module holds the pause)");
             return;
         }
         using (ProjectileMutation(player))
@@ -216,6 +221,54 @@ public static partial class Game
             await SendPausedWorldPacket(player, InstancePause.State(pause), $"0x01d3 {(pause ? "paused" : "resumed")} (C→S 0x01d4 {(pause ? 1 : 0)})");
     }
 
+    /// <summary>Pauses or resumes a solo human player's instance for a UI panel (such as a mod panel) using the exact
+    /// same solo pause rules as Escape / Passive Tree: respects area pausability and real human co-op (never freezes
+    /// when another live human client is in the instance, while ignoring server-driven bots).</summary>
+    public static async Task SetSoloPanelPaused(Player player, string panelKey, bool pause)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(panelKey);
+        if (!player.HasClient || player.Instance is not { } instance) return;
+        var world = instance.World;
+        var state = PauseStates.GetValue(player, _ => new());
+        state.LastTick = Volatile.Read(ref player.Ticks);
+        state.LastTickTimestamp = Stopwatch.GetTimestamp();
+
+        if (pause)
+        {
+            if (player.Closed || player.LeavingArea || !CanPauseArea(player) || !IsSoloPausable(player))
+                return;
+            state.PanelPauses.Add(panelKey);
+            state.StallPaused = false;
+            using (ProjectileMutation(player))
+            {
+                bool changedState = player.Clock.IsRunning;
+                if (changedState)
+                    foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, true);
+                player.Clock.Stop();
+                world.PausedBy = player;
+            }
+            if (player.Connection.Connected && !player.Closed && !player.LeavingArea)
+                await SendPausedWorldPacket(player, InstancePause.State(true), $"0x01d3 paused (panel {panelKey})");
+            return;
+        }
+
+        if (!state.PanelPauses.Remove(panelKey))
+            return;
+        if (state.EscapePaused || state.StallPaused || state.PanelPauses.Count > 0 || player.PauseHeld || world.HasModulePause)
+            return;
+        using (ProjectileMutation(player))
+        {
+            if (ReferenceEquals(world.PausedBy, player)) world.PausedBy = null;
+            if (!world.Clock.IsRunning)
+            {
+                foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, false);
+                world.Clock.Start();
+            }
+        }
+        if (player.Connection.Connected && !player.Closed && !player.LeavingArea)
+            await SendPausedWorldPacket(player, InstancePause.State(false), $"0x01d3 resumed (panel {panelKey} closed)");
+    }
+
     // The menu's "Exit to character selection" sends C→S 0x153 without a 0x1d4 0 first (issue #991): the pause ends with
     // the connection that asked for it, or the instance's clock stays stopped for whoever comes next. A module-held pause
     // (PauseHeld) is left to its module. In the area's frame; true when the clock started again.
@@ -225,6 +278,7 @@ public static partial class Game
         {
             state.EscapePaused = false;
             state.StallPaused = false;
+            state.PanelPauses.Clear();
         }
         if (pauser.Instance?.World is not { } world || !ReferenceEquals(world.PausedBy, pauser)) return false;
         world.PausedBy = null;
@@ -234,9 +288,10 @@ public static partial class Game
         return true;
     }
 
-    // An arrival never finds the instance's clock stopped: a player pauses only alone (SetPaused), so another player coming
-    // in ends that pause and resumes the pausing player's world, and a stop nobody holds any more (its connection gone) ends
-    // too. Only a module-held pause of a player still here (PauseHeld) stays.
+    // An arrival never finds the instance's clock stopped: a player pauses only alone (SetPaused), so another real
+    // human player coming in ends that pause and resumes the pausing player's world, and a stop nobody holds any more
+    // (its connection gone) ends too. Server-driven bots (!player.HasClient) arriving never break a live human's solo
+    // pause. Only a module-held pause of a player still here (PauseHeld) stays.
     static void ResumeForArrival(Player player)
     {
         if (player.Instance is not { } instance) return;
@@ -246,6 +301,9 @@ public static partial class Game
         var here = instance.Presence.PlayersExcept(player.Id)
             .Where(other => !other.Closed).ToList();
         if (world.HasModulePause || here.Any(other => other.PauseHeld)) return;
+        if (!player.HasClient && world.PausedBy is { Closed: false, LeavingArea: false, HasClient: true } humanPauser
+            && here.Contains(humanPauser))
+            return;
         resumed = world.PausedBy is { } pauser && here.Contains(pauser) && EndEscapePause(pauser) ? pauser : null;
         world.PausedBy = null;
         if (!world.Clock.IsRunning) world.Clock.Start();

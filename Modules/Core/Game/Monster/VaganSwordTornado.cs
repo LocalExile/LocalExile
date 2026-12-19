@@ -10,7 +10,7 @@ public static partial class Game
         EncounterRegistration.AllAreas, nameof(VaganSwordTornadoes), ctx => new VaganSwordTornadoes(ctx.Area),
         CanRun: area => VaganTornadoesFor(area) is { Empty: false });
 
-    static VaganSwordTornadoes? VaganTornadoesFor(GameArea area) =>
+    static VaganSwordTornadoes? VaganTornadoesFor(World area) =>
         TryGetLiveEncounter(area, nameof(VaganSwordTornadoes), out var live) ? (VaganSwordTornadoes)live : null;
 
     static Task StartVaganSwordTornado(Player player, uint owner, SpawnedMonster body, MonsterAttack attack, ushort sequence) =>
@@ -21,7 +21,7 @@ public static partial class Game
     public static Task StopVaganSwordTornadoes(Player player, uint owner) =>
         VaganTornadoesFor(player.Area)?.RemoveOwner(player, owner) ?? Task.CompletedTask;
 
-    sealed class VaganSwordTornadoes(GameArea area) : IEncounter
+    sealed class VaganSwordTornadoes(World area) : IEncounter
     {
         const double Life = 6, MoveEvery = .25;
         // shortcut: use the native secondary duration for the contact cadence and 12 cells/s for drift until measured.

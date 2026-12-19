@@ -15,15 +15,29 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 public static partial class Game
 {
     // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
-    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
+    static readonly RuleTable<World, HashSet<SpawnedMonster>> HeldBanditGuards = new();
 
     // Cached level-scaled native stats for ordinary monster skills (avoids re-interpolating per monster in a pack;
     // RuleTable releases on hot reload).
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, byte Level), IReadOnlyDictionary<uint, int>?>> MonsterNativeSkillStats = new();
+    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, byte Level), (bool CastingSpell, int MaxAttackDistance)>> MonsterEffectFlagsCache = new();
 
     internal static IReadOnlyDictionary<uint, int>? NativeMonsterSkillStats(SkillCatalog catalog, int effect, byte level) =>
-        effect < 0 ? null : MonsterNativeSkillStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level), key =>
-            GolemData.TrySkill(catalog, key.Effect, key.Level, out var native) ? native.Stats : null);
+        effect < 0 ? null : MonsterNativeSkillStats.GetValue(catalog, static _ => new()).GetOrAdd((effect, level), static (key, skills) =>
+            GolemData.TrySkill(skills, key.Effect, key.Level, out var native) ? native.Stats : null, catalog);
+
+    static (bool CastingSpell, int MaxAttackDistance) MonsterEffectFlags(SkillCatalog catalog, int effect, byte level) =>
+        effect < 0 ? default : MonsterEffectFlagsCache.GetValue(catalog, static _ => new()).GetOrAdd((effect, level), static (key, skills) =>
+        {
+            bool spell = false;
+            int maxDist = 0;
+            foreach (var (stat, val) in skills.EffectStats(key.Effect, key.Level))
+            {
+                if (stat == Stat.CastingSpell && val != 0) spell = true;
+                else if (stat == Stat.MainHandBaseMaximumAttackDistance && maxDist == 0) maxDist = val;
+            }
+            return (spell, maxDist);
+        }, catalog);
 
     static double NativeActionSeconds(MonsterModEffects mods, double swing, bool spell, IReadOnlyDictionary<uint, int>? stats) =>
         spell ? mods.CastSeconds(swing,
@@ -430,20 +444,21 @@ public static partial class Game
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
     }
 
-    // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
-    // held back (InstanceWorld.HeldBackMonsters): it is the instance's, counted and saved with it, but it is not
-    // created yet, so it is on no client and nothing acts on it or sends about it. RevealHeldBack creates it when a
-    // player comes near: up to PopulationRevealPerPass nearest per pass within PopulationRevealCells (a screen is about
-    // 50 cells across), and up to PopulationShownPerPass from the outer ring out to PopulationShowCells, the wake
-    // zone's half-side, so walking into dense packs or teleporting into a full region never stalls a
-    // frame and none is created only to be put to sleep.
+    // Creation follows the union of the party's relevant tiles. Resolve the wake
+    // zone first and keep placement order for equally distant members of a pack.
     public const int PopulationRevealCells = 120;
     public const int PopulationShowCells = RelevanceTileRadius * TileSize;
-    public const int PopulationRevealPerPass = 6;
-    public const int PopulationShownPerPass = 6;
 
-    // A unique or a monster with a boss bar is never held back: fights and quest scripts address it wherever the player
-    // stands, and StepAreaWake wakes a far boss when a player enters its 15×15-tile wake zone.
+    sealed class RevealView
+    {
+        public readonly List<(int X, int Y)> Tiles = [];
+        public readonly List<(int X, int Y)> Positions = [];
+        public int Remaining = -1;
+        public bool Running;
+    }
+
+    static readonly RuleTable<World, RevealView> RevealViews = new();
+
     static bool HeldBackAt(MonsterCatalog.Variety variety, MonsterRarity rarity, bool hostile, (int X, int Y) at, (int X, int Y) player) =>
         hostile && rarity != MonsterRarity.Unique && !variety.BossHealthBar && Dist(at, player) > PopulationRevealCells;
 
@@ -457,50 +472,75 @@ public static partial class Game
     public static async Task RevealHeldBack(Player player)
     {
         var held = player.Instance.World.HeldBackMonsters;
-        List<SavedMonster> due = [];
         if (held.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var view = RevealViews.GetValue(player.Area, static _ => new());
+        if (view.Running) return;
         double now = AreaTime(player);
-        (int X, int Y)[] players = [.. InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
-            && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent).Select(c => c.Walk.Position(now))];
-        if (players.Length == 0) return;
-        List<(SavedMonster Held, double Distance)> near = [];
-        List<(SavedMonster Held, double Distance)> ring = [];
-        foreach (var h in held)
+        bool changed = held.Count != view.Remaining;
+        var positions = view.Positions;
+        positions.Clear();
+        foreach (var member in player.Frames.Players())
         {
-            int tileDist = int.MaxValue;
-            double d = double.MaxValue;
-            foreach (var playerAt in players)
-            {
-                int td = TileDistance((h.X, h.Y), playerAt);
-                if (td < tileDist) tileDist = td;
-                double cd = Dist((h.X, h.Y), playerAt);
-                if (cd < d) d = cd;
-            }
-            if (tileDist <= WakeZoneTileRadius) near.Add((h, d));
-            else if (tileDist <= RelevanceTileRadius) ring.Add((h, d));
+            if (!ReferenceEquals(member.Instance, player.Instance) || !member.Connection.PlayerSent) continue;
+            var at = member.Walk.Position(now);
+            var tile = (TileOf(at.X), TileOf(at.Y));
+            int i = positions.Count;
+            if (i == view.Tiles.Count) { view.Tiles.Add(tile); changed = true; }
+            else if (view.Tiles[i] != tile) { view.Tiles[i] = tile; changed = true; }
+            positions.Add(at);
         }
-        if (near.Count > 0)
-            due.AddRange(near.OrderBy(r => r.Distance).Take(PopulationRevealPerPass).Select(r => r.Held));
-        int ringBudget = Math.Min(PopulationShownPerPass, PopulationRevealPerPass - due.Count);
-        if (ringBudget > 0 && ring.Count > 0)
-            due.AddRange(ring.OrderBy(r => r.Distance).Take(ringBudget).Select(r => r.Held));
+        if (positions.Count < view.Tiles.Count)
+        {
+            view.Tiles.RemoveRange(positions.Count, view.Tiles.Count - positions.Count);
+            changed = true;
+        }
+        if (!changed || positions.Count == 0) return;
+        var due = new List<(SavedMonster Monster, bool Ring, long Distance, int Order)>();
+        int kept = 0;
+        for (int i = 0; i < held.Count; i++)
+        {
+            var h = held[i];
+            int tx = TileOf(h.X), ty = TileOf(h.Y);
+            int nearest = int.MaxValue;
+            long distance = long.MaxValue;
+            for (int j = 0; j < positions.Count; j++)
+            {
+                var tile = view.Tiles[j];
+                nearest = Math.Min(nearest, Math.Max(Math.Abs(tx - tile.X), Math.Abs(ty - tile.Y)));
+                long dx = (long)h.X - positions[j].X, dy = (long)h.Y - positions[j].Y;
+                distance = Math.Min(distance, dx * dx + dy * dy);
+            }
+            if (nearest <= RelevanceTileRadius) due.Add((h, nearest > WakeZoneTileRadius, distance, i));
+            else
+            {
+                if (kept != i) held[kept] = h;
+                kept++;
+            }
+        }
+        view.Remaining = kept;
         if (due.Count == 0) return;
-        // By identity: two planned monsters of one kind on one cell are equal records.
-        var leaving = new HashSet<SavedMonster>(due, ReferenceEqualityComparer.Instance);
-        held.RemoveAll(leaving.Contains);
+        held.RemoveRange(kept, held.Count - kept);
+        due.Sort(static (a, b) =>
+        {
+            int order = a.Ring.CompareTo(b.Ring);
+            if (order == 0) order = a.Distance.CompareTo(b.Distance);
+            return order == 0 ? a.Order.CompareTo(b.Order) : order;
+        });
+        view.Running = true;
         int created = 0;
         try
         {
             // They leave the list before they are among the monsters: the overlay's count waits for the last of them.
             using var recount = HoldMonstersRemaining(player);
             for (; created < due.Count; created++)
-                if (Monsters.Find(due[created].Variety.ToString()) is { } variety
-                    && await RestoreMonster(player, variety, due[created], bulk: true) == 0) break;
+                if (Monsters.Find(due[created].Monster.Variety) is { } variety
+                    && await RestoreMonster(player, variety, due[created].Monster, bulk: true) == 0) break;
         }
         finally
         {
             // What was not created (this connection is going) stays the instance's: the next runner's pass creates it.
-            if (created < due.Count) held.AddRange(due.Skip(created));
+            view.Running = false;
+            for (int i = created; i < due.Count; i++) held.Add(due[i].Monster);
             player.Connection.Performance.Count("held-back reveal passes");
             player.Connection.Performance.Count("held-back monsters created", created);
         }
@@ -787,7 +827,7 @@ public static partial class Game
         {
             bool Floor(int cx, int cy) => player.Layout.WalkableFor(cx, cy, bodySize) && !player.Barrier.Contains((cx, cy));
             if (CollisionEscape.Find((x, y), player.Layout.GridW, player.Layout.GridH, Floor,
-                player.MonsterPlacementBlockers(id), moverSize: bodySize) is { } clear) (x, y) = clear;
+                player.MonsterPlacementBlockersNear(id, (x, y), 24), moverSize: bodySize) is { } clear) (x, y) = clear;
         }
         // A monster that rises from the ground starts waiting to rise, unless it was kept after rising (MonsterEmerge.cs).
         var emerge = friendly && DropBearAmbush.IsUrsa(variety) ? EmergeKind.None : Emerges.Kind(variety, rarity);
@@ -862,7 +902,7 @@ public static partial class Game
                     _ => 0,
                 };
                 if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
-                if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
+                if (SpawnMapEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
                     mapEffects = mapEffects.Combine(mapStats);
                 if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
                     mapEffects = global::VaalSideAreas.MonsterEffects(mapEffects, mapMods, rarity == MonsterRarity.Unique
@@ -972,12 +1012,11 @@ public static partial class Game
         var summon = hasOwnedKit ? MonsterSummonOf(catalog, effect, level)
             : variety.GrantedEffects is [int summonEffect, ..] ? MonsterSummonOf(catalog, summonEffect, level) : null;
         // A totem whose body would have nothing to do is no summon: the monster would cast and nothing would rise.
-        if (summon is { Effect: >= 0 } && BossKits.BodyAttack(player, Monsters.Find(summon.Variety.ToString()), level, summon.Effect, 0x4000) is null) summon = null;
+        if (summon is { Effect: >= 0 } && BossKits.BodyAttack(player, Monsters.Find(summon.Variety), level, summon.Effect, 0x4000) is null) summon = null;
         // A monster whose effect is a spell (the King's Death Effigy, fetish hazards) needs cast-time stats,
         // not the melee attack duration; the client crashed in its cast-duration path when the actor record carried only
         // attack stats (0xc0000005, live 2026-10-31).
-        bool spell = effect >= 0 && catalog.EffectStats(effect, level)
-            .Any(s => s.Item1 == Stat.CastingSpell && s.Item2 != 0);
+        var (spell, effectMaxDist) = MonsterEffectFlags(catalog, effect, level);
         // Level-scaled native stats for ordinary monster skills (spell elemental base damage, cast/attack speed
         // modifiers, spell_maximum_action_distance_+%, cooldown). Cached per (effect, level).
         var nativeStats = !kingActor && !brine && !atlas && effect >= 0
@@ -986,13 +1025,8 @@ public static partial class Game
         // before it shoots, as GGG's do. A ranged spell uses MonsterSpellReach (capped to on-screen range and scaled by
         // spell_maximum_action_distance_+% instead of the 105–135 cell MaxAgroRange); summoners and Maven/Nucleus keep
         // their aggro reach. An encounter that knows better gives its own share of the attack distance (MonsterMovement.Reach).
-        double RangedAttackReach()
-        {
-            int maxDist = effect >= 0
-                ? catalog.EffectStats(effect, level).FirstOrDefault(s => s.Item1 == Stat.MainHandBaseMaximumAttackDistance).Item2
-                : 0;
-            return maxDist > 0 ? Math.Max(variety.AttackRange, Math.Min(variety.AggroRange, maxDist)) : variety.AttackRange;
-        }
+        double RangedAttackReach() =>
+            effectMaxDist > 0 ? Math.Max(variety.AttackRange, Math.Min(variety.AggroRange, effectMaxDist)) : variety.AttackRange;
         double reach = movement.Reach is double share ? variety.AttackRange * share
             : summon is not null ? Math.Max(variety.AttackRange, variety.AggroRange)
             : rangedAttack && !kingActor && spell ? MonsterSpellReach(catalog, variety, effect,
@@ -1451,7 +1485,7 @@ public static partial class Game
             player.MonstersPlaced = true;
             var arrival = player.Walk.Position(AreaTime(player));
             foreach (var s in saved)
-                if (Monsters.Find(s.Variety.ToString()) is not { } kept) continue;
+                if (Monsters.Find(s.Variety) is not { } kept) continue;
                 else if (!s.RestoreAtEntry && !s.TerrainBlocked && HeldBackAt(kept, s.Rarity, s.Hostile, (s.X, s.Y), arrival))
                     player.Instance.World.HeldBackMonsters.Add(s);
                 else await RestoreMonster(player, kept, s);
@@ -1477,19 +1511,12 @@ public static partial class Game
         var spawns = plan.Spawns;
         player.LaterFormPoints.Clear();
         foreach (var (row, cell) in plan.LaterForms)
-            if (Monsters.Find(row.ToString()) is { } form) player.LaterFormPoints[form.Id] = cell;
+            if (Monsters.Find(row) is { } form) player.LaterFormPoints[form.Id] = cell;
         // Recipe arenas have no captured mapboss point: the held last boss forms next to arrival.
         if (MapBossFights.Current.PhaseOf(layout.Id) is { } phase && !player.LaterFormPoints.ContainsKey(phase.Last))
             player.LaterFormPoints[phase.Last] = (layout.SpawnX + 8, layout.SpawnY);
         foreach (var n in plan.Notes) Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: {n}");
-        int areaLevel = plan.Area.AreaLevel;
-        if (MapRunOf(player) is { Area.Level: > 0 } run)
-            areaLevel = run.Area.Level;
-        else if (LabyrinthDay.LevelOf(layout.Id, player.Seed) is > 0 and var labyrinthLevel)
-            areaLevel = labyrinthLevel;
-        byte level = (byte)Math.Clamp(areaLevel, 1, 100);
-        // Only the ones near the player are created now; the rest are the instance's held-back monsters and are created
-        // when a player comes near (HeldBackAt).
+        byte level = PopulationLevel(player, plan);
         var here = player.Walk.Position(AreaTime(player));
         var admitted = new List<AreaPopulation.Spawn>(spawns.Count);
         foreach (var spawn in spawns)
@@ -1500,7 +1527,7 @@ public static partial class Game
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
-            if (HeldBackAt(Monsters.Find(s.Variety.ToString())!, s.Rarity, hostile: true, (s.X, s.Y), here))
+            if (HeldBackAt(Monsters.Find(s.Variety)!, s.Rarity, hostile: true, (s.X, s.Y), here))
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
@@ -1515,7 +1542,7 @@ public static partial class Game
         // A lockstep client's create waits for the frame that carries it (WorldOutput.AwaitBirths): one after another, the
         // packs took a frame each (292 monsters in 9.6 s in The Coast), so they go out together and share frames. Each
         // starts in order, so the ids and rolls are taken in order before its first wait.
-        Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
+        Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety)!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
             mods: ModsOf(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
@@ -1538,7 +1565,7 @@ public static partial class Game
         }
         if (layout.Id == MavenNucleus.Area)
         {
-            var maven = spawns.Select(s => (V: Monsters.Find(s.Variety.ToString())!, s.X, s.Y))
+            var maven = spawns.Select(s => (V: Monsters.Find(s.Variety)!, s.X, s.Y))
                 .FirstOrDefault(s => s.V.Id == MavenNucleus.Maven);
             if (maven.V.Id == MavenNucleus.Maven)
                 await SpawnMavenRing(player, MavenNucleus.Phase1Orbs,
@@ -1553,7 +1580,7 @@ public static partial class Game
             string.Join(", ", spawns.GroupBy(s => s.Pack).Select(g => $"{g.Key} × {g.Count()}")) +
             (extra > 0 ? $", invitation × {extra}" : "") +
             $"; waiting to rise: {MonsterEmerge.Unrisen(player).Count} ({MonsterEmerge.Buried(player).Count} buried)" +
-            $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety.ToString())!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
+            $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety)!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
         Settled();
     }
 
@@ -1598,22 +1625,6 @@ public static partial class Game
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
         // On a lockstep client, the start of the frame the walks were placed in (PlayerWalk.FrameOf at the plan's time).
         public double FrameStart = double.NaN;
-    }
-
-    // The connection's own monster AI where its area does not run the game's systems (MonsterAiSystem.cs runs it once a
-    // frame for every player otherwise): checked every frame, stepped at the cadence's pace.
-    static void StartMonsterAi(Player player, PlayerUpdatesState updates)
-    {
-        var cadence = new MonsterAiCadence();
-        double next = double.NegativeInfinity;
-        EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates) && player.PendingTransfer is null,
-            async player =>
-            {
-                double now = updates.Schedule.Now(player);
-                if (AreaRunsGame(player) || now < next) return;
-                await StepMonsterAi(player, cadence);
-                next = now + cadence.DelayMilliseconds(updates.Schedule.Now(player)) / 1000.0;
-            });
     }
 
     /// <summary>Pack-wide aggro propagation: when one pack member aggros or takes a hit, nearby living hostile
@@ -1761,24 +1772,6 @@ public static partial class Game
         m.Walk.Order(leg.X, leg.Y, at);
         m.Leg = leg;
         return leg;
-    }
-
-    public static async Task StepMonsterAi(Player player,
-        MonsterAiCadence cadence)
-    {
-        MonsterAiPlan plan;
-        await ExpireSummonedMonsters(player);
-        await MonsterTrapsTick(player);
-        await MonsterMarkersTick(player);
-        await HostileGroundsTick(player);
-        await PlayerDebuffsTick(player);
-        if (player.PlayerLife == 0) await CampaignBossHelpers.OnPlayerDiedInBossArea(player);
-        if (IncomingHitTriggersPending(player))
-            ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
-        // Advance the projectile runtime first: decisions and committed projectile contacts share one game time and pose.
-        using (ProjectileMutation(player, phase: "ai")) plan = PlanMonsterAi(player, cadence, Math.Max(ProjectileWorldTime(player), AreaTime(player)));
-        await SendMonsterAiPlan(player, cadence, plan);
-        if (CurrentGameWork) player.Connection.Performance.MaybeLog(player.Connection.Remote);
     }
 
     /// <summary>The orders of an AI pass (its moves, chases and legs), each as the record it writes when its turn comes:
@@ -4179,7 +4172,7 @@ public static partial class Game
             await LeaveSkillGround(player, id, a, aim);
     }
 
-    static Task MonsterPeerAreaHit(Player peer, GameArea area, uint id, SpawnedMonster monster, MonsterAttack attack,
+    static Task MonsterPeerAreaHit(Player peer, World area, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
         Func<object, (int X, int Y), bool>? covers = null)

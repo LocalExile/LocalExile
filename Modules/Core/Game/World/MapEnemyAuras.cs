@@ -20,7 +20,7 @@ public static class MapEnemyAuras
 
     sealed class Field(Player first)
     {
-        readonly GameArea area = first.Area;
+        readonly World area = first.Area;
         readonly Dictionary<uint, EnemyAuraRecipient> state = [];
         double next;
         volatile bool stopped;

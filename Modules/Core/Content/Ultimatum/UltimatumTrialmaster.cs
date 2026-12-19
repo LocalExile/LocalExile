@@ -121,7 +121,7 @@ public sealed partial class UltimatumModule
                 || fight.Boss is not { FreezeSeconds: > 0 } state) return;
             var castsBeforeFreeze = state.Casts ?? [];
             var area = instance.World.Area;
-            void CancelBody(GameArea world)
+            void CancelBody(World world)
             {
                 if (world.Monsters.TryGetValue(state.Id, out var boss))
                 {
@@ -800,7 +800,7 @@ public sealed partial class UltimatumModule
             instance.World.SetModulePauseHold(bossPause, false);
     }
 
-    static void RemoveSharedZonesDeferred(GameArea area, IReadOnlyList<BossZone>? zones, Player? actor = null)
+    static void RemoveSharedZonesDeferred(World area, IReadOnlyList<BossZone>? zones, Player? actor = null)
     {
         if (zones is not { Count: > 0 }) return;
         List<uint>? ids = null;
@@ -813,10 +813,10 @@ public sealed partial class UltimatumModule
         if (ids is not null) RemoveSharedIdsDeferred(area, ids, actor);
     }
 
-    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null)
+    static void RemoveSharedIdsDeferred(World area, IReadOnlyList<uint> ids, Player? actor = null)
     {
         if (ids.Count == 0) return;
-        void Clear(GameArea world)
+        void Clear(World world)
         {
             foreach (uint id in ids)
                 world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), "Ultimatum Trialmaster ended");

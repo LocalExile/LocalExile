@@ -7,7 +7,7 @@ public static partial class Game
     static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        PresentStats(player);
+        PresentStatDelta(player);
         RecoveryRatesChanged(player);
         double now = AreaTime(player);
         double buffExpiryRate = RecipientEffectTime.Rate(1, Get);
@@ -63,7 +63,6 @@ public static partial class Game
     }
 
     sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, HashSet<uint> Watched, HashSet<uint> Stats);
-    static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
 
     internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
     {
@@ -71,7 +70,7 @@ public static partial class Game
         if (watched.Count == 0) return null;
         var items = ItemsOf(player);
         long changes = items.Changes;
-        if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
+        if (player.ActorComp.SkillChanceStats is SkillChanceStatsCache cached
             && ReferenceEquals(cached.Items, items) && cached.Changes == changes && ReferenceEquals(cached.Watched, watched))
             return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
         HashSet<uint>? found = null;
@@ -84,7 +83,7 @@ public static partial class Game
                     (found ??= []).Add(key);
         }
         var stats = found ?? [];
-        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, watched, stats));
+        player.ActorComp.SkillChanceStats = new SkillChanceStatsCache(items, changes, watched, stats);
         return stats.Count == 0 ? null : stats.Contains;
     }
 }

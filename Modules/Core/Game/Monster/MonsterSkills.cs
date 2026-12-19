@@ -1310,7 +1310,7 @@ public static partial class MonsterSkills
         }
         finally
         {
-            void Restore(GameArea targetArea)
+            void Restore(World targetArea)
             {
                 // Knockback and stun can both invalidate one spin before its next action-time check.
                 if (m.StageRunning || m.SwingGeneration is int swing && swing != action) return;
@@ -1372,7 +1372,36 @@ public static partial class MonsterSkills
         public double TrailUntil;
         public double TrailSeconds;
     }
-    static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+    readonly struct MonsterBuffsAccessor
+    {
+        public bool TryGetValue(SpawnedMonster monster, out Buffs buffs)
+        {
+            if (monster.BuffsComp.MonsterBuffsSlot is Buffs existing) { buffs = existing; return true; }
+            buffs = null!;
+            return false;
+        }
+        public Buffs GetOrCreateValue(SpawnedMonster monster)
+        {
+            if (monster.BuffsComp.MonsterBuffsSlot is Buffs existing) return existing;
+            var created = new Buffs();
+            monster.BuffsComp.MonsterBuffsSlot = created;
+            return created;
+        }
+        public Buffs GetValue(SpawnedMonster monster, Func<SpawnedMonster, Buffs> create)
+        {
+            if (monster.BuffsComp.MonsterBuffsSlot is Buffs existing) return existing;
+            var created = create(monster);
+            monster.BuffsComp.MonsterBuffsSlot = created;
+            return created;
+        }
+        public bool Remove(SpawnedMonster monster)
+        {
+            if (monster.BuffsComp.MonsterBuffsSlot is null) return false;
+            monster.BuffsComp.MonsterBuffsSlot = null;
+            return true;
+        }
+    }
+    static readonly MonsterBuffsAccessor MonsterBuffs = default;
 
     const double ArcticTrailRadius = 5;
     static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>

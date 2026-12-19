@@ -130,7 +130,7 @@ public static class MapTempests
     sealed class Field(Player first, Profile kind)
     {
         readonly InstanceState instance = first.Instance;
-        readonly GameArea area = first.Area;
+        readonly World area = first.Area;
         readonly IModuleLifetime? lifetime = CombatLifetime;
         readonly List<Player> players = [];
         readonly List<Storm> storms = [];
@@ -253,7 +253,7 @@ public static class MapTempests
             else Retire(area);
         }
 
-        void Retire(GameArea world)
+        void Retire(World world)
         {
             foreach (var (player, boost) in playerBoosts.ToArray()) _ = ReleasePlayerDebuff(player, boost.Holder);
             foreach (var boost in monsterBoosts.Values.ToArray()) ClearMonster(boost);

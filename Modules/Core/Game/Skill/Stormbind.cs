@@ -15,7 +15,7 @@ public static partial class Game
     static readonly (int X, int Y)[] StormbindNeighbours =
         [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)];
     static readonly RuleTable<Player, StormbindChannel> StormbindChannels = new();
-    static readonly RuleTable<GameArea, Dictionary<(int X, int Y), List<StormbindRune>>> StormbindFields = new();
+    static readonly RuleTable<World, Dictionary<(int X, int Y), List<StormbindRune>>> StormbindFields = new();
 
     internal sealed record StormbindSource((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Skill,
         SupportedGem Gem, GemSourceLifetimes.SourceLifetime Lifetime, ushort Sequence, TotemState.Totem? Totem = null)
@@ -127,7 +127,7 @@ public static partial class Game
         return player.SightBarrier.Count == 0 || !ClientPathfinder.Line(from, to).Any(player.SightBarrier.Contains);
     }
 
-    static int StormbindHinder(GameArea area, SpawnedMonster monster, double at)
+    static int StormbindHinder(World area, SpawnedMonster monster, double at)
     {
         if (!StormbindFields.TryGetValue(area, out var grid)
             || grid.Count == 0 || !monster.Hostile
@@ -142,7 +142,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         Dictionary<(int X, int Y), StormbindRune>? stormbindRunes;
-        GameArea? stormbindArea;
+        World? stormbindArea;
         double lastStormbindDetonation = double.NegativeInfinity;
 
         bool StormbindOnGrid((int X, int Y) at) =>
@@ -350,7 +350,7 @@ public static partial class Game
             contact.GetAwaiter().GetResult();
         }
 
-        static void RemoveStormbindRune(GameArea area, StormbindRune rune, bool retireArt = true)
+        static void RemoveStormbindRune(World area, StormbindRune rune, bool retireArt = true)
         {
             if (!StormbindFields.TryGetValue(area, out var field) || !field.TryGetValue(rune.Cell, out var stack)
                 || !stack.Remove(rune)) return;
@@ -366,7 +366,7 @@ public static partial class Game
             if (area.Driven && !area.Owned) area.Defer(Remove);
             else Remove(area);
 
-            void Remove(GameArea current)
+            void Remove(World current)
             {
                 if (!StormbindFields.TryGetValue(current, out var field)) return;
                 // This includes pending detonations that have already left the owner's targetable grid.

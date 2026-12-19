@@ -86,9 +86,7 @@ public static partial class Game
         try
         {
             double release = AreaTime(player) + (CastMs(player, gem.Effect, source) ?? 1000) / 1000d;
-            while (AreaTime(player) < release && current() && SourceCurrent())
-                await AreaWait(PlayerUpdateRole.Minions, 25);
-            if (!current() || !SourceCurrent()) return false;
+            if (!await WaitUntilAreaTime(player, release, () => current() && SourceCurrent())) return false;
             var from = NextToPlayer(player);
             return await SpawnMonster(player, variety, (byte)Math.Clamp(player.Pools.Level, 1, 100), MonsterRarity.Normal,
                 from.X, from.Y, friendly: true, log: false, ownedSkills: [skill], ownedCurrent: () => current() && SourceCurrent(),

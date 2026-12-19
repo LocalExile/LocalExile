@@ -28,11 +28,11 @@ public static partial class Game
 
     sealed class ConduitCast(Player player, (int X, int Y) centre, int radius, Func<bool> current) : IDisposable
     {
-        readonly GameArea area = player.Area;
+        readonly World area = player.Area;
         readonly object? lifetime = CombatLifetime;
         readonly int epoch = player.ProjectileEpoch;
         readonly Dictionary<uint, MonsterElementalAilments> recipients = [];
-        Zone? zone;
+        ProximityZone? zone;
         volatile bool ended;
 
         bool Current() => !ended && ReferenceEquals(lifetime, CombatLifetime) && ReferenceEquals(player.Area, area)
@@ -52,7 +52,7 @@ public static partial class Game
             foreach (var (id, monster) in area.MonstersNear(centre, radius))
                 if (ConduitTarget(player, id, monster) && Dist(monster.Walk.Position(now), centre) <= radius)
                     Enter(id, monster, now);
-            zone = area.Zones.Add(new Zone
+            zone = area.Proximity.Add(new ProximityZone
             {
                 At = centre,
                 Radius = () => radius,
@@ -68,18 +68,18 @@ public static partial class Game
             }, lifetime);
             // The cast task may be retired before it reaches contact (for example an area transfer or totem death).
             long frames = Math.Max(1, (long)Math.Ceiling((seconds + 1) / FrameSeconds));
-            area.Timers.After(area.Frame, frames, _ => Dispose());
+            area.Callbacks.After(area.Frame, frames, _ => Dispose());
         }
 
         public void Dispose()
         {
             if (ended) return;
             ended = true;
-            void Clear(GameArea a)
+            void Clear(World a)
             {
                 foreach (var ailments in recipients.Values) ailments.ReleaseExpiry(this);
                 recipients.Clear();
-                if (zone is not null) a.Zones.Remove(zone);
+                if (zone is not null) a.Proximity.Remove(zone);
             }
             if (area.Driven && !area.Owned) area.Defer(Clear);
             else Clear(area);

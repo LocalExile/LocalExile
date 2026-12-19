@@ -198,7 +198,10 @@ public static class CampaignDoors
             string? resolvedModel = z is not null ? (string.IsNullOrEmpty(model) ? null : model)
                 : (def.OwnModel || string.IsNullOrEmpty(model) ? null : model);
             // Non-monster 0x04xxxxxx object id so AreaObjectRecords replays it to late joiners and re-entries.
-            result.Add(new Door(player.Instance.World.TakeObjectId(), def.Type, resolvedModel, x, y, rotation, z));
+            uint doorId = player.Instance.World.TakeObjectId();
+            player.Area.RegisterWorldObject(doorId, x, y, SpatialGrid.RankBarrier, def.Type,
+                new TriggerableBlockageComponent(closed: true), new TransitionableComponent(1));
+            result.Add(new Door(doorId, def.Type, resolvedModel, x, y, rotation, z));
         }
 
         foreach (var o in level.TileDoors)

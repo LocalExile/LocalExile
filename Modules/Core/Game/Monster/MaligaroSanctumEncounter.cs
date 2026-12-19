@@ -106,7 +106,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
     sealed class Fight
     {
         readonly MaligaroSanctumEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;

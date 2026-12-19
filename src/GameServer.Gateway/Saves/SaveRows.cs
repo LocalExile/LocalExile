@@ -326,6 +326,21 @@ public static class SaveRows
             ? ReadItems(db, Owner.Stash, id, tab).Where(i => i.Role == "placed").Select(i => new SavedPlacement(i.Placement, i.X, i.Y, i.Item)).ToList()
             : null);
 
+    /// <summary>All saved tabs' items for a stash in one bulk query set, keyed by tab index; null when the stash has no row.</summary>
+    public static Dictionary<int, List<SavedPlacement>>? LoadAllStashTabs(SaveDatabase db, string account) => db.Read(() =>
+    {
+        if (StashId(db, account) is not { } id) return null;
+        var byTab = new Dictionary<int, List<SavedPlacement>>();
+        foreach (var i in ReadItems(db, Owner.Stash, id, inventory: null))
+        {
+            if (i.Role != "placed" || i.Inventory is not { } inv) continue;
+            int tab = (int)inv;
+            if (!byTab.TryGetValue(tab, out var list)) byTab[tab] = list = [];
+            list.Add(new SavedPlacement(i.Placement, i.X, i.Y, i.Item));
+        }
+        return byTab;
+    });
+
     /// <summary>Writes one stash tab's items, replacing that tab's; the stash's header is written first.</summary>
     public static void WriteStashTab(SaveDatabase db, string account, int tab, List<SavedPlacement> items) => db.Atomically(() =>
     {

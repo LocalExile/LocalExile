@@ -66,13 +66,13 @@ public static partial class Game
         public double Until, Dps;
     }
 
-    static readonly RuleTable<GameArea, ScorchingRayArea> ScorchingRayAreas = new();
+    static readonly RuleTable<World, ScorchingRayArea> ScorchingRayAreas = new();
     static readonly RuleTable<SpawnedMonster, RayBurn> ScorchingRayBurns = new();
 
     static bool IsScorchingRay(string? effect) => effect is "ScorchingRay" or "ScorchingRayAltX" or "ScorchingRayAltY"
         or "ScorchingRayDivineUnique";
 
-    internal static bool HasScorchingRayDamage(GameArea area) =>
+    internal static bool HasScorchingRayDamage(World area) =>
         ScorchingRayAreas.TryGetValue(area, out var rays) && rays.Targets.Count != 0;
 
     static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,
@@ -126,7 +126,7 @@ public static partial class Game
         }
     }
 
-    internal static void AdvanceScorchingRays(GameArea area)
+    internal static void AdvanceScorchingRays(World area)
     {
         if (!ScorchingRayAreas.TryGetValue(area, out var rays) || rays.Beams.Count == 0) return;
         foreach (var (player, beam) in rays.Beams)
@@ -189,7 +189,7 @@ public static partial class Game
         }
     }
 
-    static void PresentScorchingRay(GameArea area, uint id, RayBurn burn, double now, bool living = true)
+    static void PresentScorchingRay(World area, uint id, RayBurn burn, double now, bool living = true)
     {
         int stages = 0;
         uint source = 0;

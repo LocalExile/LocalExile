@@ -4,10 +4,10 @@ public static partial class Game
 {
     // The client exposes the beam's effect pack, but no width stat. Use a narrow 4-cell corridor around the actual link.
     const int BondBeamRadius = 4;
-    static readonly RuleTable<GameArea, HashSet<uint>> FrigidBondTargets = new();
+    static readonly RuleTable<World, HashSet<uint>> FrigidBondTargets = new();
     static readonly RuleTable<SpawnedMonster, MonsterIgnites> FrigidBondDamage = new();
 
-    static bool HasFrigidBondDamage(GameArea area) =>
+    static bool HasFrigidBondDamage(World area) =>
         FrigidBondTargets.TryGetValue(area, out var targets) && targets.Count > 0;
 
     internal static Task TickFrigidBondDamage(Player player) =>

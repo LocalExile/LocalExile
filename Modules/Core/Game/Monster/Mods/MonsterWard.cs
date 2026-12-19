@@ -3,13 +3,13 @@ public static partial class Game
     const ushort MonsterWardBrokenRow = 1878;
     static readonly RuleTable<SpawnedMonster, WardState> MonsterWards = new();
 
-    public static void StepMonsterWardLocked(GameArea area, uint id, SpawnedMonster monster, double now)
+    public static void StepMonsterWardLocked(World area, uint id, SpawnedMonster monster, double now)
     {
         if (MonsterWards.TryGetValue(monster, out var ward) && ward.Advance(now))
             area.Buffs.Clear(id, MonsterWardBrokenRow, id);
     }
 
-    static int AbsorbMonsterWardLocked(GameArea area, SpawnedMonster monster, int damage, ref int chaos, double now)
+    static int AbsorbMonsterWardLocked(World area, SpawnedMonster monster, int damage, ref int chaos, double now)
     {
         if (damage <= 0 || monster.Invulnerable) return damage;
         var effects = monster.Effects;
@@ -43,7 +43,7 @@ public static partial class Game
         return remaining;
     }
 
-    static void ClearMonsterWardLocked(GameArea area, uint id, SpawnedMonster monster)
+    static void ClearMonsterWardLocked(World area, uint id, SpawnedMonster monster)
     {
         if (MonsterWards.Remove(monster) && id != 0) area.Buffs.Clear(id, MonsterWardBrokenRow, id);
     }

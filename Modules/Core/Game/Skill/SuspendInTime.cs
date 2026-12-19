@@ -123,8 +123,10 @@ public static partial class Game
             if (SupportedHitInputsFor(Player, skill, area: area, charges: discharge?.Charges, capturedGem: spell)
                 is not { } inputs) return null;
             inputs = WithSuspendedChaos(inputs, addedChaos);
-            inputs.Caster.Remove(Stat.KeystoneAncestralBond);
-            inputs.Caster.Remove(Stat.DealNoDamageYourself);
+            var caster = new Dictionary<uint, int>(inputs.Caster);
+            caster.Remove(Stat.KeystoneAncestralBond);
+            caster.Remove(Stat.DealNoDamageYourself);
+            inputs = inputs with { Caster = caster };
             return new(spell, inputs, SupportedCriticalChanceFor(Player, skill, release: false, extraIncrease: criticalIncrease),
                 SupportedCriticalChanceVsBlinded(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalChanceVsGround(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),

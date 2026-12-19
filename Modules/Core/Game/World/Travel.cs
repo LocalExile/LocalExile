@@ -1752,7 +1752,7 @@ public static partial class Game
             CarryVaalSouls(player, r.Ticket);
             CarryTemporarySummons(player, r.Ticket);
             player.Retire();
-            FlushAreaProgress(player);
+            await FlushAreaProgressAsync(player);
             LeechOf(player).Clear(AreaTime(player));
             player.InvalidateIncomingHits(); // Recent enemy contacts never cross an area connection.
             if (t.AtWaypoint) WaypointArrivals[r.Ticket] = 0;

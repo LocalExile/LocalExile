@@ -29,7 +29,7 @@ public static partial class Game
     const int InextricableFateBuffTemplate = 454;
     sealed class InextricableFatePulse
     {
-        public GameArea? Area;
+        public World? Area;
         public Item? Boots;
         public double Next, Interval;
     }
@@ -102,7 +102,7 @@ public static partial class Game
         if (vines.Stacks < limit) vines.Stacks++;
     }
 
-    static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now)
+    static double StepMonsterGraspingVinesLocked(World area, uint id, SpawnedMonster monster, double now)
     {
         if (!MonsterVines.TryGetValue(monster, out var vines)) return 1;
         if (monster.Dead || monster.Life == 0) vines.Stacks = 0;

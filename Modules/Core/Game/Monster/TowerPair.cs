@@ -10,7 +10,7 @@ internal static class TowerPair
 
     sealed record Link(uint CasterId, SpawnedMonster Caster, uint TargetId, SpawnedMonster Target,
         uint BeamId, double Until);
-    static readonly RuleTable<GameArea, Link> Links = new();
+    static readonly RuleTable<World, Link> Links = new();
 
     internal static bool EmpowerSkill(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == Liantra && effect == Empower;

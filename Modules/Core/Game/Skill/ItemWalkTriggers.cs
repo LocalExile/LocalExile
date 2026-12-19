@@ -364,7 +364,7 @@ public static partial class Game
     const int SlipstreamRadius = 4;
     const string SlipstreamMonsterStat = "arcane-wake-slipstream";
     static readonly RuleTable<Player, ArcaneWakeState> ArcaneWakeStates = new();
-    static readonly RuleTable<GameArea, ConcurrentDictionary<Player, byte>> SlipstreamOwners = new();
+    static readonly RuleTable<World, ConcurrentDictionary<Player, byte>> SlipstreamOwners = new();
 
     /// <summary>Strongest Slipstream covering the player's current cell.</summary>
     public static int ArcaneWakeActionSpeedPct(Player player, double now) =>
@@ -418,7 +418,7 @@ public static partial class Game
         else owner.Area.Buffs.Set(id, new(ArcaneWakeBuffRow, id, Values: [unchecked((uint)-speed)]));
     }
 
-    static void PurgeSlipstreamGroundArt(Player player, GameArea area, List<FlaskGrounds.Ground> grounds)
+    static void PurgeSlipstreamGroundArt(Player player, World area, List<FlaskGrounds.Ground> grounds)
     {
         if (grounds.Count == 0) return;
         List<uint>? ids = null;

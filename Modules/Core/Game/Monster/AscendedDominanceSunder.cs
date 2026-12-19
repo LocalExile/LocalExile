@@ -102,7 +102,7 @@ public static partial class Game
             double boxExtentX = DominanceSunderHalfThickness * absX + halfWidth * absY;
             double boxExtentY = DominanceSunderHalfThickness * absY + halfWidth * absX;
             double searchRadius = Math.Sqrt(halfWidth * halfWidth + DominanceSunderHalfThickness * DominanceSunderHalfThickness)
-                + Math.Max(0, player.Area.Grid.MaxBody) * 0.42;
+                + Math.Max(0, player.Area.SpatialGrid.MaxBody) * 0.42;
             foreach (var (id, target) in player.Area.MonstersNear(centre, searchRadius))
             {
                 if (!DominanceSunderAlive(player, sentinel)) return;

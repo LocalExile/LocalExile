@@ -253,10 +253,12 @@ public static partial class Game
             CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats));
     }
 
-    public sealed record SkillSnapshotInputs(Dictionary<uint, int> Stats,
-        InventoryItem[] Equipment, Dictionary<string, CharacterSaves.SavedCosmetic> Cosmetics,
+    public sealed record SkillSnapshotInputs(IReadOnlyDictionary<uint, int> Stats,
+        InventoryItem[] Equipment, IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> Cosmetics,
         CharacterStats.Pools Pools, uint Life, bool LockstepClient)
     {
+        public PlayerInventories? ItemsRef { get; init; }
+        public long ItemChanges { get; init; }
         public LifeState LifeStatus { get; init; }
         public string Stance { get; init; } = StanceCatalog.BloodSelection;
         public bool RecoveryWaivesManaCost { get; init; }
@@ -264,13 +266,36 @@ public static partial class Game
         public long SkillHooksRevision { get; init; }
         public int SeismicSlamArea { get; init; }
         public (double More, ushort Skill) LyciaPanel { get; init; }
+        public int PowerCharges { get; init; }
+        public int EnduranceCharges { get; init; }
+        public int FrenzyCharges { get; init; }
 
-        public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
-            new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
-                new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
-            { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
-              LyciaPanel = LyciaPanelState(player) };
+        public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats)
+        {
+            var items = ItemsOf(player);
+            var eqSnap = items.EquipmentSnapshot();
+            var eq = new InventoryItem[eqSnap.Count];
+            for (int i = 0; i < eqSnap.Count; i++) eq[i] = eqSnap[i].Item;
+            var rawCosmetics = CharacterSaves.SkillCosmetics(CharacterName(player));
+            IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> cosmetics = rawCosmetics.Count == 0
+                ? rawCosmetics : new Dictionary<string, CharacterSaves.SavedCosmetic>(rawCosmetics);
+            IReadOnlyDictionary<uint, int> capturedStats = stats is StatsMap ? stats : new Dictionary<uint, int>(stats);
+            return new(capturedStats, eq, cosmetics, player.Pools, player.PlayerLife, player.Connection.LockstepClient)
+            {
+                ItemsRef = items,
+                ItemChanges = items.Changes,
+                LifeStatus = LifeState.Of(player, stats),
+                Stance = player.Stance,
+                RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player),
+                ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+                SkillHooksRevision = GameHooks.SkillHooksRevision,
+                SeismicSlamArea = Game.SeismicSlamArea(player),
+                LyciaPanel = LyciaPanelState(player),
+                PowerCharges = StandardChargeCount(player, ChargeType.Power),
+                EnduranceCharges = StandardChargeCount(player, ChargeType.Endurance),
+                FrenzyCharges = StandardChargeCount(player, ChargeType.Frenzy),
+            };
+        }
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
@@ -279,14 +304,43 @@ public static partial class Game
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
-                || Stats.Count != stats.Count
-                || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
-            var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
-            if (equipment.Length != Equipment.Length) return false;
-            for (int i = 0; i < equipment.Length; i++)
-                if (equipment[i].Id != Equipment[i].Id || !SameSkillItem(equipment[i].Item, Equipment[i].Item, ItemsFor(player))) return false;
+                || PowerCharges != StandardChargeCount(player, ChargeType.Power)
+                || EnduranceCharges != StandardChargeCount(player, ChargeType.Endurance)
+                || FrenzyCharges != StandardChargeCount(player, ChargeType.Frenzy)) return false;
+            if (!ReferenceEquals(Stats, stats))
+            {
+                if (Stats.Count != stats.Count) return false;
+                if (Stats is StatsMap fa && stats is StatsMap fb)
+                {
+                    var sa = fa.OwnSpan;
+                    var sb = fb.OwnSpan;
+                    if (sa.Length != sb.Length) return false;
+                    for (int i = 0; i < sa.Length; i++)
+                        if (sa[i].Key != sb[i].Key || sa[i].Value != sb[i].Value) return false;
+                }
+                else
+                {
+                    foreach (var (k, v) in Stats)
+                        if (!stats.TryGetValue(k, out int value) || value != v) return false;
+                }
+            }
+            var items = ItemsOf(player);
+            if (!ReferenceEquals(items, ItemsRef) || items.Changes != ItemChanges)
+            {
+                var eqSnap = items.EquipmentSnapshot();
+                if (eqSnap.Count != Equipment.Length) return false;
+                var catalog = ItemsFor(player);
+                for (int i = 0; i < eqSnap.Count; i++)
+                    if (eqSnap[i].Item.Id != Equipment[i].Id || !SameSkillItem(eqSnap[i].Item.Item, Equipment[i].Item, catalog)) return false;
+            }
             var cosmetics = CharacterSaves.SkillCosmetics(CharacterName(player));
-            return cosmetics.Count == Cosmetics.Count && Cosmetics.All(kv => cosmetics.TryGetValue(kv.Key, out var value) && value == kv.Value);
+            if (cosmetics.Count != Cosmetics.Count) return false;
+            if (cosmetics.Count > 0 && !ReferenceEquals(cosmetics, Cosmetics))
+            {
+                foreach (var (k, v) in Cosmetics)
+                    if (!cosmetics.TryGetValue(k, out var value) || value != v) return false;
+            }
+            return true;
         }
     }
 

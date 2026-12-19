@@ -11,7 +11,23 @@ public static partial class Game
     // Endurance, Frenzy and Power charges (issue #237, 11-skills.md §15). Each connection has a ChargeSession: the combat
     // code enqueues what may grant charges (ChargesOnHit, ChargesOnKill, ChargesWhenHit) and RunCharges rolls, times,
     // expires and presents them. The charges held count in the character's stats through WithCharges.
-    public static readonly Store<Player, ChargeSession> ChargeSessions = new();
+    public readonly struct ChargeSessionsAccessor
+    {
+        public bool TryGetValue(Player player, out ChargeSession session)
+        {
+            if (player.BuffsComp.ChargeSessionSlot is ChargeSession existing) { session = existing; return true; }
+            session = null!;
+            return false;
+        }
+        public ChargeSession GetValue(Player player, Func<Player, ChargeSession> create)
+        {
+            if (player.BuffsComp.ChargeSessionSlot is ChargeSession existing) return existing;
+            var created = create(player);
+            player.BuffsComp.ChargeSessionSlot = created;
+            return created;
+        }
+    }
+    public static readonly ChargeSessionsAccessor ChargeSessions = default;
 
     // The charges an area change hands on, by the destination's ticket (Transfer): kept with the duration they had left.
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
@@ -64,6 +80,8 @@ public static partial class Game
         int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
         ChargesOnHit(player, m, critical, spell, criticalUse: null, effect, level, quality, melee, primary, skillStats);
 
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<uint, int>, Func<uint, int>> CachedSkillStatDelegates = new();
+
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
         IReadOnlyDictionary<uint, int>? skillStats = null)
@@ -76,8 +94,7 @@ public static partial class Game
         Func<uint, int>? skill = null;
         if (skillStats is { Count: > 0 })
         {
-            var own = skillStats;
-            skill = key => own.GetValueOrDefault(key);
+            skill = CachedSkillStatDelegates.GetValue(skillStats, static own => own.GetValueOrDefault);
         }
         else if (effect >= 0)
         {
@@ -108,7 +125,7 @@ public static partial class Game
             Cursed = m.HasCurses && m.Curses.HasActive(now),
             Taunted = m.TauntedUntil > now,
         });
-        CurseCharges(player, m, death: false, now);
+        if (m.HasCurses) CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
 

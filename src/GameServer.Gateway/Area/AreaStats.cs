@@ -8,36 +8,59 @@ using GameServer.Core.Protocol.Instance;
 /// what the area wrote the frame before, a stat that left the whole list as 0, in the frame's first phase: an action
 /// started in the frame reads them (the client reads attack and cast speed at the action's start, 0x141b58740).
 /// </summary>
-public sealed class AreaStats(GameArea area)
+public sealed class AreaStats(World area)
 {
     /// <summary>A stats record was written for an entity (the game relays a lockstep walk on its movement stats).</summary>
-    public static Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>>? Written;
+    public static Action<World, uint, IReadOnlyList<(uint Key, int Value)>>? Written;
 
-    readonly Dictionary<uint, Dictionary<uint, int>> written = [];
-    // The keys of each entity's last whole list: a key missing from the next one is cleared.
-    readonly Dictionary<uint, HashSet<uint>> listed = [];
+    // Fallback wire baselines only for non-entity IDs (objects without a StatsComponent in World.EntityManager).
+    readonly Dictionary<uint, Dictionary<uint, int>> externalWritten = [];
+    readonly Dictionary<uint, HashSet<uint>> externalListed = [];
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> lists = new();
     readonly Lock singleGate = new();
     Dictionary<uint, Dictionary<uint, int>> single = [];
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> created = new();
+    readonly Dictionary<uint, List<(uint Key, int Value)>> changesBuffer = [];
+    readonly Stack<List<(uint Key, int Value)>> changeListPool = [];
     volatile bool publishing;
 
-    /// <summary>True while <see cref="Publish"/> is emitting area-managed stat updates into <see cref="GameArea.Delta"/>.</summary>
+    Dictionary<uint, int>? TryGetWritten(uint id) =>
+        area.EntityManager.FindById(id)?.Stats is { } comp ? comp.WireWritten : externalWritten.GetValueOrDefault(id);
+
+    Dictionary<uint, int> GetOrCreateWritten(uint id, int capacity = 0)
+    {
+        if (area.EntityManager.FindById(id)?.Stats is { } comp)
+            return comp.WireWritten ??= capacity > 0 ? new Dictionary<uint, int>(capacity) : [];
+        if (!externalWritten.TryGetValue(id, out var map))
+            externalWritten[id] = map = capacity > 0 ? new Dictionary<uint, int>(capacity) : [];
+        return map;
+    }
+
+    HashSet<uint>? TryGetListed(uint id) =>
+        area.EntityManager.FindById(id)?.Stats is { } comp ? comp.WireListed : externalListed.GetValueOrDefault(id);
+
+    void SetListed(uint id, HashSet<uint> keys)
+    {
+        if (area.EntityManager.FindById(id)?.Stats is { } comp) comp.WireListed = keys;
+        else externalListed[id] = keys;
+    }
+
+    /// <summary>True while <see cref="Publish"/> is emitting area-managed stat updates into <see cref="World.Delta"/>.</summary>
     internal bool IsPublishing => publishing;
 
     /// <summary>Whether the area has published a value for <paramref name="key"/> on <paramref name="id"/>.</summary>
-    internal bool HasWrittenKey(uint id, uint key) => written.TryGetValue(id, out var values) && values.ContainsKey(key);
+    internal bool HasWrittenKey(uint id, uint key) => TryGetWritten(id)?.ContainsKey(key) == true;
 
     /// <summary>The stats the entity's create carried: later changes are written against them.</summary>
     public void Created(uint id, IReadOnlyList<(uint Key, int Value)> stats) => created[id] = stats;
 
     /// <summary>Whether the area has recorded baseline or published stats for <paramref name="id"/>.</summary>
-    public bool HasWritten(uint id) => written.ContainsKey(id) || created.ContainsKey(id);
+    public bool HasWritten(uint id) => TryGetWritten(id) is not null || created.ContainsKey(id);
 
     /// <summary>The last published (or creation-baseline) value of <paramref name="key"/> for <paramref name="id"/>, or 0.</summary>
     public int WrittenValue(uint id, uint key)
     {
-        if (written.TryGetValue(id, out var values)) return values.GetValueOrDefault(key);
+        if (TryGetWritten(id) is { } values) return values.GetValueOrDefault(key);
         if (created.TryGetValue(id, out var initial))
         {
             int found = 0;
@@ -64,7 +87,8 @@ public sealed class AreaStats(GameArea area)
     public void Removed(uint id)
     {
         area.AssertOwner();
-        written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
+        area.EntityManager.FindById(id)?.Stats?.ResetWireBaseline();
+        externalWritten.Remove(id); externalListed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
         lock (singleGate) single.Remove(id);
     }
 
@@ -72,31 +96,34 @@ public sealed class AreaStats(GameArea area)
     public void Join(Player player)
     {
         area.AssertOwner();
-        foreach (var (id, values) in written)
+        foreach (var e in area.EntityManager.AllEntities)
+        {
+            if (e.Stats?.WireWritten is { Count: > 0 } values)
+                area.Delta.Add(e.Id, InstanceEntities.StatsUpdate(e.Id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
+        }
+        foreach (var (id, values) in externalWritten)
             if (values.Count > 0) area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
     }
 
     public void Publish()
     {
         area.AssertOwner();
-        foreach (var id in created.Keys)
+        if (!created.IsEmpty)
         {
-            if (!created.TryRemove(id, out var stats)) continue;
-            var values = written[id] = [];
-            foreach (var (key, value) in stats) values[key] = value;
-            listed[id] = [.. values.Keys];
+            foreach (var kv in created)
+            {
+                if (!created.TryRemove(kv.Key, out var stats)) continue;
+                var values = GetOrCreateWritten(kv.Key, stats.Count);
+                values.Clear();
+                for (int i = 0; i < stats.Count; i++)
+                {
+                    var (key, value) = stats[i];
+                    values[key] = value;
+                }
+                SetListed(kv.Key, [.. values.Keys]);
+            }
         }
-        var changes = new Dictionary<uint, List<(uint Key, int Value)>>();
-        foreach (var id in lists.Keys)
-        {
-            if (!lists.TryRemove(id, out var stats)) continue;
-            var keys = new HashSet<uint>(stats.Count);
-            foreach (var (key, value) in stats) { keys.Add(key); Change(changes, id, key, value); }
-            if (listed.TryGetValue(id, out var before))
-                foreach (var key in before)
-                    if (!keys.Contains(key)) Change(changes, id, key, 0);
-            listed[id] = keys;
-        }
+        bool hasLists = !lists.IsEmpty;
         Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
         lock (singleGate)
         {
@@ -106,17 +133,39 @@ public sealed class AreaStats(GameArea area)
                 single = [];
             }
         }
+        if (!hasLists && pendingSingle is null) return;
+
+        changesBuffer.Clear();
+        if (hasLists)
+        {
+            foreach (var kv in lists)
+            {
+                uint id = kv.Key;
+                if (!lists.TryRemove(id, out var stats)) continue;
+                var keys = new HashSet<uint>(stats.Count);
+                for (int i = 0; i < stats.Count; i++)
+                {
+                    var (key, value) = stats[i];
+                    keys.Add(key);
+                    Change(changesBuffer, id, key, value);
+                }
+                if (TryGetListed(id) is { } before)
+                    foreach (var key in before)
+                        if (!keys.Contains(key)) Change(changesBuffer, id, key, 0);
+                SetListed(id, keys);
+            }
+        }
         if (pendingSingle is not null)
         {
             foreach (var (id, stats) in pendingSingle)
                 foreach (var (key, value) in stats)
-                    Change(changes, id, key, value);
+                    Change(changesBuffer, id, key, value);
         }
-        if (changes.Count == 0) return;
+        if (changesBuffer.Count == 0) return;
         publishing = true;
         try
         {
-            foreach (var (id, stats) in changes)
+            foreach (var (id, stats) in changesBuffer)
             {
                 area.Delta.Add(id, InstanceEntities.StatsUpdate(id, stats));
                 Written?.Invoke(area, id, stats);
@@ -125,15 +174,22 @@ public sealed class AreaStats(GameArea area)
         finally
         {
             publishing = false;
+            foreach (var list in changesBuffer.Values)
+            {
+                list.Clear();
+                if (changeListPool.Count < 32) changeListPool.Push(list);
+            }
+            changesBuffer.Clear();
         }
     }
 
     void Change(Dictionary<uint, List<(uint, int)>> changes, uint id, uint key, int value)
     {
-        if (!written.TryGetValue(id, out var values)) written[id] = values = [];
-        if (values.TryGetValue(key, out int was) ? was == value : value == 0 && listed.ContainsKey(id)) return;
+        var values = GetOrCreateWritten(id);
+        if (values.TryGetValue(key, out int was) ? was == value : value == 0 && TryGetListed(id) is not null) return;
         values[key] = value;
-        if (!changes.TryGetValue(id, out var list)) changes[id] = list = [];
+        if (!changes.TryGetValue(id, out var list))
+            changes[id] = list = changeListPool.Count > 0 ? changeListPool.Pop() : [];
         list.Add((key, value));
     }
 }

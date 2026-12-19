@@ -12,12 +12,12 @@ public static partial class Game
         public (int X, int Y) StashAt, GuildStashAt, BenchAt;
         public readonly Dictionary<uint, Func<Player, Task>> Collisions = [];
     }
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaFixtures> Fixtures = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<World, AreaFixtures> Fixtures = new();
     static AreaFixtures FixturesOf(Player player) => Fixtures.GetValue(player.Area, Recover);
 
     // A hot reload empties this table while the area and its objects live on: a player entering the hideout again was
     // sent its stash but could not open it. The stash and the guild stash are found again among the area's objects.
-    static AreaFixtures Recover(GameArea area)
+    static AreaFixtures Recover(World area)
     {
         var fixtures = new AreaFixtures();
         uint stashType = InstanceEntities.ObjectTypeHash(StashObject.MetadataPath);

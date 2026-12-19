@@ -31,7 +31,7 @@ public static partial class Game
     static readonly Buff BrineAlly = new(BrineAllyBuff);
     static readonly Buff BrineEnemy = new(BrineEnemyBuff);
 
-    static readonly RuleTable<GameArea, BrineArea> BrineAreas = new();
+    static readonly RuleTable<World, BrineArea> BrineAreas = new();
 
     static bool HasAllyBrine(SpawnedMonster? monster) => monster is { TemporaryStats.Count: > 0 }
         && monster.TemporaryStats.TryGetValue(BrineGroundStatKey, out var stats) && ReferenceEquals(stats, BrineAllyStats);
@@ -117,7 +117,7 @@ public static partial class Game
         public readonly Dictionary<EntityId, BrineCoverage> Covered = [];
     }
 
-    sealed record BrinePatch(ProjectileSession Source, Zone Zone, uint Visual, double Ends);
+    sealed record BrinePatch(ProjectileSession Source, ProximityZone Zone, uint Visual, double Ends);
 
     sealed class BrineCoverage(SpawnedMonster? monster)
     {
@@ -126,7 +126,7 @@ public static partial class Game
         public int Count = 1;
     }
 
-    static void EnterBrine(GameArea area, BrineArea ground, EntityId id)
+    static void EnterBrine(World area, BrineArea ground, EntityId id)
     {
         if (ground.Covered.TryGetValue(id, out var covered))
         {
@@ -138,7 +138,7 @@ public static partial class Game
         ApplyBrine(area, id, recipient);
     }
 
-    static void ApplyBrine(GameArea area, EntityId id, BrineCoverage covered)
+    static void ApplyBrine(World area, EntityId id, BrineCoverage covered)
     {
         if (covered.Monster is { } monster)
         {
@@ -149,7 +149,7 @@ public static partial class Game
         area.Buffs.Set(id.Value, covered.Hostile ? BrineEnemy : BrineAlly);
     }
 
-    static void LeaveBrine(GameArea area, BrineArea ground, EntityId id)
+    static void LeaveBrine(World area, BrineArea ground, EntityId id)
     {
         if (!ground.Covered.TryGetValue(id, out var covered) || --covered.Count > 0) return;
         ground.Covered.Remove(id);
@@ -162,16 +162,16 @@ public static partial class Game
         area.Buffs.Clear(id.Value, covered.Hostile ? BrineEnemyBuff : BrineAllyBuff);
     }
 
-    static void RemoveBrinePatch(GameArea area, BrineArea ground, int index)
+    static void RemoveBrinePatch(World area, BrineArea ground, int index)
     {
         var patch = ground.Patches[index];
         foreach (var id in patch.Zone.Inside) LeaveBrine(area, ground, id);
-        area.Zones.Remove(patch.Zone);
+        area.Proximity.Remove(patch.Zone);
         ground.Patches.RemoveAt(index);
         patch.Source.RemoveBrineVisual(patch.Visual);
     }
 
-    internal static void AdvanceBrineGround(GameArea area, Player[] players)
+    internal static void AdvanceBrineGround(World area, Player[] players)
     {
         double now = area.Time;
         if (BrineAreas.TryGetValue(area, out var ground))
@@ -209,7 +209,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         Dictionary<uint, Visual>? brineVisuals;
-        GameArea? brineGroundArea;
+        World? brineGroundArea;
         (int X, int Y) lastBrineStep;
         double nextBrineStep = double.NegativeInfinity;
 
@@ -229,10 +229,10 @@ public static partial class Game
             var ground = BrineAreas.GetOrCreateValue(area);
             ground.Players = players ?? Player.Frames.Players();
             brineGroundArea = area;
-            var art = GroundArt.Of("Brine", 0);
-            uint visual = CreateBrineVisual(at, art?.Pieces[0], radius / (float)BrineBaseRadius,
+            var kind = GroundKindOf("Brine", 0);
+            uint visual = CreateBrineVisual(at, kind?.Art, radius / (float)BrineBaseRadius,
                 $"Brine Ground at {at}, radius {radius}, expires in {duration:0.00}s");
-            var zone = area.Zones.Add(new()
+            var zone = area.Proximity.Add(new()
             {
                 At = at,
                 Radius = () => radius,
@@ -284,7 +284,7 @@ public static partial class Game
                 if (area.Driven && !area.Owned) area.Defer(RemovePatches);
                 else RemovePatches(area);
 
-                void RemovePatches(GameArea a)
+                void RemovePatches(World a)
                 {
                     for (int i = ground.Patches.Count - 1; i >= 0; i--)
                         if (ReferenceEquals(ground.Patches[i].Source, this)) RemoveBrinePatch(a, ground, i);

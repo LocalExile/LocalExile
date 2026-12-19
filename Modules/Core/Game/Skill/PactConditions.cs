@@ -4,9 +4,9 @@ using GameServer.Core.Projectiles;
 public static partial class Game
 {
     sealed record PactCondition(ushort Row, double Seconds, bool Boon, bool CancelOnDeath, (uint Stat, int Value)[] Stats);
-    sealed class PactConditionSet(GameArea area)
+    sealed class PactConditionSet(World area)
     {
-        internal GameArea Area { get; } = area;
+        internal World Area { get; } = area;
         internal readonly List<PactCondition> Active = [];
     }
 
@@ -123,7 +123,7 @@ public static partial class Game
         if (player.Frames.Running)
         {
             long frames = Math.Max(1, (long)Math.Ceiling(chosen.Seconds * 1000 / Program.FrameMs));
-            InArea(player, a => a.Timers.After(a.Frame, frames, _ => Expire(),
+            InArea(player, a => a.Callbacks.After(a.Frame, frames, _ => Expire(),
                 owner: new EntityId(player.Id), source: CombatLifetime));
         }
         else session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(chosen.Seconds), () => true, Expire);

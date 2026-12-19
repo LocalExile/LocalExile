@@ -92,7 +92,7 @@ public static partial class Game
     sealed class MonsterAuraState
     {
         public bool Checked;
-        public GameArea? BannerArea;
+        public World? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
         public bool HasTemporalShield;
@@ -131,13 +131,13 @@ public static partial class Game
         public bool SiphonBlockPublished;
         public double SiphonDps;
         public double SiphonManaCarry;
-        public GameArea? PrideArea;
+        public World? PrideArea;
         public Dictionary<SpawnedMonster, (uint Id, double Entered, double Seen)>? PrideSources;
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
-    static readonly RuleTable<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
-    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
+    static readonly RuleTable<World, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static readonly RuleTable<World, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
     static readonly IReadOnlyDictionary<uint, int> HinderAuraPlayerStats =
@@ -244,7 +244,7 @@ public static partial class Game
 
     /// <summary>Registers a monster's proximity shield (Temporal Bubble, radius 32) on spawn so the hot-path check in
     /// <see cref="MonsterProximityShieldBlocksLocked"/> stays zero-cost when no Temporal rare exists in the area.</summary>
-    public static void RegisterMonsterAuraCarrier(GameArea area, SpawnedMonster m)
+    public static void RegisterMonsterAuraCarrier(World area, SpawnedMonster m)
     {
         if (!m.Hostile) return;
         var flags = DetectCarrierFlags(m);
@@ -286,7 +286,7 @@ public static partial class Game
         return false;
     }
 
-    static bool UndyingTotemProtectsLocked(GameArea area, SpawnedMonster target)
+    static bool UndyingTotemProtectsLocked(World area, SpawnedMonster target)
     {
         if (!target.Hostile || target.Variety?.Row == UndyingTotemRow || target.EntranceGrace
             || target.OnNonLethalZero is not null || !AreaUndyingTotems.TryGetValue(area, out var sources) || sources.Count == 0)
@@ -305,10 +305,10 @@ public static partial class Game
     }
 
     /// <summary>Steps allied monster auras and player-affecting monster aura debuffs/siphon once per recovery tick.</summary>
-    public static void StepMonsterAurasLocked(GameArea area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now) =>
+    public static void StepMonsterAurasLocked(World area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now) =>
         StepMonsterAurasForPlayersLocked(area, frames.Players(), living, seconds, now);
 
-    internal static void StepMonsterAurasForPlayersLocked(GameArea area, Player[] players,
+    internal static void StepMonsterAurasForPlayersLocked(World area, Player[] players,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
         StepMonsterCastShieldsLocked(area, now);
@@ -695,7 +695,7 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> MonsterConsecratedGroundStats =
         new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = ConsecratedGroundRegen };
     readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual);
-    static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
+    static readonly RuleTable<World, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
     {
@@ -712,7 +712,7 @@ public static partial class Game
         return true;
     }
 
-    static MonsterConsecration CreateMonsterConsecrationLocked(GameArea area, Player[] players, (int X, int Y) at, double now)
+    static MonsterConsecration CreateMonsterConsecrationLocked(World area, Player[] players, (int X, int Y) at, double now)
     {
         uint visual = 0;
         if (area.Owned && players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent) is { } viewer
@@ -741,7 +741,7 @@ public static partial class Game
         new Dictionary<uint, int> { [Stat.LifeAndEnergyShieldRecoveryRatePlusPct] = -60 };
 
     // ExecuteGEAL 126 and 127 release together. Use the daemon's two-second charge window.
-    static void StepRejuvenationPulseLocked(GameArea area, Player[] players, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+    static void StepRejuvenationPulseLocked(World area, Player[] players, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
         uint owner, SpawnedMonster source, (int X, int Y) at, double now)
     {
         var state = MonsterAuraStates.GetValue(source, _ => new MonsterAuraState());
@@ -786,7 +786,7 @@ public static partial class Game
         }
     }
 
-    static void ClearEmpireBanner(GameArea area, SpawnedMonster monster, MonsterAuraState state)
+    static void ClearEmpireBanner(World area, SpawnedMonster monster, MonsterAuraState state)
     {
         if (!ReferenceEquals(state.BannerArea, area)) return;
         state.BannerArea = null;
@@ -796,7 +796,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
+    static void ApplyAlliedAuraStatsLocked(World area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
     {
         if (flags == MonsterAuraFlags.None)
         {
@@ -946,7 +946,7 @@ public static partial class Game
 
     /// <summary>Enables or clears an encounter-owned proximity shield (e.g. Dominus Ascendant Blood Rain safe bubble)
     /// without applying the Temporal Bubble action-speed slow to players inside the bubble.</summary>
-    public static void SetEncounterProximityShield(GameArea area, SpawnedMonster m, int radius)
+    public static void SetEncounterProximityShield(World area, SpawnedMonster m, int radius)
     {
         var state = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
         if (!state.Checked)
@@ -982,7 +982,7 @@ public static partial class Game
     }
 
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
-    public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
+    public static void ClearMonsterAuraCarrier(World area, SpawnedMonster m)
     {
         if (MonsterCastShields.TryGetValue(area, out var shields) && shields.TryGetValue(m.ObjectId, out var shield)
             && ReferenceEquals(shield.Source, m) && shields.Remove(m.ObjectId))

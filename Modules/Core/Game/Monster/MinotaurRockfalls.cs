@@ -6,7 +6,7 @@ public static partial class Game
     const string MinotaurRockArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Minotaur/rockafall/";
     // The contact keys in rockdrop_v01_01..04.amd, in seconds.
     static readonly double[] MinotaurRockContacts = [1.199, 1.099, 1.133, 1.233];
-    static readonly RuleTable<GameArea, MinotaurRockfallField> MinotaurRockfalls = new();
+    static readonly RuleTable<World, MinotaurRockfallField> MinotaurRockfalls = new();
 
     sealed class MinotaurRockfallField
     {

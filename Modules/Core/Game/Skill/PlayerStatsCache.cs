@@ -43,10 +43,13 @@ public static partial class Game
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond) =>
-        CachedPlayerStats(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
+        out double baselineEnergyShieldFromLifePerSecond)
+    {
+        var values = RecoveryStatValues(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
+        return values as Dictionary<uint, int> ?? new(values);
+    }
 
-    static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
+    static IReadOnlyDictionary<uint, int> RecoveryStatValues(Player player, out double baselineLifePerSecond,
         out double baselineEnergyShieldFromLifePerSecond, out (long Flat, long Percent) timedLifeRegeneration)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
@@ -54,7 +57,7 @@ public static partial class Game
             baselineLifePerSecond = frame.Outputs.BaselineLifePerSecond;
             baselineEnergyShieldFromLifePerSecond = frame.Outputs.BaselineEnergyShieldFromLifePerSecond;
             timedLifeRegeneration = frame.Outputs.TimedLifeRegeneration;
-            return new(graph.Values);
+            return graph.Values;
         }
         return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
             out _, out timedLifeRegeneration);
@@ -68,10 +71,24 @@ public static partial class Game
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
         {
             baselineLifePerSecond = frame.Outputs.BaselineLifePerSecond;
-            panelSources = capturePanelSources ? PanelSources(player, graph.ValuesBefore((int)PlayerStatStep.TailPanels)) : null;
-            return new(graph.Values);
+            panelSources = capturePanelSources ? PanelSources(player, graph.ValuesBeforeMap((int)PlayerStatStep.TailPanels)) : null;
+            var copy = new Dictionary<uint, int>(graph.ValuesMap.OwnCount);
+            graph.ValuesMap.CopyTo(copy);
+            return copy;
         }
         return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out panelSources, capturePanelSources);
+    }
+
+    /// <summary>Zero-copy read-only view of the player's current stats and cached pre-tail panel sources.</summary>
+    internal static IReadOnlyDictionary<uint, int> CachedPlayerStatValues(Player player,
+        out PanelSourceSnapshot? panelSources, bool capturePanelSources = false)
+    {
+        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
+        {
+            panelSources = capturePanelSources ? PanelSources(player, graph.ValuesBeforeMap((int)PlayerStatStep.TailPanels)) : null;
+            return graph.ValuesMap;
+        }
+        return CharacterPlayerStatsSnapshot(player, out _, out panelSources, capturePanelSources);
     }
 
     // ---- stats by frame ----
@@ -83,6 +100,7 @@ public static partial class Game
     {
         public bool ByFrame;
         public StatGraph? Graph;
+        public readonly Lock PublishGate = new();
         public readonly PlayerStepOutputs Outputs = new();
         public PlayerStatChange? Publish;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
@@ -92,6 +110,8 @@ public static partial class Game
         public volatile bool Updated;
         // The last immutable graph.Values proven to contain no positive curse_on_hit_%_* unique hex stats.
         public volatile IReadOnlyDictionary<uint, int>? NoUniqueCurseOnHitPctFor;
+        public IReadOnlyDictionary<uint, int>? CachedHitRollsFor;
+        public HitRollModifiers CachedHitRolls;
         public Task Publishing = Task.CompletedTask;
         public int Steps, Builds, Published;
         // Game_TRACE=budget: the runs of each step in the window.
@@ -99,7 +119,12 @@ public static partial class Game
         // The steps whose timed effect changes by itself, and when (connection clock): StatsChangeIn.
         // Now: the clock the time is on (StatsChangeAt); null for the connection's.
         // A step may read effects on several clocks: one time per clock (the connection's, then each other by identity).
+        public readonly Lock TimedGate = new();
         public readonly Dictionary<PlayerStatStep, List<(double At, Func<double>? Now)>> Timed = [];
+        public readonly List<PlayerStatStep> DueTimedScratch = [];
+        public volatile int TimedCount;
+        public double NextTimedAt = double.PositiveInfinity;
+        public bool HasCustomTimedClock;
         // The conditions of life, mana and moving the steps read, as last marked; when moving next changes by itself.
         public long Conditions = -1;
         public double MovingCheckAt = double.PositiveInfinity;
@@ -107,7 +132,7 @@ public static partial class Game
         public double HitRecentlyUntil = double.NegativeInfinity;
         public double Clock;
         // The area the steps last ran in: a new one has none of the last one's stat buffs.
-        public GameArea? Area;
+        public World? Area;
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
         public Action? ItemsChangedHandler;
@@ -124,6 +149,10 @@ public static partial class Game
         public long DerivedStatsEventRevision = -1;
         public long SourceHooksRevision = -1;
         public long SkillHooksRevision = -1;
+        // Exact RecentEvents keys read directly by the last PlayerStatStep.Sources run (outside StatSourcesCache.Key).
+        public readonly HashSet<string> SourcesRecentEvents = new(StringComparer.Ordinal);
+        public readonly HashSet<string> SourcesRecentAmounts = new(StringComparer.Ordinal);
+        public bool SourcesRecentTracked;
     }
 
     // The pools from what they are built of now (a new Pools marks the steps that read them). Smaller pools hold no more
@@ -148,7 +177,7 @@ public static partial class Game
         RebuildPools(player);
         graph.MarkRule((int)PlayerStatStep.Sources);
         // The client's panel and skills follow them, once for the frame.
-        if (frame.ByFrame) lock (frame) frame.Publish ??= PlayerStatChange.Sources;
+        if (frame.ByFrame) lock (frame.PublishGate) frame.Publish ??= PlayerStatChange.Sources;
     }
 
     internal static void ObserveBuffRows(Player player, bool needed)
@@ -185,15 +214,55 @@ public static partial class Game
     // The earliest time for the running step on that clock.
     static void AddTimed(FrameStats frame, double at, Func<double>? now)
     {
-        lock (frame.Timed)
+        lock (frame.TimedGate)
         {
-            if (!frame.Timed.TryGetValue(runningStep, out var times)) frame.Timed[runningStep] = times = [];
+            if (!frame.Timed.TryGetValue(runningStep, out var times))
+            {
+                frame.Timed[runningStep] = times = [];
+                frame.TimedCount = frame.Timed.Count;
+            }
             int i = times.FindIndex(t => t.Now == now);
             if (i < 0) times.Add((at, now));
             else if (at < times[i].At) times[i] = (at, now);
+            if (now is not null) frame.HasCustomTimedClock = true;
+            else if (at < frame.NextTimedAt) frame.NextTimedAt = at;
         }
     }
-    static readonly ConditionalWeakTable<Player, FrameStats> FrameStatsOf = new();
+
+    static void RecomputeNextTimedLocked(FrameStats frame)
+    {
+        double earliest = double.PositiveInfinity;
+        bool custom = false;
+        foreach (var times in frame.Timed.Values)
+            for (int i = 0; i < times.Count; i++)
+            {
+                var t = times[i];
+                if (t.Now is not null) custom = true;
+                else if (t.At < earliest) earliest = t.At;
+            }
+        frame.NextTimedAt = earliest;
+        frame.HasCustomTimedClock = custom;
+        frame.TimedCount = frame.Timed.Count;
+    }
+    // Direct field-backed slot on Player.FrameStatsComponent: 1-instruction load, zero ConditionalWeakTable hashing,
+    // and automatically invalidated on hot module reload (different runtime FrameStats type).
+    readonly struct FrameStatsAccessor
+    {
+        public bool TryGetValue(Player player, out FrameStats frame)
+        {
+            if (player.FrameStatsComponent is FrameStats existing) { frame = existing; return true; }
+            frame = null!;
+            return false;
+        }
+        public FrameStats GetValue(Player player, Func<Player, FrameStats> create)
+        {
+            if (player.FrameStatsComponent is FrameStats existing) return existing;
+            var created = create(player);
+            player.FrameStatsComponent = created;
+            return created;
+        }
+    }
+    static readonly FrameStatsAccessor FrameStatsOf = default;
 
     // The steps each change marks (PlayerStatChange).
     static readonly PlayerStatStep[][] PlayerStatChangeReaders = BuildPlayerStatChangeReaders();
@@ -238,7 +307,7 @@ public static partial class Game
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
         // A build or an aura may change skills, reservations or the bar. A renewal can omit an unchanged
         // skill list only when no other change has requested the full resync.
-        lock (frame)
+        lock (frame.PublishGate)
             if (change == PlayerStatChange.Build || change == PlayerStatChange.Auras && !renewedAura) frame.Publish ??= change;
             else
             {
@@ -343,6 +412,43 @@ public static partial class Game
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FrameStatsMisses = new();
 
     /// <summary>The player's part of the Stats phase.</summary>
+    /// <summary>Pre-builds and steps the player's <see cref="StatGraph"/> off-frame (e.g. during off-frame
+    /// character preparation or bot construction) so neither <c>0x007d</c> <c>SendPlayer</c> nor the first
+    /// on-frame <see cref="StepPlayerStats"/> stalls a 33 ms area frame.</summary>
+    public static void WarmStatGraphOffFrame(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        var frame = FrameStatsOf.GetValue(player, _ => new());
+        if (frame.Graph is not null) return;
+        double clock = AreaTime(player);
+        frame.Clock = clock;
+        frame.Area = player.Frames.Area;
+        var items = ItemsOfUnread(player);
+        (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
+            frame.FxOverlayRevision, frame.StatConditionsRevision) =
+            (items, items.Changes, GameData.Current.Revision, EffectRules.Revision, Quantities.Version,
+                GameData.OverlayRevision, StatConditions.TableRevision);
+        long statsRev = GameEvents.Stats.Revision;
+        frame.StatsEventRevision = statsRev;
+        frame.DerivedStatsEventRevision = GameEvents.DerivedStats.Revision;
+        frame.SourceHooksRevision = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
+            + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
+            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+            + GameEvents.EquipmentHandRules.Revision;
+        frame.SkillHooksRevision = GameHooks.SkillHooksRevision;
+        var graph = frame.Graph = PlayerStatGraph(player, frame);
+        runningFrame = frame;
+        try { _ = graph.Step(); }
+        finally { runningFrame = null; }
+        frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(graph.Values) ? null : graph.Values;
+        frame.CachedHitRollsFor = null;
+        player.StatsComp.Graph = graph;
+        player.StatsComp.UpdateFromSorted(graph.ValuesMap.OwnSpan);
+        // Leave frame.ByFrame = false and frame.Updated = true so the first on-frame StepPlayerStats runs
+        // PlayerStatsUpdated, KeepActiveSkills, and initial presentations without recomputing the graph.
+        frame.Updated = true;
+    }
+
     internal static void StepPlayerStats(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
@@ -359,9 +465,36 @@ public static partial class Game
             if (frame.Area is not null) PlayerStatBuffsChanged(player);
             frame.Area = player.Frames.Area;
         }
-        lock (frame.Timed)
-            foreach (var (step, times) in frame.Timed.ToList())
-                if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
+        if (frame.TimedCount > 0 && (frame.HasCustomTimedClock || clock >= frame.NextTimedAt))
+        {
+            lock (frame.TimedGate)
+            {
+                frame.DueTimedScratch.Clear();
+                foreach (var (step, times) in frame.Timed)
+                {
+                    for (int ti = 0; ti < times.Count; ti++)
+                    {
+                        var t = times[ti];
+                        if ((t.Now?.Invoke() ?? clock) >= t.At)
+                        {
+                            frame.DueTimedScratch.Add(step);
+                            break;
+                        }
+                    }
+                }
+                if (frame.DueTimedScratch.Count > 0)
+                {
+                    for (int di = 0; di < frame.DueTimedScratch.Count; di++)
+                    {
+                        var step = frame.DueTimedScratch[di];
+                        frame.Timed.Remove(step);
+                        graph.MarkRule((int)step);
+                    }
+                    frame.DueTimedScratch.Clear();
+                    RecomputeNextTimedLocked(frame);
+                }
+            }
+        }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
         // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
@@ -445,23 +578,52 @@ public static partial class Game
                 player.Connection.Performance.StatBuild(statProbe);
         }
         if (built || !frame.ByFrame)
+        {
             frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(graph.Values) ? null : graph.Values;
+            frame.CachedHitRollsFor = null;
+            player.StatsComp.Graph = graph;
+            player.StatsComp.UpdateFromSorted(graph.ValuesMap.OwnSpan);
+        }
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
+        // Mark frame.ByFrame = true and align ActiveSkillSet with graph.Values BEFORE PlayerStatsUpdated so
+        // EnsureOwnAuraPools -> RepriceOwnAuras -> SupportedSkill hits the O(1) ActiveSkillSet cache instead of
+        // rebuilding ResolveSupportedSkill from scratch on every stat change.
+        frame.ByFrame = true;
+        if (player.HasClient) KeepActiveSkills(player);
+        else KeepServerDrivenActiveSkills(player, graph);
         if (built || frame.Updated)
         {
             frame.Updated = false;
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
+        // Server-driven actors with no client (!player.HasClient) have no UI skill bar or tooltip panel to serialize
+        // (0x01b4 / 0x01b3 panel snapshots are discarded by HasNoWire); they still step the full stat graph, update
+        // gameplay rules and pools, and publish movement/action speed to Area.Stats for peer viewers.
         if (built || skillHooksChanged || quantitiesChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
-            PlayerSkills(player);
-            ReadyActiveSkills(player);
+            if (player.HasClient)
+            {
+                PlayerSkills(player);
+                ReadyActiveSkills(player);
+            }
+            else
+            {
+                if (built)
+                {
+                    var vals = graph.Values;
+                    var areaStats = player.Area.Stats;
+                    areaStats.Set(player.Id, Stat.MovementVelocityPlusPct, vals.GetValueOrDefault(Stat.MovementVelocityPlusPct));
+                    areaStats.Set(player.Id, Stat.VirtualActionSpeedPlusPct, vals.GetValueOrDefault(Stat.VirtualActionSpeedPlusPct));
+                    areaStats.Set(player.Id, Stat.MovementVelocityCap, vals.GetValueOrDefault(Stat.MovementVelocityCap));
+                    areaStats.Set(player.Id, 0x7b5, vals.GetValueOrDefault(0x7b5u));
+                    player.ApplyMovementSpeedAt(clock);
+                }
+            }
         }
         if (VerifyFrameStats) VerifyFrame(player, frame);
-        frame.ByFrame = true;
         if (built) frame.Builds++;
         if (++frame.Steps == 300)
         {
@@ -476,9 +638,18 @@ public static partial class Game
             frame.Steps = frame.Builds = frame.Published = 0;
         }
         RunStatPresentations(player);
+        if (!player.HasClient)
+        {
+            lock (frame.PublishGate)
+            {
+                frame.Publish = null;
+                frame.RenewedAura = frame.PublishValues = false;
+            }
+            return;
+        }
         PlayerStatChange? why;
         bool renewedAura;
-        lock (frame)
+        lock (frame.PublishGate)
         {
             if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
@@ -493,6 +664,30 @@ public static partial class Game
             : PublishStatValues(player));
     }
 
+    static bool SourcesWatchesRecentEvent(Player player, FrameStats frame, string key)
+    {
+        if (frame.SourcesRecentEvents.Contains(key)) return true;
+        if (player.StatSourcesCache is not { } cache) return true;
+        if (cache.Key.Recent is not ReadSet recentReads) return true;
+        return recentReads.WasRead(key);
+    }
+
+    static bool SourcesWatchesRecentAmount(Player player, FrameStats frame, string key)
+    {
+        if (frame.SourcesRecentAmounts.Contains(key)) return true;
+        if (player.StatSourcesCache is not { } cache) return true;
+        if (cache.Key.Amounts is not { } amountReads) return false;
+        return amountReads.WasRead(key);
+    }
+
+    static void ScheduleSourcesRecentExpiry(Player player, FrameStats frame, double now)
+    {
+        double? expiry = player.RecentEvents.NextExpiryFor(now,
+            key => SourcesWatchesRecentEvent(player, frame, key),
+            key => SourcesWatchesRecentAmount(player, frame, key));
+        if (expiry is double at) StatsChangeIn(at - now);
+    }
+
     static StatGraph PlayerStatGraph(Player player, FrameStats frame)
     {
         var graph = new StatGraph();
@@ -500,14 +695,30 @@ public static partial class Game
             graph.AddRule(view =>
             {
                 // A run reports its timed effects again (StatsChangeIn), so the last run's go.
-                lock (frame.Timed) frame.Timed.Remove(step);
+                if (frame.TimedCount > 0)
+                    lock (frame.TimedGate)
+                        if (frame.Timed.Remove(step)) RecomputeNextTimedLocked(frame);
                 frame.StepRuns[(int)step]++;
                 var outer = runningStep;
                 runningStep = step;
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var recentTrack = default((RecentEvents? PrevTarget, HashSet<string>? PrevEvents, HashSet<string>? PrevAmounts));
+                bool trackingRecent = step == PlayerStatStep.Sources;
+                if (trackingRecent)
+                {
+                    frame.SourcesRecentEvents.Clear();
+                    frame.SourcesRecentAmounts.Clear();
+                    recentTrack = RecentEvents.BeginReadTracking(player.RecentEvents, frame.SourcesRecentEvents, frame.SourcesRecentAmounts);
+                }
                 try { RunPlayerStep(step, player, view, frame.Outputs); }
                 finally
                 {
+                    if (trackingRecent)
+                    {
+                        RecentEvents.EndReadTracking(recentTrack);
+                        frame.SourcesRecentTracked = true;
+                        ScheduleSourcesRecentExpiry(player, frame, frame.Clock);
+                    }
                     runningStep = outer;
                     double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                     // A step this slow is a frame the client waits for.
@@ -519,7 +730,11 @@ public static partial class Game
         // The connection's timed states report their changes; the steps that read them report when they change by
         // themselves (StatsChangeIn, StatsChangeAt).
         void On(PlayerStatStep[] steps, Action<Action> wire) => wire(() => { foreach (var s in steps) MarkPlayerStats(player, s); });
-        On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = a);
+        player.RecentEvents.KeyChanged = key =>
+        {
+            if (key is null || !frame.SourcesRecentTracked || SourcesWatchesRecentEvent(player, frame, key))
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        };
         player.RecentEvents.AmountChanged = key =>
         {
             if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0)
@@ -631,7 +846,7 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return false;
         if (graph.MarksPending) return true;
         double clock = AreaTime(player);
-        lock (frame.Timed)
+        lock (frame.TimedGate)
             return frame.Timed.Values.Any(times => times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At));
     }
 
@@ -645,7 +860,7 @@ public static partial class Game
         // A change made on another thread after the step, or a timed end reached since, is the next step's: its mark waits.
         if (graph.MarksPending) return;
         double clock = AreaTime(player);
-        lock (frame.Timed)
+        lock (frame.TimedGate)
             if (frame.Timed.Values.Any(times => times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At))) return;
         var wrong = fresh.Keys.Union(kept.Keys).Where(k => fresh.GetValueOrDefault(k) != kept.GetValueOrDefault(k))
             .Select(k => $"{Stats.Name(k)} {kept.GetValueOrDefault(k)}->{fresh.GetValueOrDefault(k)}").Order().ToArray();
@@ -664,7 +879,23 @@ public static partial class Game
     // Skills is what the client holds, by reference (the lists the stat graph built): the 0x1b4 gate (SkillStatDeltas)
     // compares against it. Bytes is null after a 0x1b4 update: the client then holds Skills, not the last whole list.
     sealed class SentSkillList { public byte[]? Bytes; public IReadOnlyList<GrantedSkill>? Skills; public bool Detonate; }
-    static readonly Store<Player, SentSkillList> SentSkillLists = new();
+    readonly struct SentSkillListAccessor
+    {
+        public bool TryGetValue(Player player, out SentSkillList sent)
+        {
+            if (player.ActorComp.SentSkillList is SentSkillList existing) { sent = existing; return true; }
+            sent = null!;
+            return false;
+        }
+        public SentSkillList GetOrCreateValue(Player player)
+        {
+            if (player.ActorComp.SentSkillList is SentSkillList existing) return existing;
+            var created = new SentSkillList();
+            player.ActorComp.SentSkillList = created;
+            return created;
+        }
+    }
+    static readonly SentSkillListAccessor SentSkillLists = default;
 
     /// <summary>Records a mine-detonation flag (Actor flag0 bit7) published apart from the skill list: on the minion roster
     /// change of a throw or a removal, or on an empty skill update. The client applies the flag on its own (#1963), so the

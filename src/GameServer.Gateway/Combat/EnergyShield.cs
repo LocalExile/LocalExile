@@ -1,6 +1,6 @@
 /// <summary>Ordinary ES: non-chaos damage is absorbed first; damage restarts the two-second recharge delay.
 /// Character.ot supplies 2000%/minute recharge (one third of maximum per second). Caller supplies game time.</summary>
-public sealed class EnergyShield
+public sealed class EnergyShield(LifeComponent? lifeComp = null)
 {
     static readonly FinalStatMultipliers RechargeMultipliers = new();
 
@@ -11,20 +11,42 @@ public sealed class EnergyShield
 
     public uint Current
     {
-        get => current;
+        get => lifeComp is not null ? lifeComp.EnergyShield.Current : current;
         private set
         {
-            if (current == value) return;
+            uint prev = Current;
+            if (prev == value) return;
             bool wasFull = Full;
-            bool wasEmpty = current == 0;
-            current = value;
+            bool wasEmpty = prev == 0;
+            if (lifeComp is not null) lifeComp.EnergyShield.Current = value;
+            else current = value;
             Changed?.Invoke();
-            if (Full != wasFull || (current == 0) != wasEmpty) ConditionsChanged?.Invoke();
+            if (Full != wasFull || (value == 0) != wasEmpty) ConditionsChanged?.Invoke();
         }
     }
-    public uint Maximum { get => maximum; private set { bool was = Full; maximum = value; if (Full != was) ConditionsChanged?.Invoke(); } }
+    public uint Maximum
+    {
+        get => lifeComp is not null ? lifeComp.EnergyShield.Max : maximum;
+        private set
+        {
+            bool was = Full;
+            if (lifeComp is not null) lifeComp.EnergyShield.Max = value;
+            else maximum = value;
+            if (Full != was) ConditionsChanged?.Invoke();
+        }
+    }
     public bool Full => Maximum > 0 && Current >= Maximum;
-    public bool Recharging { get => recharging; private set { if (recharging == value) return; recharging = value; ConditionsChanged?.Invoke(); } }
+    public bool Recharging
+    {
+        get => lifeComp is not null ? lifeComp.EnergyShield.Recharging : recharging;
+        private set
+        {
+            if (Recharging == value) return;
+            if (lifeComp is not null) lifeComp.EnergyShield.Recharging = value;
+            else recharging = value;
+            ConditionsChanged?.Invoke();
+        }
+    }
     uint current, maximum;
     bool recharging;
     /// <summary>The last recovery rate sent was 0 for a recovery ceiling below the maximum (Ghost Dance, Divine Shield).</summary>

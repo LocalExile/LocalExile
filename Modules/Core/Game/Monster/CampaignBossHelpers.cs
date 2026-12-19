@@ -12,7 +12,7 @@ using static Program;
 internal static class CampaignBossHelpers
 {
     // The Shaman's Profane Thralls belong to the same heart phase as their summoner.
-    public static void IncludeGuardSummons(GameArea area, HashSet<uint> guards)
+    public static void IncludeGuardSummons(World area, HashSet<uint> guards)
     {
         if (guards.Count == 0) return;
         foreach (var (child, monster) in area.Monsters)
@@ -299,14 +299,14 @@ internal static class CampaignBossHelpers
             await SendWorldRemoval(runner, id, null);
     }
 
-    internal static void RetireMonsters(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    internal static void RetireMonsters(World area, InstanceWorld world, IEnumerable<uint> ids)
     {
         if (RetireMonstersLocked(area, world, ids) is not { } removed) return;
         foreach (uint id in removed)
             area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
     }
 
-    static List<uint>? RetireMonstersLocked(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    static List<uint>? RetireMonstersLocked(World area, InstanceWorld world, IEnumerable<uint> ids)
     {
         List<uint>? removed = null;
         foreach (uint id in ids.ToArray())
@@ -329,7 +329,7 @@ internal static class CampaignBossHelpers
     // The boss frame checks its life floor on life updates. During a form swap the incoming
     // actor can inherit a higher floor than its own next phase. The overlay stays latched
     // until the hidden flag clears, even when combat resumes without a life change.
-    public static void PublishBossBarProtection(GameArea area, uint id, SpawnedMonster boss, bool immune)
+    public static void PublishBossBarProtection(World area, uint id, SpawnedMonster boss, bool immune)
     {
         int floor = immune && boss.MaxLife > 0 ? (int)Math.Ceiling(100.0 * boss.Life / boss.MaxLife)
             : boss.LifePhases?.NextPercent ?? 0;
@@ -337,7 +337,7 @@ internal static class CampaignBossHelpers
         area.Stats.Set(id, Stat.VirtualIsHiddenMonster, immune ? 1 : 0);
     }
 
-    public static void ClearBossBarProtection(GameArea area, uint id)
+    public static void ClearBossBarProtection(World area, uint id)
     {
         area.Stats.Set(id, Stat.CannotDropBelowPctLife, 0);
         area.Stats.Set(id, Stat.VirtualIsHiddenMonster, 0);
@@ -361,7 +361,7 @@ internal static class CampaignBossHelpers
         m.PresentationChanged?.Invoke();
     }
 
-    public static void ClearInvulnerableOnUnload(GameArea area, uint id, SpawnedMonster m, ushort? buffRow = null)
+    public static void ClearInvulnerableOnUnload(World area, uint id, SpawnedMonster m, ushort? buffRow = null)
     {
         m.DamageImmune = false;
         m.RemoveTemporaryStats(InvulnerableStatKey);
@@ -581,7 +581,7 @@ internal static class CampaignBossHelpers
         }
     }
 
-    public static void ReleaseGatesForArea(GameArea area, IEnumerable<ArenaGate> gates)
+    public static void ReleaseGatesForArea(World area, IEnumerable<ArenaGate> gates)
     {
         var gateList = gates as IReadOnlyCollection<ArenaGate> ?? [.. gates];
         if (gateList.Count == 0) return;

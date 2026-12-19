@@ -42,8 +42,8 @@ public sealed partial class HeistModule : IModule
     }
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
-    // Key by GameArea (plus HideoutEditor / Rogue Harbour object fallback) so re-entering, guest visits, and module reloads resolve the locker.
-    readonly ConditionalWeakTable<GameArea, State> _states = new();
+    // Key by World (plus HideoutEditor / Rogue Harbour object fallback) so re-entering, guest visits, and module reloads resolve the locker.
+    readonly ConditionalWeakTable<World, State> _states = new();
     readonly HeistMissionController _missions = new();
 
     uint? LockerOf(Player player)
@@ -173,6 +173,7 @@ public sealed partial class HeistModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        _ = HeistTables.MissionAreaHashes;
         string id = module.Manifest.Id;
         module.Lifetime.Own(Quests.Register(id, [new HarbourRogues()]));
         // The planning table's crew picker looks up the Harbour ruleset before

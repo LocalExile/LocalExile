@@ -10,7 +10,7 @@ public static partial class Game
     const double TrarthusWaveFirstQuery = .1;
     const double TrarthusWaveDuration = .25;
     static readonly double TrarthusWaveEdge = Math.Cos(100 * Math.PI / 180);
-    static readonly RuleTable<GameArea, HashSet<uint>> TrarthusBurnTargets = new();
+    static readonly RuleTable<World, HashSet<uint>> TrarthusBurnTargets = new();
     static readonly RuleTable<SpawnedMonster, MonsterIgnites> TrarthusBurns = new();
 
     static readonly uint[] BowRainBurnMore =
@@ -59,7 +59,7 @@ public static partial class Game
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }
 
-    static bool HasTrarthusBurn(GameArea area) =>
+    static bool HasTrarthusBurn(World area) =>
         TrarthusBurnTargets.TryGetValue(area, out var targets) && targets.Count > 0;
 
     static bool TrarthusBurning(SpawnedMonster monster, double now) =>

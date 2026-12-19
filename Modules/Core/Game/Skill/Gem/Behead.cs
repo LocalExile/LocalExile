@@ -7,9 +7,9 @@ public static partial class Game
     const ushort BeheadBuffRow = 1871; // executioner_stolen_mod_buff
     const double BeheadRefreshSeconds = 5;
 
-    sealed class BeheadBuff(GameArea area, uint owner)
+    sealed class BeheadBuff(World area, uint owner)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public uint Owner { get; } = owner;
         public double Until, Duration;
     }

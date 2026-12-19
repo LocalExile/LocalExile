@@ -151,6 +151,7 @@ public sealed partial class PlayerInventories
     long _mutations;
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
+    readonly Dictionary<byte, (InventoryItem[] Array, IReadOnlyList<InventoryItem> View)> _rowSnapshots = [];
 
     /// <summary>How many saved changes the items had (each Persist): a reader that saw the count sees whether they changed.
     /// Unsaved gem experience is not counted.</summary>
@@ -229,7 +230,27 @@ public sealed partial class PlayerInventories
 
     public IReadOnlyList<InventoryItem> Items(byte row)
     {
-        lock (_lock) return _items.TryGetValue(row, out var l) ? [.. l] : [];
+        lock (_lock)
+        {
+            if (!_items.TryGetValue(row, out var l) || l.Count == 0) return [];
+            if (_rowSnapshots.TryGetValue(row, out var cached) && cached.Array.Length == l.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < l.Count; i++)
+                {
+                    if (!ReferenceEquals(cached.Array[i], l[i]))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same) return cached.View;
+            }
+            var arr = l.ToArray();
+            var view = Array.AsReadOnly(arr);
+            _rowSnapshots[row] = (arr, view);
+            return view;
+        }
     }
 
     public bool AnyOwnedItem(Func<Item, bool> match)
@@ -939,7 +960,7 @@ public sealed partial class PlayerInventories
     /// <summary>Allows a gem change to update its host atomically. The returned gem pairs describe each change before
     /// the host is finalized, even if finalizing removes a gem.</summary>
     public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
-        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost)
+        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost, bool bumpMutations = true)
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
@@ -970,7 +991,7 @@ public sealed partial class PlayerInventories
                         Interlocked.Increment(ref _gemLayout);
                     }
                     _unsaved = true;
-                    Interlocked.Increment(ref _mutations);
+                    if (bumpMutations || finishHost is not null) Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
                     // Plain gains replace the host record without changing any socket. Advance the
                     // snapshot only if it still describes this host, never masking a pending gear edit.

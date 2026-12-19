@@ -215,12 +215,13 @@ public partial class Program
             player.Connection.Performance.Frame(player.Connection.ServerFrame);
             if (player.Connection.LockstepClient) player.Connection.LockstepFrame = next;
             committed = true;
-            player.Connection.TurnFrame();
             long writing = Stopwatch.GetTimestamp();
             int bytes = 0;
             // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types
             // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
-            var records = FrameRecords(player, frame, delta);
+            var records = frame.Packets.Count == 0 && (delta is null || delta.Count == 0)
+                ? Array.Empty<WorldOutput.Packet>()
+                : FrameRecords(player, frame, delta);
             var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
             AppendUnseenObjectPreloads(player, records, packets, ref bytes, monsterCreates);
             foreach (var packet in records)
@@ -270,7 +271,7 @@ public partial class Program
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }
         if (shared.Count == 0) return own;
-        StableSortByOrder(shared);
+        // AreaDelta.Take() already pre-sorted shared records once per frame (zero per-player re-sorting in co-op).
         if (own.Count == 0) return shared;
         var merged = new List<WorldOutput.Packet>(own.Count + shared.Count);
         int fi = 0, si = 0;

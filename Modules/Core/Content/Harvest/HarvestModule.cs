@@ -14,8 +14,8 @@ public sealed class HarvestModule : IModule, IDisposable
     public const byte Slot = 43;
 
     sealed class State { public uint Station; }
-    // Key by GameArea (plus HideoutEditor fallback) so re-entering, guest visits, and module reloads resolve the station.
-    readonly ConditionalWeakTable<GameArea, State> _states = new();
+    // Key by World (plus HideoutEditor fallback) so re-entering, guest visits, and module reloads resolve the station.
+    readonly ConditionalWeakTable<World, State> _states = new();
     readonly ConditionalWeakTable<ItemCatalog, HarvestCrafting> _recipes = new();
 
     uint? StationOf(Player player)

@@ -102,6 +102,12 @@ public static class GuildFeature
         }
     }
 
+    public static void WarmOffFrame()
+    {
+        var cache = Cache;
+        lock (cache.Gate) EnsureLoadedLocked(cache);
+    }
+
     static void EnsureLoadedLocked(GuildDbCache cache)
     {
         if (cache.Loaded) return;

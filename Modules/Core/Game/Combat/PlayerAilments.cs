@@ -325,12 +325,33 @@ public static partial class Game
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
             }
         }
-        bool physShifted = HasOverTimeShift(DamageType.Physical, Get, out var physUnitShift);
-        bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
-        var physProfile = physShifted ? OverTimeShiftProfile(player, physUnitShift, Get, immunities) : default;
-        var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
+        bool hasPhysShift = false, physShifted = false;
+        bool hasChaosShift = false, chaosShifted = false;
+        (double Factor, double ChaosShare, double PhysicalShare, DamageType PrimaryNonChaos, double[]? Weights) physProfile = default, chaosProfile = default;
+        bool EnsurePhysShift()
+        {
+            if (!hasPhysShift)
+            {
+                hasPhysShift = true;
+                physShifted = HasOverTimeShift(DamageType.Physical, Get, out var unit);
+                if (physShifted) physProfile = OverTimeShiftProfile(player, unit, Get, immunities);
+            }
+            return physShifted;
+        }
+        bool EnsureChaosShift()
+        {
+            if (!hasChaosShift)
+            {
+                hasChaosShift = true;
+                chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var unit);
+                if (chaosShifted) chaosProfile = OverTimeShiftProfile(player, unit, Get, immunities);
+            }
+            return chaosShifted;
+        }
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
+            EnsurePhysShift();
+            EnsureChaosShift();
             Func<uint, double, double>? sourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
             Func<uint, double, double, IEnumerable<double>>? sourceBoundaries = fromBlinded != 0
                 ? (id, start, end) => BlindDamageBoundaries(player, id, start, end).Concat(markBoundaries ?? [])
@@ -415,23 +436,26 @@ public static partial class Game
                 damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
                     ailmentGet, ref player.NonChaosDotBypassCarry, reportDamage: false)));
         }
-        bool decayImmune = immunities.Contains(DamageType.Chaos);
-        double decayFactor = letheFactor;
-        if (chaosShifted)
+        if (HasActivePlayerDecay(player))
         {
-            decayImmune = chaosProfile.Factor <= 0;
-            int chaosDotRes = Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
-            double baseDecay = DamageModel.Mitigate(1.0, chaosDotRes, MaxResistance(player, DamageType.Chaos))
-                * BaseOverTimeFactor(DamageType.Chaos, Get, player.InCausticCloud);
-            decayFactor = !decayImmune && baseDecay > 0 ? letheFactor * (chaosProfile.Factor / baseDecay) : 0;
+            bool decayImmune = immunities.Contains(DamageType.Chaos);
+            double decayFactor = letheFactor;
+            if (EnsureChaosShift())
+            {
+                decayImmune = chaosProfile.Factor <= 0;
+                int chaosDotRes = Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
+                double baseDecay = DamageModel.Mitigate(1.0, chaosDotRes, MaxResistance(player, DamageType.Chaos))
+                    * BaseOverTimeFactor(DamageType.Chaos, Get, player.InCausticCloud);
+                decayFactor = !decayImmune && baseDecay > 0 ? letheFactor * (chaosProfile.Factor / baseDecay) : 0;
+            }
+            lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
+                decayImmune, decayFactor, chaosProfile.Weights));
         }
-        lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
-            decayImmune, decayFactor, chaosProfile.Weights));
         if (blood is not null)
         {
             bool cbImmune = immunities.Contains(DamageType.Physical);
             double cbFactor = letheFactor;
-            if (physShifted)
+            if (EnsurePhysShift())
             {
                 cbImmune = physProfile.Factor <= 0;
                 double basePhys = BaseOverTimeFactor(DamageType.Physical, Get, inCausticCloud: false);
@@ -612,7 +636,7 @@ public static partial class Game
 
     sealed class PresentedAlternateAilments
     {
-        public GameArea? Area;
+        public World? Area;
         public readonly int[] Magnitude = new int[3];
         public readonly double[] Until = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     }

@@ -13,20 +13,20 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        sealed record FlameWall(GameArea Area, uint Id, uint CapacityOwner, DamageGround Primary, DamageGround Secondary,
+        sealed record FlameWall(World Area, uint Id, uint CapacityOwner, DamageGround Primary, DamageGround Secondary,
             ProjectileInteraction Surface)
         {
             public bool Ended;
         }
 
-        sealed record FlameWallAugment(GameArea Area, DamageGround Secondary, DamageRange AddedFire);
+        sealed record FlameWallAugment(World Area, DamageGround Secondary, DamageRange AddedFire);
 
         readonly List<FlameWall> flameWalls = [];
 
         internal static DamageRange FlameWallAddedFire(ProjectileEntity projectile) =>
             (projectile.Augmentation as FlameWallAugment)?.AddedFire ?? default;
 
-        internal static void ApplyFlameWallBurn(ProjectileDamage contact, SpawnedMonster target, GameArea area)
+        internal static void ApplyFlameWallBurn(ProjectileDamage contact, SpawnedMonster target, World area)
         {
             if (contact.Projectile.Augmentation is not FlameWallAugment fire || !ReferenceEquals(fire.Area, area)
                 || !fire.Secondary.Source.Active || fire.Secondary.Dps <= 0 || fire.Secondary.Linger <= 0
@@ -161,7 +161,7 @@ public static partial class Game
         {
             if (flameWalls.Count == 0) return;
             var area = flameWalls[0].Area;
-            void Remove(GameArea _)
+            void Remove(World _)
             {
                 while (flameWalls.Count > 0) EndFlameWall(flameWalls[^1], Runtime.Now);
             }

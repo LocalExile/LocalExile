@@ -118,10 +118,11 @@ public static partial class Game
         int level = player.Pools.Level;
         uint party = player.PartyId;
         if (party == 0 || !player.PartyLevelDownscaling || player.Instance is not { } instance
+            || instance.Map is not null
             || !IsCampaignCombatArea(player.Layout.Id) || ServerLevels.AreaLevel(player.Layout.Id) > 67)
             return level;
         foreach (var peer in instance.Presence.PlayersSnapshot)
-            if (peer.Id != player.Id && peer.PartyId == party && ReferenceEquals(peer.Instance, instance)
+            if (peer.HasClient && peer.Id != player.Id && peer.PartyId == party && ReferenceEquals(peer.Instance, instance)
                 && InstancePresence.IsInGame(peer) && peer.PendingTransfer is null && !peer.Paused && peer.PlayerLife > 0)
                 level = Math.Min(level, peer.Pools.Level);
         return level;

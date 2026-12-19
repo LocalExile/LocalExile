@@ -29,7 +29,7 @@ public static partial class Game
     ];
     const string ChimeraSmokeArt = "Metadata/Effects/Spells/ground_effects_v2/smoke_blind_chimera/smoke_blind_chimera.ao";
     const string ChimeraTeleportArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Chimera/";
-    static readonly RuleTable<GameArea, ChimeraSmokePhase> ChimeraSmokePhases = new();
+    static readonly RuleTable<World, ChimeraSmokePhase> ChimeraSmokePhases = new();
 
     sealed class ChimeraSmokePhase(InstanceWorld world, (int X, int Y)[] spots, int[] familyOrder)
     {
@@ -46,7 +46,7 @@ public static partial class Game
         public bool Hidden;
     }
 
-    static void CleanupChimeraSmoke(GameArea area, ChimeraSmokePhase phase)
+    static void CleanupChimeraSmoke(World area, ChimeraSmokePhase phase)
     {
         foreach (var (id, boss) in area.Monsters)
         {

@@ -30,7 +30,7 @@ public static partial class Game
         }) != 0;
 
     // Supreme Grandstanding receives gains. A shared grant never starts another sharing pass.
-    static void ShareNearbyActorCharge(GameArea? area, (int X, int Y) origin, ChargeType type, int count, double now)
+    static void ShareNearbyActorCharge(World? area, (int X, int Y) origin, ChargeType type, int count, double now)
     {
         if (area is null || InGame.IsEmpty || count <= 0) return;
         foreach (var (recipient, _) in InGame)
@@ -216,6 +216,10 @@ public static partial class Game
     public static void StepGuardianNearbyChargesLocked(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return;
+        if (PlayerStat(player, Stat.GuardianNearbyAlliesShareCharges) == 0) return;
+        var nextAt = GuardianShareNextAt.GetOrCreateValue(player);
+        if (now < nextAt.Value) return;
+        nextAt.Value = now + GuardianPeriodicShareIntervalSeconds;
         var party = HumanPartyMembers(player);
         bool hasPartyPeer = false;
         if (party is not null)
@@ -227,12 +231,6 @@ public static partial class Game
             || player.Summons.Fighters.Count > 0
             || player.Reservations.Fighters.Count > 0;
         if (!hasPartyPeer && !hasFighters) return;
-
-        var nextAt = GuardianShareNextAt.GetOrCreateValue(player);
-        if (now < nextAt.Value) return;
-        nextAt.Value = now + GuardianPeriodicShareIntervalSeconds;
-        var stats = CharacterPlayerStats(player);
-        if (stats.GetValueOrDefault(Stat.GuardianNearbyAlliesShareCharges) == 0) return;
 
         var here = player.Walk.Position(now);
         if (hasPartyPeer && party is not null)

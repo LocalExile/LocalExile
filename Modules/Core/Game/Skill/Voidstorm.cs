@@ -22,7 +22,7 @@ public static partial class Game
 
         List<Voidstorm>? voidstorms;
         Dictionary<SpawnedMonster, int>? voidstormBlind, nextVoidstormBlind;
-        GameArea? voidstormBlindArea;
+        World? voidstormBlindArea;
         long nextVoidstormBlindAt;
 
         internal void RainImpact(ProjectileUse use, ProjectileVector at, ProjectileAreaRecipe recipe)

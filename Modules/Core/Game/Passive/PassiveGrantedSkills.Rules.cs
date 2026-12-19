@@ -325,6 +325,10 @@ public static partial class Game
 
     sealed class RelicTriggerCache
     {
+        public object? PassivesRef;
+        public object? AscendancyRef;
+        public object? ItemsRef;
+        public long ItemChanges = -1;
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
         public int NodeHash;
@@ -337,23 +341,41 @@ public static partial class Game
     /// <summary>The relic skill the player's passives grant and the radius of the buff (BuffTemplates 546, the player
     /// and his allies within 60 cells) whose can_trigger_summon_elemental_relic_on_nearby_ally_kill_or_on_hit_rare_or_unique
     /// lets their kills and hits trigger it; null without both.</summary>
-    static (PassiveGrantedSkills.Grant Grant, int AllyRadius)? RelicTriggerOf(Player player)
+    internal static (PassiveGrantedSkills.Grant Grant, int AllyRadius)? RelicTriggerOf(Player player)
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        var items = ItemsOfUnread(player);
+        long itemChanges = items.Changes;
+        bool hardMode = LeagueFor(player).HardMode;
+        var cache = RelicTriggerCaches.GetOrCreateValue(player);
+        if (ReferenceEquals(cache.PassivesRef, passives) && cache.PassivesCount == passives.Count
+            && ReferenceEquals(cache.AscendancyRef, ascendancy) && cache.AscendancyCount == ascendancy.Count
+            && ReferenceEquals(cache.ItemsRef, items) && cache.ItemChanges == itemChanges
+            && cache.HardMode == hardMode)
+            return cache.Result;
         var jewelNodes = JewelAllocatedNodes(player);
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
-        if (passives.Count == 0 && ascendancy.Count == 0 && jewelNodes.Count == 0 && forbidden == 0) return null;
-        bool hardMode = LeagueFor(player).HardMode;
+        if (passives.Count == 0 && ascendancy.Count == 0 && jewelNodes.Count == 0 && forbidden == 0)
+        {
+            cache.PassivesRef = passives; cache.PassivesCount = 0;
+            cache.AscendancyRef = ascendancy; cache.AscendancyCount = 0;
+            cache.ItemsRef = items; cache.ItemChanges = itemChanges;
+            cache.HardMode = hardMode; cache.Result = null;
+            return null;
+        }
         int hash = 17;
         foreach (ushort n in passives) hash = unchecked(hash * 31 + n);
         foreach (ushort n in ascendancy) hash = unchecked(hash * 31 + n);
         foreach (ushort n in jewelNodes) hash = unchecked(hash * 31 + n);
         hash = unchecked(hash * 31 + forbidden);
-        var cache = RelicTriggerCaches.GetOrCreateValue(player);
         if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
             && cache.NodeHash == hash && cache.HardMode == hardMode)
+        {
+            cache.PassivesRef = passives; cache.AscendancyRef = ascendancy;
+            cache.ItemsRef = items; cache.ItemChanges = itemChanges;
             return cache.Result;
+        }
         ushort[] nodes = forbidden == 0
             ? [.. passives, .. ascendancy, .. jewelNodes]
             : [.. passives, .. ascendancy, .. jewelNodes, forbidden];
@@ -365,6 +387,10 @@ public static partial class Game
             var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes).FirstOrDefault(g => IsRelicSkill(g.EffectId));
             if (grant.Node != 0) result = (grant, buff.Radius);
         }
+        cache.PassivesRef = passives;
+        cache.AscendancyRef = ascendancy;
+        cache.ItemsRef = items;
+        cache.ItemChanges = itemChanges;
         cache.PassivesCount = passives.Count;
         cache.AscendancyCount = ascendancy.Count;
         cache.NodeHash = hash;
@@ -437,7 +463,7 @@ public static partial class Game
         return new(grant.Effect, grant.Level, 0, supports, own, Granted: true);
     }
 
-    sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; }
+    sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; public long CachedItemChanges = -1; public int CachedPassives = -1, CachedAsc = -1, CachedDesc = -1, CachedCluster = -1; }
     static readonly RuleTable<PlayerUpdatesState, FootstepTimer> FootstepTimers = new();
 
     static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
@@ -458,14 +484,34 @@ public static partial class Game
     static void WakeFootsteps(Player player)
     {
         if (player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
-        bool has = FootstepGrantsOf(player).Any();
         var timer = FootstepTimers.GetOrCreateValue(updates);
+        long itemChanges = ItemsOfUnread(player).Changes;
+        int pc = player.Character.Passives.Count, ac = player.Character.MainAscendancy.Allocated.Count,
+            dc = player.Character.DescendancyNodes.Count, cc = player.Character.ClusterPassives.Count;
+        bool has;
         lock (timer)
         {
-            timer.Has = has;
-            if (!has || timer.Running) return;
-            timer.Running = true;
-            timer.Last = updates.Schedule.Now(player);
+            if (timer.CachedItemChanges == itemChanges && timer.CachedPassives == pc && timer.CachedAsc == ac
+                && timer.CachedDesc == dc && timer.CachedCluster == cc)
+            {
+                has = timer.Has;
+                if (!has || timer.Running) return;
+                timer.Running = true;
+                timer.Last = updates.Schedule.Now(player);
+            }
+            else
+            {
+                has = FootstepGrantsOf(player).Any();
+                timer.CachedItemChanges = itemChanges;
+                timer.CachedPassives = pc;
+                timer.CachedAsc = ac;
+                timer.CachedDesc = dc;
+                timer.CachedCluster = cc;
+                timer.Has = has;
+                if (!has || timer.Running) return;
+                timer.Running = true;
+                timer.Last = updates.Schedule.Now(player);
+            }
         }
         EveryFrameAsPlayer(player, () =>
         {

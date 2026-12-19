@@ -19,7 +19,7 @@ public static partial class Game
         };
     }
 
-    static async Task LandExpeditionSnipe(Player player, GameArea area, uint id, SpawnedMonster m, (int X, int Y) at)
+    static async Task LandExpeditionSnipe(Player player, World area, uint id, SpawnedMonster m, (int X, int Y) at)
     {
         if (!ReferenceEquals(player.Area, area) || !MonsterPresent(player, id, m) || m.Variety is not { } variety
             || ClientTables.TableOrNull("GeometryAttack")?.Row(751) is not { } geometry) return;

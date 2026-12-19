@@ -7,9 +7,9 @@ static partial class Game
     const ushort GatheringLightningBuffRow = 2687;
     static readonly RuleTable<Player, GatheringLightningState> GatheringLightningStates = new();
 
-    sealed class GatheringLightningState(GameArea area)
+    sealed class GatheringLightningState(World area)
     {
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public readonly List<double> Expiries = [];
         public double Until => Expiries.Count == 0 ? 0 : Expiries[^1];
         public GatheringLightningProjection? Projection;

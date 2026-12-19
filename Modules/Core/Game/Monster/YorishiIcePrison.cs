@@ -57,7 +57,7 @@ public static partial class Game
                 walls.Add(wall);
                 foreach (var viewer in players) wall.Attach(viewer);
             }
-            world.Timers.Add(new AreaTimer
+            world.Callbacks.Add(new ScheduledCallback
             {
                 EndFrame = world.Frame + AreaDelayFrames(duration),
                 Source = CombatLifetime,

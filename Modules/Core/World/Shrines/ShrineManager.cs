@@ -160,6 +160,10 @@ public static class ShrineManager
     static async Task Present(Player player, ShrineInstance shrine)
     {
         if (!Of(player).Area.Shown.Add(shrine.ObjectId)) return;
+        player.Area.RegisterWorldObject(shrine.ObjectId, shrine.At.X, shrine.At.Y, SpatialGrid.RankStatic,
+            shrine.Definition.Lesser ? ShrinePlacement.LesserType : ShrinePlacement.Type,
+            new ShrineComponent(shrine.Definition.Row) { Claimed = shrine.State == ShrineState.Used },
+            new MinimapIconComponent("Shrine"));
         var obj = new ShrineObject(shrine.At.X, shrine.At.Y, shrine.Rotation, Model: shrine.Model,
             Row: shrine.State == ShrineState.Used ? NoShrineRow : shrine.Definition.Row, Lesser: shrine.Definition.Lesser);
         await SendWorldCreate(player, shrine.ObjectId,
@@ -525,6 +529,13 @@ public static class ShrineManager
         if (player.Closed || player.LeavingArea || player.Paused) return;
         await LesserShrines.Tick(player);
         var state = Of(player);
+        // Fast path when the area has no shrines, the player has no shrine buffs/pending kills, and no ascendancy shrine cadence.
+        if (state.Instances.Count == 0 && state.Buffs.Count == 0 && state.PendingKillShrineDurations.Count == 0
+            && (player.PlayerLife == 0 || InTown(player) || PlayerStat(player, Stat.GainShrineBuffEveryXMsFromAscendancy) <= 0))
+        {
+            if (state.NextAscendancyShrineAt != 0) { state.NextAscendancyShrineAt = 0; state.LastAscendancyShrine = null; }
+            return;
+        }
         await state.Area.Gate.WaitAsync();
         try
         {

@@ -10,12 +10,12 @@ public static partial class Game
     sealed record PestilentMark(Player Caster, double Until, double Seconds, int Radius, int PoisonPercentPerMinute,
         KillLootSupport Loot);
     static readonly RuleTable<SpawnedMonster, PestilentMark> PestilentMarks = new();
-    static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
+    static readonly RuleTable<World, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
 
     static bool IsPestilentStrike(string? effect) =>
         effect is "PestilentStrike" or "PestilentStrikeAltX" or "PestilentStrikeAltY";
 
-    static bool HasPestilentDamage(GameArea area) => PestilentDots.TryGetValue(area, out var dots) && dots.Count > 0;
+    static bool HasPestilentDamage(World area) => PestilentDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
     static void MarkPestilentStrike(Player player, uint id, SpawnedMonster monster, int effect,
         IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> playerStats, double now)

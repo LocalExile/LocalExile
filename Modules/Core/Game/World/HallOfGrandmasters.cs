@@ -409,7 +409,7 @@ internal static class HallOfGrandmasters
         return (uint)Math.Clamp(basis * (100 + increase) / 100, 0, int.MaxValue);
     }
 
-    static bool Defeated(GameArea area, uint id) =>
+    static bool Defeated(World area, uint id) =>
         (!area.Monsters.TryGetValue(id, out var monster) && !area.DormantMonsters.TryGetValue(id, out monster))
         || monster.Dead || monster.Life == 0;
 }

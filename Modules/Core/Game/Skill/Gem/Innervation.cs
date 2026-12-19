@@ -5,9 +5,9 @@ public static partial class Game
     // BuffDefinitions: innervate_support. Its two GrantedStats are flat global lightning damage.
     const ushort InnervationBuffRow = 901;
 
-    sealed class Innervation(GameArea area, uint owner)
+    sealed class Innervation(World area, uint owner)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public uint Owner { get; } = owner;
         public double Until;
         public int Minimum, Maximum;

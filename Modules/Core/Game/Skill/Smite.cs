@@ -63,11 +63,24 @@ public static partial class Game
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
         int count = Math.Max(1, GolemStat(skill.Stats, Stat.BaseSmiteNumberOfTargets));
         if (!vaal) count += GolemStat(CharacterPlayerStats(player), Stat.BaseSmiteNumberOfTargets);
-        var centres = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
-            .Select(p => (Id: p.Key, At: p.Value.Walk.Position(now)))
-            .Where(p => Dist(from, p.At) <= range)
-            .OrderBy(p => p.Id == target ? 0 : 1).ThenBy(p => Dist(p.At, aim)).ThenBy(p => p.Id)
-            .Take(Math.Clamp(count, 1, 100)).Select(p => p.At).ToList();
+        var nearby = new List<(uint Id, (int X, int Y) At, double AimDist)>();
+        foreach (var (mid, monster) in player.Area.MonstersNear(from, range))
+        {
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null) continue;
+            var at = monster.Walk.Position(now);
+            if (Dist(from, at) > range) continue;
+            nearby.Add((mid, at, Dist(at, aim)));
+        }
+        nearby.Sort((a, b) =>
+        {
+            int c = (a.Id == target ? 0 : 1).CompareTo(b.Id == target ? 0 : 1);
+            if (c != 0) return c;
+            c = a.AimDist.CompareTo(b.AimDist);
+            return c != 0 ? c : a.Id.CompareTo(b.Id);
+        });
+        int limit = Math.Min(nearby.Count, Math.Clamp(count, 1, 100));
+        var centres = new List<(int X, int Y)>(limit);
+        for (int i = 0; i < limit; i++) centres.Add(nearby[i].At);
         // A ground use still draws the strike; hitting empty ground grants no aura.
         if (centres.Count == 0)
         {

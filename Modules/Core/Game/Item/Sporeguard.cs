@@ -9,13 +9,13 @@ public static partial class Game
     const double FungalGroundDurationSeconds = 5;
     const int MaxFungalGroundPatches = 10;
 
-    sealed class FungalPatch(uint objectId, (int X, int Y) at, int radius, double until, GameArea area)
+    sealed class FungalPatch(uint objectId, (int X, int Y) at, int radius, double until, World area)
     {
         public readonly uint ObjectId = objectId;
         public readonly (int X, int Y) At = at;
         public readonly int Radius = radius;
         public readonly double Until = until;
-        public readonly GameArea Area = area;
+        public readonly World Area = area;
         public bool VisualPending = true;
         public bool VisualCreated;
         public bool Removed;
@@ -24,7 +24,7 @@ public static partial class Game
     sealed class SporeguardState
     {
         public readonly Lock Gate = new();
-        public GameArea? Area;
+        public World? Area;
         public (uint ObjectId, (int X, int Y) At, int Radius)? Stationary;
         public bool StationaryCreated;
         public readonly List<FungalPatch> Patches = [];
@@ -45,7 +45,7 @@ public static partial class Game
         return remove;
     }
 
-    static void PurgeSporeguardObjects(Player player, GameArea? area, List<uint>? retired)
+    static void PurgeSporeguardObjects(Player player, World? area, List<uint>? retired)
     {
         if (area is null || retired is null || retired.Count == 0) return;
         if (area.Owned)
@@ -64,8 +64,8 @@ public static partial class Game
             });
     }
 
-    static void ResetSporeguardStateLocked(SporeguardState state, GameArea? nextArea,
-        out GameArea? oldArea, out List<uint>? retired)
+    static void ResetSporeguardStateLocked(SporeguardState state, World? nextArea,
+        out World? oldArea, out List<uint>? retired)
     {
         oldArea = state.Area;
         retired = null;
@@ -171,12 +171,21 @@ public static partial class Game
     public static bool OnFungalGround(Player player, (int X, int Y) at, double now, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (OnOwnFungalGround(player, at, now, stats)) return true;
-        if (HostileGrounds.TryGetValue(player.Area, out var grounds) && !grounds.IsEmpty
+        if (player.Area.ActiveGroundEffects.Count > 0
             && GroundKindOf("Fungal")?.BuffRow is ushort fungalBuff and > 0)
         {
-            foreach (var (_, ground) in grounds)
-                if (ground.BuffRow == fungalBuff && now < ground.Until && Dist(at, ground.At) <= ground.Radius)
-                    return true;
+            var probe = (At: at, Now: now, Buff: fungalBuff, Found: false);
+            player.Area.ForEachGroundAt(at, ref probe, static (in SpatialGrid.SpatialEntry e, ref ((int X, int Y) At, double Now, ushort Buff, bool Found) p) =>
+            {
+                if (e.Entity is GroundEffectComponent ge && ge.Hostile && ge.AppliedBuffRow == p.Buff
+                    && ge.Owner is { IsAliveInWorld: true } && p.Now < ge.Until && ge.Covers(p.At.X, p.At.Y))
+                {
+                    p.Found = true;
+                    return false;
+                }
+                return true;
+            });
+            if (probe.Found) return true;
         }
         return false;
     }
@@ -189,7 +198,7 @@ public static partial class Game
             return;
         if (!HasCreateFungalGroundOnKill(player)) return;
         var state = Sporeguards.GetOrCreateValue(player);
-        GameArea? oldArea = null;
+        World? oldArea = null;
         List<uint>? retired = null;
         lock (state.Gate)
         {
@@ -224,7 +233,7 @@ public static partial class Game
             existing = Sporeguards.GetOrCreateValue(player);
         }
         (uint ObjectId, (int X, int Y) At, int Radius)? newStationary = null;
-        GameArea? oldArea = null;
+        World? oldArea = null;
         List<uint>? retired = null;
         lock (existing.Gate)
         {
@@ -263,7 +272,7 @@ public static partial class Game
     internal static void EndAreaSporeguard(Player player)
     {
         if (!Sporeguards.TryGetValue(player, out var state)) return;
-        GameArea? area;
+        World? area;
         List<uint>? retired;
         lock (state.Gate) ResetSporeguardStateLocked(state, null, out area, out retired);
         Sporeguards.Remove(player);
@@ -276,7 +285,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         List<uint>? removals = null;
         List<FungalPatch>? creates = null;
-        GameArea area = player.Area;
+        World area = player.Area;
         lock (state.Gate)
         {
             if (!ReferenceEquals(state.Area, area)) return;

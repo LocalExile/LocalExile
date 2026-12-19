@@ -604,7 +604,7 @@ public static partial class KingInMists
     static void RetireEncounterObjects(InstanceState instance, uint[] objects)
     {
         var area = instance.World.Area;
-        void Retire(GameArea world)
+        void Retire(World world)
         {
             foreach (uint objectId in objects)
             {
@@ -621,7 +621,7 @@ public static partial class KingInMists
     {
         var area = instance.World.Area;
         var travellers = exit?.Travellers.Keys.ToArray() ?? [];
-        void Retire(GameArea world)
+        void Retire(World world)
         {
             foreach (var (id, boss) in world.Monsters)
                 if (boss.Variety?.Id == Boss2 && boss.ScriptHeld)
@@ -645,7 +645,7 @@ public static partial class KingInMists
         else Retire(area);
     }
 
-    static void ResetKingForm(GameArea area, uint id, SpawnedMonster boss)
+    static void ResetKingForm(World area, uint id, SpawnedMonster boss)
     {
         boss.KingGrace = false;
         boss.RitualGrace = false;

@@ -425,59 +425,92 @@ public static partial class Game
         if (endedGrounds.Any(ground => ground.Kind == FlaskGrounds.Kind.Slipstream)) SyncSlipstreamZones(player);
         if (endedGrounds.Any(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround || g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight))
             WakeAlliesForGrounds(player);
-        foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);
-        foreach (uint gone in state.ProfaneMonsters().Except(player.Area.Monsters.Keys))
-            state.SetProfane(gone, false, false, now, () => 0);
+        bool hadBlinded = false;
+        List<uint>? goneBlinded = null;
+        foreach (uint bid in state.BlindedMonsters())
+        {
+            hadBlinded = true;
+            if (!player.Area.Monsters.ContainsKey(bid)) (goneBlinded ??= []).Add(bid);
+        }
+        if (goneBlinded is not null)
+            for (int i = 0; i < goneBlinded.Count; i++) state.SetBlinded(goneBlinded[i], false, () => 0);
+        bool hadProfane = false;
+        List<uint>? goneProfane = null;
+        foreach (uint pid in state.ProfaneMonsters())
+        {
+            hadProfane = true;
+            if (!player.Area.Monsters.ContainsKey(pid)) (goneProfane ??= []).Add(pid);
+        }
+        if (goneProfane is not null)
+            for (int i = 0; i < goneProfane.Count; i++) state.SetProfane(goneProfane[i], false, false, now, () => 0);
         SyncFlaskGroundZones(player);
         bool groundAilmentAny = false;
         var currentGrounds = state.Grounds;
+        bool hasSmoke = false, hasProfane = false, hasChilled = false, hasShocked = false;
+        for (int i = 0; i < currentGrounds.Length; i++)
+        {
+            switch (currentGrounds[i].Kind)
+            {
+                case FlaskGrounds.Kind.SmokeCloud: hasSmoke = true; break;
+                case FlaskGrounds.Kind.ProfaneGround: hasProfane = true; break;
+                case FlaskGrounds.Kind.ChilledGround: hasChilled = true; break;
+                case FlaskGrounds.Kind.ShockedGround: hasShocked = true; break;
+            }
+        }
+        if (hasSmoke || hasProfane || hasChilled || hasShocked || hadBlinded || hadProfane)
         foreach (var (id, monster) in player.Area.Monsters)
         {
-            bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && monster.Mods.Effects[Stat.CannotBeBlinded] == 0
-                && InFlaskGround(player, FlaskGrounds.Kind.SmokeCloud, id);
-            if (state.SetBlinded(id, inside, () => 1) is { } change)
+            if (hasSmoke || hadBlinded)
             {
-                RecordAreaBlind(player, monster, state, change.Added, now);
-                if (change.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.FlaskBlind));
-                else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
+                bool inside = hasSmoke && monster.Hostile && !monster.Dead && monster.Life > 0 && monster.Mods.Effects[Stat.CannotBeBlinded] == 0
+                    && InFlaskGround(player, FlaskGrounds.Kind.SmokeCloud, id);
+                if (state.SetBlinded(id, inside, () => 1) is { } change)
+                {
+                    RecordAreaBlind(player, monster, state, change.Added, now);
+                    if (change.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.FlaskBlind));
+                    else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
+                }
             }
             bool aliveMonster = monster.Hostile && !monster.Dead && monster.Life > 0;
             bool targetable = aliveMonster && !monster.EntranceGrace && !BanditChoices.IsProtectedLeader(player, monster);
-            bool inProfane = false, profaneMalediction = false;
-            if (targetable)
-                for (int i = 0; i < currentGrounds.Length; i++)
-                {
-                    var g = currentGrounds[i];
-                    if (g.Kind != FlaskGrounds.Kind.ProfaneGround || !InZone(player, player.Id, FlaskGroundZones, g.Id, id)) continue;
-                    inProfane = true;
-                    profaneMalediction |= g.InflictsMalediction;
-                }
             // Aquamarine Flask's chilled ground: the same chill Arctic Armour's trail applies
             // (ReservationSkills): 0.3 s at the stated 10% action-speed slow, refreshed every 0.2 s while
             // a monster remains in the ground.
-            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
+            if (hasChilled && targetable && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
             {
                 groundAilmentAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
             }
-            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
+            if (hasShocked && targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
             {
                 groundAilmentAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
                     .3, now, _ => 0, n => monster.Mods.Effects[n], stated: FlaskGrounds.ShockedGroundPct), countAsInflicted: false);
             }
-            if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1, profaneMalediction) is { } profane)
+            if (hasProfane || hadProfane)
             {
-                if (profane.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.ProfaneBuffRow, player.Id));
-                else player.Area.Buffs.Clear(id, FlaskGrounds.ProfaneBuffRow, player.Id);
-            }
-            bool hasMalediction = aliveMonster && state.ProfaneMalediction(id);
-            bool hadMalediction = monster.HasSourceValues && monster.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
-            if (hasMalediction != hadMalediction)
-            {
-                monster.SetSourceValue(player.Id, ProfaneMaledictionSourceKey, hasMalediction ? 1 : 0);
-                PresentMaledictionLocked(player, id, monster, now);
+                bool inProfane = false, profaneMalediction = false;
+                if (hasProfane && targetable)
+                    for (int i = 0; i < currentGrounds.Length; i++)
+                    {
+                        var g = currentGrounds[i];
+                        if (g.Kind != FlaskGrounds.Kind.ProfaneGround || !InZone(player, player.Id, FlaskGroundZones, g.Id, id)) continue;
+                        inProfane = true;
+                        profaneMalediction |= g.InflictsMalediction;
+                    }
+                if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1, profaneMalediction) is { } profane)
+                {
+                    if (profane.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.ProfaneBuffRow, player.Id));
+                    else player.Area.Buffs.Clear(id, FlaskGrounds.ProfaneBuffRow, player.Id);
+                }
+                bool hasMalediction = aliveMonster && state.ProfaneMalediction(id);
+                bool hadMalediction = monster.HasSourceValues && monster.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
+                if (hasMalediction != hadMalediction)
+                {
+                    monster.SetSourceValue(player.Id, ProfaneMaledictionSourceKey, hasMalediction ? 1 : 0);
+                    PresentMaledictionLocked(player, id, monster, now);
+                }
             }
         }
         if (groundAilmentAny) PresentIn(player, .2);

@@ -41,7 +41,7 @@ static partial class Sirus
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly Scene scene;
-        readonly GameArea area;
+        readonly World area;
         SpawnedMonster? body;
         uint id, throne, apparition;
         bool initialized, stopped;

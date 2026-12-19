@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    static readonly RuleTable<GameArea, SemaphoreSlim> GuardianArenaGates = new();
+    static readonly RuleTable<World, SemaphoreSlim> GuardianArenaGates = new();
     static volatile bool guardianArenasUnloading;
 
     static bool GuardianRunner(Player player) => !guardianArenasUnloading && CurrentGameWork
@@ -51,18 +51,18 @@ public static partial class Game
 
     // Capture the old encounters at lifetime disposal. A running area applies its delta on its own frame,
     // before new guardian ticks, without consulting the disposed module's rule tables.
-    static void OnGuardianArea(GameArea area, Action<GameArea> cleanup)
+    static void OnGuardianArea(World area, Action<World> cleanup)
     {
         if (area.Driven && !area.Owned) area.Defer(cleanup);
         else cleanup(area);
     }
 
-    static void RemoveGuardianObject(GameArea area, uint id)
+    static void RemoveGuardianObject(World area, uint id)
     {
         if (id != 0) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
     }
 
-    static void SetGuardianMarker(GameArea area, InstanceWorld world, CampaignBossHelpers.ArenaMarker? marker, byte state)
+    static void SetGuardianMarker(World area, InstanceWorld world, CampaignBossHelpers.ArenaMarker? marker, byte state)
     {
         if (marker is null || !world.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
         state = Math.Clamp(state, (byte)1, (byte)2);

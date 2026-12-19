@@ -128,7 +128,7 @@ public static partial class InnocenceEncounter
     sealed partial class Fight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        readonly GameArea area;
+        readonly World area;
         readonly List<TimedEffect> effects = [];
         readonly uint[] dormantStatueIds = new uint[4];
         readonly (int X, int Y)?[] statuePlacements = new (int X, int Y)?[4];
@@ -145,7 +145,7 @@ public static partial class InnocenceEncounter
         DivineRay? activeBeam;
         readonly double[] statueEnds = new double[4];
 
-        public Fight(GameArea area, uint seed)
+        public Fight(World area, uint seed)
         {
             this.area = area;
             var placements = LoadAreaPlacements(Area, seed);

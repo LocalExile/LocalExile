@@ -53,29 +53,32 @@ public static class HitReaction
     static readonly string[] s_stunChanceInputs = ["damage", "threshold", "reduction", "guaranteed"];
     static readonly string[] s_monsterStunDurationSecondsInputs = ["base_seconds", "duration_increased", "final_duration_pct", "melee", "target_recovery"];
 
-    public static double Chance(StunHit hit, double maxLife)
+    public static double Chance(double damage, double maxLife, int thresholdReductionPct, bool guaranteed = false)
     {
-        if (hit.Damage <= 0 || hit.Failed) return 0;
-        double reduction = hit.ThresholdReductionPct;
+        if (damage <= 0) return 0;
+        double reduction = thresholdReductionPct;
         if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
-        double chance = 200 * hit.Damage / (maxLife * (1 - reduction / 100));
-        double code = hit.Guaranteed ? 100 : (chance <= 20 ? 0 : Math.Min(100, chance));
+        double chance = 200 * damage / (maxLife * (1 - reduction / 100));
+        double code = guaranteed ? 100 : (chance <= 20 ? 0 : Math.Min(100, chance));
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("stun_chance", code, s_stunChanceInputs,
-                [hit.Damage, maxLife, hit.ThresholdReductionPct, hit.Guaranteed ? 1 : 0]);
+                [damage, maxLife, thresholdReductionPct, guaranteed ? 1 : 0]);
     }
+
+    public static double Chance(in StunHit hit, double maxLife) =>
+        hit.Failed ? 0 : Chance(hit.Damage, maxLife, hit.ThresholdReductionPct, hit.Guaranteed);
 
     /// <summary>Effective stun chance after Energy Shield's 50% multiplicative stun avoidance (applied after the
     /// 20% minimum cutoff, matching <see cref="PlayerHitRecovery"/> and retail PoE).</summary>
-    public static double EffectiveChance(StunHit hit, double maxLife, bool hasEnergyShield)
+    public static double EffectiveChance(in StunHit hit, double maxLife, bool hasEnergyShield)
     {
-        double chance = Chance(hit, maxLife);
+        double chance = Chance(in hit, maxLife);
         if (chance <= 0) return 0;
         return hasEnergyShield ? chance * 0.5 : chance;
     }
 
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50; Monster.ot's is 20.
-    internal static double Seconds(StunHit hit, SpawnedMonster m, double now)
+    internal static double Seconds(in StunHit hit, SpawnedMonster m, double now)
     {
         long durationInc = hit.DurationPct + (long)Game.IntimidateStunDuration(m, now);
         int targetRecovery = m.Mods.Effects[Stat.BaseStunRecoveryPlusPct];
@@ -121,7 +124,7 @@ public static class HitReaction
         (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
-    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    public static bool TryFlinch(SpawnedMonster m, in StunHit hit, double now, Random random)
     {
         bool depletedEs = !hit.Blocked && Game.MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: true, at: now);
         if (hit.Failed || !CanStun(m, now, hit.Blocked)) return false;
@@ -129,7 +132,7 @@ public static class HitReaction
         {
             bool hasEnergyShield = (hit.HasEnergyShield ?? (hit.Blocked ? Game.MonsterEnergyShieldOf(m).Current > 0 : depletedEs))
                 && m.Effects[Stat.KeystoneEldritchBattery] == 0;
-            double chance = EffectiveChance(hit, Threshold(m), hasEnergyShield);
+            double chance = EffectiveChance(in hit, Threshold(m), hasEnergyShield);
             if (chance <= 0 || random.NextDouble() * 100 >= chance) return false;
         }
         double seconds;
@@ -168,7 +171,7 @@ public static class HitReaction
                 if (Game.FortificationOf(fortifier).Revision != revBefore)
                     Game.AfterFortificationGainLocked(fortifier);
             }
-            seconds = Seconds(hit, m, now);
+            seconds = Seconds(in hit, m, now);
             int doubleChance = ActorScale.Saturate((long)hit.DoubleDurationChance + m.Effects[Stat.EnemyChanceToDoubleStunDurationPctVsSelf]);
             if (RandomRolls.Chance(doubleChance, 100, random)) seconds *= 2;
             hit.OnStunDuration?.Invoke(seconds);
@@ -231,7 +234,7 @@ public static partial class Game
             && m.Effects[Stat.KeystoneEldritchBattery] == 0;
         // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
         if (!HitReaction.CanStun(m, now, stun.Blocked)
-            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m), hasEnergyShield)))
+            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(in stun, HitReaction.Threshold(m), hasEnergyShield)))
         {
             stun = stun with { Failed = true };
             return cull;
@@ -242,35 +245,73 @@ public static partial class Game
 
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
-        uint? lifeBefore = null, int? localStunReduction = null, string? weaponClass = null)
+        uint? lifeBefore = null, int? localStunReduction = null, string? weaponClass = null,
+        DamagePacket? takenOverride = null, Func<Action<double>>? extraOnStunDurationFactory = null)
+    {
+        StunHit result = default;
+        return TryOwnerStun(player, effect, m, damage, mitigated, melee, spell, critical, playerStats, own,
+            ref result, lifeBefore, localStunReduction, weaponClass, takenOverride, extraOnStunDurationFactory)
+            ? result : default;
+    }
+
+    static bool TryOwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
+        bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
+        ref StunHit result, uint? lifeBefore = null, int? localStunReduction = null, string? weaponClass = null,
+        DamagePacket? takenOverride = null, Func<Action<double>>? extraOnStunDurationFactory = null,
+        bool recordOwnStun = false, bool recordTwoHandedMeleeStun = false, double stunAt = 0)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
-        var taken = MonsterTakenComponents(m, mitigated, spell);
-        double total = taken.MaxTotal;
-        bool coldCritical = critical && taken[DamageType.Cold].Max > 0
-            && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
-            && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
-        double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
-            : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee);
+        if (damage <= 0 || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || Get(Stat.CannotStun) > 0)
+            return false;
+        double stunning = 0;
+        double physShare;
+        bool coldCritical = false;
+        if (takenOverride is not null)
+        {
+            double total = takenOverride.MaxTotal;
+            coldCritical = critical && takenOverride[DamageType.Cold].Max > 0
+                && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
+                && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
+            physShare = total > 0 ? takenOverride[DamageType.Physical].Max / total : -1;
+        }
+        else if (mitigated[DamageType.Physical].Max <= 0)
+        {
+            double total = mitigated.MaxTotal;
+            coldCritical = critical && mitigated[DamageType.Cold].Max > 0
+                && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
+                && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
+            physShare = total > 0 ? 0 : -1;
+        }
+        else if (mitigated[DamageType.Physical].Max >= mitigated.MaxTotal)
+        {
+            physShare = mitigated.MaxTotal > 0 ? 1 : -1;
+        }
+        else
+        {
+            DamagePacket taken = MonsterTakenComponents(m, mitigated, spell);
+            double total = taken.MaxTotal;
+            coldCritical = critical && taken[DamageType.Cold].Max > 0
+                && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
+                && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
+            physShare = total > 0 ? taken[DamageType.Physical].Max / total : -1;
+        }
+        if (physShare >= 0 && !coldCritical)
+            stunning = HitReaction.StunningDamage(damage, physShare, melee);
+        if (stunning <= 0) return false;
         int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
         uint preLife = lifeBefore ?? m.Life;
         bool fullLife = preLife > 0 && preLife == m.MaxLife;
         bool tinctureWeapon = !spell && Get(Stat.TinctureApplied) != 0;
-        long duration = (long)Get(Stat.BaseStunDurationPlusPct)
-            + (tinctureWeapon ? Get(Stat.StunDurationPlusPctWithTincturedWeapons) : 0)
-            + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
-            + (critical ? Get(Stat.StunDurationOnCriticalStrikePlusPct) : 0);
-        if (own?.GetValueOrDefault(Stat.SupportTraumaStunDurationPlusPctPerTrauma) is int traumaStun and not 0)
-        {
-            int traumaStacks = CurrentTraumaCount(player, ProjectileWorldTime(player));
-            if (traumaStacks > 0) duration += (long)traumaStun * traumaStacks;
-        }
         long thresholdReduction = (long)Get(Stat.BaseStunThresholdReductionPlusPct) + local
             + (tinctureWeapon ? Get(Stat.StunThresholdReductionPlusPctWithTincturedWeapons) : 0);
         int lightningReduction = Get(Stat.LightningSkillStunThresholdPlusPct);
         if (effect >= 0 && lightningReduction != 0 && SkillsFor(player).HasType(effect, "Lightning"))
             thresholdReduction += lightningReduction;
+        long duration = (long)Get(Stat.BaseStunDurationPlusPct)
+            + (tinctureWeapon ? Get(Stat.StunDurationPlusPctWithTincturedWeapons) : 0)
+            + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
+            + (critical ? Get(Stat.StunDurationOnCriticalStrikePlusPct) : 0);
         int finalDuration = 0;
         if (!spell)
         {
@@ -291,16 +332,27 @@ public static partial class Game
             if (twoHandedMelee || weaponClass == "Bow")
                 finalDuration = Get(Stat.PassiveMasteryStunDurationPlusPctFinalWithTwoHandWeapon);
         }
-        bool guaranteed = stunning > 0 && (Get(Stat.AlwaysStun) > 0
+        bool guaranteed = Get(Stat.AlwaysStun) > 0
             || fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
-                || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0));
+                || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        int satRed = ActorScale.Saturate(thresholdReduction);
+        // Fast bail-out before building StunHit (144B + 7 GC refs) or allocating callbacks when stun chance is 0%.
+        if (!guaranteed && HitReaction.Chance(stunning, HitReaction.Threshold(m), satRed) <= 0)
+            return false;
+        if (own?.GetValueOrDefault(Stat.SupportTraumaStunDurationPlusPctPerTrauma) is int traumaStun and not 0)
+        {
+            int traumaStacks = CurrentTraumaCount(player, ProjectileWorldTime(player));
+            if (traumaStacks > 0) duration += (long)traumaStun * traumaStacks;
+        }
         bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
         Action<double>? chillOnStun = null;
         if (attack && stunning > 0 && Get(Stat.AttackDamageThatStunsAlsoChills) != 0)
         {
-            var attackDamage = taken.Scale(damage / total);
+            var chillTaken = takenOverride ?? MonsterTakenComponents(m, mitigated, spell);
+            double chillTotal = chillTaken.MaxTotal;
+            var attackDamage = chillTotal > 0 ? chillTaken.Scale(damage / chillTotal) : DamagePacket.Empty;
             int Player(uint stat) => playerStats.GetValueOrDefault(stat);
             int Skill(uint stat) => own?.GetValueOrDefault(stat) ?? 0;
             int Attacker(uint stat) => Player(stat) + PanelStats.Of(stat, Skill);
@@ -318,18 +370,31 @@ public static partial class Game
         bool hasEnergyShield = lifeBefore is null
             ? MonsterEnergyShieldOf(m).Current > 0
             : MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false);
-        return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
+        Action<double>? onStunDuration = extraOnStunDurationFactory?.Invoke();
+        if (onStunDuration is null && recordOwnStun)
+        {
+            bool twoHanded = recordTwoHandedMeleeStun;
+            double at = stunAt;
+            onStunDuration = _ =>
+            {
+                player.RecentEvents.Record("stunned_an_enemy", at);
+                if (twoHanded) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+            };
+        }
+        result = new(stunning, satRed, ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             SkillEffect = effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             FinalDurationPct = finalDuration,
             OnStunAt = chillOnStun,
+            OnStunDuration = onStunDuration,
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
             AggravateBleedChance = aggravateBleedChance,
             AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,
             HasEnergyShield = hasEnergyShield,
         };
+        return true;
     }
 
     sealed class PreHitEnergyShieldState

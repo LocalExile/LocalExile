@@ -6,7 +6,7 @@ public static partial class Game
     const int PhoenixGuardian = 5169;
     const string PhoenixSpawnerType = "Metadata/Monsters/Phoenix/PhoenixSpawner";
     const string PhoenixMinionType = "Metadata/Monsters/Phoenix/PhoenixMinion";
-    static readonly RuleTable<GameArea, PhoenixSpawnerSet> PhoenixSpawners = new();
+    static readonly RuleTable<World, PhoenixSpawnerSet> PhoenixSpawners = new();
 
     sealed class PhoenixSpawnerSet(InstanceWorld world, PhoenixSpawner[] sources)
     {
@@ -86,7 +86,7 @@ public static partial class Game
         }
     }
 
-    static void ResetPhoenixSpawners(GameArea area, PhoenixSpawnerSet spawners)
+    static void ResetPhoenixSpawners(World area, PhoenixSpawnerSet spawners)
     {
         CampaignBossHelpers.RetireMonsters(area, spawners.World, spawners.Sources.SelectMany(source => source.Adds));
         foreach (var source in spawners.Sources)

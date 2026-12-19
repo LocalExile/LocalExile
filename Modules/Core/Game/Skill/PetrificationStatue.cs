@@ -21,7 +21,7 @@ public static partial class Game
 
     sealed class ActivePetrificationStatue
     {
-        public required GameArea Area;
+        public required World Area;
         public required uint OwnerId;
         public required ushort SkillId;
         public required (int X, int Y) Position;

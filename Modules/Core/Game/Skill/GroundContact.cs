@@ -5,9 +5,9 @@ public static partial class Game
 
     public enum GroundContactSource { MonsterSkill, Essence, Strongbox }
 
-    sealed class GroundContacts(GameArea area)
+    sealed class GroundContacts(World area)
     {
-        public GameArea Area { get; } = area;
+        public World Area { get; } = area;
         public GroundContact[] BySource { get; } = new GroundContact[3];
         public GroundContact Combined => BySource[0] | BySource[1] | BySource[2];
     }

@@ -4,6 +4,7 @@ public static partial class Game
 {
     sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange);
     static readonly RuleTable<SpawnedMonster, MonsterSummonParent> MonsterSummonParents = new();
+    static int _trackedMonsterSummonParents;
 
     const ushort ProtectorBuff = 671; // melee_ancestor_totem_attack_speed
     sealed record ProtectorTotem(uint Id, SpawnedMonster Actor, int Range, int AttackSpeed);
@@ -13,7 +14,7 @@ public static partial class Game
         public readonly List<ProtectorTotem> Totems = [];
         public int Presented;
     }
-    static readonly RuleTable<GameArea, Dictionary<SpawnedMonster, ProtectorOwner>> ProtectorOwners = new();
+    static readonly RuleTable<World, Dictionary<SpawnedMonster, ProtectorOwner>> ProtectorOwners = new();
 
     // Identity matters: a replacement actor under the same id is not this summon skill's parent.
     public static bool MonsterSummonerCurrentLocked(Player player, uint id, SpawnedMonster parent) =>
@@ -28,12 +29,15 @@ public static partial class Game
         bool totemFollowsParent = child.Variety?.Row == 2634 && parent.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true
             || summon.Effect >= 0 && parent.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0;
         if (summon.DiesWithParent || summon.DiesWhenParentDeleted || totemFollowsParent || summon.ParentActivationRange > 0)
+        {
+            if (!MonsterSummonParents.TryGetValue(child, out _)) Interlocked.Increment(ref _trackedMonsterSummonParents);
             MonsterSummonParents.AddOrUpdate(child, new(id, parent,
                 summon.DiesWithParent || totemFollowsParent, summon.DiesWhenParentDeleted || totemFollowsParent,
                 summon.ParentActivationRange > 0
                     ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
                     : null));
-        else MonsterSummonParents.Remove(child);
+        }
+        else if (MonsterSummonParents.Remove(child)) Interlocked.Decrement(ref _trackedMonsterSummonParents);
     }
 
     static bool MonsterSummonMayAct(Player player, SpawnedMonster child, double now)
@@ -56,12 +60,12 @@ public static partial class Game
         owner.Totems.Add(new(childId, child, range, speed));
     }
 
-    static bool ProtectorTotemAlive(GameArea area, ProtectorTotem totem, double now) =>
+    static bool ProtectorTotemAlive(World area, ProtectorTotem totem, double now) =>
         !totem.Actor.Dead && totem.Actor.Life > 0 && now < totem.Actor.ExpiresAt
         && (ReferenceEquals(area.Monsters.GetValueOrDefault(totem.Id), totem.Actor)
             || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(totem.Id), totem.Actor));
 
-    static int ProtectorAttackSpeed(GameArea area, SpawnedMonster parent, ProtectorOwner owner, double now)
+    static int ProtectorAttackSpeed(World area, SpawnedMonster parent, ProtectorOwner owner, double now)
     {
         if (parent.Dead || parent.Life == 0) return 0;
         var origin = parent.Walk.Position(now);
@@ -104,18 +108,21 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return 0;
         int ended = 0;
-        foreach (var (id, child) in player.Area.Monsters)
+        if (Volatile.Read(ref _trackedMonsterSummonParents) > 0)
         {
-            if (!MonsterSummonParents.TryGetValue(child, out var parent)) continue;
-            if (child.Dead || child.Life == 0) { MonsterSummonParents.Remove(child); continue; }
-            bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
-                || player.Area.DormantMonsters.TryGetValue(parent.Id, out held)
-                    && ReferenceEquals(held, parent.Monster);
-            if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted)) continue;
-            EndMonsterSummonLocked(player, id, child, now);
-            ended++;
+            foreach (var (id, child) in player.Area.Monsters)
+            {
+                if (!MonsterSummonParents.TryGetValue(child, out var parent)) continue;
+                if (child.Dead || child.Life == 0) { if (MonsterSummonParents.Remove(child)) Interlocked.Decrement(ref _trackedMonsterSummonParents); continue; }
+                bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
+                    || player.Area.DormantMonsters.TryGetValue(parent.Id, out held)
+                        && ReferenceEquals(held, parent.Monster);
+                if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted)) continue;
+                EndMonsterSummonLocked(player, id, child, now);
+                ended++;
+            }
         }
-        PresentProtectorBuffsLocked(player, now);
+        if (ProtectorOwners.TryGetValue(player.Area, out _)) PresentProtectorBuffsLocked(player, now);
         return ended;
     }
 
@@ -129,7 +136,7 @@ public static partial class Game
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),
             "summon's parent ended", id, child, WorldId: id));
         player?.Minions.OutputQueue.Add(new([], "summon dies with its parent", id, child, PlayerMinions.OutputKind.Life));
-        MonsterSummonParents.Remove(child);
+        if (MonsterSummonParents.Remove(child)) Interlocked.Decrement(ref _trackedMonsterSummonParents);
     }
 
     public static IDisposable CleanupMonsterSummons() => new MonsterSummonCleanup();

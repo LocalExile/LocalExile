@@ -340,6 +340,8 @@ public static partial class Game
         bool playerIgnite = true) =>
         IgniteOnHitLocked(player, id, target, settings, critical, now, attackGains, out _, playerIgnite);
 
+    static readonly List<byte[]> EmptyIgnitePackets = [];
+
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
@@ -359,10 +361,15 @@ public static partial class Game
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
         }
         var e = target.Effects;
+        int totalChance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]);
+        if ((critical ? settings.CriticalMax : settings.Max) <= 0
+            || (!critical && totalChance <= 0)
+            || e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0)
+            return null;
         settings = settings with
         {
-            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
-            Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
+            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(e),
+            Chance = totalChance,
         };
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
         if (controlledBlaze is { } blaze && ControlledBlazeIgnitesLocked(player, blaze, now)?.Count is > 0 and int recent)
@@ -381,7 +388,12 @@ public static partial class Game
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)
-            target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
+        {
+            int physConv = playerStats is not null
+                ? playerStats.GetValueOrDefault(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire)
+                : PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire);
+            if (physConv > 0) target.Ignites.SetLastPhysicalConversion(physConv);
+        }
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
@@ -404,7 +416,7 @@ public static partial class Game
                         igniteDps * settings.Seconds * leech / (target.Ignites.ExpiryRate * 10_000d), now);
             }
             if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
-            RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
+            if (freshRecovery > 0) RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
             if (ownIgnite)
             {
@@ -413,14 +425,14 @@ public static partial class Game
             }
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
             if (ownIgnite && player.PlayerLife > 0
-                && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
+                && (playerStats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, fireSelfDamage, fireSelfDamage), now,
                     "death from Eye of Innocence self-damage");
             if (ownIgnite)
                 ReflectIgniteToSelfLocked(player, igniteDps, settings.Seconds, now, playerStats, AreaRng(player));
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
-        return [];
+        return EmptyIgnitePackets;
     }
 
     static double LifeOnFreshIgnite(Player player, SpawnedMonster target, double now)
@@ -525,7 +537,7 @@ public static partial class Game
         if (activeSet.Count == 0) return;
         bool chaos = type == DamageType.Chaos;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
-        using (ProjectileMutation(player))
+        using (ProjectileMutation(player, advance: !AreaRunsGame(player)))
         {
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
             double now = ProjectileWorldTime(player);
@@ -591,24 +603,30 @@ public static partial class Game
             if (proliferatedIgnites is not null)
                 foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
-        foreach (var (id, m, life, damage, unowned) in hits)
+        int deaths = 0;
+        for (int i = 0; i < hits.Count; i++) if (hits[i].Life == 0) deaths++;
+        using (deaths > 1 ? HoldMonstersRemaining(player) : null)
         {
-            if (life == 0)
+            foreach (var (id, m, life, damage, unowned) in hits)
             {
-                SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-                EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
-            }
-            if (life == 0 && DotDeathKind(m, life) is var deathKind && deathKind != InstanceProtocol.DeathKindNormal)
-                await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
-                        orderKey: player.Connection.LockstepClient ? uint.MaxValue : 0u),
-                    $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
-            else
-                Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
-            if (life == 0)
-            {
-                if (unowned) await MonsterKilled(player, id, m, byMinion: true);
-                else await DotKilled(player, id, m);
+                if (life == 0)
+                {
+                    SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+                    EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
+                }
+                if (life == 0 && DotDeathKind(m, life) is var deathKind && deathKind != InstanceProtocol.DeathKindNormal)
+                    await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
+                            orderKey: player.Connection.LockstepClient ? uint.MaxValue : 0u),
+                        $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
+                else
+                    Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
+                if (life == 0)
+                {
+                    if (unowned) await MonsterKilled(player, id, m, byMinion: true);
+                    else await DotKilled(player, id, m);
+                }
             }
         }
+        if (deaths > 1) await SendRemainingMonsters(player);
     }
 }

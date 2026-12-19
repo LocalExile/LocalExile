@@ -125,7 +125,7 @@ internal sealed class RalakeshEncounter : IEncounter
     sealed class Fight
     {
         readonly RalakeshEncounter encounter;
-        readonly GameArea area;
+        readonly World area;
         readonly InstanceWorld world;
         readonly (int X, int Y)? eliteSpawn;
         uint[]? beastIds;

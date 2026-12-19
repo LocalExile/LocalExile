@@ -6,7 +6,7 @@ public static partial class Game
 
     /// <summary>Whether any living nearby player in <paramref name="area"/> has
     /// <see cref="Stat.GuardianNearbyEnemiesCannotGainCharges"/> (<c>Charges6</c> mastery) at <paramref name="monsterPos"/>.</summary>
-    public static bool NearbyEnemyBlocksChargeGain(GameArea? area, (int X, int Y) monsterPos, double now)
+    public static bool NearbyEnemyBlocksChargeGain(World? area, (int X, int Y) monsterPos, double now)
     {
         if (area is null || InGame.IsEmpty) return false;
         foreach (var (player, _) in InGame)

@@ -19,7 +19,7 @@ static class AbyssBloodline
         public int X, Y, Reach;
     }
 
-    static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
+    static readonly ConditionalWeakTable<World, Altar> Altars = new();
 
     public static void Killed(KillContext kill)
     {
