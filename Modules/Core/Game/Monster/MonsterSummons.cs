@@ -155,8 +155,9 @@ public static partial class Game
 
     // A summoned minion whose skill carries remove_parent_life_on_death_permyriad: when the minion dies, the monster
     // that summoned it loses that share of its maximum life (the Harbinger minion rule, MapHarbinger.cs DrainKills).
-    // Applied at Game.MonsterKilled's convergence (Combat.cs), so every death route reaches it once: the player's own
-    // kill, the unowned dot / ignite / contagion / caustic kills (byMinion, no player-kill event), and the shared kills.
+    // Applied at Game.MonsterKilledBy's convergence (Combat.cs), so every kill route reaches it once: the player's own
+    // kill, Rampage's own hit, the essence insect's explosion, the unowned dot / ignite / contagion / caustic kills
+    // (byMinion, no player-kill event), and the shared kills.
     // Retire paths (lifetime / parent ending, which EndMonsterSummonLocked clears and removes from the link) carry no
     // killer and no loss, as the brief's case 3.
     public static async Task ApplyParentLifeLoss(Player player, uint id, SpawnedMonster child)
