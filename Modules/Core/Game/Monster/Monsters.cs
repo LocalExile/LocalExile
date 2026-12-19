@@ -1055,7 +1055,7 @@ public static partial class Game
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
-        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false)
+        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1553,7 +1553,9 @@ public static partial class Game
                 {
                     if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedCurrent is not null && !ownedCurrent()) return null;
                     if (ownedAdmission is not null && !ownedAdmission()) return null;
-                    AddMonsterLocked(); admitted = true;
+                    if (admit is null) AddMonsterLocked();
+                    else if (!admit(AddMonsterLocked)) return null;
+                    admitted = true;
                     return create;
                 }
             }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,

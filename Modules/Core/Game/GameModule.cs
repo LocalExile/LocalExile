@@ -84,6 +84,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
+        global::MapStrongboxes.RetireWaves();
         RuleTables.Empty();
     }
 

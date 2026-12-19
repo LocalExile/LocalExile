@@ -207,7 +207,11 @@ public static partial class MapTorment
 
     /// <summary>Spawns Tormented Spirits at explicit coordinates (e.g., released from a cage or encounter),
     /// initializing the instance's Torment state even when <c>Packs.For(Layout.Id)</c> has no scattered packs.</summary>
-    public static async Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level)
+    public static Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level) =>
+        SpawnSpiritsAt(player, cells, level, null);
+
+    internal static async Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level,
+        Func<Action, bool>? admit)
     {
         if (player.Instance is null || TormentCatalog.All.Count == 0 || cells.Count == 0) return 0;
         var area = Areas.GetValue(player.Instance, _ => new());
@@ -231,8 +235,12 @@ public static partial class MapTorment
                 area.Spirits.Add(s);
                 spawned.Add(s);
             }
+            if (spawned.Count == 0) return 0;
+            var owner = player.Instance;
+            void Save() => owner.ContentState[SaveKey] = JsonSerializer.Serialize(area.Spirits);
+            if (admit is not null && !admit(Save)) return 0;
             foreach (var s in spawned) await Spawn(player, area, s, level);
-            if (spawned.Count > 0) Keep(player, area);
+            if (CurrentGameWork) Save();
         }
         finally { area.Gate.Release(); }
         return spawned.Count;
