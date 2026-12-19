@@ -508,6 +508,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
+  Maligaro's Bladefall cascade reads 8481's client stats (3 arms x 6 spikes, 1488's hit), not a 4-spike line.
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).

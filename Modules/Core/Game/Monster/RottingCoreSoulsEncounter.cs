@@ -490,14 +490,39 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 nextCascade = now + 7.0;
                 if (await CastAction(runner, bossId, boss, MaligaroEffects, MaligaroCascade, aim, now, DamageType.Physical, 1.2, 13, "MaligaroSoul", forceSpell: true) is { } cas)
                 {
-                    double facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                    for (int i = 1; i <= 4; i++)
+                    int spikes = NativeStat(runner, MaligaroCascade, 1, Stat.TriggerCascadeNumberOfSpikes);
+                    int arms = NativeStat(runner, MaligaroCascade, 1, Stat.TriggerCascadeNumberOfArms);
+                    double between = NativeStat(runner, MaligaroCascade, 1, Stat.TriggerCascadeAngleBetweenArms) * Math.PI / 180;
+                    double turn = NativeStat(runner, MaligaroCascade, 1, Stat.TriggerCascadeAngle) * Math.PI / 180;
+                    double interval = NativeStat(runner, MaligaroCascade, 1, Stat.TriggerCascadeMsBetweenSpikes) / 1000.0;
+                    if (spikes > 0 && arms > 0 && interval > 0)
                     {
-                        var spot = WalkableNear(runner, (
-                            (int)Math.Round(pos.X + Math.Cos(facing) * (i * 9)),
-                            (int)Math.Round(pos.Y + Math.Sin(facing) * (i * 9))));
-                        await SpawnTimedEffect(runner, effects, spot, MaligaroBladePoofArt, now + 0.4 + i * 0.25 + 1.0, scale: 1.1f);
-                        hits.Add(new(now + 0.45 + i * 0.25, bossId, boss, cas.Attack, spot, 10, null));
+                        // Every spike of an arm is the shared Bladefall Firestorm (1488), at the client's spacing.
+                        var bladefall = BuildAttack(runner, boss, MaligaroEffects, MaligaroBladefall, DamageType.Physical, 1.2, 10, forceSpell: true);
+                        var facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
+                        for (int arm = 0; arm < arms; arm++)
+                            for (int step = 0; step < spikes; step++)
+                            {
+                                double angle = facing + arm * between + step * turn;
+                                var spot = WalkableNear(runner, (
+                                    (int)Math.Round(pos.X + Math.Cos(angle) * ((step + 1) * 9)),
+                                    (int)Math.Round(pos.Y + Math.Sin(angle) * ((step + 1) * 9))));
+                                await SpawnTimedEffect(runner, effects, spot, MaligaroBladePoofArt, now + 0.4 + (step + 1) * interval + 1.0, scale: 1.1f);
+                                hits.Add(new(now + 0.45 + step * interval, bossId, boss, bladefall, spot, 10, null));
+                            }
+                    }
+                    else
+                    {
+                        // No stat came back: keep today's single line.
+                        double facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
+                        for (int i = 1; i <= 4; i++)
+                        {
+                            var spot = WalkableNear(runner, (
+                                (int)Math.Round(pos.X + Math.Cos(facing) * (i * 9)),
+                                (int)Math.Round(pos.Y + Math.Sin(facing) * (i * 9))));
+                            await SpawnTimedEffect(runner, effects, spot, MaligaroBladePoofArt, now + 0.4 + i * 0.25 + 1.0, scale: 1.1f);
+                            hits.Add(new(now + 0.45 + i * 0.25, bossId, boss, cas.Attack, spot, 10, null));
+                        }
                     }
                     vortexOrigin = pos;
                     vortexUntil = now + 4.5;
