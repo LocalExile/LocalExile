@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
@@ -491,7 +492,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             RestoreEntries(session, all);
             throw;
         }
-        await NotifyClaimedEntriesAsync(player, session, all);
+        await NotifyClaimedEntriesAsync(player, session, all, claimed: false);
         return true;
     }
 
@@ -614,7 +615,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
         return removed;
     }
 
-    async Task NotifyClaimedEntriesAsync(Player player, OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
+    async Task NotifyClaimedEntriesAsync(Player player, OpenRewardSession session, IReadOnlyList<RewardEntry> entries,
+        bool claimed = true)
     {
         var (account, league) = VillageStore.ScopeOf(player);
         var byPage = new Dictionary<uint, List<uint>>();
@@ -632,6 +634,9 @@ public sealed class VillageRewardsService(IOperationsHost host)
             await Send(player, InstanceItems.InventoryChange(invId, rev, removedIds, [], NpcShops.Manager),
                 $"0x00bf village reward tab 0x{invId:x} removed {removedIds.Count} item(s)");
         }
+
+        if (claimed && session.SourceKind == SourceShipping && entries.Count > 0)
+            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
 
         bool slotEmpty = !HasAnyRewards(account, league, session.SourceKind, session.SlotIndex);
         if (slotEmpty)

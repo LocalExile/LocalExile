@@ -663,6 +663,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
+        await KaruiShoresIntro.OnRunnerMapCompletedAsync(player);
         await Send(player, InstanceVillage.ToastNotificationB(completionPct == 100 ? (byte)4 : (byte)5,
             (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%");
         if (OperationsSubsystem.IsVillageArea(player))
@@ -733,7 +734,10 @@ public sealed class VillageMappingService(IOperationsHost host)
         if (lackedGold) { onInsufficientGold?.Invoke(); return false; }
         if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
         if (summary is not null)
+        {
             player.Instance?.ContentState.TryRemove($"settlers.bandit.portal.{devIdx}", out _);
+            await KaruiShoresIntro.OnRunnerMapCompletedAsync(player);
+        }
 
         if (OperationsSubsystem.IsVillageArea(player))
         {

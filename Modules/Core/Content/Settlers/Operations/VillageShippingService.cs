@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
@@ -419,6 +420,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             return true;
         }
 
+        await KaruiShoresIntro.OnShipmentDispatchedAsync(player);
         await Send(player, InstanceVillage.ShipUpdate(cmd.ShipIndex, cmd.PortRow, InstanceVillage.NoneRow, cmd.ExportAmounts),
             $"0x02c9 village ShipUpdate(ship={cmd.ShipIndex}, port={cmd.PortRow}, val={shipmentValue}, risk={launch.RiskPct}%, eta={travelSec}s)");
         await host.SyncFullVillageStateAsync(player);

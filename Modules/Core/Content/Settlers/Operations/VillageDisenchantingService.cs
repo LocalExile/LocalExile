@@ -237,8 +237,11 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         });
 
         if (removed.Count > 0)
+        {
             await VillageSharedInventories.BroadcastRowChangeAsync(player, account, league, VillageSharedInventories.DisenchantRow,
                 removed, [], $"0x00bf village disenchanted {removed.Count} item(s)");
+            await KaruiShoresIntro.OnItemDisenchantedAsync(player);
+        }
         return changed;
     }
 
