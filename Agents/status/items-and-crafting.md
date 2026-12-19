@@ -172,6 +172,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   "Client weapon-type stats".
 - **Jeweller's Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Jeweller's Orb".
 - **Socket colours** (3.29; verified live). Docs: [13](../docs/protocol/13-items.md), "Socket colours (3.29)".
+- **Alt-click currency swap**: holding Alt (or the `swap_cursor_currency` hotkey) while applying a currency asks the client's `CurrencyApplyModeAlternativeCurrency` alternate (Alchemy/Chance→Scouring, Alteration→Augmentation, Chaos→Exalted) as a `0x72` with sentinel source cell `(0xffff, 0xffff)`; the server resolves the alternate stack by type in the named source inventory (then accessible stacks) and applies it through the ordinary `0x71` path. (Live check pending.)
 - **Orb of Alchemy.**
   Docs: [13](../docs/protocol/13-items.md), "Orb of Alchemy", [evidence](../docs/re/alchemy-coe.md).
 - **Chaos Orb** (an Originator-influenced map rolls the tier-17 affixes, verified live). Docs:
