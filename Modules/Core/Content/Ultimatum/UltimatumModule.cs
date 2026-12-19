@@ -82,6 +82,7 @@ public sealed partial class UltimatumModule : IModule
         public int Total = saved.Total;
 
         public readonly Dictionary<ushort, double> EffectsAt = saved.EffectsAt ?? [];
+        public readonly List<ItemDrops.Drop> HeldLoot = [];
         public readonly UltimatumDecisionClock Decision = new(saved.ChoiceSeconds ?? UltimatumDecisionClock.Duration);
         public long ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
         public int PublishedChoiceSecond = -1;
@@ -1134,6 +1135,7 @@ public sealed partial class UltimatumModule : IModule
             return;
         }
         if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
+        await ReleaseHeldLoot(p, live);
         if (live.Inscription is null)
             live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
                 < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
@@ -1231,6 +1233,7 @@ public sealed partial class UltimatumModule : IModule
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.BossTransferPlayer = null;
+        lock (live.HeldLoot) live.HeldLoot.Clear();
         live.Run.Fail();
         var active = live.Party.Active.ToArray();
         foreach (var member in active) live.Party.Fail(member.Name);

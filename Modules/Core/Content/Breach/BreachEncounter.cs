@@ -685,7 +685,7 @@ public sealed class BreachEncounter
             if (indirect) breach.IndirectKills++;
             var atlas = AtlasOf(actor, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
-            try { await CreditKill(actor, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas); }
+            try { await CreditKill(actor, breach, kill.Monster.Rarity, experience, atlas); }
             finally { Save(instance, encounter); }
         }
         finally { encounter.Gate.Release(); }
@@ -696,13 +696,14 @@ public sealed class BreachEncounter
     /// stabilisers (3.29 Unstable Breaches).</summary>
     const double StabiliserShare = 180.0 / 965 * (1 - KillStart);
 
-    async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, int experience, (int X, int Y) at, BreachAtlas atlas)
+    async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, int experience, BreachAtlas atlas)
     {
         breach.Kills++;
         // The kill bar: the variety's experience and its rarity, of the max radius (BreachTables.KillStep).
         breach.KillRadius += atlas.EffectiveMaxRadius * KillStep * Math.Max(1, experience) / 100.0 * KillRarityFactor(rarity);
 
-        // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas).
+        // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas). Wombgifts come from completing
+        // the encounter (stabilised payout), not from individual kills.
         int baseBlood = rarity switch
         {
             MonsterRarity.Unique => 45,
@@ -711,22 +712,27 @@ public sealed class BreachEncounter
             _ => 2,
         };
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, enragedBonus: breach.State == Enraged));
+    }
 
-        // Wombgift chance on Magic/Rare/Unique kills
-        double giftChance = rarity switch
+    /// <summary>Keeps a Wombgift rolled during an Unstable Breach with the Breach's held loot, so it falls only when
+    /// the Breach ends; false when the Breach is not active (already closed) and the drop falls where it is.</summary>
+    internal bool TryHoldWombgift(Player player, Breach breach, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (breach.HeldLoot)
         {
-            MonsterRarity.Unique => 0.55,
-            MonsterRarity.Rare => 0.18,
-            MonsterRarity.Magic => 0.03,
-            _ => 0.004,
-        } * atlas.WombgiftChanceFactor(enragedBonus: breach.State == Enraged);
-        var rng = AreaRng(player);
-        if (rng.NextDouble() < Math.Min(0.95, giftChance))
-        {
-            string baseId = atlas.RollWombgiftBaseId(player, rng);
-            if (MakeWombgift(player, baseId, AreaLevel(player), rng) is { } gift)
-                await DropGroundItem(player, at, gift, "Unstable Breach kill Wombgift");
+            if (unloaded || breach.Gone || breach.State == Inactive) return false;
+            breach.HeldLoot.Add(new ItemDrops.Drop(gift, type));
         }
+        return true;
+    }
+
+    /// <summary>Holds a Wombgift for the active Unstable Breach that owns <paramref name="ownerId"/>, if any.</summary>
+    internal bool TryHoldWombgift(Player player, uint ownerId, Item gift)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } encounter
+            || !encounter.OwnedMonsters.TryGetValue(ownerId, out var breach)) return false;
+        return TryHoldWombgift(player, breach, gift);
     }
 
     /// <summary>Applies Atlas Breach loot modifiers to Breach wave monsters.</summary>
@@ -891,7 +897,8 @@ public sealed class BreachEncounter
                 int dropLevel = AreaLevel(player);
                 var dropCell = (chest.X, chest.Y);
                 bool isLarge = chest.IsLarge;
-                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, isLarge: isLarge);
+                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, brokenSpawners: 0,
+                    isLarge: isLarge, isFortress: false, holdWombgift: gift => TryHoldWombgift(player, ownerBreach, gift));
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));
@@ -1145,7 +1152,7 @@ public sealed class BreachEncounter
             {
                 if (!m.Dead && m.Life > 0) continue;
                 breach.CreditedDeaths.Add(id);
-                await CreditKill(runner, breach, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
+                await CreditKill(runner, breach, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, atlas);
             }
         }
     }
@@ -1290,7 +1297,7 @@ public sealed class BreachEncounter
                     int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
                     for (int d = 0; d < drops; d++)
                     {
-                        string giftId = atlas.RollWombgiftBaseId(member, rng);
+                        string giftId = atlas.RollWombgiftBaseId(member, level, rng);
                         if (MakeWombgift(member, giftId, level, rng) is { } gift)
                             await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
                     }

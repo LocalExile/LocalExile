@@ -2307,8 +2307,9 @@ public sealed class ExpeditionEncounter : IDisposable
         bool extreme = S(Stat.AtlasKeystoneExtremeArchaeology) > 0;
         explosives = extreme || S(Stat.MapExpeditionOnlyOneExplosive) > 0
             ? 1 : Math.Min(byte.MaxValue, ScaleCount(explosives, S(Stat.MapExpeditionExplosivesPlusPct)));
-        int radius = ComputeExpeditionBlastRadius(ExpeditionTables.BlastRadius, extreme ? 1 : 0, S(Stat.MapExpeditionExplosionRadiusPlusPct));
-        double placeRange = ComputeExpeditionPlaceRange(ExpeditionTables.PlaceRange, extreme ? 1 : 0, S(Stat.MapExpeditionMaximumPlacementDistancePlusPct));
+        // MapAreaStats already folds Extreme Archaeology's +200% radius / +100% range into these area stats.
+        int radius = ComputeExpeditionBlastRadius(ExpeditionTables.BlastRadius, 0, S(Stat.MapExpeditionExplosionRadiusPlusPct));
+        double placeRange = ComputeExpeditionPlaceRange(ExpeditionTables.PlaceRange, 0, S(Stat.MapExpeditionMaximumPlacementDistancePlusPct));
         double fuseBurnScale = ComputeExpeditionFuseScale(S(Stat.MapExpeditionFuseBurnTimePlusPct));
         var site = room.Cell;
         string factionId = ExpeditionTables.FactionIds[faction];

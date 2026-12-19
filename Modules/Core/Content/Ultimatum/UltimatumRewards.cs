@@ -49,6 +49,20 @@ public sealed partial class UltimatumModule
         var p = drop.Player;
         var live = Of(p);
         bool member = live?.Members.ContainsKey(drop.Monster.ObjectId) == true;
+        // Trial monsters drop nothing at their corpse while the round runs: their loot is held and falls around the
+        // altar once that round is completed successfully (a failed round forfeits it).
+        if (live is not null && member && live.Run.Current == UltimatumRun.Stage.Fighting)
+        {
+            drop.AddPlacing(drops =>
+            {
+                lock (live.HeldLoot)
+                {
+                    if (stopped || live.Run.Current != UltimatumRun.Stage.Fighting) return;
+                    live.HeldLoot.AddRange(drops);
+                }
+                drops.Clear();
+            });
+        }
         if (drop.Monster.VarietyId != UltimatumTables.Boss) return;
         if (!member && p.Layout.Id != StandaloneTrialmasterArea) return;
 
@@ -63,6 +77,33 @@ public sealed partial class UltimatumModule
         if (Stats(p).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
             && PickBase(p, live.Level, "catalyst", Random.Shared) is { } catalyst)
             drop.Stacks.Add((catalyst.Id, 10));
+    }
+
+    async Task ReleaseHeldLoot(Player p, Live live)
+    {
+        List<ItemDrops.Drop> held;
+        lock (live.HeldLoot)
+        {
+            held = [.. live.HeldLoot];
+            live.HeldLoot.Clear();
+        }
+        if (held.Count == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var viewer = Challengers(p, live).FirstOrDefault(GameEvents.AllowsLoot) ?? p;
+        if (viewer.Instance is not { } instance || viewer.Closed || viewer.LeavingArea) return;
+        var stacked = ItemDrops.Stacked(held);
+        int i = 0;
+        foreach (var drop in stacked)
+        {
+            double angle = i * 2.399963229728653, radius = 4 + Math.Sqrt(i) * 1.5;
+            (int X, int Y) near = ((int)Math.Round(live.X + Math.Cos(angle) * radius),
+                (int)Math.Round(live.Y + Math.Sin(angle) * radius));
+            var at = viewer.Layout.Validated(near);
+            var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+            uint id = instance.Ground.Add(ground, viewer);
+            if (id != 0) await SendGroundItem(viewer, id, ground, "Ultimatum monster loot", justDropped: true);
+            i++;
+        }
+        Console.WriteLine($"[ultimatum] {held.Count} held item(s) dropped as {stacked.Count} stack(s) at ({live.X}, {live.Y})");
     }
 
     // Prove Yourself Worthy also applies to the Trialmaster's primary unique. Copy the finished item,

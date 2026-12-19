@@ -77,4 +77,26 @@ public sealed partial class AccountStash
         }
         return first >= 0 ? first : tab;
     }
+
+    /// <summary>Takes a Wombgift out of one of a Breach tab's hidden pages under one lock (the Genesis Tree consumes
+    /// it from the page inventory the client selected). Null when the page is missing, hidden, not a Breach page, or
+    /// <paramref name="match"/> rejects the item.</summary>
+    public InventoryItem? TakeBreachPageMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match)
+    {
+        InventoryItem it;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.Type != StashRules.Breach || t.Saved.UniqueCategory == 0) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            it = t.Items[at];
+            if (!match(t.Saved.Name, it)) return null;
+            t.Items.RemoveAt(at);
+            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return it;
+    }
 }

@@ -151,6 +151,13 @@ public static partial class Game
         readonly int epoch;
         readonly Channel<Func<Task>> output = Channel.CreateBounded<Func<Task>>(
             new BoundedChannelOptions(8192) { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
+        // One step's hit burst goes out as one ordered output item, so a dense frame cannot fill the channel with thousands
+        // of per-hit entries; the total pending intents stay bounded instead (the real memory guard).
+        const int MaxQueuedOutputIntents = 65536;
+        readonly Lock stepOutputGate = new();
+        List<Func<Task>>? stepOutput;
+        int stepOutputDepth;
+        long queuedOutputIntents;
         // One experience update for as many kills as arrive before the record is written: a pack kill commits one per
         // corpse, and a hundred of them were a hundred packets and a hundred gate turns queued ahead of the same
         // burst's corpse explosions and loot (live 2026-11-17: the tail of a burst landed about two seconds late).
@@ -342,6 +349,7 @@ public static partial class Game
                 if (!Player.Paused)
                 {
                     using var statScope = new PlayerStatScope(Player);
+                    BeginOutputBatch();
                     stepping = true;
                     try
                     {
@@ -360,6 +368,7 @@ public static partial class Game
                         stepping = false;
                         FlushPendingGemExperience();
                         FlushPendingFlaskBar();
+                        EndOutputBatch();
                     }
                 }
             }
@@ -371,6 +380,7 @@ public static partial class Game
             {
                 if (!Active) { Invalidate(); return; }
                 using var statScope = new PlayerStatScope(Player);
+                BeginOutputBatch();
                 stepping = true;
                 try
                 {
@@ -388,6 +398,7 @@ public static partial class Game
                     stepping = false;
                     FlushPendingGemExperience();
                     FlushPendingFlaskBar();
+                    EndOutputBatch();
                 }
             }
         }
@@ -558,6 +569,68 @@ public static partial class Game
         public void Enqueue(Func<Task> intent) =>
             Write(WrapCelestialAttackIntent(WrapMasterDistillerAsync(intent)), keepsWorldGroup: false);
 
+        void BeginOutputBatch()
+        {
+            lock (stepOutputGate)
+            {
+                stepOutputDepth++;
+                if (stepOutputDepth == 1) stepOutput = [];
+            }
+        }
+
+        void EndOutputBatch()
+        {
+            bool failed = false;
+            lock (stepOutputGate)
+            {
+                if (--stepOutputDepth != 0) return;
+                var batch = stepOutput;
+                stepOutput = null;
+                if (batch is not { Count: > 0 }) return;
+                if (!Active)
+                {
+                    Interlocked.Add(ref queuedOutputIntents, -batch.Count);
+                    return;
+                }
+                if (!output.Writer.TryWrite(() => RunOutputBatch(batch)))
+                {
+                    Interlocked.Add(ref queuedOutputIntents, -batch.Count);
+                    failed = true;
+                }
+            }
+            if (failed) OutputBacklogExceeded();
+        }
+
+        bool TryQueueOutput(Func<Task> intent)
+        {
+            lock (stepOutputGate)
+            {
+                if (!Active) return true;
+                if (Interlocked.Increment(ref queuedOutputIntents) > MaxQueuedOutputIntents)
+                {
+                    Interlocked.Decrement(ref queuedOutputIntents);
+                    return false;
+                }
+                if (stepOutput is { } batch)
+                {
+                    batch.Add(intent);
+                    return true;
+                }
+                if (output.Writer.TryWrite(intent)) return true;
+                Interlocked.Decrement(ref queuedOutputIntents);
+                return false;
+            }
+        }
+
+        async Task RunOutputBatch(List<Func<Task>> batch)
+        {
+            for (int i = 0; i < batch.Count && Active; i++)
+            {
+                if (i > 0) Interlocked.Decrement(ref queuedOutputIntents);
+                await batch[i]();
+            }
+        }
+
         // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a later item's marker);
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
         void Write(Func<Task> intent, bool keepsWorldGroup)
@@ -565,14 +638,14 @@ public static partial class Game
             if (!Active) return;
             if (keepsWorldGroup)
             {
-                if (output.Writer.TryWrite(intent)) return;
+                if (TryQueueOutput(intent)) return;
             }
             else
             {
                 lock (worldGroupGate)
                 {
                     openWorld = null;
-                    if (output.Writer.TryWrite(intent)) return;
+                    if (TryQueueOutput(intent)) return;
                 }
             }
             OutputBacklogExceeded();
@@ -582,7 +655,7 @@ public static partial class Game
         {
             if (!Active) return; // Area retirement can complete the writer while an intent is being queued.
             // Never stall gameplay or silently lose ordered lifecycle/inventory packets on a slow socket.
-            Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 8192 intents; closing connection");
+            Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded {MaxQueuedOutputIntents} intents; closing connection");
             Player.Closed = true; Invalidate(); Player.Connection.Disconnect();
         }
         // A kill's aftermath (its loot roll, its explosion, the remaining-monsters count) waits behind the presentation
@@ -602,7 +675,7 @@ public static partial class Game
         {
             if (!later.TryPeek(out var next)) return Task.CompletedTask;
             // Each later item has one marker in the queue (this one runs): the rest of the queue's count is presentation.
-            if (output.Reader.Count > later.Count - 1 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+            if (Volatile.Read(ref queuedOutputIntents) > later.Count - 1 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
             {
                 Write(RunLater, keepsWorldGroup: true);
                 return Task.CompletedTask;
@@ -610,13 +683,47 @@ public static partial class Game
             return later.TryDequeue(out next) ? next.Work() : Task.CompletedTask;
         }
 
-        public void PresentCharges() => Packet(() =>
+        readonly Lock chargePresentationGate = new();
+        bool chargePresentationQueued;
+        // One pending presentation snapshot per drain: a dense projectile burst refreshes charges on many hits in one
+        // frame, and each refresh used to fill an output slot (and a frame send gate) of its own.
+        public void PresentCharges()
         {
-            _ = CharacterPlayerStats(Player);
-            var (packet, changed) = CurrentChargePresentationLocked(Player, Player.Connection.Remote);
-            if (changed) Player.Minions.StatRevision++;
-            return packet;
-        });
+            if (!Active) return;
+            lock (chargePresentationGate)
+            {
+                if (chargePresentationQueued) return;
+                chargePresentationQueued = true;
+            }
+            Write(PresentChargesNow, keepsWorldGroup: true);
+        }
+
+        async Task PresentChargesNow()
+        {
+            try
+            {
+                while (Active)
+                {
+                    bool completed = false;
+                    await Send(Player, [], null, atGate: () =>
+                    {
+                        if (!Active || Player.Paused) return null;
+                        lock (chargePresentationGate) chargePresentationQueued = false;
+                        _ = CharacterPlayerStats(Player);
+                        var (packet, changed) = CurrentChargePresentationLocked(Player, Player.Connection.Remote);
+                        if (changed) Player.Minions.StatRevision++;
+                        completed = true;
+                        return packet;
+                    });
+                    if (completed) return;
+                    await AreaDelay(Player, 0.016);
+                }
+            }
+            finally
+            {
+                lock (chargePresentationGate) chargePresentationQueued = false;
+            }
+        }
         public void Packet(byte[] bytes, string? log = null) => Packet(() => bytes, log);
         public void Packet(Func<byte[]?> snapshot, string? log = null) => Write(async () =>
         {
@@ -705,7 +812,7 @@ public static partial class Game
                 if (create || remove)
                 {
                     if (openWorld is { } active) (active.Barred ??= []).Add(id);
-                    if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                    if (TryQueueOutput(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
                 }
                 else if (openWorld is { } open && open.Barred?.Contains(id) != true)
                 {
@@ -715,7 +822,7 @@ public static partial class Game
                 else
                 {
                     var group = new WorldGroup(new(id, snapshot, log));
-                    if (output.Writer.TryWrite(() => SendWorldGroup(group)))
+                    if (TryQueueOutput(() => SendWorldGroup(group)))
                     {
                         openWorld = group;
                         return;
@@ -826,6 +933,7 @@ public static partial class Game
                 await foreach (var intent in output.Reader.ReadAllAsync())
                     if (Active)
                     {
+                        Interlocked.Decrement(ref queuedOutputIntents);
                         ProjectileOutputGuard.Value = () => Active;
                         try { await intent(); }
                         finally { ProjectileOutputGuard.Value = null; }
@@ -916,7 +1024,7 @@ public static partial class Game
                 if (totems[i].Id == key.Id && key.Generation == epoch && totems[i].Alive(clock))
                     return TotemActor(totems[i]);
             if (Player.Area.Monsters.TryGetValue(key.Id, out var monster)
-                && !monster.Dead && monster.Life > 0 && !monster.WorldHidden
+                && !monster.Dead && monster.Life > 0 && !monster.WorldHidden && !monster.NonTargetable
                 && !ArenaHazards.Untargetable(Player, monster)
                 && generations.TryGetValue(monster, out var gen) && gen.Value == key.Generation)
                 return CachedMonsterActor(key.Id, monster);
@@ -939,7 +1047,8 @@ public static partial class Game
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, monster) = living[i];
-                if (monster.Dead || monster.Life == 0 || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
+                if (monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.NonTargetable
+                    || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster, i));
             }
             // Bound cached actor records in long fights without scanning the whole area on each step.
@@ -1013,7 +1122,7 @@ public static partial class Game
             {
                 uint id = nearActorIds[i].Value;
                 if (!monsters.TryGetValue(id, out var monster) || monster.Dead || monster.Life == 0
-                    || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
+                    || monster.WorldHidden || monster.NonTargetable || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster));
             }
             // Near-only lookups also fill the cache. Use the area count, not the selected neighbourhood.
@@ -1879,12 +1988,15 @@ public static partial class Game
                     }
                 };
             }
-            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
+            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun,
+                shot.ActualCaster is null ? player : null);
             if (hit.Value.Life == 0 && target.Hostile && (shot.FromTrapOrMine || shot.FromTotem) && shot.SkillStats is not null)
                 ReleasePlacedAnnihilationLocked(Player, contact.Target.Id, target, shot.Effect, shot.SkillStats, player, at);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
-            if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            if (ownHit && critical && player.GetValueOrDefault(FlaskGrounds.ProfaneChanceStat) > 0
+                && FlaskGrounds.ProfaneChance(key => player.GetValueOrDefault(key)) > 0)
+                Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }
 

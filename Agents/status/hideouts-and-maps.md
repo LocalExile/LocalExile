@@ -214,6 +214,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Capture circles disappear for each viewer on a round change, defeat or reward claim.
+  Monster loot is held during each fighting round and dropped stacked around the altar on successful completion; failed rounds forfeit it.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -263,6 +264,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
+  Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
   Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
@@ -273,6 +275,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
   Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
+  The Nameless Seer and Ipaatiki offer 8-13 uniques (retail clip range, persisted; old 3-item saves re-roll);
+  Cadiro keeps 3.
   Planned Heist generates a Mansion wing. Two clients entered all four invited safehouses guest first,
   completed the leader encounters and collected rewards without changing the saved boards. The Caravan
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
@@ -286,7 +290,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
-  on re-entry.
+  on re-entry. Map monsters drop Rogue's Markers only while the map has a Smuggler's Cache (not campaign or maps
+  without the encounter); the hardcoded map-monster rate/stack curve moved to `loot_constants`.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
@@ -573,6 +578,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed on Eternal Conflict);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army

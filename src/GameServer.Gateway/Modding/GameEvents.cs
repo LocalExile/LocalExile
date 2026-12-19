@@ -1263,6 +1263,13 @@ public static class GameEvents
     public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
         LeagueContentBlockedAt.For(player).Any(run => run(player, at));
 
+    /// <summary>Whether this area instance currently contains the named content. Subscribers use their own key;
+    /// the framework knows none of them (for example a module can report that an area rolled its encounter).</summary>
+    public static readonly GameEvent<Func<Player, string, bool>> AreaContentPresent = new();
+
+    public static bool AreaHasContent(Player player, string content) =>
+        AreaContentPresent.For(player).Any(run => run(player, content));
+
     public static async Task<bool> AnyRewardClosing(Player player)
     {
         foreach (var run in RewardClosing.For(player)) if (await run(player)) return true;

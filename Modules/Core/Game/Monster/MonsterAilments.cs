@@ -475,6 +475,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false, bool ownAilment = true,
         bool? inflictRulesListens = null, int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null)
     {
+        if (m.NonTargetable) return;
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
@@ -865,7 +866,7 @@ public static partial class Game
         if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
         var at = killed.Walk.Position(now);
         foreach (var other in player.Area.Monsters.Values)
-            if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
+            if (!ReferenceEquals(other, killed) && !other.Dead && !other.NonTargetable && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
                 // Equivalent moves the shock's remaining time to this monster's expiry rate; its marks too.
@@ -1013,7 +1014,7 @@ public static partial class Game
         player.Area.HasProliferatedAilments = sources is not null;
         foreach (var m in player.Area.Monsters.Values)
         {
-            bool reached = sources is not null && !m.Dead && m.Hostile;
+            bool reached = sources is not null && !m.Dead && !m.NonTargetable && m.Hostile;
             var at = reached ? m.Walk.Position(now) : default;
             for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             {
@@ -1064,7 +1065,7 @@ public static partial class Game
             uint from = 0;
             int conversion = 0;
             var e = m.Effects;
-            if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
+            if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable && !m.NonTargetable
                 && !CannotBeIgnited(e))
             {
                 var at = m.Walk.Position(now);
@@ -1237,6 +1238,7 @@ public static partial class Game
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
         DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
     {
+        if (m.NonTargetable) return false;
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
         bool owned = ownHit ?? playerHit;

@@ -578,6 +578,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::InnocenceEncounter.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
+        GameEvents.ObjectUse.Add(id, global::DaressoKaomEncounters.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.GrandArena, global::DaressoKaomEncounters.Tick));
         GameEvents.Kill.Add(id, global::DaressoKaomEncounters.OnKill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BellyPiety.Area, global::BellyPiety.Tick));

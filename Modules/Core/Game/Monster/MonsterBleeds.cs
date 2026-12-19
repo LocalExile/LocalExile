@@ -197,7 +197,7 @@ public static partial class Game
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
         bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
     {
-        if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
+        if (target.Invulnerable || target.NonTargetable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);

@@ -77,6 +77,13 @@ public sealed partial class AccountStash
         [17] = ("FlaskStash", 250, 4), [18] = ("GemStash", 250, 2), [22] = ("BreachStash", 1, 1),
     };
 
+    /// <summary>The hidden sub-stash key of a page (Map, Unique or Breach child) the client binds to its inventory
+    /// (S→C 0xc0 flag bit 3, raw u64 LE); 0 for an ordinary tab.</summary>
+    public ulong SubTabKey(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.UniqueCategory : 0;
+    }
+
     /// <summary>The tabs every account starts with: two normal tabs, two premium tabs, a quad tab and the special tabs
     /// whose StashType the client supports (StashAvailabilities lists Divination, Delve, Blight and Ultimatum as not).</summary>
     static readonly SavedTab[] StarterTabs =
@@ -951,11 +958,20 @@ public sealed partial class AccountStash
         {
             var t = _tabs[tab];
             var slot = InstanceStash.TabSlot(t.Grid.W, t.Grid.H);
-            // StashType.__col5: the native stack limit/display uses the inventory kind, not its shared row 26.
-            slot = slot with { Kind = t.Saved.Type switch
-            {
-                StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
-            } };
+            // Hidden Map/Unique/Breach pages use their own InventoryType so the client accepts a manually dropped item
+            // against the page key (0x1424819e0). StashType.__col5: other special tabs use their kind for stacks/display.
+            slot = slot with { Kind = (byte)(t.Saved.UniqueCategory != 0
+                ? t.Saved.Type switch
+                {
+                    StashRules.Map => InstanceStash.MapSubStashKind,
+                    StashRules.Unique => InstanceStash.UniqueSubStashKind,
+                    StashRules.Breach => InstanceStash.BreachSubStashKind,
+                    _ => slot.Kind,
+                }
+                : t.Saved.Type switch
+                {
+                    StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
+                }) };
             return (slot, [.. t.Items]);
         }
     }

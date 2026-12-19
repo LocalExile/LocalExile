@@ -323,10 +323,12 @@ public static partial class Game
     // C→S 0xc7: the panel shows a tab whose contents it does not have (or it just opened on it). The first time per
     // connection the tab's inventory goes out (S→C 0xc0, manager 0, row 26), then S→C 0xc8 marks the tab loaded and the panel
     // builds its page. The tab asked for is the one on screen: the stash opens on it next time.
-    public static async Task SendStashTab(Player player, ushort tab, byte kind)
+    public static async Task SendStashTab(Player player, ushort tab, byte kind, bool allowWhenPanelClosed = false)
     {
+        var stash = OpenStashByKind(player, kind);
+        if (stash is null && allowWhenPanelClosed && kind == InstanceStash.Personal) stash = PersonalStashOf(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || OpenStashByKind(player, kind) is not { } stash || tab >= stash.Count)
+            || stash is null || tab >= stash.Count)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab}: refused (closed or no such tab)");
             return;
@@ -350,7 +352,7 @@ public static partial class Game
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(inventory, slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"0x00c0 stash tab {tab} inventory {inventory} ({slot.Width} x {slot.Height}): {items.Count} item(s)");
         }
         if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
@@ -361,6 +363,10 @@ public static partial class Game
     public static Task SendPersonalStashTabId(Player player, ushort tab, string id) =>
         Send(player, InstanceStash.EncodePersonalStashTabId(tab, id), $"0x00d6 personal stash tab {tab} id \"{id}\"");
 
+    // Hidden child pages (Map, Unique, Breach) tell the client their sub-stash key in 0xc0 (flag bit 3). Without it
+    // the client's page listener sees key 0 (the visible parent tab) on an item add and switches away from the page.
+    static ulong? SubTabKeyOf(AccountStash stash, int tab) => stash.SubTabKey(tab) is var key and not 0 ? key : null;
+
     static async Task SendUniqueChild(Player player, AccountStash stash, int tab)
     {
         byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
@@ -368,7 +374,7 @@ public static partial class Game
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"Unique category {stash.NameOf(tab)}: {items.Count} items");
         }
         if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
@@ -417,7 +423,7 @@ public static partial class Game
             }
             byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"0x00c0 stash tab {tab} inventory {stash.InventoryOf(tab)} (registered before change)");
             if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
             await Send(player, InstanceStash.TabLoaded((ushort)tab, stash.InventoryOf(tab), stash.StashKind), $"0x00c8 stash tab {tab} loaded");
