@@ -874,7 +874,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
     }
-    internal volatile AreaBinding? binding;
+    volatile AreaBinding? binding;
+    internal void Bind(AreaBinding? next)
+    {
+        if (binding is null && next is not null) Walk.Placed += Placed;
+        if (binding is not null && next is null) Walk.Placed -= Placed;
+        binding = next;
+    }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
@@ -1199,7 +1205,28 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Fleeing;
     public (int X, int Y)? FleeTo;
     public string Label => label;
-    public PlayerWalk Walk { get; set; } = walk;
+    public PlayerWalk Walk
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            if (binding is { } current)
+            {
+                field.Placed -= Placed;
+                value.Placed += Placed;
+                Placed(value.Position(current.Area.Time));
+            }
+            field = value;
+        }
+    } = walk;
+
+    // A projectile or aura can query the new position before the next movement pass.
+    void Placed((int X, int Y) at)
+    {
+        if (binding is { } current && life > 0)
+            current.Area.Grid.Set(new(current.Id), at, StopRange);
+    }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
@@ -1219,6 +1246,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             value = ClampToUnreservedLife(value);
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
+            // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0 && binding is { } current)
+                current.Area.Grid.Set(new(current.Id), Walk.Position(current.Area.Time), StopRange);
             life = value;
             LifeChanged?.Invoke();
         }

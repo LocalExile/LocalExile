@@ -30,6 +30,9 @@ public sealed class PlayerWalk
     /// <summary>The walk changed (a new path, a stop, a hold, a teleport, a speed).</summary>
     public Action? Changed;
 
+    /// <summary>A placement or teleport has committed its new cell, outside ordinary path stepping.</summary>
+    public event Action<(int X, int Y)>? Placed;
+
     /// <summary>Seconds until <see cref="Moving"/> next changes by itself (the walk starting or arriving); null when it will not.</summary>
     public double? MovingChangesIn(double now)
     {
@@ -587,6 +590,7 @@ public sealed class PlayerWalk
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
+        Placed?.Invoke(_rest);
     }
 
     /// <summary>Holds the walker where it is for <paramref name="seconds"/>; then the walk goes on, as the client's does

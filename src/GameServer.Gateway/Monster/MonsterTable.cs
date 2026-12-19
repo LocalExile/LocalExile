@@ -71,7 +71,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         // A transfer can attach the body to the next area before the old table lets go.
         if (!ReferenceEquals(monster.StatsMarked, marked)) return;
         monster.StatsMarked = null;
-        monster.binding = null;
+        monster.Bind(null);
         monster.LifeChanged = null;
         monster.LifeReservedChanged = null;
     }
@@ -83,7 +83,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
         else area.Grid.Remove(new(id));
         if (monster.Binding is not { } current || !ReferenceEquals(current.Area, area) || current.Id != id)
-            monster.binding = new(area, id);
+            monster.Bind(new(area, id));
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>
         {
