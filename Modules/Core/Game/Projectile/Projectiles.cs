@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Projectiles;
@@ -145,7 +146,7 @@ public static partial class Game
             : multiplier;
 
     /// <summary>One gameplay pump and one presentation consumer per connection, regardless of projectile count.</summary>
-    public sealed partial class ProjectileSession : IOrderedProjectileWorld, IProjectileRuntime
+    public sealed partial class ProjectileSession : IProjectileSweepWorld, IProjectileRuntime
     {
         public readonly Player Player;
         readonly int epoch;
@@ -350,7 +351,7 @@ public static partial class Game
                         DrainInfernalBlowDeaths();
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
-                        Runtime.AdvanceTo(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
+                        AdvanceFlights(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
                         TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                         ReconcileBladestorms();
                         ReconcileTrarthus();
@@ -363,6 +364,13 @@ public static partial class Game
                     }
                 }
             }
+        }
+
+        void AdvanceFlights(long at)
+        {
+            // Even an empty flight list can have a scheduled impact. Keep drains, ground effects and
+            // publication in the enclosing step regardless of whether the runtime can just move its clock.
+            if (!Runtime.TryAdvanceIdleTo(at)) Runtime.AdvanceTo(at);
         }
 
         public void AdvanceTo(long at)
@@ -378,7 +386,7 @@ public static partial class Game
                     DrainEarthshatterDetonations();
                     DrainInfernalBlowDeaths();
                     DrainInfernalCryDeaths();
-                    Runtime.AdvanceTo(at);
+                    AdvanceFlights(at);
                     TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     ReconcileBladestorms();
                     ReconcileTrarthus();
@@ -543,6 +551,11 @@ public static partial class Game
                 if (visual.Created) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
+            foreach (var cached in actorOf.Values) cached.Motion.Detach();
+            actorOf.Clear();
+            sweepMonsters.Clear();
+            allMonsters.Clear();
+            Array.Clear(actorSlots);
             vaalCausticTrailStarts?.Clear();
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
@@ -854,7 +867,7 @@ public static partial class Game
         // a new record and position function for each monster each time was a third of what a step cost. A monster keeps
         // its record for as long as what the record says stands: its id, its walk (the function reads that walk), its
         // side and its size. Each nested advance uses a separate list so a hit cannot overwrite the previous one.
-        readonly Dictionary<SpawnedMonster, (uint Id, object Walk, bool Hostile, int Size, ProjectileActor Actor)> actorOf =
+        readonly Dictionary<SpawnedMonster, (uint Id, MonsterMotion Motion, bool Hostile, int Size, ProjectileActor Actor)> actorOf =
             new(ReferenceEqualityComparer.Instance);
         readonly List<EntityId> nearActorIds = [];
         ProjectileActor? playerActor;
@@ -876,12 +889,14 @@ public static partial class Game
                     && last.Actor.Size == size && (last.Actor.Team == 2) == monster.Hostile)
                     return last.Actor;
             }
-            if (!actorOf.TryGetValue(monster, out var kept) || kept.Id != id || !ReferenceEquals(kept.Walk, walk)
+            if (!actorOf.TryGetValue(monster, out var kept) || kept.Id != id || !ReferenceEquals(kept.Motion.Walk, walk)
                 || kept.Hostile != monster.Hostile || kept.Size != size)
             {
                 // An out-of-order lookup can also replace an actor, even in a nested advance.
                 actorRevision++;
-                actorOf[monster] = kept = (id, walk, monster.Hostile, size, MonsterActor(Key(id, monster), walk, monster.Hostile, size));
+                kept.Motion?.Detach();
+                var motion = new MonsterMotion(walk, Player.Area);
+                actorOf[monster] = kept = (id, motion, monster.Hostile, size, MonsterActor(Key(id, monster), motion, monster.Hostile, size));
             }
             if ((uint)slot < (uint)actorSlots.Length)
                 actorSlots[slot] = (monster, walk, kept.Actor, actorRevision);
@@ -930,9 +945,57 @@ public static partial class Game
             return result;
         }
 
+        // Keep the ordered candidate identities, not the result of the live eligibility tests. A hit can
+        // kill, hide or convert another actor without touching the monster table's structural version.
+        readonly List<(uint Id, SpawnedMonster Monster)> sweepMonsters = [];
+        readonly List<(uint Id, SpawnedMonster Monster)> allMonsters = [];
+        readonly List<EntityId> sweepIds = [];
+        int sweepVersion = -1, allVersion = -1;
+
+        bool IProjectileSweepWorld.CollectSweepActors(long from, long until, ProjectileVector centre,
+            double radius, double sizeFactor, List<ProjectileActor> result)
+        {
+            var area = Player.Area;
+            // The area grid covers the current frame only, never use it to replay older walks.
+            long now = ProjectileRuntime.Time(area.Time);
+            if (!area.Driven || area.Monsters.Count < 48 || radius > 256
+                || from < now - ProjectileRuntime.TickQuanta || until > now + 1) return false;
+            // Near adds the body's StopRange. Allow for rounding the centre and the corners of
+            // square contacts, and keep the grid's walker margin for movement since the last pass.
+            int reach = GameArea.WalkSlack + 1 + (int)Math.Ceiling(radius + (sizeFactor - 1) * area.Grid.MaxBody);
+            nearActorIds.Clear();
+            area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), reach, nearActorIds);
+            if (sweepVersion != area.MonstersVersion
+                || !CollectionsMarshal.AsSpan(nearActorIds).SequenceEqual(CollectionsMarshal.AsSpan(sweepIds)))
+            {
+                sweepVersion = area.MonstersVersion;
+                sweepIds.Clear();
+                sweepIds.AddRange(nearActorIds);
+                nearActorIds.Sort();
+                sweepMonsters.Clear();
+                foreach (var id in nearActorIds)
+                    if (area.Monsters.TryGetValue(id.Value, out var monster)) sweepMonsters.Add((id.Value, monster));
+            }
+            CollectMonsters(sweepMonsters, from, result);
+            return true;
+        }
+
         public void CollectActors(long from, long until, List<ProjectileActor> result)
         {
-            var living = Player.Area.SyncLivingMonsters();
+            // Chaining, splitting and repeat rules can need the entire roster. Retain the identities in
+            // table order, including corpses that could revive between contacts without a table edit.
+            var area = Player.Area;
+            if (allVersion != area.MonstersVersion || allMonsters.Count != area.Monsters.Count)
+            {
+                allVersion = area.MonstersVersion;
+                allMonsters.Clear();
+                foreach (var (id, monster) in area.Monsters) allMonsters.Add((id, monster));
+            }
+            CollectMonsters(allMonsters, from, result);
+        }
+
+        void CollectMonsters(List<(uint Id, SpawnedMonster Monster)> living, long from, List<ProjectileActor> result)
+        {
             if (living.Count >= 48 && living.Count > actorSlots.Length)
                 actorSlots = new (SpawnedMonster, object, ProjectileActor, long)[Math.Max(living.Count, actorSlots.Length * 2)];
             result.EnsureCapacity(living.Count + Player.Totems.All.Count + 1);
@@ -943,7 +1006,7 @@ public static partial class Game
                 result.Add(CachedMonsterActor(id, monster, i));
             }
             // Bound cached actor records in long fights without scanning the whole area on each step.
-            if (actorOf.Count > 2 * result.Count + 64) PruneActors();
+            if (actorOf.Count > 2 * Player.Area.Monsters.Count + 64) PruneActors();
             // The monsters come in id order; the totems and the player go where that order puts them, so the runtime
             // finds the list already in its contact order (id, then generation) and does not sort it again at every step.
             // A totem's position callback follows its path or relocation without replacing the record.
@@ -1023,11 +1086,45 @@ public static partial class Game
             AddTornadoActors(result, at);
         }
 
-        // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
-        // every call (24 bytes each), also when the kept record was used.
-        static ProjectileActor MonsterActor(ProjectileActorKey key, PlayerWalk walk, bool hostile, int size) =>
-            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), Math.Max(0, size))
-                { Size = size, InsideEndpoints = (from, until) => InsideEndpoints(walk, from, until) };
+        // A sweep repeatedly asks for the same horizon and often the same starting quantum. Keep the
+        // two most recent positions per walk. PlayerWalk.Changed covers in-place stops, paths, speed and
+        // teleports. Replacing the walk replaces this cache, and the frame bounds the lockstep time mapping.
+        sealed class MonsterMotion
+        {
+            public readonly PlayerWalk Walk;
+            GameArea? area;
+            long frame = -1, first = -1, second = -1;
+            ProjectileVector a, b;
+
+            public MonsterMotion(PlayerWalk walk, GameArea area)
+            {
+                (Walk, this.area) = (walk, area);
+                walk.Changed += Invalidate;
+            }
+
+            void Invalidate() => first = second = -1;
+            public void Detach()
+            {
+                Walk.Changed -= Invalidate;
+                area = null;
+            }
+
+            public ProjectileVector Position(long at)
+            {
+                // An outer advance can still hold an older actor after a nested step replaced its walk.
+                if (area is null) return Vector(Walk.Position(at / (double)ProjectileRuntime.QuantaPerSecond));
+                if (area.Frame != frame) { Invalidate(); frame = area.Frame; }
+                if (at == first) return a;
+                if (at == second) return b;
+                var value = Vector(Walk.Position(at / (double)ProjectileRuntime.QuantaPerSecond));
+                (second, b, first, a) = (first, a, at, value);
+                return value;
+            }
+        }
+
+        static ProjectileActor MonsterActor(ProjectileActorKey key, MonsterMotion motion, bool hostile, int size) =>
+            new(key, hostile ? 2 : 1, motion.Position, Math.Max(0, size))
+                { Size = size, InsideEndpoints = (from, until) => InsideEndpoints(motion.Walk, from, until) };
 
         static bool InsideEndpoints(PlayerWalk walk, long from, long until) =>
             walk.InsideEndpoints(from / (double)ProjectileRuntime.QuantaPerSecond, until / (double)ProjectileRuntime.QuantaPerSecond);
@@ -1066,7 +1163,7 @@ public static partial class Game
             Array.Clear(actorSlots);
             var listed = new HashSet<SpawnedMonster>(Player.Area.Monsters.Values, ReferenceEqualityComparer.Instance);
             foreach (var monster in actorOf.Keys.Where(m => m.Dead || m.Life == 0 || !listed.Contains(m)).ToArray())
-                actorOf.Remove(monster);
+                if (actorOf.Remove(monster, out var cached)) cached.Motion.Detach();
         }
 
         // A trace visits many cells. Share only the delegates, so each cell still checks the current
