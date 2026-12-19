@@ -209,17 +209,63 @@ public static class AuraCatalog
     /// the value rides the record to allies and minions). 0 when the family has no named stat or the caster
     /// has none.</summary>
     public static int PerAuraEffectPctFor(Aura aura, IReadOnlyDictionary<uint, int> sources) =>
-        PerAuraEffectPctFor(aura.EffectId, sources);
+        PerAuraEffectPctFor(aura.EffectId, sources, null);
+
+    /// <summary>The same, with the caster's charge-condition flags: a dedicated effect stat whose name carries a
+    /// charge condition (<c>..._while_at_(maximum|minimum)_&lt;kind&gt;_charges</c>, the Legacy of the King choices)
+    /// counts only while that charge state holds, and comes off when it does not.</summary>
+    public static int PerAuraEffectPctFor(Aura aura, IReadOnlyDictionary<uint, int> sources,
+        IReadOnlyDictionary<string, bool>? chargeFlags) =>
+        PerAuraEffectPctFor(aura.EffectId, sources, chargeFlags);
 
     /// <summary>One aura's own named effect term from the caster's raw sources, by effect id.</summary>
-    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources)
+    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
+        PerAuraEffectPctFor(effectId, sources, null);
+
+    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources,
+        IReadOnlyDictionary<string, bool>? chargeFlags)
     {
         string family = Family(effectId);
         long effect = PerAuraEffectStats.TryGetValue(family, out uint key) ? sources.GetValueOrDefault(key) : 0;
         var table = GameData.HasFxOverlays ? AuraEffectTableFor(GameEvents.CurrentLeague()) : Volatile.Read(ref _tableEffectStats);
         if (table.TryGetValue(family, out var more))
-            foreach (uint stat in more) effect += sources.GetValueOrDefault(stat);
+            foreach (uint stat in more)
+            {
+                if (!ChargeConditionalHolds(Program.Stats.Name(stat), chargeFlags)) continue;
+                effect += sources.GetValueOrDefault(stat);
+            }
         return ActorScale.Saturate(effect);
+    }
+
+    // A dedicated effect stat whose id names a charge condition holds only while that condition is true. With no
+    // flags (a caller that cannot supply one) it counts as before. The id's suffix is the flag key ChargeConditionFlags
+    // builds; "_while_at_max_" is the short spelling of "_while_at_maximum_".
+    static bool ChargeConditionalHolds(string? statName, IReadOnlyDictionary<string, bool>? flags)
+    {
+        if (statName is null || flags is null) return true;
+        int at = statName.LastIndexOf("_while_at_", StringComparison.Ordinal);
+        if (at < 0) return true;
+        string suffix = statName[at..];
+        if (flags.TryGetValue(suffix, out bool holds)) return holds;
+        string? maximum = suffix.StartsWith("_while_at_max_", StringComparison.Ordinal)
+            ? "_while_at_maximum_" + suffix["_while_at_max_".Length..] : null;
+        return maximum is not null && flags.TryGetValue(maximum, out holds) && holds;
+    }
+
+    // Gate for the charge-move marks in Charges.StepCharges: true when the player's cached sources carry a
+    // charge-conditional per-aura effect stat (the Legacy of the King rows sit in the sources whatever the
+    // charge state is), or when there is no cache yet. False for everyone else: their charge moves mark nothing.
+    public static bool HasChargeConditionalAuraEffect(IReadOnlyDictionary<uint, int>? sources)
+    {
+        if (sources is null) return true;
+        var table = GameData.HasFxOverlays ? AuraEffectTableFor(GameEvents.CurrentLeague()) : Volatile.Read(ref _tableEffectStats);
+        foreach (var stats in table.Values)
+            foreach (uint stat in stats)
+                if (Program.Stats.Name(stat) is { } name
+                    && name.Contains("_while_at_", StringComparison.Ordinal)
+                    && sources.GetValueOrDefault(stat) != 0)
+                    return true;
+        return false;
     }
 
     static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);

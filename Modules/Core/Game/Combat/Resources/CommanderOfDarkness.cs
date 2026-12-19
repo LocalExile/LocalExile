@@ -58,7 +58,13 @@ static partial class Game
             ? (int)Math.Min(50, (long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 50 / player.Pools.Mana)
             : aura.IsHerald && sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
         int secondaryMore = HeraldBuffMoreEffectPct(player, aura, sources);
-        int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources)
+        // The charge flags come from the character's stat build, as every other charge-conditional stat reads them
+        // (Progression keeps them on sourcesKey.Flags): a charge move marks the Sources step dirty, so the next
+        // Stats phase requalifies the flags before this stamp reads them. No fresh build here: the stamp runs on
+        // every aura-record build (toggle, reconcile, temporary), and a whole stat build per aura per stamp was
+        // both costly and the reason the ChargeSession.Observe map was mutated concurrently.
+        int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources, player.StatSourcesCache?.Key.Flags)
+            + ChaosDamageAuraEffectPct(player, aura, sources)
             + TypedAuraDamageEffect(SkillsFor(player), aura.Effect, sources);
         if (sources.GetValueOrDefault(Stat.VaalSkillsAuraEffectPlusPct) is int vaal and not 0
             && SkillsFor(player).IsVaal(aura.Effect))

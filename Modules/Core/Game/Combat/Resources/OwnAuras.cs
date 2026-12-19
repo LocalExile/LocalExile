@@ -435,6 +435,11 @@ public static partial class Game
             foreach (var updated in restamped) player.Auras[updated.SkillId] = updated;
             player.AuraStatsDirty = true;
         }
+        // Mark the Auras step on every reconcile that gets here, not only when the re-stamp loop above found a
+        // change: a charge move can flip the gated per-aura effect and RepriceOwnAuras may already have stamped
+        // the record, so the loop sees no difference and raises no mark. Marking here makes the graph re-run the
+        // Auras rule and read the stamped record; WithOwnAuraRecords then publishes the changed number.
+        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
         if (inputs.Sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0)
         {
             var extraHeralds = player.Auras.Values.Where(a => a.IsHerald).OrderBy(a => a.SkillId).Skip(1).ToArray();
