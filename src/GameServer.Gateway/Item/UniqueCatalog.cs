@@ -275,7 +275,27 @@ public sealed partial class UniqueCatalog
         if (ForbiddenJewels.Is(definition.Name))
             foreach (var variant in ForbiddenJewels.VariantNames())
                 yield return ($"{definition.Name} ({variant})", definition with { CreationVariant = variant });
+        foreach (var (level, label) in HighLevels(definition))
+            yield return ($"{definition.Name} ({label})", definition with { ItemLevel = (byte)level });
     }
+
+    /// <summary>The item levels above <paramref name="definition"/>'s own from which one of its roll groups draws more
+    /// rows, each with its label, the random modifiers it draws there (Watcher's Eye: "3 mods", its three aura modifiers
+    /// from item level 86, as the Uber Elder drops it), in order.</summary>
+    static IEnumerable<(int Level, string Label)> HighLevels(Definition definition) =>
+        (definition.RollGroups ?? [])
+            .Where(g => (g.Variant is null || g.Variant == definition.CreationVariant)
+                && g.HighLevel is int level && level > definition.ItemLevel && level <= 100
+                && g.HighLevelCount is int more && more != g.Count)
+            .GroupBy(g => g.HighLevel!.Value)
+            .OrderBy(levelGroups => levelGroups.Key)
+            .Select(levelGroups => (levelGroups.Key, $"{levelGroups.Sum(g => g.HighLevelCount!.Value)} mods"));
+
+    /// <summary>"Watcher's Eye (3 mods)": the definition at the item level whose label <see cref="HighLevels"/> gives, or null.</summary>
+    static Definition? LevelVariant(Definition definition, string wanted) =>
+        HighLevels(definition).FirstOrDefault(h => h.Label.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { Label: not null } found
+            ? definition with { ItemLevel = (byte)found.Level }
+            : null;
 
     /// <summary>The drop weight registered on a runtime overlay unique, or null when none was specified.</summary>
     public double? OverlayWeight(string name, bool hardMode) =>
@@ -331,6 +351,8 @@ public sealed partial class UniqueCatalog
         if (variantStart > 0 && name.EndsWith(')'))
         {
             string parent = NameKey(name[..variantStart]), wanted = name[(variantStart + 2)..^1];
+            foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
+                if (LevelVariant(definition, wanted) is { } leveled) return leveled;
             // The bases of one unique can have different variants (Grand Spectrum).
             var named = All.Where(d => d.Variants is not null && NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
             foreach (var definition in named)
@@ -366,7 +388,12 @@ public sealed partial class UniqueCatalog
             Definition? found = null;
             foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
             {
-                if (definition.Variants is { Length: > 0 } variants
+                if (LevelVariant(definition, wantedVariant) is { } leveled && MatchesBase(definition, null))
+                {
+                    if (found is not null) return null;
+                    found = leveled;
+                }
+                else if (definition.Variants is { Length: > 0 } variants
                     && variants.FirstOrDefault(v => v.Name.Equals(wantedVariant, StringComparison.OrdinalIgnoreCase)) is { } selected
                     && MatchesBase(definition, selected.BaseTypeId))
                 {
