@@ -45,6 +45,11 @@ public static partial class Game
                     ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
                     : null));
         else MonsterSummonParents.Remove(child);
+        if (child.Binding is { } binding && Rosters.TryGetValue(binding.Area, out var roster))
+        {
+            if (MonsterSummonParents.TryGetValue(child, out _)) roster.Summons[binding.Id] = child;
+            else roster.Summons.Remove(binding.Id);
+        }
     }
 
     static bool MonsterSummonMayAct(Player player, SpawnedMonster child, double now)
@@ -115,10 +120,16 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return 0;
         int ended = 0;
-        foreach (var (id, child) in player.Area.Monsters)
+        var tracked = Roster(player.Area).Summons;
+        List<uint>? retired = null;
+        foreach (var (id, child) in tracked)
         {
-            if (!MonsterSummonParents.TryGetValue(child, out var parent)) continue;
-            if (child.Dead || child.Life == 0) { MonsterSummonParents.Remove(child); continue; }
+            if (!MonsterSummonParents.TryGetValue(child, out var parent) || child.Dead || child.Life == 0)
+            {
+                MonsterSummonParents.Remove(child);
+                (retired ??= []).Add(id);
+                continue;
+            }
             bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
                 || player.Area.DormantMonsters.TryGetValue(parent.Id, out held)
                     && ReferenceEquals(held, parent.Monster);
@@ -130,8 +141,10 @@ public static partial class Game
                 continue;
             }
             EndMonsterSummonLocked(player, id, child, now);
+            (retired ??= []).Add(id);
             ended++;
         }
+        if (retired is not null) foreach (uint id in retired) tracked.Remove(id);
         PresentProtectorBuffsLocked(player, now);
         return ended;
     }

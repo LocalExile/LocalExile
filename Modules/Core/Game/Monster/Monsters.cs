@@ -14,6 +14,145 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 
 public static partial class Game
 {
+    // All of these subsets share one roster checkpoint. Ordinary admissions extend it in place.
+    // Rebuild once on a reload or an unobserved mutation (buried actors, transfers, replacements).
+    static readonly Store<GameArea, MonsterRoster> Rosters = new();
+
+    internal sealed class MonsterRoster
+    {
+        public readonly SortedDictionary<uint, SpawnedMonster> Atlas = [], Summons = [], EssenceCasters = [], Degen = [];
+        readonly List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> members = [];
+        readonly HashSet<uint> retired = [];
+        public List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> Members
+        {
+            get
+            {
+                if (retired.Count > 0) Compact();
+                return members;
+            }
+        }
+
+        void Compact()
+        {
+            members.RemoveAll(entry => retired.Contains(entry.Id));
+            retired.Clear();
+        }
+
+        public readonly HashSet<uint> Counted = [], Changed = [];
+        int version = -1, dormant;
+        public readonly HashSet<uint> DormantLiving = [];
+        public int HeldCount = -1, HeldLiving;
+        public double NextExpiry = double.PositiveInfinity;
+
+        public void Sync(GameArea area)
+        {
+            if (version != area.MonstersVersion) RetireDeaths(area);
+            if (version == area.MonstersVersion && members.Count - retired.Count == area.Monsters.Count)
+            {
+                if (dormant != area.DormantMonsters.Count) SyncDormant(area);
+                return;
+            }
+            Atlas.Clear();
+            Summons.Clear();
+            EssenceCasters.Clear();
+            Degen.Clear();
+            members.Clear();
+            retired.Clear();
+            Counted.Clear();
+            Changed.Clear();
+            NextExpiry = double.PositiveInfinity;
+            foreach (var (id, m) in area.Monsters) Add(id, m);
+            version = area.MonstersVersion;
+            SyncDormant(area);
+        }
+
+        // Shatter removes the actor in the death commit. A version delta equal to the
+        // population drop can only contain removals. Consume known deaths by id and
+        // compact the ordered list once when movement next needs it. Any unmatched
+        // mutation (replacement, transfer, etc.) falls through to the normal rebuild.
+        void RetireDeaths(GameArea area)
+        {
+            int removed = area.MonstersVersion - version;
+            if (removed <= 0 || removed != members.Count - retired.Count - area.Monsters.Count
+                || Changed.Count < removed) return;
+            foreach (uint id in Changed)
+            {
+                if (!Counted.Contains(id) || area.Monsters.ContainsKey(id)) continue;
+                Changed.Remove(id);
+                Counted.Remove(id);
+                Atlas.Remove(id);
+                Summons.Remove(id);
+                EssenceCasters.Remove(id);
+                Degen.Remove(id);
+                retired.Add(id);
+                version++;
+                if (version == area.MonstersVersion) break;
+            }
+        }
+
+        void SyncDormant(GameArea area)
+        {
+            dormant = area.DormantMonsters.Count;
+            DormantLiving.Clear();
+            foreach (var (id, m) in area.DormantMonsters)
+            {
+                Player.TrackMonsterLife(id, m, Changed);
+                if (MonsterLiving(m)) DormantLiving.Add(id);
+            }
+        }
+
+        public void Admit(GameArea area, uint id, SpawnedMonster m)
+        {
+            if (version + 1 == area.MonstersVersion && members.Count - retired.Count + 1 == area.Monsters.Count
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m))
+            {
+                Add(id, m);
+                version++;
+            }
+            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Count
+                && ReferenceEquals(area.DormantMonsters.GetValueOrDefault(id), m))
+            {
+                dormant++;
+                Player.TrackMonsterLife(id, m, Changed);
+                if (MonsterLiving(m)) DormantLiving.Add(id);
+            }
+        }
+
+        void Add(uint id, SpawnedMonster m)
+        {
+            if (retired.Contains(id)) Compact();
+            bool counted = MonsterLiving(m);
+            if (members.Count == 0 || members[^1].Id < id) members.Add((id, m, m.Mods, counted));
+            else
+            {
+                int at = members.Count;
+                while (at > 0 && members[at - 1].Id > id) at--;
+                members.Insert(at, (id, m, m.Mods, counted));
+            }
+            Player.TrackMonsterLife(id, m, Changed);
+            if (counted) Counted.Add(id);
+            if (AtlasBosses.IsBoss(m.Variety)) Atlas[id] = m;
+            if (MonsterSummonParents.TryGetValue(m, out _)) Summons[id] = m;
+            if (!m.Dead) NextExpiry = Math.Min(NextExpiry, m.ExpiresAt);
+            IndexMods(id, m);
+        }
+
+        public void IndexMods(uint id, SpawnedMonster m)
+        {
+            if (EssenceKaruiModHash is ushort hash && HasMod(m.Mods, hash)) EssenceCasters[id] = m;
+            else EssenceCasters.Remove(id);
+            if (m.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] > 0) Degen[id] = m;
+            else Degen.Remove(id);
+        }
+    }
+
+    internal static MonsterRoster Roster(GameArea area)
+    {
+        var roster = Rosters.GetOrCreateValue(area);
+        roster.Sync(area);
+        return roster;
+    }
+
     // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
     static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
 
@@ -1507,6 +1646,8 @@ public static partial class Game
             // Set revival rules before the monster enters either the active or the buried roster.
             onAdmission?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
+            if (made.Binding is not null) player.MonsterAdmitted(id, made);
+            if (Rosters.TryGetValue(player.Area, out var roster)) roster.Admit(player.Area, id, made);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
             SpawnedMonster? addedMonster = null;
@@ -1536,6 +1677,16 @@ public static partial class Game
             }
             else if (!friendly && player.Area.DormantMonsters.TryGetValue(id, out var dormantMonster))
                 GameHooks.RunMonsterSpawned(player, id, dormantMonster);
+            // Owned callbacks and league hooks can change allegiance, expiry, exclusions and mods.
+            if (Rosters.TryGetValue(player.Area, out var current))
+            {
+                current.Changed.Add(id);
+                if (addedMonster is not null)
+                {
+                    current.IndexMods(id, addedMonster);
+                    current.NextExpiry = Math.Min(current.NextExpiry, addedMonster.ExpiresAt);
+                }
+            }
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
@@ -1815,6 +1966,11 @@ public static partial class Game
             body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
             ClearMonsterKitState(body);
             GameHooks.RunMonsterSpawned(player, id, body);
+            if (Rosters.TryGetValue(player.Area, out var roster))
+            {
+                roster.Changed.Add(id);
+                roster.IndexMods(id, body);
+            }
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
             InitMonsterAegisLocked(player, id, body);
             RegisterMonsterAuraCarrier(player.Area, body);
