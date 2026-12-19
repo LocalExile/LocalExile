@@ -519,6 +519,7 @@ public sealed class BreachFortress
             state.CoreRotation, blocked: state.Phase < PhaseEscaping,
             log: $"0x02bb Hive Fortress Core Stabiliser 0x{state.StabiliserId:x} at ({state.CoreX}, {state.CoreY})",
             scale: state.CoreScale > 0 ? state.CoreScale : 2f, height: state.CoreHeight, flipped: state.CoreFlipped,
+            minimapIcon: FortressCoreMinimapIcon,
             states: [
                 ("interaction_state", state.Phase == PhaseIdle ? 0 : 1),
                 ("bomb_defence", state.Phase switch { PhaseDefense => 1, PhaseEscaping or PhaseComplete => 2, PhaseFailed => 3, _ => 0 }),
