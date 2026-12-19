@@ -30,6 +30,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`IceSpear.cs`).
 - Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip
   (`MonsterCascades.cs`).
+- The map Lunaris (LunarisMap) and her map celestial form (LunarisCelestialFormMap) cast their Spell Barrage
+  through their trigger cascades: 15 behaviour-3 spikes, each the barrage child at its own cell, one trigger per
+  spike, `ms_between_spikes` apart (`MonsterCascades.cs`, `MonsterCombos.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - Ralakesh's Oak and Alira archers rain arrows through their trigger cascades (3 and 5 spikes,
   `MonsterCascades.cs`, as the Siren).
