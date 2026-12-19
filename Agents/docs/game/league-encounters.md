@@ -447,6 +447,55 @@ cannot be destroyed or consumed (the official one goes with the pack); a player 
 begins to cast is replaced by the nearest other eligible player; and the official daemon's second 0x1ce of a third skill
 on a non-monster object is not sent.
 
+Banishing Flame (Mods row 22729, the light is visual 1311) was in two of the five areas, there on 5 of 1003 Normal and
+Magic monsters. `AfflictionSkillDaemonFireSnap` uses its fourth skill, 0x4003
+(`EmptyActionSpellAfflictionSkillDaemonFire`, which has the cooldown). 29 frames later a 0x1cf of 0x4000 goes to the
+target's cell of the use (clip 2, .95 s, "contact") and in the same frame the 0x1ce of 0x4001 to the spot: 20 to 25
+cells from that cell in any direction (GeometryTrigger 160), not on the line to it. The apparition,
+`AfflictionSkillDaemonMonsterFireSnap_`, was not recorded; the server gives it Spatial Distortion's times. Its
+`AfflictionFireDemonBeam` has the contact of `firesnap_01` at 1.829 of 3 s, 7 cells ahead, and `fire_beam.ao` then
+hits at .1, .25, .4, .5, .6, .7, .8 and .9 s in a rectangle of 60 by 15 cells. Whether one target takes all eight hits
+is not known.
+
+Crushing Terror (Mods row 22731, the light is visual 1314) was in none of the five areas; the server has it in one encounter
+of five, there with Banishing Flame's share. `AfflictionSkillDaemonSlamma` has the same four kinds of skill as the daemon
+of Banishing Flame, so the server gives it the same use and beam; its spot is 5 to 10 cells from the target
+(GeometryTrigger 165). `AfflictionSkillDaemonMonsterSlamma_` casts its second skill (`EASAfflictionSlamma`, 2170 ms as long
+as the clip `groundslam_01`, with the cast speed) and at the clip's contact (1.404 s, 4 cells ahead) a 0x1ce of the first
+goes out, `AfflictionDaemonSlam`: a circle of 20 cells (GeometryAttack 432).
+
+Cascading Storm (Mods row 22728, the light is visual 1313) was in none of the five areas either; the server has it as it has
+Crushing Terror. `AfflictionSkillDaemonLightningBolt` again has the four kinds of skill, its spot 10 to 15 cells from the
+target (GeometryTrigger 151). `AfflictionSkillDaemonMonsterLightningBolt` casts its third skill
+(`EASAfflictionLightningModDemon`, 2500 ms as long as the clip `spellcast_lightning_01`), which turns to the target until
+1.76 s. At the contact (1.964 s, 13.8 cells ahead) the line of its second skill starts there, the way it faces:
+GeometryTrigger 156, 6 strikes of the first skill (`AfflictionLightningStrike`, 11 cells, EffectDrivenSkill 29) in 800
+ms over 60 cells, read as the line of Vengeful Bones: 133 ms and 10 cells apart, each a 0x1ce on its cell.
+
+Vengeful Chase (Mods row 22743, the light is visual 1309) was in one of six official recordings (map_T9_magic_01), there
+on 10 of 320 Normal and 3 of 74 Magic monsters; the server has it in one encounter of six with those shares. A carrier
+that dies in the fog leaves `AfflictionSummonVolatileOnDeathDaemon` at its cell, which names it as its parent. One frame
+later the daemon uses its one skill (`AfflictionDaemonSummonVolatile`, a 0x1ce) and one chasing `AfflictionVolatile`
+core is there with the daemon as its parent. The server tries 3 cells west and 1 south, then the closest walkable
+alternative within 1 to 4 cells of the death, then the death cell itself. The daemon goes 29 frames after the use.
+In the recording every daemon brought exactly one core.
+
+Vengeful Skyfire (Mods row 22747) is in none of the official recordings; the server has it in one encounter of five,
+there with the share of Banishing Flame, and its light is the client's row for the modifier (visual 1309). A carrier
+that dies in the fog leaves `AfflictionFirestormOnDeathDaemon_` at its cell, which casts `AfflictionOnDeathFirestorm`
+(action `FireStorm`, 2400 ms) on the spot 6 frames later, as Blast's daemon does. When the cast ends the storm lasts
+its 900 ms: the skill has no `fire_storm_fireball_delay_ms`, so the server drops a fall every 100 ms (9 falls), each a
+0x1ce of the skill, within 5 cells of the daemon (base radius 10, `firestorm_base_area_of_effect_+%` -75), each
+burning 5 cells. The skill carries `firestorm_use_server_effects`: the server sets off each fall. The daemon goes 12
+frames after the last fall.
+
+Vengeful Soul (Mods row 22732) is in none of the official recordings either; the server has it in one encounter of
+five, there with the share of Banishing Flame, and its light is the client's row for the modifier (visual 1308). A
+carrier that dies in the fog leaves `AfflictionSoulMortarDaemon` at its cell, which 6 frames later lobs one
+`AfflictionSoulMortar` (ActiveSkills `monster_mortar`, spread 8, 40% less area) at the nearest player through the
+monsters' own mortar path, which owns the cast, the flight and the landing. The daemon goes 3 seconds after the end of
+the cast; with no player in the area it lobs nothing.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

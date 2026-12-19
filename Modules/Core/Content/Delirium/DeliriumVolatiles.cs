@@ -466,8 +466,11 @@ public static class DeliriumVolatiles
     }
 
     /// <summary>Spawns a chasing <c>AfflictionVolatile</c> core at <paramref name="x"/>, <paramref name="y"/>.</summary>
-    public static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
-        int x, int y, byte level, double now)
+    public static Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
+        int x, int y, byte level, double now) => SpawnVolatileCoreAt(player, state, x, y, level, now, summoner: 0);
+
+    internal static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
+        int x, int y, byte level, double now, uint summoner)
     {
         if (!Current(player) || !player.Layout.WalkableFor(x, y, 0)
             || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
@@ -484,6 +487,7 @@ public static class DeliriumVolatiles
             owned: (id, m) =>
             {
                 m.NoRewards = true;
+                if (summoner != 0) m.SummonerId = summoner;
                 m.Attack = null;
                 m.Aggro = true;
                 m.EntranceGrace = true;

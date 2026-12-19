@@ -112,6 +112,18 @@ public sealed class DeliriumMirrorEncounter
         public bool? Stalkers { get; set; }
         /// <summary>Whether Spatial Distortion is among them.</summary>
         public bool? Distortions { get; set; }
+        /// <summary>Whether Banishing Flame is among them.</summary>
+        public bool? Flames { get; set; }
+        /// <summary>Whether Crushing Terror is among them.</summary>
+        public bool? Terrors { get; set; }
+        /// <summary>Whether Cascading Storm is among them.</summary>
+        public bool? Storms { get; set; }
+        /// <summary>Whether Vengeful Chase is among them.</summary>
+        public bool? Chases { get; set; }
+        /// <summary>Whether Vengeful Skyfire is among them.</summary>
+        public bool? Skyfires { get; set; }
+        /// <summary>Whether Vengeful Soul is among them.</summary>
+        public bool? Souls { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
@@ -1272,7 +1284,7 @@ public sealed class DeliriumMirrorEncounter
     {
         var items = ItemsFor(player);
         return UniqueClusterJewels.GetValue(UniquesFor(player),
-            uniques => [.. uniques.All.Where(d => items.Find(d.BaseTypeId) is { Supported: true, Cluster: not null })]);
+            uniques => [.. uniques.All.Where(d => items.Find(d.BaseTypeId) is { Supported: true, Cluster: { Size: 0 } })]);
     }
 
     public void OnDrop(DropRoll drop) => OnDrop(drop, AreaRng(drop.Player));
