@@ -692,7 +692,8 @@ public static partial class Game
         bool showArt;
         bool removeCorpse;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        // A hit can remove or replace a later victim. Snapshot the nearby identities in table order before the first hit.
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius).ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
