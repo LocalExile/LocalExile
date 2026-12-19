@@ -579,6 +579,16 @@ public static partial class BreachGenesisTree
 
     const uint BreachAffinity = 1u << 16;
 
+    // A Breach child page belongs to its visible Breach tab: the tab's Breach affinity applies to its hidden
+    // Wombgift pages too, which is where the Breach tab stores them (AccountStash.Breach).
+    static uint EffectiveAffinities(AccountStash stash, int tab)
+    {
+        uint affinities = stash.AffinitiesOfTab(tab);
+        if (stash.TabType(tab) == StashRules.Breach && stash.UniqueParent(tab) is var parent && parent != tab)
+            affinities |= stash.AffinitiesOfTab(parent);
+        return affinities;
+    }
+
     internal static async Task SyncAffinityTabsAsync(Player player)
     {
         var stash = PersonalStashOf(player);
@@ -605,7 +615,7 @@ public static partial class BreachGenesisTree
         IReadOnlyList<InventoryItem> source;
         var items = ItemsOf(player);
         bool fromSharedLocker = row == BreachLocker.LockerRow;
-        if (stashTab is int tab && stash is not null && (stash.AffinitiesOfTab(tab) & BreachAffinity) != 0)
+        if (stashTab is int tab && stash is not null && (EffectiveAffinities(stash, tab) & BreachAffinity) != 0)
             source = stash.Inventory(tab).Items;
         else if (fromSharedLocker)
             source = BreachLocker.Items(player);
@@ -633,8 +643,9 @@ public static partial class BreachGenesisTree
         {
             int lifetimeSpent = 0;
             var taken = Saves.Atomically(() => stash.TakeMatching(affinityTab, itemId, (_, current) =>
-                current == invItem && (stash.AffinitiesOfTab(affinityTab) & BreachAffinity) != 0
-                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent)));
+                current == invItem && (EffectiveAffinities(stash, affinityTab) & BreachAffinity) != 0
+                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent),
+                allowBreachPage: true));
             if (taken is null)
                 return ("Wombgift moved, stash affinity changed, or insufficient Hiveblood", []);
             await BreachHiveblood.SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests: true, spendReason);

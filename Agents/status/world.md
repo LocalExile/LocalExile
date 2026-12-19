@@ -488,6 +488,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
   Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
+  Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

@@ -92,7 +92,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
-  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked);
+  those pages inherit the tab's affinities so the Genesis Tree sees and consumes their Wombgifts.
   The client has no group for the Growing Wombgift, which 3.27.0i removed (poewiki), so the four groups are complete.
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.
