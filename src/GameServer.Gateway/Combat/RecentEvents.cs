@@ -118,6 +118,9 @@ public sealed class RecentEvents
     readonly Dictionary<string, List<(double At, long Amount)>> amounts = new(StringComparer.Ordinal);
     Dictionary<string, List<(int Kind, double At, double Retention)>>? indexed;
     Queue<double>? attackCriticals;
+    long historyRevision;
+    public long HistoryRevision => Volatile.Read(ref historyRevision);
+    void BumpHistoryLocked() => Volatile.Write(ref historyRevision, historyRevision + 1);
 
     // Direct reads belong to the synchronous calculation on this thread. A cached snapshot keeps its own
     // membership reads, including absent keys, so a cache hit can recover them without rerunning the calculation.
@@ -130,32 +133,39 @@ public sealed class RecentEvents
         public bool ReadsSkillCrit { get; }
 
         internal Dependencies(ReadScope scope, ImmutableHashSet<string> membership)
+            : this([.. scope.Keys], [.. scope.AmountKeys], membership, scope.History, scope.SkillCrit) { }
+
+        internal Dependencies(string[] keys, string[] amounts, ImmutableHashSet<string> membership, bool readsHistory,
+            bool readsSkillCrit)
         {
-            Keys = [.. scope.Keys];
-            Amounts = [.. scope.AmountKeys];
+            Keys = keys;
+            Amounts = amounts;
             Membership = membership;
-            ReadsHistory = scope.History;
-            ReadsSkillCrit = scope.SkillCrit;
+            ReadsHistory = readsHistory;
+            ReadsSkillCrit = readsSkillCrit;
         }
 
         public bool ReadsWindow(string key) => Membership.Contains(key) || Array.IndexOf(Keys, key) >= 0;
         public bool ReadsAmount(string key) => Array.IndexOf(Amounts, key) >= 0;
+        public ReadOnlySpan<string> AmountKeys => Amounts;
     }
 
     // Reuse the scratch sets on the frame thread. Notifications on other threads see only immutable results.
     public sealed class ReadScope(RecentEvents owner) : IDisposable
     {
         ReadScope? outer;
+        bool mergeIntoOuter;
         internal readonly RecentEvents Owner = owner;
         internal readonly HashSet<string> Keys = new(StringComparer.Ordinal), AmountKeys = new(StringComparer.Ordinal);
         internal bool History, SkillCrit;
         Dependencies? last;
 
-        public ReadScope Begin()
+        public ReadScope Begin(bool mergeIntoOuter = false)
         {
             Keys.Clear();
             AmountKeys.Clear();
             History = SkillCrit = false;
+            this.mergeIntoOuter = mergeIntoOuter;
             outer = reading;
             return reading = this;
         }
@@ -166,6 +176,25 @@ public sealed class RecentEvents
             foreach (string key in previous)
                 if (!current.Contains(key)) return false;
             return true;
+        }
+
+        public Dependencies? CaptureDirect(IReadOnlySet<string>? alreadyTracked = null)
+        {
+            var membership = alreadyTracked is EventSnapshot tracked && ReferenceEquals(tracked.Owner, Owner)
+                ? Volatile.Read(ref tracked.Reads)
+                : ImmutableHashSet<string>.Empty;
+            int extraCount = 0;
+            foreach (string key in Keys)
+                if (!membership.Contains(key)) extraCount++;
+            if (extraCount == 0 && AmountKeys.Count == 0 && !History && !SkillCrit) return null;
+            string[] extraKeys = extraCount == 0 ? [] : new string[extraCount];
+            if (extraCount > 0)
+            {
+                int i = 0;
+                foreach (string key in Keys)
+                    if (!membership.Contains(key)) extraKeys[i++] = key;
+            }
+            return new(extraKeys, [.. AmountKeys], ImmutableHashSet<string>.Empty, History, SkillCrit);
         }
 
         public Dependencies? IncludingSnapshot(IReadOnlySet<string>? snapshot)
@@ -179,11 +208,32 @@ public sealed class RecentEvents
             return last;
         }
 
-        public void Dispose() { reading = outer; outer = null; }
+        public void Dispose()
+        {
+            if (mergeIntoOuter && outer is { } parent && ReferenceEquals(parent.Owner, Owner))
+            {
+                foreach (string key in Keys) parent.Keys.Add(key);
+                foreach (string key in AmountKeys) parent.AmountKeys.Add(key);
+                if (History) parent.History = true;
+                if (SkillCrit) parent.SkillCrit = true;
+            }
+            reading = outer;
+            outer = null;
+            mergeIntoOuter = false;
+        }
     }
 
     ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
     void Read(string key) => Reader?.Keys.Add(key);
+
+    public void RecordDependencies(Dependencies? dependencies)
+    {
+        if (dependencies is null || Reader is not { } scope) return;
+        foreach (string key in dependencies.Keys) scope.Keys.Add(key);
+        foreach (string key in dependencies.Amounts) scope.AmountKeys.Add(key);
+        if (dependencies.ReadsHistory) scope.History = true;
+        if (dependencies.ReadsSkillCrit) scope.SkillCrit = true;
+    }
 
     // Raw history (including enumeration or timestamps) can depend on any write.
     public Action? HistoryChanged;
@@ -212,6 +262,7 @@ public sealed class RecentEvents
             while (expired < events.Count && !Recent(events[expired].At, now, retention)) expired++;
             if (expired != 0) events.RemoveRange(0, expired);
             events.Add((kind, now, retention));
+            BumpHistoryLocked();
         }
         HistoryChanged?.Invoke();
     }
@@ -265,6 +316,7 @@ public sealed class RecentEvents
             if (!amounts.TryGetValue(key, out var entries)) amounts[key] = entries = [];
             entries.RemoveAll(e => !Recent(e.At, now, WindowSeconds));
             entries.Add((now, amount));
+            BumpHistoryLocked();
         }
         HistoryChanged?.Invoke();
         if (changed) NotifyWindowChanged(key);
@@ -385,6 +437,7 @@ public sealed class RecentEvents
                 slot = now;
             }
             else changed = RecordLocked(key, now, seconds);
+            BumpHistoryLocked();
         }
         HistoryChanged?.Invoke();
         if (changed) NotifyWindowChanged(key);
@@ -433,6 +486,7 @@ public sealed class RecentEvents
             {
                 TrimAttackCriticals(now);
                 (attackCriticals ??= new()).Enqueue(now);
+                BumpHistoryLocked();
             }
             HistoryChanged?.Invoke();
         }
@@ -473,6 +527,7 @@ public sealed class RecentEvents
             opened = !(skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow));
             skillCrit[effect] = now;
             if (opened) skillCritVersion++;
+            BumpHistoryLocked();
         }
         HistoryChanged?.Invoke();
         // Opening a new eight-second window changes what the derived caches read; refreshing an open window only
@@ -592,6 +647,7 @@ public sealed class RecentEvents
                     windows.Remove(w.DerivedKey);
                     amounts.Remove(w.DerivedKey);
                 }
+            if (removed || removedAmount) BumpHistoryLocked();
         }
         if (removed || removedAmount) HistoryChanged?.Invoke();
         if (removed) NotifyWindowChanged(key);
@@ -608,6 +664,7 @@ public sealed class RecentEvents
             amounts.Clear();
             attackCriticals?.Clear();
             indexed?.Clear();
+            BumpHistoryLocked();
         }
         WindowChanged?.Invoke(null);
         Changed?.Invoke();

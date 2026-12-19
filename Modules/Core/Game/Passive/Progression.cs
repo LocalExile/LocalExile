@@ -587,6 +587,7 @@ public static partial class Game
         ReadAmounts recentAmounts;
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId));
         conditionNow = AreaTime(player);
+        long recentHistoryRev = player.RecentEvents.HistoryRevision;
         recentEvents = player.RecentEvents.SnapshotUntracked(conditionNow);
         recentExpiry = player.RecentEvents.NextExpiryUntracked(conditionNow);
         // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
@@ -634,17 +635,21 @@ public static partial class Game
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
             && cached.Key.Matches(sourcesKey)
+            && RecentDependenciesMatch(cached, recentHistoryRev, conditionNow, measured)
             && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels))
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
+            player.RecentEvents.RecordDependencies(cached.RecentDependencies);
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
         }
+        using var missReads = new RecentEvents.ReadScope(player.RecentEvents).Begin(mergeIntoOuter: true);
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev || previous.PassiveHooksRevision != passiveHooksRev ? "mod hooks"
+            : !RecentDependenciesMatch(previous, recentHistoryRev, conditionNow, measured) ? "recent provider reads"
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
@@ -1943,6 +1948,9 @@ public static partial class Game
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
             StandingAttributes = standingAttrs,
+            RecentDependencies = missReads.CaptureDirect(recentEvents),
+            RecentHistoryRevision = recentHistoryRev,
+            RecentConditionTime = conditionNow,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -2260,6 +2268,7 @@ public static partial class Game
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> read = new();
         public bool TryGetValue(string key, out long value) { read[key] = true; return values.TryGetValue(key, out value); }
         public bool WasRead(string key) => read.ContainsKey(key);
+        internal long RawValue(string key) => values.GetValueOrDefault(key);
         public long this[string key] { get { read[key] = true; return values[key]; } }
         // Every amount is always present (zero when nothing happened), so asking whether one is reads no value.
         public bool ContainsKey(string key) => values.ContainsKey(key);
@@ -2356,6 +2365,23 @@ public static partial class Game
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }
         internal IReadOnlyDictionary<uint, long>? StandingAttributes { get; init; }
+        internal RecentEvents.Dependencies? RecentDependencies { get; init; }
+        internal long RecentHistoryRevision { get; init; }
+        internal double RecentConditionTime { get; init; }
+    }
+
+    static bool RecentDependenciesMatch(StatSourcesResult cached, long historyRevision, double now,
+        Dictionary<string, long> measured)
+    {
+        if (cached.RecentDependencies is not { } deps) return true;
+        if ((deps.ReadsHistory || deps.ReadsSkillCrit)
+            && (cached.RecentHistoryRevision != historyRevision
+                || cached.Key.RecentExpiry is double expiry && now >= expiry && cached.RecentConditionTime < expiry))
+            return false;
+        if (deps.AmountKeys.Length != 0 && cached.Key.Amounts is not null)
+            foreach (string key in deps.AmountKeys)
+                if (cached.Key.Amounts.RawValue(key) != measured.GetValueOrDefault(key)) return false;
+        return true;
     }
 
     static bool StandingAttributesMatch(IReadOnlyDictionary<uint, long>? a, IReadOnlyDictionary<uint, long>? b)
