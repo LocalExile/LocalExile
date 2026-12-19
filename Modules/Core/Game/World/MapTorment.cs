@@ -405,6 +405,13 @@ public static partial class MapTorment
             (int X, int Y) at;
             uint? possess = null;
             Player? targetPlayer = null;
+            if (s.Monster == 0 && s.State == SpiritState.Waiting)
+            {
+                await Spawn(player, area, s);
+                if (s.Monster != 0) changed = true;
+                else { s.State = SpiritState.Gone; changed = true; }
+                continue;
+            }
             if (!player.Area.Monsters.TryGetValue(s.Monster, out m) || m.Dead)
             {
                 if (m is null) { s.State = SpiritState.Gone; changed = true; }
