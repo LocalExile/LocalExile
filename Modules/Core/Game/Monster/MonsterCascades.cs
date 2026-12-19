@@ -132,6 +132,24 @@ public static partial class Game
         Math.Min(stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes), contacts - 1);
 
     // Each nova comes at its own contact of the clip, on the scaled animation clock.
+    // The map Lunaris (and her celestial map form): a behaviour-3 trigger cascade. Each of the N spikes is a triggered
+    // child barrage cast at its own behaviour-3 cell, ms_between_spikes apart, one TriggerAt per spike.
+    internal static async Task RunCascade(Player player, uint id, SpawnedMonster monster, int cascade, int action,
+        ushort seq, double startedAt, (int X, int Y) from, (int X, int Y) aim, MonsterAttack child)
+    {
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, cascade, monster.Level) is not { } stats) return;
+        int count = stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
+        double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+        for (int i = 0; i < count; i++)
+        {
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, startedAt + i * interval))) return;
+            var cell = SentinelNovaCell(stats, 1, i, id, seq, from, aim);
+            if (!await TriggerAt(player, id, monster, action, seq, child, cell, cell)) return;
+            await MonsterAreaHit(player, id, monster, child, action, cell, child.AreaRadius * monster.Effects.AreaScaleFactor, seq);
+        }
+    }
+
     internal static async Task RunSentinelCascade(Player player, uint id, SpawnedMonster monster, int effect, int action, ushort seq,
         double startedAt, double seconds, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<MonsterComboStep> contacts)
     {

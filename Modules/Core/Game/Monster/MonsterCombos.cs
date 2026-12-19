@@ -394,6 +394,7 @@ public static class MonsterCombos
         {
             string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect)
                 || MonsterCandidateCues.IsArcherCascade(effect)
+                || MonsterCandidateCues.IsLunarisCascade(effect)
                 ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
@@ -799,6 +800,12 @@ public static class MonsterCombos
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches 120 cells in the client, like most spells
         }
+        if (MonsterCandidateCues.IsLunarisCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the 15 behaviour-3 cells spread around the aim, like most spells
+        }
 
         // Carry representative damage on the parent record (first damaging step) only for UI/inspection; actual damage
         // lands per-step from each step.ChildAttack during RunComboAsync.
@@ -1106,6 +1113,12 @@ public static class MonsterCombos
         {
             await RunBurstCascade(player, id, m, MonsterCandidateCues.SewerCascade, action, seq, startedAt + seconds * nova.Fraction,
                 initialOrigin, initialAim, nova.ChildAttack, burst.ChildAttack);
+            return;
+        }
+        if (parent.Effect is int lunaris && MonsterCandidateCues.IsLunarisCascade(lunaris))
+        {
+            await RunCascade(player, id, m, lunaris, action, seq, startedAt + seconds * (steps.Count > 0 ? steps[0].Fraction : 0),
+                initialOrigin, initialAim, steps[0].ChildAttack);
             return;
         }
         if (parent.Effect == MonsterCandidateCues.SirenCascade && steps is [{ ChildEffect: MonsterCandidateCues.SirenBurst } swarm])

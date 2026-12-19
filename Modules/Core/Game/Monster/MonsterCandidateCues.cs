@@ -33,6 +33,10 @@ public static class MonsterCandidateCues
     internal const int OakCascade = 8430, AliraCascade = 8429;
     internal const int OakRain = 8851, AliraRain = 8852;
     internal static bool IsArcherCascade(int effect) => effect is OakCascade or AliraCascade;
+    // The map Lunaris and her map celestial form: the Spell Barrage cast behind their 15-spike trigger cascades.
+    internal const int LunarisCascade = 8432, LunarisBarrage = 6471; // The map Lunaris
+    internal const int LunarisCelestialCascade = 8433, LunarisBarrageCelestial = 6472; // her celestial form, on the map
+    internal static bool IsLunarisCascade(int effect) => effect is LunarisCascade or LunarisCelestialCascade;
     // The only skills of the Infernal and the Rime Sentinel: three ways to place the novas of one swing.
     internal const int SentinelRing = 8476, SentinelSweep = 8477, SentinelBackSweep = 8478;
     internal const int SentinelFireNova = 6897, SentinelColdNova = 6898;
@@ -50,6 +54,11 @@ public static class MonsterCandidateCues
         [new("contact", SentinelFireNova) { AreaHitsAllPlayers = true }];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SentinelCold =
         [new("contact", SentinelColdNova) { AreaHitsAllPlayers = true }];
+    // Each cascade spike releases the Spell Barrage child as its own triggered action at its behaviour-3 cell.
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LunarisBarrageBindings =
+        [new("contact", LunarisBarrage) { AreaHitsAllPlayers = true }];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LunarisCelestialBindings =
+        [new("contact", LunarisBarrageCelestial) { AreaHitsAllPlayers = true }];
 
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
         [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
@@ -116,6 +125,8 @@ public static class MonsterCandidateCues
             ? [new("contact", OakRain, MonsterComboDispatch.TriggeredAction) { AreaHitsAllPlayers = true }]
         : parentEffect == AliraCascade && variety.GrantedEffects?.Contains(AliraRain) == true
             ? [new("contact", AliraRain, MonsterComboDispatch.TriggeredAction) { AreaHitsAllPlayers = true }]
+        : parentEffect == LunarisCascade ? LunarisBarrageBindings
+        : parentEffect == LunarisCelestialCascade ? LunarisCelestialBindings
         : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelFireNova) == true ? SentinelFire
         : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelColdNova) == true ? SentinelCold
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
@@ -128,7 +139,8 @@ public static class MonsterCandidateCues
         : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
-        effect == 10061 || IsBurstCascade(effect) || IsSentinelCascade(effect) || IsArcherCascade(effect) || IsDisgustVomit(variety, effect);
+        effect == 10061 || IsBurstCascade(effect) || IsSentinelCascade(effect) || IsArcherCascade(effect) || IsDisgustVomit(variety, effect)
+        || IsLunarisCascade(effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;
@@ -191,6 +203,7 @@ public static class MonsterCandidateCues
         || (effect == OakRain && variety?.GrantedEffects?.Contains(OakCascade) == true)
         || (effect == AliraRain && variety?.GrantedEffects?.Contains(AliraCascade) == true)
         || (effect is SentinelFireNova or SentinelColdNova && variety?.GrantedEffects?.Any(IsSentinelCascade) == true)
+        || (effect is LunarisBarrage or LunarisBarrageCelestial && variety?.GrantedEffects?.Any(IsLunarisCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
