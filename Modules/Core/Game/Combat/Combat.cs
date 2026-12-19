@@ -5175,6 +5175,7 @@ public static partial class Game
         {
             m.Aggro = false;
             m.Dead = true;
+            BeginPortTransition(player, m.ObjectId, m);
             CleanupDeadMonsterLocked(hitArea, m.ObjectId, m, reapHitOwner);
             CollectVaalSoulAtDeathLocked(player, m);
         }
