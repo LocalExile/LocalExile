@@ -342,7 +342,8 @@ public sealed partial class DelveModule
         {
             if (state.MineNodes.Values.Any(n => Math.Abs(n.X - o.X) <= 12 && Math.Abs(n.Y - o.Y) <= 12)) continue;
             bool isNode = o.Type == DelveNodeObject.NodePath;
-            byte complete = isNode && IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
+            // Both pad types inherit DelveNodeBase, which enables targeting on encounter_complete.
+            byte complete = IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
             uint id = player.TakeObjectId();
             var blob = new DelveNodeObject(o.X, o.Y, o.Rotation, NoEncounter: !isNode, EncounterComplete: complete).Blob();
             string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
@@ -361,7 +362,10 @@ public sealed partial class DelveModule
                 if (!atStart && terrain is not null)
                     feature = DelveTerrain.FeatureAt(terrain, target);
                 bool isNode = !atStart && feature != 0 && feature != 1;
-                byte complete = isNode && mine.Pending is null && mine.Opened.Contains(target) ? (byte)1 : (byte)0;
+                bool completed = isNode
+                    ? mine.Pending is null && mine.Opened.Contains(target)
+                    : IsNodeCellCompleted(mine, terrain, point.X, point.Y);
+                byte complete = completed ? (byte)1 : (byte)0;
                 uint id = player.TakeObjectId();
                 string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
                 var blob = new DelveNodeObject(point.X, point.Y, 0, NoEncounter: !isNode,
