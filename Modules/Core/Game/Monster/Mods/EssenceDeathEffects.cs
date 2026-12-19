@@ -24,6 +24,9 @@ public static partial class Game
     const string BlightZombieSuicideEffect = "BlightZombieSuicideExplosion";
     const string BlightCorpseWheelSuicideEffect = "BlightCorpseWheelSuicideExplosion";
     const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
+    const string MapDemonSuicideEffect = "MapDemonSuicideExplosion";
+    const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
+    const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
@@ -52,7 +55,13 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/BanditMeleeKamikazeSpawnerMap"
             or "Metadata/Monsters/Bandits/BanditTormentKamikaze"
             or "Metadata/Monsters/Bandits/BanditProphecyKamikaze"
-            or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
+            or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze"
+            or "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikaze_"
+            or "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeFast" => BanditKamikazeEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeBoss" => BlightBanditSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikaze"
+            or "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikazeHunter" => BlightSpawnSuicideEffect,
+        "Metadata/Monsters/DemonModular/KamikazeLightningMiscreation" => MapDemonSuicideEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
         "Metadata/Monsters/LeagueBetrayal/BetrayalZombie"

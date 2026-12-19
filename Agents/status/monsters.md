@@ -37,7 +37,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
 - A hit that a monster lays over an area is area damage for the player's defences, whether or not its skill names a
   radius (`CommitMonsterHitLocked`).
-- Suicide-explosion monsters chase the player and detonate; the kill is the player's when the skill grants it.
+- Suicide-explosion monsters chase the player and detonate; the kill is the player's when the skill grants it. The hand
+  list now also covers the Demonic Martyr, the Blighted martyrs and madman, Stenly and the Blighted larva/hunter
+  (`EssenceDeathEffects.cs`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
