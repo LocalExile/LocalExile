@@ -140,6 +140,7 @@ static partial class Game
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
                 ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
+                Activities.GetOrCreateValue(player.Area).ObserveDots(m.ObjectId, m);
                 affected++;
             }
         LogContagion(player.Area, $"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
@@ -282,6 +283,7 @@ static partial class Game
                     other.EssenceDrain.SetExpiryRate(now, other.RecipientDebuffRate);
                     other.EssenceDrain.ApplySpread(now, drain);
                 }
+                Activities.GetOrCreateValue(player.Area).ObserveDots(otherId, other);
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }
