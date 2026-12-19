@@ -3497,11 +3497,11 @@ public static partial class Game
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
             return false;
         }
-        if (a.Effect == MercenaryBladefallEffect)
+        if (a.Effect == MercenaryBladefallEffect || a.Effect == MapBossBladefallEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
             if (await WaitMonsterActionTime(player, id, m, action, contact))
-                ReleaseMercenaryBladefall(player, id, m, a, beamOrigin, areaAim, seq);
+                ReleaseMercenaryBladefall(player, id, m, a, beamOrigin, areaAim, seq, a.Effect ?? MercenaryBladefallEffect);
             return false;
         }
         if (a.Effect == MercenaryPurifyingFlameEffect)

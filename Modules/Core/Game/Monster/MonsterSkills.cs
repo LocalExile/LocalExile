@@ -886,7 +886,7 @@ public static partial class MonsterSkills
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
         bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
-        if (!await SendMonsterAction(player, id, m, action, () =>
+        var actionStarted = await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
             if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, id, m, allyEffect, now)) is null)
@@ -964,7 +964,18 @@ public static partial class MonsterSkills
             if (use.Shape == MonsterSkillShape.Travel) NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
-        }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
+        }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s");
+        if (!actionStarted) return;
+        if (a.Effect == MapBossBladefallEffect)
+        {
+            // Monster Bladefall (the Gardens map boss IguanaMapBoss, effect 5321): the kit skill's use path falls
+            // as volleys across the aim, as 5305 falls in the swing path (Monsters.cs): the release fires after the
+            // contact, not as one area hit.
+            double bladefallContact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, bladefallContact))
+                ReleaseMercenaryBladefall(player, id, m, a, from, target, seq, a.Effect ?? MapBossBladefallEffect);
+            return;
+        }
         if (m.Variety?.Row == 5114 && a.Effect == MolluscIllusoryWarp)
         {
             if (use.Seconds > 0 && GroundKindOf("Ice", variation: 6) is { } ice)
