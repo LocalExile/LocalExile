@@ -287,7 +287,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
-  on re-entry.
+  on re-entry. Map monsters drop Rogue's Markers only while the map has a Smuggler's Cache (not campaign or maps
+  without the encounter); the hardcoded map-monster rate/stack curve moved to `loot_constants`.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
