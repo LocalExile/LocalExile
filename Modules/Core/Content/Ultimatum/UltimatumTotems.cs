@@ -24,7 +24,7 @@ public sealed partial class UltimatumModule
                 extraKit: kit, instanceOwned: true, scripted: true, nonBlocking: true,
                 owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
             if (id == 0) throw new InvalidDataException($"Ultimatum totem {config.Variety.Id} could not be spawned");
-            live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p))); live.Dirty = true;
+            live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p))); Keep(p, live, defer: true);
         }
     }
 

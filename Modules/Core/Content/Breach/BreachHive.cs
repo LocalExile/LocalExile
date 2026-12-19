@@ -202,7 +202,7 @@ public sealed class BreachHive
         /// <summary>Monsters Ailith's skills killed under <see cref="Gate"/>, finished by <see cref="FinishKills"/> once it is
         /// free (Game.MonsterKilled runs OnMonsterKilled, which takes the Gate).</summary>
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
-        [JsonIgnore] internal readonly BreachCheckpoint Checkpoint = new();
+        [JsonIgnore] internal readonly BreachCheckpoint<HiveState> Checkpoint = new();
         [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
@@ -236,27 +236,8 @@ public sealed class BreachHive
     public void Clear()
     {
         _unloaded = true;
-        foreach (var (instance, hive) in _hives)
-        {
-            bool taken = hive.Gate.Wait(200);
-            try
-            {
-                lock (hive.HeldLoot)
-                {
-                    if (hive.LootReleased || (hive.HeldLoot.Count == 0 && hive.SavedLoot is null))
-                    {
-                        if (hive.Checkpoint.Dirty) instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
-                        continue;
-                    }
-                    var items = hive.SavedLoot ?? [];
-                    items.AddRange(ItemDrops.Stacked(hive.HeldLoot).Select(d => d.Item));
-                    hive.HeldLoot.Clear();
-                    hive.SavedLoot = items;
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
-                }
-            }
-            finally { if (taken) hive.Gate.Release(); }
-        }
+        foreach (var (instance, current) in _hives)
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true);
         _hives.Clear();
     }
 
@@ -276,14 +257,20 @@ public sealed class BreachHive
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _hives.TryGetValue(instance, out var hive) && hive.Phase == PhaseRunning;
 
-    internal Task Flush(InstanceState? instance) =>
-        BreachCheckpoint.Flush(_hives, instance, static s => s.Checkpoint, Save);
+    internal void Flush(InstanceState? instance)
+    {
+        if (instance is null)
+        {
+            foreach (var (owner, current) in _hives)
+                current.Checkpoint.Flush(owner, StateKey, _json);
+        }
+        else if (_hives.TryGetValue(instance, out var current))
+            current.Checkpoint.Flush(instance, StateKey, _json);
+    }
 
     void Save(InstanceState instance, HiveState hive)
     {
-        if (_unloaded) return;
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
-        hive.Checkpoint.Dirty = false;
+        if (!_unloaded) hive.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(hive, _json));
     }
 
     static BreachAtlas AtlasOf(Player player, HiveState hive) => hive.Atlas ??= BreachAtlas.From(player);
@@ -1011,7 +998,6 @@ public sealed class BreachHive
                 ? player
                 : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
             if (actor is null || !hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
-            hive.Checkpoint.Dirty = true;
             if (indirect) hive.IndirectKills++;
             ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             hive.Kills++;
@@ -1023,6 +1009,17 @@ public sealed class BreachHive
                 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: enraged);
             if (rng.NextDouble() < Math.Min(0.95, giftChance))
                 hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
+            var counts = (hive.Kills, hive.WaveKills, hive.IndirectKills, hive.PendingHiveblood);
+            var credited = new HashSet<uint>(hive.CreditedDeaths);
+            var enragedIds = new HashSet<uint>(hive.EnragedMonsterIds);
+            var gifts = new List<string>(hive.PendingWombgifts);
+            hive.Checkpoint.Publish(0, copy =>
+            {
+                (copy.Kills, copy.WaveKills, copy.IndirectKills, copy.PendingHiveblood) = counts;
+                copy.CreditedDeaths = credited;
+                copy.EnragedMonsterIds = enragedIds;
+                copy.PendingWombgifts = gifts;
+            });
         }
         finally { hive.Gate.Release(); }
     }
@@ -1652,6 +1649,10 @@ public sealed class BreachHive
             {
                 if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return;
                 hive.HeldLoot.AddRange(drops);
+                ItemDrops.Drop[] held = [.. hive.HeldLoot];
+                Item[] prior = [.. hive.SavedLoot ?? []];
+                if (!hive.Checkpoint.Publish(0,
+                    copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true)) return;
             }
             drops.Clear();
         });
@@ -1673,6 +1674,7 @@ public sealed class BreachHive
         List<Item>? saved;
         lock (hive.HeldLoot)
         {
+            if (!hive.Checkpoint.Publish(0, copy => copy.SavedLoot = null, items: true)) return;
             hive.LootReleased = true;
             held = [.. hive.HeldLoot];
             hive.HeldLoot.Clear();

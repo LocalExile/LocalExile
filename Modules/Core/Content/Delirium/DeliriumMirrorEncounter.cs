@@ -154,7 +154,27 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool SuppressRewardTypes;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
-        internal bool Dirty;
+        internal MirrorState? Pending;
+        internal bool Retired;
+
+        // All persisted collections are detached under the synchronous state lock.
+        // Runtime-only data such as the fog grid is ignored by the serializer.
+        internal void Checkpoint()
+        {
+            if (Retired) return;
+            var copy = (MirrorState)MemberwiseClone();
+            copy.Pending = null;
+            copy.Rewards = [.. Rewards];
+            copy.RewardPoints = [.. RewardPoints];
+            copy.RewardCounts = [.. RewardCounts];
+            copy.Monsters = [.. Monsters];
+            copy.SpawnedBosses = [.. SpawnedBosses];
+            copy.RolledBosses = [.. RolledBosses];
+            copy.Bosses = new(Bosses);
+            copy.RewardedBosses = [.. RewardedBosses];
+            copy.RewardedBossVarieties = [.. RewardedBossVarieties];
+            Pending = copy;
+        }
         internal int[] PreviousRewards = [];
         internal readonly List<EntityId> FogCandidates = [];
         internal readonly List<uint> Retire = [];
@@ -314,8 +334,11 @@ public sealed class DeliriumMirrorEncounter
     readonly ConditionalWeakTable<SpawnedMonster, object> _spawnedByMirror = new();
     static readonly object MirrorSpawn = new();
 
+    volatile bool unloaded;
+
     public void Clear()
     {
+        unloaded = true;
         foreach (var (instance, state) in _states)
             lock (state)
             {
@@ -323,9 +346,12 @@ public sealed class DeliriumMirrorEncounter
                 // once on unload, outside the per-kill snapshot, including on permanent fog maps.
                 if (state.Stage == MirrorStage.Active)
                 {
-                    SaveLocked(instance, state);
+                    state.Checkpoint();
                     instance.ContentState[VolatilesKey] = JsonSerializer.Serialize(state.Volatiles, _json);
                 }
+                state.Retired = true;
+                if (state.Pending is { } snapshot)
+                    instance.ContentState[StateKey] = JsonSerializer.Serialize(snapshot, _json);
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
@@ -447,14 +473,23 @@ public sealed class DeliriumMirrorEncounter
 
     void SaveLocked(InstanceState instance, MirrorState state)
     {
+        if (unloaded || state.Retired) return;
         instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-        state.Dirty = false;
+        state.Pending = null;
     }
 
     void Flush(InstanceState instance, MirrorState state)
     {
+        MirrorState? pending;
+        lock (state) pending = state.Pending;
+        if (pending is null) return;
+        string text = JsonSerializer.Serialize(pending, _json);
         lock (state)
-            if (state.Dirty) SaveLocked(instance, state);
+        {
+            if (unloaded || state.Retired || !ReferenceEquals(pending, state.Pending)) return;
+            instance.ContentState[StateKey] = text;
+            state.Pending = null;
+        }
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
@@ -1003,7 +1038,7 @@ public sealed class DeliriumMirrorEncounter
                 }
                 if (playerPaused)
                 {
-                    state.Dirty |= pauseChanged || timerChange.HasValue;
+                    if (pauseChanged || timerChange.HasValue) state.Checkpoint();
                 }
                 else
                 {
@@ -1088,7 +1123,7 @@ public sealed class DeliriumMirrorEncounter
                         }
                         needSave = true;
                     }
-                    state.Dirty |= needSave;
+                    if (needSave) state.Checkpoint();
                 }
             }
             if (!playerPaused && !shouldEnd && nowTime >= state.NextFogDifficultyAt)
@@ -1099,7 +1134,7 @@ public sealed class DeliriumMirrorEncounter
                 {
                     state.NextFogDifficultyAt = nowTime + FogDifficultyInterval;
                     if (!isDelirious) UpdateFogDifficulty(player, state, nowTime, areaStats);
-                    state.Dirty |= DeliriumTouches.Update(player, state, nowTime, IsFogBorn);
+                    if (DeliriumTouches.Update(player, state, nowTime, IsFogBorn)) state.Checkpoint();
                 }
             }
             Flush(player.Instance, state);
@@ -1430,7 +1465,7 @@ public sealed class DeliriumMirrorEncounter
             {
                 // A tracked mirror monster killed after leaving the fog gets no fog rewards, but must leave the
                 // active/quota set (and save) so it does not count toward the 28-monster cap or reload stuck alive.
-                state.Dirty |= state.Monsters.Remove(kill.Monster.ObjectId);
+                if (state.Monsters.Remove(kill.Monster.ObjectId)) state.Checkpoint();
                 return;
             }
             DeliriumTouches.OnKill(kill, state, SpawnPodPack);
@@ -1531,7 +1566,7 @@ public sealed class DeliriumMirrorEncounter
                 }
             }
             state.Monsters.Remove(kill.Monster.ObjectId);
-            state.Dirty = true;
+            state.Checkpoint();
         }
     }
 
@@ -1610,7 +1645,7 @@ public sealed class DeliriumMirrorEncounter
                 if (state.Stage != MirrorStage.Active) return;
                 ApplyMapCompletionRewardsLocked(player, state, checkCurrentMonsters: true);
                 state.Stage = MirrorStage.Ended;
-                player.Instance.ContentState.TryRemove(VolatilesKey, out _);
+                if (!unloaded && !state.Retired) player.Instance.ContentState.TryRemove(VolatilesKey, out _);
                 state.FogPaused = false;
                 state.LastTimerSeconds = 0;
                 state.OutOfFogSeconds = 0f;

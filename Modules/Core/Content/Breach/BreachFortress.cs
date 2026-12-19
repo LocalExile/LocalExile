@@ -205,7 +205,7 @@ public sealed class BreachFortress
         public List<FortressSkill> Skills { get; set; } = [];
         public List<uint> Monsters { get; set; } = [];
         public HashSet<uint> CreditedDeaths { get; set; } = [];
-        [JsonIgnore] internal readonly BreachCheckpoint Checkpoint = new();
+        [JsonIgnore] internal readonly BreachCheckpoint<FortressState> Checkpoint = new();
         [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
@@ -229,27 +229,8 @@ public sealed class BreachFortress
     public void Clear()
     {
         _unloaded = true;
-        foreach (var (instance, state) in _fortresses)
-        {
-            bool taken = state.Gate.Wait(200);
-            try
-            {
-                lock (state.HeldLoot)
-                {
-                    if (state.LootReleased || (state.HeldLoot.Count == 0 && state.SavedLoot is null))
-                    {
-                        if (state.Checkpoint.Dirty) instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-                        continue;
-                    }
-                    var items = state.SavedLoot ?? [];
-                    items.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
-                    state.HeldLoot.Clear();
-                    state.SavedLoot = items;
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-                }
-            }
-            finally { if (taken) state.Gate.Release(); }
-        }
+        foreach (var (instance, current) in _fortresses)
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true);
         _fortresses.Clear();
     }
 
@@ -270,14 +251,20 @@ public sealed class BreachFortress
         player.Instance is { } instance && _fortresses.TryGetValue(instance, out var f)
         && f.Phase is PhaseDefense or PhaseEscaping;
 
-    internal Task Flush(InstanceState? instance) =>
-        BreachCheckpoint.Flush(_fortresses, instance, static s => s.Checkpoint, Save);
+    internal void Flush(InstanceState? instance)
+    {
+        if (instance is null)
+        {
+            foreach (var (owner, current) in _fortresses)
+                current.Checkpoint.Flush(owner, StateKey, _json);
+        }
+        else if (_fortresses.TryGetValue(instance, out var current))
+            current.Checkpoint.Flush(instance, StateKey, _json);
+    }
 
     void Save(InstanceState instance, FortressState state)
     {
-        if (_unloaded) return;
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-        state.Checkpoint.Dirty = false;
+        if (!_unloaded) state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
     }
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
@@ -1425,6 +1412,10 @@ public sealed class BreachFortress
             {
                 if (_unloaded || state.LootReleased || (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending)) return;
                 state.HeldLoot.AddRange(drops);
+                ItemDrops.Drop[] held = [.. state.HeldLoot];
+                Item[] prior = [.. state.SavedLoot ?? []];
+                if (!state.Checkpoint.Publish(0,
+                    copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true)) return;
             }
             drops.Clear();
         });
@@ -1437,6 +1428,7 @@ public sealed class BreachFortress
         List<Item>? saved;
         lock (state.HeldLoot)
         {
+            if (!state.Checkpoint.Publish(0, copy => copy.SavedLoot = null, items: true)) return;
             state.LootReleased = true;
             held = [.. state.HeldLoot];
             state.HeldLoot.Clear();
@@ -1695,7 +1687,6 @@ public sealed class BreachFortress
                 ? player
                 : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
             if (actor is null || !state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
-            state.Checkpoint.Dirty = true;
             if (indirect) state.IndirectKills++;
             BreachHive.ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             state.Kills++;
@@ -1704,6 +1695,15 @@ public sealed class BreachFortress
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
             bool enraged = state.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
             state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: enraged);
+            var counts = (state.Kills, state.WaveKills, state.IndirectKills, state.PendingHiveblood);
+            var credited = new HashSet<uint>(state.CreditedDeaths);
+            var enragedIds = new HashSet<uint>(state.EnragedMonsterIds);
+            state.Checkpoint.Publish(0, copy =>
+            {
+                (copy.Kills, copy.WaveKills, copy.IndirectKills, copy.PendingHiveblood) = counts;
+                copy.CreditedDeaths = credited;
+                copy.EnragedMonsterIds = enragedIds;
+            });
         }
         finally { state.Gate.Release(); }
     }
