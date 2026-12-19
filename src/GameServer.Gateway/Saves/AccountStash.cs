@@ -77,6 +77,13 @@ public sealed partial class AccountStash
         [17] = ("FlaskStash", 250, 4), [18] = ("GemStash", 250, 2), [22] = ("BreachStash", 1, 1),
     };
 
+    /// <summary>The hidden sub-stash key of a page (Map, Unique or Breach child) the client binds to its inventory
+    /// (S→C 0xc0 flag bit 3, raw u64 LE); 0 for an ordinary tab.</summary>
+    public ulong SubTabKey(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.UniqueCategory : 0;
+    }
+
     /// <summary>The tabs every account starts with: two normal tabs, two premium tabs, a quad tab and the special tabs
     /// whose StashType the client supports (StashAvailabilities lists Divination, Delve, Blight and Ultimatum as not).</summary>
     static readonly SavedTab[] StarterTabs =

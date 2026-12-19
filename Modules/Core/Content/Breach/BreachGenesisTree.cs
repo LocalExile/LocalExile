@@ -607,8 +607,9 @@ public static partial class BreachGenesisTree
             if (MarkTabSent(player, stash, tab.Index))
             {
                 var (slot, items) = stash.Inventory(tab.Index);
+                ulong? tabKey = stash.SubTabKey(tab.Index) is var key and not 0 ? key : null;
                 await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items,
-                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: tabKey),
                     $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
             }
             await net.Send(InstanceStash.TabLoaded((ushort)tab.Index, stash.InventoryOf(tab.Index)),
@@ -621,8 +622,9 @@ public static partial class BreachGenesisTree
                 if (MarkTabSent(player, stash, child))
                 {
                     var (slot, items) = stash.Inventory(child);
+                    ulong? pageKey = stash.SubTabKey(child) is var key and not 0 ? key : null;
                     await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(child), slot, 0, items,
-                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: pageKey),
                         $"0x00c0 Genesis Tree Breach page {child}: {items.Count} item(s)");
                 }
                 await net.Send(InstanceStash.TabLoaded((ushort)child, stash.InventoryOf(child)),

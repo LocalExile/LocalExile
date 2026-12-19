@@ -115,6 +115,11 @@ connection. Later opens send b = 0x16: the panel keeps its own tab while the con
   - `SendStashTab` therefore keeps every visited tab registered in the client's inventory manager for the connection
     (resetting on area change), while `Game.SendTabChange` still calls `EnsureTabLoaded` (`0xc0` + `0xc8`) before any
     `0xbf` to an unopened tab (e.g. an affinity deposit or hidden Map/Unique child).
+- **Hidden child pages carry their sub-stash key in `0x00c0`.** `AddInventory` flag bit 3 (0x08) followed by the raw
+  u64 little-endian key (the hidden tab record's key: a Map page key, a Unique category key, a Breach page
+  `(page << 56) | group`) binds the page inventory to the stash view's sub-stash entry. Without it the Breach view
+  treats the page inventory as key 0 (the visible parent tab) on an S→C 0x00bf item add and clears the selected
+  page's cells until the tab is entered again.
 - **Area entry preloads only shop currency.** Vendors price items against the currency the client knows of, so the
   tabs that can hold it (a currency tab or a grid tab) go out on area entry when they hold class `StackableCurrency`
   (`Game.PreloadsForPrices`). Before, every tab with a stackable item went out: a full divination tab alone is
