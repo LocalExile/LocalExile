@@ -1411,6 +1411,11 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCast = new();
     /// <summary>A currency used; true when it was this module's.</summary>
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
+    /// <summary>How many of an item type one cell of the player's inventory or a normal stash tab holds: the item type's
+    /// HASH32 and the limit so far (<see cref="ItemCatalog.BaseType.MaxStack"/>). A subscriber returns the limit it
+    /// wants, at most 65,535 (the item's stack size is a u16 on the wire). Every subscriber runs, whatever its leagues;
+    /// keep it cheap (item shape is read often). Stacks above a lowered limit stay as they are until split or moved.</summary>
+    public static readonly GameEvent<Func<uint, ushort, ushort>> ItemStackLimit = new();
     /// <summary>How many of an item type one cell of a slotted stash tab holds (the currency, essence, fragment, delve,
     /// blight, delirium, ultimatum… tabs): the StashType row, the item type's HASH32 and the limit so far
     /// (CurrencyItems.CurrencyTab_StackSize, else <see cref="StashRules.SlotStack"/>). A subscriber returns the limit it
@@ -1750,6 +1755,16 @@ public static class GameEvents
     {
         foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
         return sources;
+    }
+
+    /// <summary>An item's per-cell stack limit in the player inventory and normal stash tabs after
+    /// <see cref="ItemStackLimit"/>'s subscribers, at least 1.</summary>
+    public static ushort WithItemStackLimit(uint itemType, ushort limit)
+    {
+        foreach (var subscriber in ItemStackLimit.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(ItemStackLimit), () =>
+                limit = Math.Max((ushort)1, subscriber.Run(itemType, limit)));
+        return Math.Max((ushort)1, limit);
     }
 
     /// <summary>A slotted stash tab's stack limit after <see cref="StashStackLimit"/>'s subscribers, at least 1.</summary>
