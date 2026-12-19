@@ -283,6 +283,24 @@ public static class HarbingerCatalog
     public static VarietyKit KitFor(string varietyId) =>
         VarietyKits.GetOrAdd(varietyId, LoadVarietyKit);
 
+    /// <summary>The trigger cascade row granted next to a child skill in the variety's GrantedEffects (client.db
+    /// order: the cascade follows its child), or 0 when none follows it.</summary>
+    public static int CascadeRow(string varietyId, int childRow)
+    {
+        var variety = Game.Monsters.Find(varietyId);
+        if (variety?.GrantedEffects is not { Count: > 0 } effects) return 0;
+        for (int i = 0; i < effects.Count; i++)
+        {
+            if (effects[i] != childRow) continue;
+            for (int j = i + 1; j < effects.Count; j++)
+                if (Program.Skills.EffectId(effects[j]) is { } id
+                    && id.StartsWith("TriggerCascade", StringComparison.Ordinal))
+                    return effects[j];
+            return 0;
+        }
+        return 0;
+    }
+
     static VarietyKit LoadVarietyKit(string varietyId)
     {
         var variety = Game.Monsters.Find(varietyId);

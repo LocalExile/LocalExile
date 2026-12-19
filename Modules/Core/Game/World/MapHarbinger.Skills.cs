@@ -195,6 +195,20 @@ public static partial class MapHarbinger
     static (int X, int Y) ActorPosition(Player player, uint actorId, (int X, int Y) fallback) =>
         player.Area.Monsters.TryGetValue(actorId, out var m) && !m.Dead ? m.Walk.Position(AreaTime(player)) : fallback;
 
+    // The trigger cascade granted next to a child skill (client.db MonsterVarieties order: the cascade row follows
+    // its child). Its spike count and ms between spikes come through the skill catalog, not constants; 1 repeat
+    // with no spacing when the cascade or its stats are absent (ChargedBlast's 8554 has no spike count).
+    static (int Repeats, double IntervalSec) CascadeSpikes(Player player, SkillCatalog catalog, string varietyId,
+        int childRow, byte level)
+    {
+        int cascadeRow = HarbingerCatalog.CascadeRow(varietyId, childRow);
+        if (cascadeRow <= 0 || NativeMonsterSkillStats(catalog, cascadeRow, level) is not { } stats)
+            return (1, 0);
+        int repeats = Math.Clamp(NativeMonsterStat(stats, Stat.TriggerCascadeNumberOfSpikes), 1, 8);
+        double interval = Math.Max(0, NativeMonsterStat(stats, Stat.TriggerCascadeMsBetweenSpikes)) / 1000.0;
+        return (repeats, interval);
+    }
+
     static async Task DriveEncounterSkills(Player player, Area area, Encounter h, byte level,
         double seconds, double cdScale, (int X, int Y)[] players)
     {
@@ -443,19 +457,25 @@ public static partial class MapHarbinger
             case SkillRole.SkyBeam:
             {
                 var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
-                await SpawnEffect(player, area, target, SkyBeamAo, 1.2);
-                area.Hazards.Add(new()
+                // Storm Call repeats through its trigger cascade (8549): count and ms between spikes from its stats.
+                var (repeats, interval) = CascadeSpikes(player, catalog, h.Variety, skill.EffectRow, level);
+                for (int cast = 0; cast < repeats; cast++)
                 {
-                    At = target,
-                    Radius = 14,
-                    Remaining = 1.1,
-                    SourceId = actorId,
-                    DelayedHit = attack,
-                    HitDelay = 0.9,
-                    ImpactAo = SkyBeamImpactAo,
-                });
-                area.HasHazards = true;
+                    await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                    await SpawnEffect(player, area, target, SkyBeamAo, 1.2);
+                    double hitDelay = 0.9 + cast * interval;
+                    area.Hazards.Add(new()
+                    {
+                        At = target,
+                        Radius = 14,
+                        Remaining = hitDelay + 0.2,
+                        SourceId = actorId,
+                        DelayedHit = attack,
+                        HitDelay = hitDelay,
+                        ImpactAo = SkyBeamImpactAo,
+                    });
+                    area.HasHazards = true;
+                }
                 break;
             }
 
@@ -481,28 +501,34 @@ public static partial class MapHarbinger
             case SkillRole.Upheaval:
             {
                 var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                // Upheaval repeats through its trigger cascade (8551): each spike casts one whole line.
+                var (repeats, interval) = CascadeSpikes(player, catalog, h.Variety, skill.EffectRow, level);
                 int spikes = Math.Clamp(Raw(Stat.UpheavalNumberOfSpikes), 0, 32);
                 double angle = Math.Atan2(target.Y - pos.Y, target.X - pos.X);
                 // Use the encounter's existing hazard clock. Add farthest first because it processes the list backwards.
-                for (int spike = spikes; spike >= 1; spike--)
+                for (int cast = 0; cast < repeats; cast++)
                 {
-                    const int spacing = 10;
-                    var at = (pos.X + (int)Math.Round(Math.Cos(angle) * spike * spacing),
-                        pos.Y + (int)Math.Round(Math.Sin(angle) * spike * spacing));
-                    double delay = 0.4 + (spike - 1) * 0.09;
-                    area.Hazards.Add(new()
+                    await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                    double castOffset = cast * interval;
+                    for (int spike = spikes; spike >= 1; spike--)
                     {
-                        At = at,
-                        Radius = 13,
-                        Remaining = delay + 0.2,
-                        SourceId = actorId,
-                        DelayedHit = attack,
-                        HitDelay = delay,
-                        ImpactAo = UpheavalAo,
-                    });
+                        const int spacing = 10;
+                        var at = (pos.X + (int)Math.Round(Math.Cos(angle) * spike * spacing),
+                            pos.Y + (int)Math.Round(Math.Sin(angle) * spike * spacing));
+                        double delay = 0.4 + castOffset + (spike - 1) * 0.09;
+                        area.Hazards.Add(new()
+                        {
+                            At = at,
+                            Radius = 13,
+                            Remaining = delay + 0.2,
+                            SourceId = actorId,
+                            DelayedHit = attack,
+                            HitDelay = delay,
+                            ImpactAo = UpheavalAo,
+                        });
+                    }
+                    area.HasHazards |= spikes > 0;
                 }
-                area.HasHazards |= spikes > 0;
                 break;
             }
 
