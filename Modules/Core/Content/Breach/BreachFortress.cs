@@ -1017,7 +1017,7 @@ public sealed class BreachFortress
             int gifts = atlas.RollWombgiftQuantity(2, rng);
             for (int g = 0; g < gifts; g++)
             {
-                string giftId = atlas.RollWombgiftBaseId(m, rng);
+                string giftId = atlas.RollWombgiftBaseId(m, level, rng);
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }

@@ -701,7 +701,7 @@ public static class BreachTables
         double giftChance = Math.Min(WombgiftMax.Value, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
         if (rng.NextDouble() < giftChance)
         {
-            string giftId = atlas.RollWombgiftBaseId(player, rng);
+            string giftId = atlas.RollWombgiftBaseId(player, level, rng);
             if (MakeWombgift(player, giftId, level, rng) is { } gift)
             {
                 var at = player.Layout.Near(cell);

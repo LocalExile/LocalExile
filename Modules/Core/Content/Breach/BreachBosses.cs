@@ -204,7 +204,7 @@ public sealed class BreachBosses
                 gifts++;
             for (int i = 0; i < gifts; i++)
             {
-                string giftId = atlas.RollWombgiftBaseId(member, rng);
+                string giftId = atlas.RollWombgiftBaseId(member, rec.Level, rng);
                 if (MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
                     await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
             }
@@ -620,7 +620,7 @@ public sealed class BreachBosses
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY), ancient, "Hive Colony Ancient Wombgift");
             for (int i = 0; i < 2; i++)
             {
-                string giftId = atlas.RollWombgiftBaseId(member, rng);
+                string giftId = atlas.RollWombgiftBaseId(member, state.Level, rng);
                 if (MakeWombgift(member, giftId, state.Level, rng) is { } gift)
                     await DropGroundItem(member, (state.ArenaX + (i == 0 ? 6 : -6), state.ArenaY), gift, "Hive Colony Wombgift");
             }
