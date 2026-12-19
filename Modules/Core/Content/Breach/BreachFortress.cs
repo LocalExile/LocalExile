@@ -1019,6 +1019,19 @@ public sealed class BreachFortress
         return teleported;
     }
 
+    /// <summary>Keeps a Wombgift rolled by a corridor chest opened before the Fortress ends with its held loot, so it
+    /// falls only when the Fortress ends; false once the encounter has ended.</summary>
+    bool TryHoldWombgift(Player player, FortressState state, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (state.HeldLoot)
+        {
+            if (_unloaded || state.LootReleased || state.Phase is not (PhaseIdle or PhaseDefense or PhaseEscaping)) return false;
+            state.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+        }
+        return true;
+    }
+
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
@@ -1361,7 +1374,7 @@ public sealed class BreachFortress
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            isLarge: chest.Bonus, isFortress: true);
+            brokenSpawners: 0, isLarge: chest.Bonus, isFortress: true, holdWombgift: gift => TryHoldWombgift(player, state, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));

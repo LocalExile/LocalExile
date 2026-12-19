@@ -702,8 +702,14 @@ public static class BreachTables
     /// synchronously into the instance so deferred wire presentation cannot lose rewards.
     /// <paramref name="isFortress"/> keeps its original public parameter name for named-argument compatibility and marks
     /// the Fortress-style large reward chest (Grasping Coffer in the Breachlord tower/Fortress or a Fortress war chest).</summary>
+    public static Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
+        BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false) =>
+        PlaceBreachChestRewards(player, cell, level, atlas, rng, brokenSpawners, isLarge, isFortress, holdWombgift: null);
+
+    /// <summary>As the overload without <paramref name="holdWombgift"/>; the callback returns true to keep a rolled
+    /// Wombgift for the encounter's end instead of dropping it with the chest's other loot.</summary>
     public static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
-        BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
+        BreachAtlas atlas, Random rng, int brokenSpawners, bool isLarge, bool isFortress, Func<Item, bool>? holdWombgift)
     {
         // Hiveblood reward (boosted if map_breach_hive_chests_grant_hiveblood_instead_of_gold or large/fortress chest)
         int baseBlood = isFortress ? rng.Next(45, 85) : isLarge ? rng.Next(35, 65) : rng.Next(15, 30);
@@ -717,7 +723,7 @@ public static class BreachTables
         if (rng.NextDouble() < giftChance)
         {
             string giftId = atlas.RollWombgiftBaseId(player, level, rng);
-            if (MakeWombgift(player, giftId, level, rng) is { } gift)
+            if (MakeWombgift(player, giftId, level, rng) is { } gift && holdWombgift?.Invoke(gift) != true)
             {
                 var at = player.Layout.Near(cell);
                 var ground = new WorldItemObject(at.X, at.Y, gift);

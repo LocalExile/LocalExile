@@ -714,6 +714,27 @@ public sealed class BreachEncounter
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, enragedBonus: breach.State == Enraged));
     }
 
+    /// <summary>Keeps a Wombgift rolled during an Unstable Breach with the Breach's held loot, so it falls only when
+    /// the Breach ends; false when the Breach is not active (already closed) and the drop falls where it is.</summary>
+    internal bool TryHoldWombgift(Player player, Breach breach, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (breach.HeldLoot)
+        {
+            if (unloaded || breach.Gone || breach.State == Inactive) return false;
+            breach.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+        }
+        return true;
+    }
+
+    /// <summary>Holds a Wombgift for the active Unstable Breach that owns <paramref name="ownerId"/>, if any.</summary>
+    internal bool TryHoldWombgift(Player player, uint ownerId, Item gift)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } encounter
+            || !encounter.OwnedMonsters.TryGetValue(ownerId, out var breach)) return false;
+        return TryHoldWombgift(player, breach, gift);
+    }
+
     /// <summary>Applies Atlas Breach loot modifiers to Breach wave monsters.</summary>
     public void OnDrops(DropRoll drop)
     {
@@ -876,7 +897,8 @@ public sealed class BreachEncounter
                 int dropLevel = AreaLevel(player);
                 var dropCell = (chest.X, chest.Y);
                 bool isLarge = chest.IsLarge;
-                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, isLarge: isLarge);
+                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, brokenSpawners: 0,
+                    isLarge: isLarge, isFortress: false, holdWombgift: gift => TryHoldWombgift(player, ownerBreach, gift));
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));

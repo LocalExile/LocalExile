@@ -206,7 +206,11 @@ public sealed class BreachBosses
             {
                 string giftId = atlas.RollWombgiftBaseId(member, rec.Level, rng);
                 if (MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
-                    await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                {
+                    bool held = BreachWorldHost.Current is { } host
+                        && host.Unstable.TryHoldWombgift(member, rec.BossId, gift);
+                    if (!held) await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                }
             }
             // Hivebrain Gland & Breach ring / gems drop via world.db drop_boss_items on Vruun's kill (OnDrops upgrades RingB1..5 to Rare).
             if (BreachHub.TryRollBodyPart(member, rec.Level, rng, BreachHub.BodyPartSource.Vruun) is { } bodyPart)
@@ -274,6 +278,8 @@ public sealed class BreachBosses
         public double NextDialogueAt { get; set; }
         public List<uint> Orbs { get; set; } = [];
         public List<BreachFortress.FortressChest> Coffers { get; set; } = [];
+        /// <summary>Wombgifts rolled by the corridor coffers before the encounter's end; dropped once the twins fall.</summary>
+        public List<Item> HeldWombgifts { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal bool ObjectsCreated;
     }
@@ -633,6 +639,16 @@ public sealed class BreachBosses
             await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
         }
 
+        List<Item> heldWombgifts;
+        lock (state.HeldWombgifts)
+        {
+            heldWombgifts = [.. state.HeldWombgifts];
+            state.HeldWombgifts.Clear();
+        }
+        if (heldWombgifts.Count > 0 && (members.FirstOrDefault(GameEvents.AllowsLoot) ?? members.FirstOrDefault()) is { } recipient)
+            foreach (var gift in heldWombgifts)
+                await DropGroundItem(recipient, (state.ArenaX, state.ArenaY), gift, "Hive Colony coffer Wombgift");
+
         // Spawn exit portal (BrequelPortalBoss / AreaTransition return to hideout)
         state.ExitPortalId = runner.Instance.World.TakeObjectId();
         foreach (var member in members)
@@ -689,8 +705,25 @@ public sealed class BreachBosses
                 finally { state.Gate.Release(); }
 
                 await ShowChestOpened(player, coffer.Id, coffer.X, coffer.Y, coffer.Rotation, coffer.Model);
+                bool heldWombgift = false;
                 var placed = await PlaceBreachChestRewards(player, cell, state.Level, BreachAtlas.From(player),
-                    AreaRng(player), isFortress: true);
+                    AreaRng(player), brokenSpawners: 0, isLarge: false, isFortress: true,
+                    holdWombgift: gift =>
+                    {
+                        lock (state.HeldWombgifts)
+                        {
+                            if (state.Phase == 4) return false;
+                            state.HeldWombgifts.Add(gift);
+                        }
+                        heldWombgift = true;
+                        return true;
+                    });
+                if (heldWombgift)
+                {
+                    await state.Gate.WaitAsync();
+                    try { SavePinnacle(instance, state); }
+                    finally { state.Gate.Release(); }
+                }
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));

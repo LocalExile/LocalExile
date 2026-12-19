@@ -480,8 +480,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   are estimates for 3.29 based on 3.30 captures.
   Unstable Breach, Hive and Fortress monster drops (bosses and summons too) are held to the end and stacked.
   Fortress escape packs drop no loot, and Vruun never spawns in a Hive or Fortress; Hive Colony is unchanged.
-  Wombgifts drop from Breach completion, stabilised payouts, Fortress chests and bosses, not per-kill rolls; type
-  weights follow the community sample (44/24/19/13) and types need their DropLevel.
+  Wombgifts drop from Breach completion, stabilised payouts, Fortress chests and bosses, not per-kill rolls; chest
+  Wombgifts opened during an encounter and chest-spawned Vruun's Wombgifts are held with the encounter's loot until it
+  ends; type weights follow the community sample (44/24/19/13) and types need their DropLevel.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.

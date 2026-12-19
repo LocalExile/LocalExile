@@ -1823,6 +1823,19 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive defense failed in {runner.Layout.Id} at wave {hive.Wave}/{hive.TotalWaves}");
     }
 
+    /// <summary>Keeps a Wombgift rolled by a Hive chest opened during the defence with the Hive's held loot, so it falls
+    /// only when the defence ends; false when the chest is opened outside an active defence.</summary>
+    bool TryHoldWombgift(Player player, HiveState hive, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (hive.HeldLoot)
+        {
+            if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return false;
+            hive.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+        }
+        return true;
+    }
+
     async Task OpenHiveChest(Player player, HiveState hive, HiveChest chest)
     {
         if (chest.Opened) return;
@@ -1832,7 +1845,8 @@ public sealed class BreachHive
         int dropLevel = AreaLevel(player);
         int brokenSpawners = hive.BrokenSpawners;
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            brokenSpawners: brokenSpawners, isLarge: true);
+            brokenSpawners: brokenSpawners, isLarge: true, isFortress: false,
+            holdWombgift: gift => TryHoldWombgift(player, hive, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));
