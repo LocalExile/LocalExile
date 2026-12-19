@@ -448,60 +448,72 @@ This route ran fewer builds than the earlier 25/s sample.
 ## Juiced T16 Lockstep
 
 On 19 December 2026, Release runs alternated on one host with a fresh process per scenario and no concurrent builds.
-Before was `c2e0993c4b` plus only PerfBench `e9cd0b86af`. After was `6eb43558b6` with the same harness.
+Before was `c2e0993c4b` plus only PerfBench `ea607ae318`. After was `0ec3860dce` with the same harness.
 `juiced` loads the 37 Standard modules and measures 240 server frames on Dunes seed 4981 after entry and warm-up.
-Stat verification and profiling ran separately. Stat-build CPU divides time in stat builds by elapsed time.
+Stat verification ran separately. Stat-build CPU divides time in stat builds by elapsed time.
 
 | Juiced | Before 1 | After 1 | Before 2 | After 2 |
 |---|---:|---:|---:|---:|
-| Frame p50 (ms) | 10.352 | 7.938 | 10.905 | 7.762 |
-| Frame p95 (ms) | 30.577 | 22.159 | 30.698 | 22.277 |
-| Frame p99 (ms) | 101.723 | 63.618 | 100.258 | 72.053 |
-| Frame max (ms) | 207.765 | 176.658 | 207.529 | 176.051 |
-| Frames over 33 ms | 10 | 4 | 10 | 6 |
-| Walking p95 (ms) | 27.279 | 17.064 | 27.518 | 17.09 |
-| First burst peak (ms) | 207.765 | 176.658 | 207.529 | 176.051 |
-| Repeat burst peak (ms) | 101.723 | 63.618 | 100.258 | 72.053 |
-| Legion peak (ms) | 155.031 | 149.056 | 160.528 | 93.928 |
-| Allocated (MB) | 697.69 | 310.246 | 718.536 | 317.128 |
-| GC pause (ms) | 51.49 | 44.933 | 67.777 | 44.875 |
-| Stat-build CPU (%) | 2.592 | 2.706 | 2.839 | 2.67 |
-| CharacterStatSources calls | 677 | 703 | 697 | 701 |
-| Full / incremental skill builds | 38 / 31 | 4 / 67 | 40 / 30 | 4 / 66 |
+| Frame p50 (ms) | 11.248 | 7.433 | 10.752 | 7.408 |
+| Frame p95 (ms) | 32.659 | 23.75 | 32.357 | 22.275 |
+| Frame p99 (ms) | 102.825 | 71.964 | 104.394 | 64.989 |
+| Frame max (ms) | 208.658 | 175.125 | 211.176 | 173.5 |
+| Frames over 33 ms | 12 | 4 | 11 | 6 |
+| Walking p95 (ms) | 27.607 | 17.625 | 30.93 | 16.855 |
+| First burst peak (ms) | 208.658 | 175.125 | 211.176 | 173.5 |
+| Repeat burst peak (ms) | 102.825 | 71.964 | 104.394 | 64.989 |
+| Legion peak (ms) | 201.909 | 78.618 | 155.784 | 66.765 |
+| Allocated (MB) | 710.264 | 318.674 | 697.721 | 319.043 |
+| GC pause (ms) | 50.121 | 52.065 | 59.785 | 49.705 |
+| Stat-build CPU (%) | 2.741 | 2.788 | 2.771 | 2.69 |
+| CharacterStatSources calls | 697 | 726 | 698 | 718 |
+| Full / incremental skill builds | 39 / 33 | 4 / 66 | 38 / 33 | 4 / 67 |
 
-All four runs had 190 hits, including 72 projectile and 24 Herald hits, 96 shatters and 31 drops.
+All four runs had 190 hits, including 72 projectile and 24 Herald hits, and 96 shatters.
+First-burst drops numbered 14, 14, 14 and 15 in table order. The repeat burst dropped 17 items in each run.
 The two volleys killed 48 each. Legion spawned 209 members, Breach 16, Abyss 3, Harbinger 12 and the strongbox 23.
 Beyond spawned 24 packs and Delirium credited 96 kills.
 
-The first and repeat bursts and Legion activation still exceeded 33 ms in both integrated runs.
-A separate CPU trace put most first-burst samples in timers, including projectile hits, kills, Herald and loot.
-Legion spent most of its activation frame spawning both armies.
-With verification enabled, the baseline logged stale Phase Run stats at expiry. The fix cleared those mismatches.
+Both bursts and Legion activation still exceeded 33 ms. These are in-process timings. Live client checks remain open.
+Stat verification found no discrepancies in fight, strict killburst or juiced.
+
+Breach, Ultimatum and Delirium publish detached snapshots for shutdown and module reload. Strongboxes record
+guard admission with the pending spawn cursor and flush outstanding waves on reload. These checkpoints update
+the in-memory instance `ContentState`. Periodic SQLite checkpoints do not run `BeforeSaveFlush`, and a hard
+process crash can lose encounter progress.
 
 Killburst cells show survivors / shatters. Both packs went from six full and four incremental skill builds to
 one full and nine incremental builds.
 
 | Killburst | Before 1 | After 1 | Before 2 | After 2 | Strict after |
 |---|---:|---:|---:|---:|---:|
-| Peak (ms) | 37.958 / 33.838 | 37.039 / 26.957 | 38.418 / 35.277 | 36.407 / 27.209 | 34.857 / 26.92 |
-| Stat-build CPU (%) | 1.649 / 1.723 | 1.642 / 1.691 | 2.643 / 1.743 | 1.63 / 1.688 | 1.637 / 1.662 |
-| Allocated (MB) | 48.42 / 55.67 | 25.08 / 27.09 | 48.38 / 55.55 | 25.09 / 27.08 | 25.09 / 27.09 |
+| Peak (ms) | 39.628 / 30.39 | 36.611 / 27.107 | 38.013 / 33.587 | 37.201 / 26.841 | 33.61 / 27.439 |
+| Stat-build CPU (%) | 1.672 / 1.715 | 1.643 / 1.68 | 1.808 / 1.771 | 2.69 / 1.679 | 2.738 / 1.722 |
+| Allocated (MB) | 48.37 / 55.55 | 25.09 / 27.03 | 48.37 / 55.56 | 25.13 / 27.02 | 25.13 / 27.10 |
 
 | Release, one pair | Before | After |
 |---|---:|---:|
-| Stats per call (µs) | 206.081 | 208.981 |
-| Stats per call (KB) | 128.105 | 110.824 |
-| Statflips poison (µs) | 268.696 | 257.225 |
-| Statflips moving (µs) | 210.967 | 216.796 |
-| Fight Stats per frame (µs) | 1353.778 | 1356.823 |
-| Fight Stats per frame (KB) | 240.131 | 219.962 |
-| Sweep median at 100 / 300 / 500 (ms) | 4.922 / 12.209 / 19.458 | 5.617 / 12.996 / 19.057 |
-| Sweep at 100 / 300 / 500 (MB) | 0.478 / 0.708 / 1.025 | 0.481 / 0.684 / 0.912 |
-| Lockstep frame interval p99, idle / fight (ms) | 33.572 / 33.396 | 33.496 / 33.359 |
-| Lockstep move to action p99, idle / fight (ms) | 30.56 / 30.558 | 30.556 / 30.57 |
+| Stats per call (µs) | 202.338 | 206.795 |
+| Stats per call (KB) | 128.104 | 110.823 |
+| Statflips poison (µs) | 237.554 | 265.819 |
+| Statflips moving (µs) | 210.653 | 211.742 |
+| Fight Stats per frame (µs) | 1131.917 | 1143.113 |
+| Fight Stats per frame (KB) | 240.055 | 219.933 |
+| Lockstep frame interval p99, idle / fight (ms) | 33.477 / 33.438 | 33.964 / 34.133 |
+| Lockstep move to action p99, idle / fight (ms) | 30.568 / 30.552 | 30.598 / 30.553 |
 
-Stat-build CPU varied in both directions. Stats and fight allocated less but took slightly longer.
-Sweep was slower at 100 and 300 monsters and slightly faster at 500. Single pairs do not establish a trend.
+| Sweep | Before 1 | After 1 | Before 2 | After 2 | Before 3 | After 3 |
+|---|---:|---:|---:|---:|---:|---:|
+| 100 monsters, median (ms) | 5.084 | 5.103 | 5.311 | 4.981 | 5.562 | 4.967 |
+| 100 monsters, allocation (MB) | 0.478 | 0.45 | 0.509 | 0.452 | 0.51 | 0.451 |
+| 300 monsters, median (ms) | 12.118 | 12.185 | 12.054 | 11.951 | 12.308 | 11.85 |
+| 300 monsters, allocation (MB) | 0.709 | 0.683 | 0.71 | 0.682 | 0.709 | 0.682 |
+| 500 monsters, median (ms) | 18.581 | 18.429 | 18.966 | 17.636 | 19.38 | 18.246 |
+| 500 monsters, allocation (MB) | 1.007 | 0.91 | 0.935 | 0.982 | 1.01 | 0.912 |
+
+The median of three Sweep medians fell 6.2%, 1.4% and 3.8% at 100, 300 and 500 monsters. In the first pair,
+the 100 and 300 cases took 0.019 and 0.067 ms longer. Stats and fight allocated less but took slightly longer.
+Poison stat flips took 11.9% longer in the single pair. Both builds reported zero misses for both flip scenarios.
 
 ## Where the remaining cost is
 
