@@ -217,7 +217,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MapWorldsElderArena`, TheElder, TheElderUber) and the Gauntlet and standalone Sirus variants use scripted kits.
   The shared Atlas controller uses 0x4000-0x400B for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
   The Shaper uses melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
-  per-minute stats), accelerating projectiles (6106), flicker slam (6091) and bullet hell (6111, Uber 6112-6114).
+  per-minute stats; its 3.6 s art holds the rotation until it ends), accelerating projectiles (6106), flicker slam
+  (6091) and bullet hell (6111, Uber 6112-6114).
   The realm has gauntlets at 50% and 25%, Volatile Anomalies, vortex pools, a monster portal and Zana's bubble.
   The Elder uses melee (406), siphon (9058, a physical degen that heals him a quarter of what it takes), slamming
   tentacles (9062, five portals around the player), expanding nova (9066), doom projectile (9351) and three-shot
