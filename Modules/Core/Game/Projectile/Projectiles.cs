@@ -557,7 +557,9 @@ public static partial class Game
             allMonsters.Clear();
             Array.Clear(actorSlots);
             vaalCausticTrailStarts?.Clear();
-            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
+            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear();
+            lock (later) later.Clear();
+            output.Writer.TryComplete();
         }
 
         void RetireSkillEffectObject(uint id)
@@ -604,23 +606,44 @@ public static partial class Game
         // explosion's kills). Such work goes back behind whatever was queued when its turn came, each item on its own turn,
         // for at most LaterYield, and the later work keeps its own order. A shorter bound (250 ms) let one pile's twelve
         // loot rolls run back to back and held the next Fireball's hits 300 ms.
-        readonly System.Collections.Concurrent.ConcurrentQueue<(Func<Task> Work, long Since)> later = new();
+        // One readiness marker represents the FIFO. Only the head can run, and it yields
+        // to the entire current output group until its own deadline.
+        readonly Queue<(Func<Task> Work, long Since)> later = new();
+        bool laterScheduled;
         static readonly TimeSpan LaterYield = TimeSpan.FromSeconds(2);
         public void EnqueueLater(Func<Task> work)
         {
-            later.Enqueue((work, System.Diagnostics.Stopwatch.GetTimestamp()));
-            Write(RunLater, keepsWorldGroup: true);
-        }
-        Task RunLater()
-        {
-            if (!later.TryPeek(out var next)) return Task.CompletedTask;
-            // Each later item has one marker in the queue (this one runs): the rest of the queue's count is presentation.
-            if (output.Reader.Count > later.Count - 1 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+            bool overflow;
+            lock (later)
             {
-                Write(RunLater, keepsWorldGroup: true);
-                return Task.CompletedTask;
+                if (!Active) return;
+                overflow = later.Count + output.Reader.Count - (laterScheduled ? 1 : 0) >= 8192;
+                if (!overflow)
+                {
+                    later.Enqueue((work, System.Diagnostics.Stopwatch.GetTimestamp()));
+                    if (laterScheduled) return;
+                    laterScheduled = true;
+                }
             }
-            return later.TryDequeue(out next) ? next.Work() : Task.CompletedTask;
+            if (overflow) OutputBacklogExceeded();
+            else Write(RunLater, keepsWorldGroup: true);
+        }
+
+        async Task RunLater()
+        {
+            while (Active)
+            {
+                Func<Task> work;
+                lock (later)
+                {
+                    if (!later.TryPeek(out var next)) { laterScheduled = false; return; }
+                    if (output.Reader.Count != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+                        break;
+                    work = later.Dequeue().Work;
+                }
+                await work();
+            }
+            Write(RunLater, keepsWorldGroup: true);
         }
 
         public void PresentCharges() => Packet(() =>
