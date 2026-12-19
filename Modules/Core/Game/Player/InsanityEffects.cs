@@ -32,12 +32,27 @@ public static partial class Game
     static bool HasInsanityStat(Player player) =>
         CharacterPlayerStats(player).GetValueOrDefault(Stat.UniqueInsanityDoWeirdThings) != 0;
 
+    // One wait per area stay, armed when the stat is on at the entry (the same call the area entry makes) or when the
+    // stat comes on inside the area (a notable allocated, Innsbury Edge equipped: PlayerStatsUpdated reconciles).
+    sealed class InsanityWait { public bool Armed; }
+    static readonly RuleTable<PlayerUpdatesState, InsanityWait> InsanityWaits = new();
+
     // The first wait of a player entering an area with the stat on. The keep test (PlayerUpdatesCurrent)
     // retires the timer on area change, death and disconnect, exactly like the other per-area timers.
     static void StartInsanityEffects(Player player, PlayerUpdatesState state)
     {
         if (!HasInsanityStat(player)) return;
+        var wait = InsanityWaits.GetOrCreateValue(state);
+        if (wait.Armed) return;
+        wait.Armed = true;
         ScheduleInsanityEffect(player, state, NextInsanityDelay(AreaRng(player)));
+    }
+
+    // The stat came on inside the area: the same first wait as at the entry, once.
+    static void ReconcileInsanityEffects(Player player)
+    {
+        if (player.PlayerUpdatesState is PlayerUpdatesState state && PlayerUpdatesCurrent(player, state))
+            StartInsanityEffects(player, state);
     }
 
     static double NextInsanityDelay(Random rng) => InsanityDelayMinSeconds + rng.NextDouble() * (InsanityDelayMaxSeconds - InsanityDelayMinSeconds);
@@ -48,7 +63,11 @@ public static partial class Game
         {
             if (player.Closed || player.LeavingArea || player.Paused) return;
             if (!PlayerUpdatesCurrent(player, state)) return;
-            if (!HasInsanityStat(player)) return;          // the stat went away (refund, item removed): no line, no reschedule
+            if (!HasInsanityStat(player))                  // the stat went away (refund, item removed): no line, no reschedule
+            {
+                InsanityWaits.GetOrCreateValue(state).Armed = false;
+                return;
+            }
             await FireInsanityEffect(player);
             if (player.Closed || player.LeavingArea || !PlayerUpdatesCurrent(player, state)) return;
             ScheduleInsanityEffect(player, state, NextInsanityDelay(AreaRng(player)));
