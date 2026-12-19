@@ -109,13 +109,10 @@ public sealed class AnarchyModule : IModule
         int giants = S(Stat.MapContainsXRogueGiants);
         count = Math.Min(count + giants + exceptional, MostExiles);
         var taken = area.Taken.ToList();
-        var transitions = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
         List<string> used = [];
         for (int i = 0; i < count; i++)
         {
-            if (AreaPopulation.EncounterSpot(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY), transitions, taken, rng,
-                    featureAreas: layout.Level?.FeatureAreas)
-                is not { } at) break;
+            if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } at) break;
             taken.Add(at);
             // The exceptional ones come last, so a capped count keeps the ones the scarab promised first; the gigantic
             // ones before them.
@@ -218,13 +215,28 @@ public sealed class AnarchyModule : IModule
         return id;
     }
 
+    sealed record CachedMod(object Table, string ModId, (uint Id, int Value)[] Stats);
+    static CachedMod? _cachedModStats;
+
     /// <summary>A Mods row's stats at their lowest values, by stat name.</summary>
-    static IEnumerable<(uint Id, int Value)> ModStats(string modId)
+    static (uint Id, int Value)[] ModStats(string modId)
     {
-        if (ClientTables.TableOrNull("Mods")?.FirstOrDefault(r => r.Text("Id") == modId) is not { } mod) yield break;
-        for (int i = 1; i <= 6; i++)
-            if (mod.IntOrNull($"StatsKey{i}") is int row && row >= 0)
-                yield return ((uint)row + 1, mod.IntOrNull($"Stat{i}Min") ?? 0);
+        var table = ClientTables.TableOrNull("Mods");
+        if (table is null) return [];
+        if (_cachedModStats is { } cached && ReferenceEquals(cached.Table, table) && cached.ModId == modId)
+            return cached.Stats;
+        foreach (var mod in table)
+        {
+            if (mod.Text("Id") != modId) continue;
+            var stats = new List<(uint Id, int Value)>(6);
+            for (int i = 1; i <= 6; i++)
+                if (mod.IntOrNull($"StatsKey{i}") is int row && row >= 0)
+                    stats.Add(((uint)row + 1, mod.IntOrNull($"Stat{i}Min") ?? 0));
+            var result = stats.ToArray();
+            _cachedModStats = new(table, modId, result);
+            return result;
+        }
+        return [];
     }
 
     // ---- Drops -----------------------------------------------------------------------------------------------------------
