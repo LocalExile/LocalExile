@@ -31,6 +31,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip
   (`MonsterCascades.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
+- Ralakesh's Oak and Alira archers rain arrows through their trigger cascades (3 and 5 spikes,
+  `MonsterCascades.cs`, as the Siren).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the

@@ -27,6 +27,12 @@ public static class MonsterCandidateCues
     internal const int SewerCascade = 8434, SewerNova = 6896, SewerBurst = 6444;
     internal const int SirenCascade = 8437, SirenBurst = 6445; // The Sanguine Siren
     internal static bool IsBurstCascade(int effect) => effect is SewerCascade or SirenCascade;
+    // Ralakesh's Oak and Alira archers: a trigger cascade that rains arrows once per spike.
+    // Metadata/Monsters/Ralakesh/Oak/OakArcher (5732) grants TriggerCascadeOakArcher (8430) and OakRainOfArrows (8851);
+    // Metadata/Monsters/Ralakesh/Alira/AliraArcher_ (5735) grants TriggerCascadeBanditArcher (8429) and AliraRainOfArrows (8852).
+    internal const int OakCascade = 8430, AliraCascade = 8429;
+    internal const int OakRain = 8851, AliraRain = 8852;
+    internal static bool IsArcherCascade(int effect) => effect is OakCascade or AliraCascade;
     // The only skills of the Infernal and the Rime Sentinel: three ways to place the novas of one swing.
     internal const int SentinelRing = 8476, SentinelSweep = 8477, SentinelBackSweep = 8478;
     internal const int SentinelFireNova = 6897, SentinelColdNova = 6898;
@@ -106,6 +112,10 @@ public static class MonsterCandidateCues
             ? LightningSlam
         : parentEffect == SewerCascade ? SewerSlam
         : parentEffect == SirenCascade ? SirenSwarm
+        : parentEffect == OakCascade && variety.GrantedEffects?.Contains(OakRain) == true
+            ? [new("contact", OakRain, MonsterComboDispatch.TriggeredAction) { AreaHitsAllPlayers = true }]
+        : parentEffect == AliraCascade && variety.GrantedEffects?.Contains(AliraRain) == true
+            ? [new("contact", AliraRain, MonsterComboDispatch.TriggeredAction) { AreaHitsAllPlayers = true }]
         : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelFireNova) == true ? SentinelFire
         : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelColdNova) == true ? SentinelCold
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
@@ -118,7 +128,7 @@ public static class MonsterCandidateCues
         : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
-        effect == 10061 || IsBurstCascade(effect) || IsSentinelCascade(effect) || IsDisgustVomit(variety, effect);
+        effect == 10061 || IsBurstCascade(effect) || IsSentinelCascade(effect) || IsArcherCascade(effect) || IsDisgustVomit(variety, effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;
@@ -178,6 +188,8 @@ public static class MonsterCandidateCues
             && variety?.GrantedEffects?.Contains(Game.ArchitectLightning) == true)
         || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
         || (effect == SirenBurst && variety?.GrantedEffects?.Contains(SirenCascade) == true)
+        || (effect == OakRain && variety?.GrantedEffects?.Contains(OakCascade) == true)
+        || (effect == AliraRain && variety?.GrantedEffects?.Contains(AliraCascade) == true)
         || (effect is SentinelFireNova or SentinelColdNova && variety?.GrantedEffects?.Any(IsSentinelCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)

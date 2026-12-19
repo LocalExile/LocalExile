@@ -392,7 +392,9 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? "SpellAreaOfEffect"
+            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect)
+                || MonsterCandidateCues.IsArcherCascade(effect)
+                ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
@@ -785,6 +787,12 @@ public static class MonsterCombos
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = BurstCascadeDistance(catalog, parentEffect, level);
         }
+        if (MonsterCandidateCues.IsArcherCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches the client's normal spell range, not the last spike's cell
+        }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
             isSpell = true;
@@ -1109,6 +1117,13 @@ public static class MonsterCombos
         if (parent.Effect is int cascade && MonsterCandidateCues.IsSentinelCascade(cascade))
         {
             await RunSentinelCascade(player, id, m, cascade, action, seq, startedAt, seconds, initialOrigin, initialAim, steps);
+            return;
+        }
+        if (parent.Effect is int archerCascade && MonsterCandidateCues.IsArcherCascade(archerCascade)
+            && steps is [{ ChildEffect: int _rain } archerStep])
+        {
+            await RunArcherCascade(player, id, m, archerCascade, action, seq, startedAt + seconds * archerStep.Fraction,
+                initialOrigin, initialAim, archerStep.ChildAttack);
             return;
         }
         var controls = parent.ComboControls ?? [];
