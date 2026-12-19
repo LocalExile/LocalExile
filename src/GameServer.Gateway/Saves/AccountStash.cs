@@ -925,11 +925,6 @@ public sealed partial class AccountStash
                 // so the native client builds only the visible page; collection children and vendor prices retain bindings.
                 bool detached = openingWith is not null && registered && !t.Saved.Hidden && t.Saved.UniqueCategory == 0
                     && t.Saved.Type is not (StashRules.Unique or StashRules.Map or StashRules.Breach) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
-                // A Breach tab's Wombgift pages belong to the tab: they carry its affinities so the Genesis Tree
-                // Wombgift picker sees the pages as the tab's own storage.
-                uint affinities = t.Saved.Affinities;
-                if (t.Saved.Type == StashRules.Breach && t.Saved.UniqueCategory != 0 && t.Saved.Parent < _tabs.Count)
-                    affinities |= _tabs[t.Saved.Parent].Saved.Affinities;
                 records.Add(new InstanceStash.Tab((ushort)i, t.Saved.Name,
                     detached || t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
                     t.Saved.Type, t.Saved.R, t.Saved.G, t.Saved.B,
@@ -937,7 +932,7 @@ public sealed partial class AccountStash
                     Flags: (IsPremium(t.Saved.Type) || t.Saved.Type == StashRules.Folder ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None)
                         | (t.Saved.Public ? InstanceStash.TabFlags.Public : InstanceStash.TabFlags.None),
                     Position: t.Saved.UniqueCategory == 0 ? t.Saved.Position ?? (ushort)i : (ushort)t.Items.Count,
-                    Parent: t.Saved.Parent, Affinities: affinities | (selectBit is int b && i == _lastTab ? 1u << b : 0),
+                    Parent: t.Saved.Parent, Affinities: t.Saved.Affinities | (selectBit is int b && i == _lastTab ? 1u << b : 0),
                     Loaded: registered && !detached, Id: $"{i + 1:x8}", U2c: t.Saved.Colour, HiddenKey: t.Saved.UniqueCategory,
                     Hidden: t.Saved.Hidden));
             }
@@ -988,14 +983,14 @@ public sealed partial class AccountStash
     /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/> under one lock,
     /// returning null without mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/>
     /// is set, or <paramref name="match"/> rejects the current tab name and item.</summary>
-    public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false, bool allowBreachPage = false)
+    public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false)
     {
         InventoryItem it;
         lock (_lock)
         {
             if (tab < 0 || tab >= _tabs.Count) return null;
             var t = _tabs[tab];
-            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0 && !(allowBreachPage && t.Saved.Type == StashRules.Breach)) return null;
+            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0) return null;
             if (requirePublic && !t.Saved.Public) return null;
             int at = t.Items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;

@@ -63,19 +63,10 @@ public sealed partial class AccountStash
             .ToArray();
 
     /// <summary>Where a Wombgift dropped on the Breach tab goes: the first page of its group with room (the client sends
-    /// the drop for the tab, as on the map tab). A hidden page named directly (the client's affinity routing may pick
-    /// the last Breach-affinity page) resolves to its visible parent first. The tab itself for anything else, which it
-    /// then refuses.</summary>
+    /// the drop for the tab, as on the map tab). The tab itself for anything else, which it then refuses.</summary>
     int BreachDestination(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
-        if (tab < 0 || tab >= _tabs.Count || _tabs[tab].Saved.Type != StashRules.Breach) return tab;
-        if (_tabs[tab].Saved.UniqueCategory != 0)
-        {
-            int parent = UniqueParent(tab);
-            if (parent == tab || parent < 0 || parent >= _tabs.Count) return tab;
-            tab = parent;
-        }
-        if (!WombgiftGroups.TryGetValue(item.TypeHash, out var group)) return tab;
+        if (_tabs[tab].Saved.UniqueCategory != 0 || !WombgiftGroups.TryGetValue(item.TypeHash, out var group)) return tab;
         var pages = BreachChildren(tab).ToDictionary(i => _tabs[i].Saved.UniqueCategory, i => i);
         int first = -1;
         for (int page = 0; page < BreachPages; page++)
@@ -85,5 +76,27 @@ public sealed partial class AccountStash
             if (CellFor(child, item, shapeOf) is not null) return child;
         }
         return first >= 0 ? first : tab;
+    }
+
+    /// <summary>Takes a Wombgift out of one of a Breach tab's hidden pages under one lock (the Genesis Tree consumes
+    /// it from the page inventory the client selected). Null when the page is missing, hidden, not a Breach page, or
+    /// <paramref name="match"/> rejects the item.</summary>
+    public InventoryItem? TakeBreachPageMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match)
+    {
+        InventoryItem it;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.Type != StashRules.Breach || t.Saved.UniqueCategory == 0) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            it = t.Items[at];
+            if (!match(t.Saved.Name, it)) return null;
+            t.Items.RemoveAt(at);
+            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return it;
     }
 }

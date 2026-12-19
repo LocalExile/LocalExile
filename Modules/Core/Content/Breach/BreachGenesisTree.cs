@@ -579,27 +579,46 @@ public static partial class BreachGenesisTree
 
     const uint BreachAffinity = 1u << 16;
 
-    // A Breach child page belongs to its visible Breach tab: the tab's Breach affinity applies to its hidden
-    // Wombgift pages too, which is where the Breach tab stores them (AccountStash.Breach).
-    static uint EffectiveAffinities(AccountStash stash, int tab)
+    // A Breach tab's hidden Wombgift pages belong to the visible tab: their storage is accepted when the visible
+    // Breach tab carries the Breach affinity. Other hidden children never feed the tree.
+    static bool BreachAffinityOwns(AccountStash stash, int tab, out int owner)
     {
-        uint affinities = stash.AffinitiesOfTab(tab);
-        if (stash.TabType(tab) == StashRules.Breach && stash.UniqueParent(tab) is var parent && parent != tab)
-            affinities |= stash.AffinitiesOfTab(parent);
-        return affinities;
+        owner = stash.TabType(tab) == StashRules.Breach ? stash.UniqueParent(tab) : tab;
+        return (stash.AffinitiesOfTab(owner) & BreachAffinity) != 0;
     }
 
     internal static async Task SyncAffinityTabsAsync(Player player)
     {
         var stash = PersonalStashOf(player);
-        foreach (var tab in stash.Records(null).Where(t => !t.Hidden && (t.Affinities & BreachAffinity) != 0))
+        var net = PlayerOf(player);
+        foreach (var tab in stash.Records(null).Where(t => !t.Hidden && t.HiddenKey == 0 && (t.Affinities & BreachAffinity) != 0))
         {
-            if (!MarkTabSent(player, stash, tab.Index)) continue;
-            var (slot, items) = stash.Inventory(tab.Index);
-            await PlayerOf(player).Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items),
-                $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
+            if (MarkTabSent(player, stash, tab.Index))
+            {
+                var (slot, items) = stash.Inventory(tab.Index);
+                await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items,
+                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
+            }
+            await net.Send(InstanceStash.TabLoaded((ushort)tab.Index, stash.InventoryOf(tab.Index)),
+                $"0x00c8 Genesis Tree Breach affinity tab {tab.Index} loaded");
+            // A Breach tab's Wombgifts live on its hidden sub-stash pages (AccountStash.Breach): give the tree's
+            // Wombgift picker those page inventories and their loaded marks, just as opening the tab in the stash does.
+            if (stash.TabType(tab.Index) != StashRules.Breach) continue;
+            foreach (int child in stash.UniqueChildren(tab.Index))
+            {
+                if (MarkTabSent(player, stash, child))
+                {
+                    var (slot, items) = stash.Inventory(child);
+                    await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(child), slot, 0, items,
+                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                        $"0x00c0 Genesis Tree Breach page {child}: {items.Count} item(s)");
+                }
+                await net.Send(InstanceStash.TabLoaded((ushort)child, stash.InventoryOf(child)),
+                    $"0x00c8 Genesis Tree Breach page {child} loaded");
+            }
         }
-        await PlayerOf(player).Send(InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash))),
+        await net.Send(InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash))),
             "0x0136 Genesis Tree stash tab affinities");
     }
 
@@ -615,7 +634,7 @@ public static partial class BreachGenesisTree
         IReadOnlyList<InventoryItem> source;
         var items = ItemsOf(player);
         bool fromSharedLocker = row == BreachLocker.LockerRow;
-        if (stashTab is int tab && stash is not null && (EffectiveAffinities(stash, tab) & BreachAffinity) != 0)
+        if (stashTab is int tab && stash is not null && BreachAffinityOwns(stash, tab, out _))
             source = stash.Inventory(tab).Items;
         else if (fromSharedLocker)
             source = BreachLocker.Items(player);
@@ -639,18 +658,21 @@ public static partial class BreachGenesisTree
             return ($"insufficient Hiveblood (need {cost}, have {BreachHiveblood.Balance(player)})", []);
 
         string spendReason = $"fertilise {fruit.BaseItemId}";
-        if (stash is not null && stashTab is int affinityTab)
+        if (stash is not null && stashTab is int sourceTab)
         {
             int lifetimeSpent = 0;
-            var taken = Saves.Atomically(() => stash.TakeMatching(affinityTab, itemId, (_, current) =>
-                current == invItem && (EffectiveAffinities(stash, affinityTab) & BreachAffinity) != 0
-                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent),
-                allowBreachPage: true));
+            bool BreachPageAccepted(string pageName, InventoryItem current) =>
+                current == invItem && BreachAffinityOwns(stash, sourceTab, out _)
+                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent);
+            bool page = stash.UniqueParent(sourceTab) != sourceTab;
+            var taken = Saves.Atomically(() => page
+                ? stash.TakeBreachPageMatching(sourceTab, itemId, BreachPageAccepted)
+                : stash.TakeMatching(sourceTab, itemId, BreachPageAccepted));
             if (taken is null)
                 return ("Wombgift moved, stash affinity changed, or insufficient Hiveblood", []);
             await BreachHiveblood.SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests: true, spendReason);
             await PlayerOf(player).Send(
-                InstanceItems.InventoryChange(inventoryId, stash.NextRevision(affinityTab), [itemId], []),
+                InstanceItems.InventoryChange(inventoryId, stash.NextRevision(sourceTab), [itemId], []),
                 $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
         }
         else
