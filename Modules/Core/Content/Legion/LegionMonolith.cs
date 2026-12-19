@@ -1015,53 +1015,57 @@ static partial class LegionMonolith
         double now = global::Game.AreaTime(player);
         int brokenCount = 0, monsterCount = 0, brokenMonsters = 0;
         bool generalFought = false;
-        foreach (var m in army)
+        using (global::Game.HoldMonstersRemaining(player))
         {
-            if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead) continue;
-            bool broken = m.Broken || m.Breakouts > 0;
-            if (Holds.TryGetValue(monster, out var hold)) { lock (hold) broken |= hold.Broken; }
-            monster.OnNonLethalZero = null;
-            monster.EntranceGrace = true;
-            Holds.Remove(monster);
-            if (broken) brokenCount++;
-            if (!m.Chest)
+            foreach (var m in army)
             {
-                monsterCount++;
-                if (broken) brokenMonsters++;
+                if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead) continue;
+                bool broken = m.Broken || m.Breakouts > 0;
+                if (Holds.TryGetValue(monster, out var hold)) { lock (hold) broken |= hold.Broken; }
+                monster.OnNonLethalZero = null;
+                monster.EntranceGrace = true;
+                Holds.Remove(monster);
+                if (broken) brokenCount++;
+                if (!m.Chest)
+                {
+                    monsterCount++;
+                    if (broken) brokenMonsters++;
+                }
+                if (broken && m.Chest)
+                {
+                    var (cx, cy) = monster.Walk.Position(now);
+                    brokenChests.Add((m, cx, cy));
+                    remove.Add(m);
+                }
+                else if (broken && !m.Chest)
+                {
+                    // Defer shell removal & fighter persistence so ReleaseArmy removes every stasis shell and persists fighters once in a single batch.
+                    uint wokenId = await LegionStasis.Wake(player, m, monster, e.X, e.Y,
+                        e.Plan is { } wp && m.Faction < wp.Factions.Length ? wp.Factions[m.Faction].Id : null,
+                        monolithId: e.Id, lifePerRewardPct: e.LifePerRewardPct, sextantLifePct: e.SextantLifePct,
+                        sergeantRarityPct: e.SergeantRarityPct, deferRemove: true, deferPersist: true);
+                    if (wokenId != 0) { wokenIds.Add(wokenId); generalFought |= m.Tier == 3; }
+                    remove.Add(m);
+                }
+                else if (m.Tier == 3 && !m.Chest) flee.Add(m);
+                else remove.Add(m);
+                if (m.Revealed && !broken) ended.Add(m);   // still frozen: the action ends (state 5: speed restored, props gone)
             }
-            if (broken && m.Chest)
+            lock (e)
             {
-                var (cx, cy) = monster.Walk.Position(now);
-                brokenChests.Add((m, cx, cy));
-                remove.Add(m);
+                e.AllReleased = monsterCount > 0 && brokenMonsters == monsterCount;
+                Keep(player, e);
             }
-            else if (broken && !m.Chest)
-            {
-                // Defer shell removal & fighter persistence so ReleaseArmy removes every stasis shell and persists fighters once in a single batch.
-                uint wokenId = await LegionStasis.Wake(player, m, monster, e.X, e.Y,
-                    e.Plan is { } wp && m.Faction < wp.Factions.Length ? wp.Factions[m.Faction].Id : null,
-                    monolithId: e.Id, lifePerRewardPct: e.LifePerRewardPct, sextantLifePct: e.SextantLifePct,
-                    sergeantRarityPct: e.SergeantRarityPct, deferRemove: true, deferPersist: true);
-                if (wokenId != 0) { wokenIds.Add(wokenId); generalFought |= m.Tier == 3; }
-                remove.Add(m);
-            }
-            else if (m.Tier == 3 && !m.Chest) flee.Add(m);
-            else remove.Add(m);
-            if (m.Revealed && !broken) ended.Add(m);   // still frozen: the action ends (state 5: speed restored, props gone)
+            LegionStasis.FlushFighters(player);
+            // The action's end (R10: state 5), before the members that are removed go; a hidden one needs none.
+            if (ended.Count > 0)
+                await LegionOutput.ToArea(player, async p =>
+                {
+                    foreach (var m in ended) await LegionStasis.SendState(p, m.Id, m.Sequence, LegionStasis.Ended, 100, null);
+                });
+            await LegionStasis.Remove(player, remove);
         }
-        lock (e)
-        {
-            e.AllReleased = monsterCount > 0 && brokenMonsters == monsterCount;
-            Keep(player, e);
-        }
-        LegionStasis.FlushFighters(player);
-        // The action's end (R10: state 5), before the members that are removed go; a hidden one needs none.
-        if (ended.Count > 0)
-            await LegionOutput.ToArea(player, async p =>
-            {
-                foreach (var m in ended) await LegionStasis.SendState(p, m.Id, m.Sequence, LegionStasis.Ended, 100, null);
-            });
-        await LegionStasis.Remove(player, remove);
+        if (wokenIds.Count > 0 || remove.Count > 0) await global::Game.SendRemainingMonsters(player);
         // Spawn clickable Chest objects for broken-out War Chests / War Hoards only now, after removing their stasis shells.
         foreach (var (chest, cx, cy) in brokenChests)
             await SpawnBox(module, player, e, chest, cx, cy);
