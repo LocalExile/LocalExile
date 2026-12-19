@@ -352,7 +352,14 @@ public static class MavenWitnessing
         }
         if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0, Area.Id: MavenHubAreaId } open)
         {
-            bool isVoid = open.ItemRow > 0 && MapBossFights.Current.InvitationOf(open.ItemRow)?.IsVoid == true;
+            var invitation = MapBossFights.Current.InvitationOf(open.ItemRow);
+            // Portals remain after the fight so players can return to loot or claim the beacon reward. Once the
+            // invitation's completion flag is set, MavenPortalsOpen would make the client show "Enter the Maven's
+            // Crucible" again instead of the next Atlas objective, so stop advertising that transient flag.
+            if (invitation is { CompleteLeagueFlag: > 0 } fight
+                && player.Character.LeagueQuestFlags.Contains(fight.CompleteLeagueFlag))
+                return FlagsNone;
+            bool isVoid = invitation?.IsVoid == true;
             return isVoid ? FlagsVoidPortalsOpen : FlagsAtlasPortalsOpen;
         }
         return FlagsNone;
