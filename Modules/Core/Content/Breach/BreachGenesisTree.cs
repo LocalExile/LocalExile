@@ -587,6 +587,17 @@ public static partial class BreachGenesisTree
         return (stash.AffinitiesOfTab(owner) & BreachAffinity) != 0;
     }
 
+    /// <summary>Whether <paramref name="tab"/> is a stash tab (or hidden Breach page) the Genesis Tree's Wombgift
+    /// picker may load: a visible personal tab carrying the Breach affinity, or a hidden page of a Breach-affinity
+    /// Breach tab.</summary>
+    internal static bool IsTreeStashTab(Player player, int tab)
+    {
+        var stash = PersonalStashOf(player);
+        if (tab < 0 || tab >= stash.Count) return false;
+        int owner = stash.TabType(tab) == StashRules.Breach ? stash.UniqueParent(tab) : tab;
+        return (stash.AffinitiesOfTab(owner) & BreachAffinity) != 0;
+    }
+
     internal static async Task SyncAffinityTabsAsync(Player player)
     {
         var stash = PersonalStashOf(player);

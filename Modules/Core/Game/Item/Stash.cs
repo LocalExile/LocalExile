@@ -323,10 +323,12 @@ public static partial class Game
     // C→S 0xc7: the panel shows a tab whose contents it does not have (or it just opened on it). The first time per
     // connection the tab's inventory goes out (S→C 0xc0, manager 0, row 26), then S→C 0xc8 marks the tab loaded and the panel
     // builds its page. The tab asked for is the one on screen: the stash opens on it next time.
-    public static async Task SendStashTab(Player player, ushort tab, byte kind)
+    public static async Task SendStashTab(Player player, ushort tab, byte kind, bool allowWhenPanelClosed = false)
     {
+        var stash = OpenStashByKind(player, kind);
+        if (stash is null && allowWhenPanelClosed && kind == InstanceStash.Personal) stash = PersonalStashOf(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || OpenStashByKind(player, kind) is not { } stash || tab >= stash.Count)
+            || stash is null || tab >= stash.Count)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab}: refused (closed or no such tab)");
             return;
