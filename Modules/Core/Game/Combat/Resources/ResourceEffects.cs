@@ -484,12 +484,13 @@ public static partial class Game
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>
-        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0);
+        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0, manaRegen: earnedMana);
 
     static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
         double manaSpent, bool manaIntegratedBySource = false, double bladefallMana = 0,
-        System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
+        System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null,
+        double manaRegen = 0, double manaLeech = 0, double manaFlask = 0)
     {
         if (player.WitchbaneImmunityUntil is > 0 and var expiry && now >= expiry)
         {
@@ -528,6 +529,7 @@ public static partial class Game
         {
             recoup = 0;
             earnedMana = Math.Min(earnedMana, 0);
+            manaRegen = manaLeech = manaFlask = 0;
             manaCarry = Math.Min(manaCarry, 0);
         }
         // Decide exhaustion before clamping to zero, including fractional recovery, recoup
@@ -547,7 +549,10 @@ public static partial class Game
             }
         }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
-        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
+        uint manaBeforeTick = player.PlayerMana;
+        player.PlayerMana = RecoveryPool.Advance(manaBeforeTick, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
+        RecoveryReport.Split(player, "mana", manaBeforeTick, player.PlayerMana, manaCap, manaSpent,
+            [("regen", manaRegen), ("leech", manaLeech), ("recoup", recoup), ("flask", manaFlask)]);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
     }

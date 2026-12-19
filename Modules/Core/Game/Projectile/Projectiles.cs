@@ -1272,6 +1272,7 @@ public static partial class Game
         ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
             SpawnedMonster target, Random random)
         {
+            using var _source = shot.Source is { } hitSource ? DamageSourceScope.Enter(hitSource) : null;
             double at = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
             bool ownHit = shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false }
                 && contact.Projectile.Use.Emitter.Id == Player.Id;

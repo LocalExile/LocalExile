@@ -70,6 +70,7 @@ public static partial class Game
     public static async Task UseTincture(Player player,
         uint slot, InventoryItem flask, ItemCatalog.BaseType type, Tinctures.Definition definition)
     {
+        using var recoverySource = RecoverySourceScope.Enter("flask");
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0) return;
         string remote = player.Connection.Remote;
         await player.FlaskBarGate.WaitAsync();
@@ -156,6 +157,7 @@ public static partial class Game
                 double manaCarry = 0;
                 player.PlayerMana = RecoveryPool.Advance(manaBefore, (uint)UnreservedMana(player),
                     Math.Floor(player.Pools.Mana * recoverManaPct / 100.0), ref manaCarry);
+                RecoveryReport.Pool(player, "mana", "flask", manaBefore, player.PlayerMana, Math.Floor(player.Pools.Mana * recoverManaPct / 100.0));
                 if (player.PlayerMana != manaBefore)
                     state.Packets.Add(new([], $"0x01b1 player mana {player.PlayerMana} (tincture activation recovery)",
                         Pool: FlaskOutputPool.Mana));

@@ -588,6 +588,7 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
         if (m.OwnerId is not null) return;
+        using var _scope = EnterSkillDamageSource(player, use.SkillId);
         int projectileEpoch;
         projectileEpoch = player.ProjectileEpoch;
         // Dual wielding: this use's hand (AttackHands, from the client's sequence) gives its weapon, time and hit.
@@ -2174,18 +2175,55 @@ public static partial class Game
         CastGemSkillWithAdmission(player, null, skillId, from, to, targetId, sequence, actionToken, cooldownUse,
             locationInstant, dashReceipt, swingAt, leap, guardStart, movedByCast);
 
+    // The damage source of a player's skill use, for the DPS breakdown: a base action's name (the default attack), else
+    // the name of the gem (or transfigured gem) whose effect the skill plays, else its id.
+    static DamageSource SkillDamageSource(Player player, ushort skillId, string kind = "hit") =>
+        new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player, skillId) ?? skillId.ToString("x4"));
+
+    static Dictionary<int, string>? gemNamesByEffect;
+
+    static string? GemSkillName(Player player, ushort skillId)
+    {
+        if (Program.Items is not { } items) return null;
+        var names = gemNamesByEffect;
+        if (names is null)
+        {
+            names = [];
+            foreach (var type in items.All)
+                if (items.Gem(type) is { } gem)
+                    foreach (var variant in gem.Variants)
+                        if (variant.Effect >= 0) names.TryAdd(variant.Effect, variant.Name);
+            gemNamesByEffect = names;
+        }
+        return names.TryGetValue(SupportedSkill(player, skillId).Effect, out var name) ? name : null;
+    }
+
+    // Each player's most recent skill use: the damage source of hits no scope covers (deferred from the cast's flow).
+    static readonly RuleTable<Player, string> LastSkillName = new();
+
+    static IDisposable EnterSkillDamageSource(Player player, ushort skillId)
+    {
+        var source = SkillDamageSource(player, skillId);
+        LastSkillName.AddOrUpdate(player, source.Skill!);
+        return DamageSourceScope.Enter(source);
+    }
+
     static Task<bool> CastGemSkillWithAdmission(Player player, Action<Action>? onShieldChargeReady,
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
         DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
-        bool movedByCast = false, bool deferMineDetonation = false, ushort flags = 0) =>
-        ExecuteGemSkillCastAsync(new SkillCastContext
+        bool movedByCast = false, bool deferMineDetonation = false, ushort flags = 0)
+    {
+        // Scope the skill's damage source; the cast task copies this context, so delayed projectiles keep it.
+        using var _scope = EnterSkillDamageSource(player, skillId);
+        return ExecuteGemSkillCastAsync(new SkillCastContext
         {
             Player = player, SkillId = skillId, From = from, To = to, TargetId = targetId, Sequence = sequence, Flags = flags,
             ActionToken = actionToken, CooldownUse = cooldownUse, LocationInstant = locationInstant,
             DashReceipt = dashReceipt, SwingAt = swingAt, Leap = leap, MovedByCast = movedByCast,
             OnShieldChargeReady = onShieldChargeReady, InstantBuffStart = instantBuffStart, DeferMineDetonation = deferMineDetonation,
         });
+    }
 
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
@@ -4887,7 +4925,7 @@ public static partial class Game
 
     static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
         int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
-        double now, DamagePacket? breakdown = null, DamageType? singleType = null)
+        double now, DamagePacket? breakdown = null, DamageType? singleType = null, DamageSource? source = null)
     {
         if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
             GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
@@ -4904,11 +4942,24 @@ public static partial class Game
         GameEvents.RunMonsterHitDealt(new MonsterHitDealt(
             player, targetId, m, damage, lifeLost, shieldLost,
             phys, fire, cold, lightning, chaos,
-            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now));
+            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now,
+            ResolveDamageSource(player, source ?? (directPlayerHit || reflected ? null : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
+                reflected ? "reflect" : null)));
+    }
+
+    // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown.
+    // Without an ambient scope the player's last used skill names the hit.
+    static DamageSource ResolveDamageSource(Player player, DamageSource? source, string? kind = null)
+    {
+        if (source is { } given) return given;
+        var ambient = DamageSourceScope.Current
+            ?? (LastSkillName.TryGetValue(player, out var last) ? new DamageSource("hit", last) : null);
+        if (kind is not null) return new DamageSource(kind, ambient?.Skill);
+        return ambient ?? DamageSource.Unknown;
     }
 
     static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
-        int damage, uint lifeBefore, uint shieldBefore, double now)
+        int damage, uint lifeBefore, uint shieldBefore, double now, DamageSource? source = null)
     {
         StoreBrineRotLocked(m, damage);
         if (!GameEvents.MonsterDamageOverTime.Any) return;
@@ -4918,7 +4969,8 @@ public static partial class Game
             : 0;
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
-            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now));
+            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now,
+            ResolveDamageSource(player, source, "dot")));
     }
 
     static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();
@@ -5549,6 +5601,13 @@ public static partial class Game
     // A hit's damage off a monster's life (in the area's frame): the new life, and whether the hit starts its boss stage
     // (BossFights; the stage is then taken, so it runs once).
     public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, GameArea? area = null)
+    {
+        var (life, starts) = TakeDamageCoreLocked(m, damage, area);
+        // A CannotDie monster keeps at least 1 Life, whichever path computed the loss.
+        return m.CannotDie && life == 0 ? (1, starts) : (life, starts);
+    }
+
+    static (uint Life, bool StageStarts) TakeDamageCoreLocked(SpawnedMonster m, int damage, GameArea? area)
     {
         // While the stage runs the boss cannot die: its life fills up at the end anyway. The humanoid King also waits for
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the

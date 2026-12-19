@@ -442,7 +442,8 @@ public static partial class Game
                         RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
-                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
+                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now,
+                        new DamageSource("poison", dots.Skill));
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }

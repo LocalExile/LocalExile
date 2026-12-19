@@ -32,6 +32,8 @@ public sealed class EnergyShield
     /// <summary>True while Energy Shield protects Mana instead of Life (Eldritch Battery without Divine Flesh).
     /// Damage bypassing ES straight to Life does not interrupt ES recharge while ES protects Mana.</summary>
     public bool ProtectsMana { get; set; }
+    /// <summary>The player whose shield this is; recovery is reported to mods for it only (monster shields stay silent).</summary>
+    public Player? Owner { get; init; }
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
     /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
@@ -141,6 +143,7 @@ public sealed class EnergyShield
         uint target = (uint)Math.Min(cap, (long)Current + amount);
         if (Quantities.HasOverrides)
             target = (uint)Math.Clamp(Quantities.Of("es_recovered_clamped", target, RecoveredInputs, [Current, amount, cap]), 0, maxAllowed);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, Current, target, amount);
         Current = target;
         if (Current == Maximum) fraction = 0;
         if (Current >= cap) StopRecharge();
@@ -156,7 +159,9 @@ public sealed class EnergyShield
         uint cap = Math.Min(Maximum, Math.Max(Current, ceiling));
         if (Quantities.HasOverrides)
             cap = (uint)Math.Clamp(Quantities.Of("es_gain_cap", cap, GainCapInputs, [Current, ceiling, Maximum]), 0, Math.Max(Current, Maximum));
+        uint before = Current;
         Current = RecoveryPool.Advance(Current, cap, amount, ref fraction);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, Current, amount);
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
     }
@@ -313,7 +318,9 @@ public sealed class EnergyShield
             change = Math.Max(0, Quantities.OfDouble("energy_shield_advance_change", change, AdvanceInputs, [fraction, regen, elapsed, recharge, rechargeSeconds]));
         change = RecoveryPool.SnapWholePoint(change);
         uint whole = (uint)Math.Clamp(Math.Floor(change), 0, uint.MaxValue);
+        uint before = Current;
         Current = (uint)Math.Min(ceiling, (long)Current + whole);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", "esRecharge", before, Current, whole);
         fraction = Current >= ceiling ? 0 : Math.Max(0, change - whole);
         if (Current >= ceiling) StopRecharge();
         if (Full) RecoveryReachedFull?.Invoke();

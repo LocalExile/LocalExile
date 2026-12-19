@@ -182,6 +182,7 @@ public static partial class Game
     static void LeechOnHitTargetLocked(Player player, SpawnedMonster target, DamagePacket taken,
         int directDamage, LeechSources sources, uint targetId, bool critical = false, bool? sourcesZero = null)
     {
+        using var recoverySource = RecoverySourceScope.Enter("leech");
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
         bool zeroAndIdle = (sourcesZero ?? sources.IsZero)
             && (!LeechSessions.TryGetValue(player, out var idle) || idle.IsIdle);
@@ -283,8 +284,11 @@ public static partial class Game
             instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
             ref session.LifeInstantCarry, minimum: 1);
         if (!ManaRecoveryBlocked(player, now))
-            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
-                ref session.ManaInstantCarry);
+        {
+            double manaGain = instant.Mana + gain.Mana;
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain, ref session.ManaInstantCarry);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain);
+        }
         double shieldGain = instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
         session.InstantLifeChanged |= life != player.PlayerLife;
@@ -377,6 +381,7 @@ public static partial class Game
     static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now,
         double shield = 0, int increasedPerSecond = 0)
     {
+        using var recoverySource = RecoverySourceScope.Enter("leech");
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
         var instant = session.OwnedLeech(now, (life, mana, shield),
@@ -392,6 +397,7 @@ public static partial class Game
         {
             uint before = player.PlayerMana;
             player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana);
             session.InstantManaChanged |= player.PlayerMana != before;
         }
         if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));

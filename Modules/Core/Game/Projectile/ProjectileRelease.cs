@@ -898,6 +898,7 @@ public static partial class Game
             spell, rating, chance, criticalMultiplier, gem.Name)
         {
             DistanceCritical = distanceCritical,
+            Source = SkillDamageSource(player, skillId),
             WeaponAttack = weaponAttack,
             CloseArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }

@@ -19,6 +19,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal bool DirectAttackContact { get; init; }
     internal bool Secondary { get; init; }
     internal bool FinalSpellRepeat { get; init; }
+    /// <summary>The skill's damage source, set at release; the contact's hit is reported under it.</summary>
+    internal DamageSource? Source { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }

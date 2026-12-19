@@ -328,7 +328,9 @@ public static class PetrifiedBlood
             if (LifeCeiling(player, pct) is uint ceil)
                 maximum = Math.Min(maximum, current >= ceil ? current : ceil);
         }
-        return RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
+        uint after = RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
+        if (amount > 0) RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount);
+        return after;
     }
 
     /// <summary>The life cost a skill adds while the buff runs and the player is not on Low Life: the buff's share of
