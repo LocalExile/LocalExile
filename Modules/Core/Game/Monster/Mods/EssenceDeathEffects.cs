@@ -317,6 +317,7 @@ public static partial class Game
             (DamageType.Fire, Stat.SpellMinimumBaseFireDamage, Stat.SpellMaximumBaseFireDamage),
             (DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage),
             (DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage),
+            (DamageType.Lightning, Stat.SecondaryMinimumBaseLightningDamage, Stat.SecondaryMaximumBaseLightningDamage),
             (DamageType.Physical, Stat.SecondaryMinimumBasePhysicalDamage, Stat.SecondaryMaximumBasePhysicalDamage),
         ];
         foreach (var (type, minKey, maxKey) in pairs)
