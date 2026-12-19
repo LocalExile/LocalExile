@@ -5436,7 +5436,7 @@ public static partial class Game
             bool hurricane = IsIncursionHurricane(member.Row);
             bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
             SpawnedMonster? summonBody = null;
-            uint spawnedId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
+            uint spawnedId = await SpawnPackMonster(0, player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: (exactAim || summon.Count > 1 && summon.PlacementRadiusPercent.HasValue)
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
@@ -5446,10 +5446,14 @@ public static partial class Game
                 scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
                 extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
-                owned: (spawnedId, summoned) =>
+                // At admission: a buried body gets no owned callback, and may rise before this call returns.
+                onAdmission: (_, summoned) =>
                 {
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
                     summoned.ExpiresAt = expires;
+                },
+                owned: (spawnedId, summoned) =>
+                {
                     RegisterProtectorTotemLocked(player, m, id, summoned, spawnedId, summon);
                     if (summon.Effect == MercenaryHolyFlameTotem && summoned.Hostile)
                         PlaceMonsterHolyFlameGroundLocked(player, summoned);

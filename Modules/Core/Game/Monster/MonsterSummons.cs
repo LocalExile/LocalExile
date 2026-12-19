@@ -130,10 +130,7 @@ public static partial class Game
                 (retired ??= []).Add(id);
                 continue;
             }
-            bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
-                || player.Area.DormantRoster.TryGetValue(parent.Id, out held)
-                    && ReferenceEquals(held, parent.Monster);
-            if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted))
+            if (!MonsterSummonParentEnded(player.Area, parent, out bool present))
             {
                 if (present && child.Variety?.Row == MercenaryHolyRelicVariety
                     && MercenaryHolyRelics.TryGetValue(parent.Monster, out var relic) && ReferenceEquals(relic.Body, child))
@@ -145,21 +142,49 @@ public static partial class Game
             ended++;
         }
         if (retired is not null) foreach (uint id in retired) tracked.Remove(id);
+        // Buried summons join the roster only when they rise: their summoner's death ends them where they lie.
+        foreach (var (id, child) in player.Area.DormantRoster)
+            if (child.SummonerId is not null && !child.Dead && MonsterSummonParents.TryGetValue(child, out var parent)
+                && MonsterSummonParentEnded(player.Area, parent, out _))
+            {
+                EndMonsterSummonLocked(player, id, child, now);
+                ended++;
+            }
         PresentProtectorBuffsLocked(player, now);
         return ended;
     }
 
-    static void EndMonsterSummonLocked(Player? player, uint id, SpawnedMonster child, double now)
+    // Whether the summon dies now: its summoner died, or left the area, and the skill ends it for that.
+    static bool MonsterSummonParentEnded(GameArea area, MonsterSummonParent parent, out bool present)
+    {
+        present = area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
+            || area.DormantRoster.TryGetValue(parent.Id, out held) && ReferenceEquals(held, parent.Monster);
+        return present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted;
+    }
+
+    // A caller with no viewer passes the world, so a buried body still leaves it.
+    static void EndMonsterSummonLocked(Player? player, uint id, SpawnedMonster child, double now,
+        InstanceWorld? unwatched = null)
     {
         child.Life = 0;
         child.Dead = true;
         child.ActionGeneration++;
         var at = child.Walk.Position(now);
         child.Walk.Teleport(at.X, at.Y, now);
+        MonsterSummonParents.Remove(child);
+        // A buried body has no death to show (clients are written life changes of risen monsters only): it goes.
+        var world = player?.Instance.World ?? unwatched;
+        var area = player?.Area ?? world?.Area;
+        if (area is not null && ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), child))
+        {
+            area.DormantRoster.Remove(id);
+            world?.MonsterOrigins.TryRemove(id, out _);
+            player?.Minions.OutputQueue.Add(new([], "buried summon goes with its parent", WorldId: id, RemovesObject: true));
+            return;
+        }
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),
             "summon's parent ended", id, child, WorldId: id));
         player?.Minions.OutputQueue.Add(new([], "summon dies with its parent", id, child, PlayerMinions.OutputKind.Life));
-        MonsterSummonParents.Remove(child);
     }
 
     public static IDisposable CleanupMonsterSummons() => new MonsterSummonCleanup();
@@ -179,7 +204,7 @@ public static partial class Game
                 foreach (var (id, child) in world.Area.Monsters.Concat(world.Area.DormantRoster))
                     if (!child.Dead && (MonsterSummonParents.TryGetValue(child, out _)
                         || IsEssenceExplosiveInsect(child.Variety?.Id) && child.SummonerId is not null))
-                        EndMonsterSummonLocked(viewer, id, child, world.Clock.Elapsed.TotalSeconds);
+                        EndMonsterSummonLocked(viewer, id, child, world.Clock.Elapsed.TotalSeconds, world);
             }
         }
     }

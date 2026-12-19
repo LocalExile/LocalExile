@@ -1170,6 +1170,8 @@ public static partial class MonsterSkills
                     else
                         await MonsterContact(player, id, m, action, seq, a with { Range = LandingRadius, Use = null });
                 }
+                // After the strike: each spawn waits for the client (a frame each on a lockstep one).
+                if (a.Effect is int spawner) await SummonLeapSlamZombies(player, id, m, spawner, target);
                 if (a.Effect == MercenaryLeapSlam && a.ComboSteps is [var landingStep])
                     await MonsterCombos.FireComboStepAsync(player, id, m, MercenaryLeapSlam, action, seq,
                         landingStep, target, target, target, facingAngle: 0);
@@ -1471,6 +1473,17 @@ public static partial class MonsterSkills
 
         Task Leave(GroundKind? kind, uint taken, int damage) => kind is not { } ground || damage <= 0 ? Task.CompletedTask
             : PlaceHostileGround(player, id, ground, new Dictionary<uint, int> { [taken] = damage }, at, radius, duration);
+    }
+
+    /// <summary>The Unstable Aberrations (MonsterVarieties 1225) that a leap slam with
+    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands.</summary>
+    static async Task SummonLeapSlamZombies(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
+    {
+        int zombies = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
+            Stat.LeapSlamSpawnXZombiesOnImpact);
+        if (zombies > 0)
+            await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225, zombies, 0,
+                NoRewards: true, 0, 0) { DiesWithParent = true, DiesWhenParentDeleted = true }, at);
     }
 
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
