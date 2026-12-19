@@ -1175,14 +1175,14 @@ public sealed class BreachEncounter
                     {
                         if (now - breach.Since < breach.Ease) break;
                         // The fall is committed before the sends, so a send that throws cannot lose the held loot.
-                        StartFall(runner, breach, now);
+                        StartFall(runner, encounter, breach, now);
                         changed = true;
                         // A close saved by main mid-shrink (state 3) ends in state 4 like ours.
                         if (breach.State != Closing) await SetState(runner, breach, Closing, breach.Since);
                         await SendLine(members, row, breach, Closing, atlas, now, "closed");
                     }
                     // A tick that threw before starting its fall can still have loot to deliver.
-                    else if (breach.Falling is null) StartFall(runner, breach, now);
+                    else if (breach.Falling is null) StartFall(runner, encounter, breach, now);
                     // The wave and stabilisers go with the closed line; a removal that threw is tried again next tick.
                     if (breach.Monsters.Count > 0) await RemoveWave(runner, encounter, breach);
                     await RemoveStabilisers(runner, breach);
@@ -1627,12 +1627,16 @@ public sealed class BreachEncounter
             StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
         });
 
-    static void StartFall(Player runner, Breach breach, double now)
+    static void StartFall(Player runner, Encounter encounter, Breach breach, double now)
     {
-        breach.Falling ??= [];
-        breach.FallFrom = runner.Walk.Position(now);
-        breach.FallAt = now + BreachRulesets.Rate;
-        breach.Fallen = 0;
+        lock (breach.HeldLoot)
+        {
+            breach.Falling ??= [];
+            breach.FallFrom = runner.Walk.Position(now);
+            breach.FallAt = now + BreachRulesets.Rate;
+            breach.Fallen = 0;
+            PublishLoot(encounter, breach);
+        }
     }
 
     static async Task RemoveStabilisers(Player runner, Breach breach)

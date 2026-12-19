@@ -267,6 +267,21 @@ public sealed class BreachFortress
         if (!_unloaded) state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
     }
 
+    void SavePreservingHeldLoot(InstanceState instance, FortressState state)
+    {
+        lock (state.HeldLoot)
+        {
+            if (state.HeldLoot.Count > 0)
+            {
+                var combined = new List<Item>(state.SavedLoot ?? []);
+                combined.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
+                state.SavedLoot = combined;
+                state.HeldLoot.Clear();
+            }
+        }
+        Save(instance, state);
+    }
+
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
 
     /// <summary>Whether this terrain holds a Fortress (a record of an empty Fortress, or a Fortress itself). The 0x1d header reader reads this answer.</summary>
@@ -700,15 +715,22 @@ public sealed class BreachFortress
             {
                 // Embedded Fortresses wait until everyone exits back to the map; standalone WholeArea pays immediately.
                 if (members.Count == 0 || (!state.WholeArea && members.Any(m => InSubArea(state, m.Walk.Position(now))))) return;
-                state.PayoutPending = false;
-                if (state.Phase == PhaseComplete)
-                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                if (state.RewardsPending)
+                bool pay = state.RewardsPending;
+                int banked = 0;
+                if (pay)
                 {
                     state.RewardsPending = false;
-                    await PayCompletion(runner, members, state, atlas);
+                    banked = state.PendingHiveblood;
+                    state.PendingHiveblood = 0;
+                    // Publish the claimed reward balance before external drops while leaving PayoutPending set for held loot.
+                    SavePreservingHeldLoot(instance, state);
                 }
+                if (state.Phase == PhaseComplete)
+                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
+                if (pay)
+                    await PayCompletion(runner, members, state, atlas, banked);
                 await ReleaseHeldLoot(members, state);
+                state.PayoutPending = false;
                 Save(instance, state);
                 return;
             }
@@ -948,9 +970,15 @@ public sealed class BreachFortress
                     }
                     if (state.WholeArea)
                     {
+                        int banked = state.PendingHiveblood;
+                        state.PendingHiveblood = 0;
+                        state.RewardsPending = false;
+                        state.PayoutPending = true;
+                        SavePreservingHeldLoot(instance, state);
                         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                        await PayCompletion(runner, members, state, atlas);
+                        await PayCompletion(runner, members, state, atlas, banked);
                         if (members.Count > 0) await ReleaseHeldLoot(members, state);
+                        state.PayoutPending = false;
                     }
                     else
                     {
@@ -1000,13 +1028,11 @@ public sealed class BreachFortress
 
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
-    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
+    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas, int banked)
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
         int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
-        int banked = state.PendingHiveblood;
-        state.PendingHiveblood = 0;
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
