@@ -63,10 +63,19 @@ public sealed partial class AccountStash
             .ToArray();
 
     /// <summary>Where a Wombgift dropped on the Breach tab goes: the first page of its group with room (the client sends
-    /// the drop for the tab, as on the map tab). The tab itself for anything else, which it then refuses.</summary>
+    /// the drop for the tab, as on the map tab). A hidden page named directly (the client's affinity routing may pick
+    /// the last Breach-affinity page) resolves to its visible parent first. The tab itself for anything else, which it
+    /// then refuses.</summary>
     int BreachDestination(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
-        if (_tabs[tab].Saved.UniqueCategory != 0 || !WombgiftGroups.TryGetValue(item.TypeHash, out var group)) return tab;
+        if (tab < 0 || tab >= _tabs.Count || _tabs[tab].Saved.Type != StashRules.Breach) return tab;
+        if (_tabs[tab].Saved.UniqueCategory != 0)
+        {
+            int parent = UniqueParent(tab);
+            if (parent == tab || parent < 0 || parent >= _tabs.Count) return tab;
+            tab = parent;
+        }
+        if (!WombgiftGroups.TryGetValue(item.TypeHash, out var group)) return tab;
         var pages = BreachChildren(tab).ToDictionary(i => _tabs[i].Saved.UniqueCategory, i => i);
         int first = -1;
         for (int page = 0; page < BreachPages; page++)
