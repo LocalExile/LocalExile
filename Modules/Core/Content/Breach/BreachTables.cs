@@ -492,6 +492,15 @@ public static class BreachTables
                 info.Blocking,
                 info.Size);
         }
+        // The Fortress core: the extracted object_types lacks BrequelStabiliserFortress, whose .ot declares these
+        // server components in this order (no ControlZone unlike BrequelStabiliser), object_size 5, blocking, with the
+        // same two shared states. Its type path must be sent so the client builds the fortress core rather than the
+        // normal Hive hand (and updates its StateMachine at the right component index).
+        string[] fortressCoreComponents = ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction", "StateMachine"];
+        if (QuestObject.CanSerialize(fortressCoreComponents))
+            specs.TryAdd(StabiliserFortressType, new ObjectSpec(StabiliserFortressType, fortressCoreComponents,
+                new StateMachineData([0, 0], 0, ["interaction_state", "bomb_defence"]),
+                5, -1, -1, 4, -1, false, true, 5));
         // The Fortress's hands are tile objects the extracted object_types leaves out: their components as
         // breachtower_armblockage.ot declares them (Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage;
         // Render client-only), object_size 4. TowerBlockageIcon has no Positioned, so the server cannot make it.
@@ -539,17 +548,21 @@ public static class BreachTables
     }
 
     public static QuestObject? BuildObject(string type, int x, int y, float rotation = 0, string? model = null,
-        bool opened = false, bool blocked = false, byte transitionState = 1, params (string Name, int Value)[] states)
+        bool opened = false, bool blocked = false, byte transitionState = 1,
+        float scale = 1, float? height = null, bool flipped = false, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return null;
         var sm = spec.States;
         if (sm is not null)
             foreach (var (name, value) in states)
                 if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
-        return new QuestObject(x, y, spec.Components, rotation, Model: model,
+        return new QuestObject(x, y, spec.Components, rotation,
+            Height: height is float z && !float.IsNaN(z) ? z : null, Model: model,
             TransitionState: transitionState, Opened: opened, Blocked: blocked)
         {
             StateMachine = sm,
+            Scale = scale,
+            Flipped = flipped,
         };
     }
 
@@ -565,7 +578,8 @@ public static class BreachTables
 
     public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
         float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
-        byte transitionState = 1, string? log = null, params (string Name, int Value)[] states)
+        byte transitionState = 1, string? log = null, float scale = 1, float? height = null, bool flipped = false,
+        params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return false;
         // Chests must be sent with a concrete Chests.dat Id (BreachBoxChest01..04), not the abstract parent BrequelChestBase.
@@ -578,7 +592,7 @@ public static class BreachTables
                 : "Metadata/Chests/Breach/BreachBoxChest01";
             wireModel = null;
         }
-        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, states) is not { } obj) return false;
+        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, scale, height, flipped, states) is not { } obj) return false;
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(wireType), obj.Blob());
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
             wake: true, awaitBirth: false);
