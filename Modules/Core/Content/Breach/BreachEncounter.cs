@@ -12,6 +12,34 @@ using static GameServer.Modules.Breach.BreachTables;
 
 namespace GameServer.Modules.Breach;
 
+// Kill callbacks mutate the live encounter under its gate. Its next step checkpoints the whole
+// burst. Leaving and shutdown can arrive without another step, so drain under the same gate.
+internal sealed class BreachCheckpoint
+{
+    internal readonly SemaphoreSlim Gate = new(1, 1);
+    internal volatile bool Dirty;
+
+    internal static async Task Flush<T>(ConditionalWeakTable<InstanceState, T> states, InstanceState? only,
+        Func<T, BreachCheckpoint> checkpoint, Action<InstanceState, T> save) where T : class
+    {
+        if (only is not null)
+        {
+            if (states.TryGetValue(only, out var state)) await One(only, state).ConfigureAwait(false);
+            return;
+        }
+        foreach (var (instance, state) in states) await One(instance, state).ConfigureAwait(false);
+
+        async Task One(InstanceState instance, T state)
+        {
+            var pending = checkpoint(state);
+            if (!pending.Dirty) return;
+            await pending.Gate.WaitAsync().ConfigureAwait(false);
+            try { if (pending.Dirty) save(instance, state); }
+            finally { pending.Gate.Release(); }
+        }
+    }
+}
+
 /// <summary>
 /// Single host entry point registering all Breach world encounter subsystems (<see cref="BreachEncounter"/>,
 /// <see cref="BreachHive"/>, <see cref="BreachFortress"/>, and <see cref="BreachBosses"/>) so <c>BreachModule.cs</c>
@@ -32,6 +60,13 @@ public sealed class BreachWorldHost
         Hives.Clear();
         Fortresses.Clear();
         Bosses.Clear();
+    }
+
+    async Task Flush(InstanceState? instance)
+    {
+        await Unstable.Flush(instance).ConfigureAwait(false);
+        await Hives.Flush(instance).ConfigureAwait(false);
+        await Fortresses.Flush(instance).ConfigureAwait(false);
     }
 
     public bool IsActivePause(Player player) =>
@@ -114,7 +149,12 @@ public sealed class BreachWorldHost
             await Fortresses.Enter(player);
             await Bosses.Enter(player);
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => Hives.Leave(player));
+        GameEvents.BeforeSaveFlush.Add(id, () => Flush(null).GetAwaiter().GetResult());
+        GameEvents.PlayerLeaving.Add(id, async (player, _) =>
+        {
+            if (player.Instance is { } instance) await Flush(instance);
+            await Hives.Leave(player);
+        });
         GameEvents.AreaTick.Add(id, start =>
         {
             string areaId = start.Layout.Id;
@@ -220,6 +260,7 @@ public sealed class BreachEncounter
         public int Packs { get; set; }
         public List<uint> Monsters { get; set; } = [];
         public HashSet<uint> CreditedDeaths { get; set; } = [];
+        [JsonIgnore] internal readonly List<uint> Uncredited = [];
         /// <summary>The kill bar's radius (cells): <see cref="BreachTables.KillStart"/> of the max radius at the touch,
         /// each kill adding its <see cref="BreachTables.KillStep"/>; reaching the max radius stabilises the Breach.</summary>
         public double KillRadius { get; set; }
@@ -284,7 +325,8 @@ public sealed class BreachEncounter
         public List<Breach> Breaches { get; set; } = [];
         public int BreachesOpened { get; set; }
         public bool EnvironmentOn { get; set; }
-        [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal readonly BreachCheckpoint Checkpoint = new();
+        [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
         [JsonIgnore] internal BreachAtlas? Atlas;
@@ -343,6 +385,8 @@ public sealed class BreachEncounter
                 foreach (uint id in b.Bosses) restored.OwnedMonsters[id] = b;
                 foreach (uint id in b.ExtraMonsters) restored.OwnedMonsters[id] = b;
                 FromMainSave(b);
+                foreach (uint id in b.Monsters)
+                    if (!b.CreditedDeaths.Contains(id)) b.Uncredited.Add(id);
                 if (b.SavedLoot is { } saved)
                 {
                     b.Falling = saved.Items;
@@ -375,11 +419,18 @@ public sealed class BreachEncounter
         return false;
     }
 
+    internal Task Flush(InstanceState? instance) =>
+        BreachCheckpoint.Flush(encounters, instance, static s => s.Checkpoint, Save);
+
     void Save(InstanceState instance, Encounter encounter)
     {
         // A tick awaiting a send at unload must not overwrite the next load's snapshot.
         lock (encounter)
-            if (!unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
+            if (!unloaded)
+            {
+                instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
+                encounter.Checkpoint.Dirty = false;
+            }
     }
 
     /// <summary>A close saved by main carries main's ramp Shown/Ease (an Ease of 0.2 s up to 1e6 s), which could hold the
@@ -657,7 +708,7 @@ public sealed class BreachEncounter
             bool changed = true;
             // A tick that throws still saves what it committed (e.g. Vruun's raise cleared before his spawn).
             try { changed = await Advance(runner, encounter); }
-            finally { if (changed) Save(instance, encounter); }
+            finally { if (changed || encounter.Checkpoint.Dirty) Save(instance, encounter); }
         }
         finally { encounter.Gate.Release(); }
     }
@@ -680,13 +731,14 @@ public sealed class BreachEncounter
                 ? player
                 : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
             if (actor is null) return;
-            var breach = encounter.Breaches.FirstOrDefault(b => b.Open && !b.Gone && !b.CompletionAwarded && b.Monsters.Contains(kill.Monster.ObjectId));
-            if (breach is null || !breach.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            uint id = kill.Monster.ObjectId;
+            if (!encounter.AllMonsterIds.ContainsKey(id) || !encounter.OwnedMonsters.TryGetValue(id, out var breach)
+                || !breach.Open || breach.Gone || breach.CompletionAwarded || !breach.CreditedDeaths.Add(id)) return;
+            encounter.Checkpoint.Dirty = true;
             if (indirect) breach.IndirectKills++;
             var atlas = AtlasOf(actor, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
-            try { await CreditKill(actor, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas); }
-            finally { Save(instance, encounter); }
+            await CreditKill(actor, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
         }
         finally { encounter.Gate.Release(); }
     }
@@ -965,7 +1017,7 @@ public sealed class BreachEncounter
                     if (breach.KillRadius < KillStart * max)
                         breach.KillRadius = Math.Min((TimerRadius(Clock(breach, atlas, now)) + KillStart) * max + breach.KillRadius, 0.95 * max);
                     // Fallback death sync in case any wave monster died outside standard Kill dispatch.
-                    await SyncMissedDeaths(runner, breach, atlas);
+                    if (await SyncMissedDeaths(runner, breach, atlas)) changed = true;
                     // Proximity activation of Stabilisers when player walks onto them
                     await CheckStabiliserProximity(runner, members, breach, atlas);
                     await SpawnWave(runner, members, encounter, breach, atlas, now);
@@ -1042,7 +1094,7 @@ public sealed class BreachEncounter
                 }
 
                 case Enraged:
-                    await SyncMissedDeaths(runner, breach, atlas);
+                    if (await SyncMissedDeaths(runner, breach, atlas)) changed = true;
                     // Vruun rises in the frame the last of the stabilise rares dies (3.30 captures, 5 Breaches).
                     if (breach.BossDue && Alive(runner, breach.FinalMonsters) == 0)
                     {
@@ -1136,18 +1188,23 @@ public sealed class BreachEncounter
         }
     }
 
-    async Task SyncMissedDeaths(Player runner, Breach breach, BreachAtlas atlas)
+    async Task<bool> SyncMissedDeaths(Player runner, Breach breach, BreachAtlas atlas)
     {
-        foreach (uint id in breach.Monsters)
+        bool changed = false;
+        foreach (uint id in breach.Uncredited)
         {
             if (breach.CreditedDeaths.Contains(id)) continue;
             if (runner.Area.Monsters.TryGetValue(id, out var m))
             {
                 if (!m.Dead && m.Life > 0) continue;
                 breach.CreditedDeaths.Add(id);
+                changed = true;
                 await CreditKill(runner, breach, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
             }
         }
+        if (breach.Uncredited.Count > breach.Monsters.Count - breach.CreditedDeaths.Count)
+            breach.Uncredited.RemoveAll(breach.CreditedDeaths.Contains);
+        return changed;
     }
 
     /// <summary>Whether a stabilising Breach brings its boss (Vruun, Marshal of Xesht): Dreamer / Marshal scarabs or
@@ -1196,6 +1253,7 @@ public sealed class BreachEncounter
                 alone: false, extraMods: extra);
             if (id == 0) continue;
             breach.Monsters.Add(id);
+            breach.Uncredited.Add(id);
             breach.FinalMonsters.Add(id);
             encounter.AllMonsterIds.TryAdd(id, 0);
             encounter.OwnedMonsters[id] = breach;
@@ -1495,6 +1553,7 @@ public sealed class BreachEncounter
                     if (id == 0) continue;
                     breach.Spawned++;
                     breach.Monsters.Add(id);
+                    breach.Uncredited.Add(id);
                     encounter.AllMonsterIds.TryAdd(id, 0);
                     encounter.OwnedMonsters[id] = breach;
                     if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
@@ -1564,6 +1623,7 @@ public sealed class BreachEncounter
             }
         }
         breach.Monsters.Clear();
+        breach.Uncredited.Clear();
         await SendRemainingMonsters(runner);
     }
 }

@@ -24,7 +24,7 @@ public sealed partial class UltimatumModule
                 extraKit: kit, instanceOwned: true, scripted: true, nonBlocking: true,
                 owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
             if (id == 0) throw new InvalidDataException($"Ultimatum totem {config.Variety.Id} could not be spawned");
-            live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p))); Keep(p, live);
+            live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p))); live.Dirty = true;
         }
     }
 
@@ -61,7 +61,7 @@ public sealed partial class UltimatumModule
                 var targets = totem.Enemies
                     ? Challengers(p, live).SelectMany(peer => new[] { (peer.Id, At: peer.Walk.Position(now)) }
                         .Concat(Minions(peer).Select(g => (g.Id, At: g.Monster.Walk.Position(now)))))
-                    : p.Area.Monsters.Where(m => m.Value.Hostile && !m.Value.Dead && m.Value.Life > 0
+                    : p.Area.MonstersNear(at, grant.Radius).Where(m => m.Value.Hostile && !m.Value.Dead && m.Value.Life > 0
                         && !live.Totems.Any(t => t.Id == m.Key) && !live.Hazards.Any(h => h.Id == m.Key))
                         .Select(m => (Id: m.Key, At: m.Value.Walk.Position(now)));
                 foreach (var target in targets.Where(t => Distance(at, t.At) <= grant.Radius).ToArray())
