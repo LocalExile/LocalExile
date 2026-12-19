@@ -48,9 +48,9 @@ public static partial class Game
     {
         skills = state.Container.Current;
         ulong dynamicMarks = Interlocked.Exchange(ref player.SkillDynamicChangedMask, 0);
-        // MatchesNonStat covers equipment, passive grants and SkillHooksRevision (including GrantedSkills).
+        // CanUpdateSkills covers equipment, passive grants and SkillHooksRevision (including GrantedSkills).
         // A provider's output can also change for just this player without its registration changing.
-        if (!state.Inputs.MatchesNonStat(player, currentStats) || !ExtraSkillsMatch(player, state.ExtraSkills)) return false;
+        if (!state.Inputs.CanUpdateSkills(player, currentStats) || !ExtraSkillsMatch(player, state.ExtraSkills)) return false;
         ulong checkDynamic = SkillDynamic.CheapPollMask | state.Inputs.Dynamic.Conflicts | dynamicMarks;
         // A revision bump with no recorded key (or a mark that raced the exchange) is validated conservatively.
         if ((dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) || ActiveSkillsExpired(player))
@@ -180,7 +180,7 @@ public static partial class Game
             if (entry.Deps is { } deps) dynamicMask |= deps.DynamicMask;
         var nextDynamic = SkillDynamicSnapshot.Merge(state.Inputs.Dynamic, player, dynamicMask,
             build.DynamicDraftMask, build.DynamicDraft, build.DynamicDraftConflict);
-        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Dynamic = nextDynamic };
+        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Pools = player.Pools, Dynamic = nextDynamic };
         long nextDynamicRevision = Math.Max(dynamicRevision, Volatile.Read(ref state.DynamicRevision));
         PlayerSkillsStates.AddOrUpdate(player, new PlayerSkillsState
         {
@@ -239,7 +239,7 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
             || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
-        // MatchesNonStat validated the equipment. A new inventory revision can leave that equipment identical,
+        // CanUpdateSkills validated the equipment. A new inventory revision can leave that equipment identical,
         // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
         if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
             || set.SkillHooksRevision != state.Inputs.SkillHooksRevision)

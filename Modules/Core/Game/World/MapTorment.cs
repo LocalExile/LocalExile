@@ -89,6 +89,9 @@ public static partial class MapTorment
         /// <summary>The living spirits' monsters, so a kill finds its spirit without the gate.</summary>
         public readonly HashSet<uint> SpiritMonsters = [];
         public readonly HashSet<uint> Checked = [];
+        public GameArea? SightArea;
+        public int SightVersion = -1;
+        public readonly List<(uint Id, SpawnedMonster Monster)> Unchecked = [];
         public readonly ConcurrentQueue<Payout> Payouts = new();
         public int Version;
         public bool MarksChanged;
@@ -204,7 +207,11 @@ public static partial class MapTorment
 
     /// <summary>Spawns Tormented Spirits at explicit coordinates (e.g., released from a cage or encounter),
     /// initializing the instance's Torment state even when <c>Packs.For(Layout.Id)</c> has no scattered packs.</summary>
-    public static async Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level)
+    public static Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level) =>
+        SpawnSpiritsAt(player, cells, level, null);
+
+    internal static async Task<int> SpawnSpiritsAt(Player player, IReadOnlyList<(int X, int Y)> cells, byte level,
+        Func<Action, bool>? admit)
     {
         if (player.Instance is null || TormentCatalog.All.Count == 0 || cells.Count == 0) return 0;
         var area = Areas.GetValue(player.Instance, _ => new());
@@ -228,8 +235,13 @@ public static partial class MapTorment
                 area.Spirits.Add(s);
                 spawned.Add(s);
             }
+            if (spawned.Count == 0) return 0;
+            var owner = player.Instance;
+            void Save() => owner.ContentState[SaveKey] = JsonSerializer.Serialize(area.Spirits);
+            if (admit is not null && !admit(Save)) return 0;
             foreach (var s in spawned) await Spawn(player, area, s, level);
-            if (spawned.Count > 0) Keep(player, area);
+            if (admit is null) Keep(player, area);
+            else if (CurrentGameWork) Save();
         }
         finally { area.Gate.Release(); }
         return spawned.Count;
@@ -393,6 +405,13 @@ public static partial class MapTorment
             (int X, int Y) at;
             uint? possess = null;
             Player? targetPlayer = null;
+            if (s.Monster == 0 && s.State == SpiritState.Waiting)
+            {
+                await Spawn(player, area, s);
+                if (s.Monster != 0) changed = true;
+                else { s.State = SpiritState.Gone; changed = true; }
+                continue;
+            }
             if (!player.Area.Monsters.TryGetValue(s.Monster, out m) || m.Dead)
             {
                 if (m is null) { s.State = SpiritState.Gone; changed = true; }
@@ -417,7 +436,9 @@ public static partial class MapTorment
                 // What it passes through: a rare or unique it goes into, else the normal and magic monsters it touches.
                 // Speaker of the Dead: it goes into a player it reaches, and into no monster.
                 if (speaker) targetPlayer = PlayerContact(player, spirit, at);
-                foreach (var (id, other) in player.Area.Monsters)
+                // Enclose the entire swept segment, then test the exact point-to-segment distance.
+                var middle = ((from.X + at.X) * .5, (from.Y + at.Y) * .5);
+                foreach (var (id, other) in player.Area.MonstersNear(middle, Distance(from, at) * .5 + ContactRange))
                 {
                     if (targetPlayer is not null) break;
                     if (!Touchable(other) || Passed(from, at, other.Walk.Position(now)) > Contact(other)) continue;
@@ -498,12 +519,21 @@ public static partial class MapTorment
             // No step since the last order: the walk stops short of that target, so it goes away from the players instead.
             bool stuck = s.SteeredFrom == at;
             s.SteeredFrom = at;
-            var near = player.Area.Monsters.Values.Where(o => Touchable(o) && Distance(o.Walk.Position(now), at) <= SeekRange)
-                .Select(o => (Monster: o, At: o.Walk.Position(now))).ToArray();
-            var target = stuck ? null : near.Where(o => !speaker && o.Monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique).OrderBy(o => Distance(o.At, at))
-                .Select(o => ((int, int)?)o.At).FirstOrDefault()
-                ?? (s.Touches < TouchLimit ? near.Where(o => !TormentCatalog.Has(o.Monster.Mods, grip: false)).OrderBy(o => Distance(o.At, at))
-                    .Select(o => ((int, int)?)o.At).FirstOrDefault() : null);
+            (int, int)? possess = null, touch = null;
+            double bestPossess = double.PositiveInfinity, bestTouch = double.PositiveInfinity;
+            if (!stuck)
+                foreach (var (_, other) in player.Area.MonstersNear(at, SeekRange))
+                {
+                    if (!Touchable(other)) continue;
+                    var pos = other.Walk.Position(now);
+                    double distance = Distance(pos, at);
+                    if (distance > SeekRange) continue;
+                    if (!speaker && other.Rarity is MonsterRarity.Rare or MonsterRarity.Unique && distance < bestPossess)
+                        (possess, bestPossess) = (pos, distance);
+                    if (s.Touches < TouchLimit && distance < bestTouch && !TormentCatalog.Has(other.Mods, grip: false))
+                        (touch, bestTouch) = (pos, distance);
+                }
+            var target = possess ?? touch;
             // A monster moves: while it chases one it is ordered again every tick.
             if (target is not null) s.NextOrderAt = now;
             if (target is null && players.Length > 0)

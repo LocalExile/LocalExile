@@ -76,6 +76,9 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public int PumpStep;
     public BlightLayout.Plan? Plan;
     public readonly Dictionary<uint, Spot> Spots = [];
+    internal BlightTowers.TowerLayout? Towers;
+    internal readonly AreaGrid TowerTargets = new();
+    internal readonly List<EntityId> NearbyTargets = [];
     public readonly Dictionary<int, double> LaneNext = [];
     public readonly Dictionary<int, int> LaneSpawned = [];
     public readonly Dictionary<int, int> LaneEncounterTypes = [];
@@ -86,6 +89,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, (int Lane, MonsterRarity Rarity)> Monsters = [];
     public readonly Dictionary<uint, int> PathIndex = [];
     public readonly HashSet<uint> Resolved = [];
+    // Keep the saved history for loot attribution, but only march and target unresolved lanes.
+    internal readonly List<uint> ActiveMonsters = [];
     /// <summary>End-of-lane Blight reward chests, GigaChest, or salvaged tower chests spawned when the defence succeeds.</summary>
     public readonly Dictionary<uint, BlightChestState> Chests = [];
     /// <summary>Timed tower control debuff expiries by (monsterId, statsKey).</summary>
@@ -676,6 +681,7 @@ public sealed class BlightEncounter
             foreach (var m in s.Monsters) d.Monsters[m.Id] = (m.Lane, m.Rarity);
             foreach (var (id, i) in s.PathIndex) d.PathIndex[id] = i;
             d.Resolved.UnionWith(s.Resolved);
+            foreach (uint id in d.Monsters.Keys) if (!d.Resolved.Contains(id)) d.ActiveMonsters.Add(id);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
             if (s.BankedLoot is not null)
                 foreach (var (item, killer) in s.BankedLoot)
@@ -1277,13 +1283,17 @@ public sealed class BlightEncounter
     {
         List<(uint Id, SpawnedMonster M, MonsterRarity Rarity)> leaked = [];
         lock (d)
-            foreach (var (id, info) in d.Monsters)
+        {
+            foreach (uint id in d.ActiveMonsters)
             {
                 if (d.Resolved.Contains(id)) continue;
                 if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) { d.Resolved.Add(id); continue; }
                 var (x, y) = m.Walk.Position(now);
-                if (Math.Max(Math.Abs(x - d.Cell.X), Math.Abs(y - d.Cell.Y)) <= PumpReach) leaked.Add((id, m, info.Rarity));
+                if (Math.Max(Math.Abs(x - d.Cell.X), Math.Abs(y - d.Cell.Y)) <= PumpReach) leaked.Add((id, m, d.Monsters[id].Rarity));
             }
+            if (d.ActiveMonsters.Count + d.Resolved.Count > d.Monsters.Count)
+                d.ActiveMonsters.RemoveAll(d.Resolved.Contains);
+        }
         foreach (var (id, m, rarity) in leaked)
         {
             int loss = rarity == MonsterRarity.Unique ? BlightWaves.BossDurabilityLoss : 1;
@@ -1401,6 +1411,7 @@ public sealed class BlightEncounter
                 if (index == LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane))
                     d.LaneNext[lane] = Math.Max(d.LaneNext[lane], now + Frames(AdditionalWaveDelayFrames));
                 d.Monsters[id] = (lane, rarity);
+                d.ActiveMonsters.Add(id);
                 d.PathIndex[id] = plan.Lanes[lane].Path.Count - 1;
             }
         }
@@ -1411,8 +1422,9 @@ public sealed class BlightEncounter
         if (d.Plan is not { } plan) return;
         List<(uint Id, (int X, int Y) From, (int X, int Y) To)> orders = [];
         lock (d)
-            foreach (var (id, info) in d.Monsters)
+            foreach (uint id in d.ActiveMonsters)
             {
+                var info = d.Monsters[id];
                 if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index < 0) continue;
                 // Never interrupt aggro'd monsters or an active skill/EmptyAction* combo (BusyUntil) by incrementing ActionGeneration.
                 if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.Aggro || now < m.Walk.ArrivesAt || now < m.BusyUntil) continue;
@@ -1476,6 +1488,7 @@ public sealed class BlightEncounter
                 d.Resolved.Add(id);
                 if (player.Area.Monsters.TryGetValue(id, out var m)) left.Add((id, m));
             }
+            d.ActiveMonsters.Clear();
         }
         try
         {
@@ -1576,6 +1589,7 @@ public sealed class BlightEncounter
             if (now < d.EndedAt + Frames(FoundationsGoFrames)) return;
             go = [.. d.Spots.Where(s => s.Value.Row == 0).Select(s => s.Key)];
             foreach (uint id in go) d.Spots.Remove(id);
+            if (go.Count > 0) d.Towers = null;
         }
         foreach (uint id in go) await Remove(player, id, $"Blight foundation 0x{id:x} goes");
         if (go.Count > 0 && Of(player) is { } run) Save(player, run);
@@ -1756,6 +1770,7 @@ public sealed class BlightEncounter
             d.Resource -= (uint)cost;
             oldId = spot.Id;
             d.Spots.Remove(oldId);
+            d.Towers = null;
             spot.Upgrade = spot.Row > 0;
             spot.Row = (int)row;
             spot.Builder = CharacterName(player);
@@ -1795,7 +1810,11 @@ public sealed class BlightEncounter
                 if (!d.Spots.TryGetValue(view.Id, out var spot) || spot.Raising != view.Raising) continue;
                 states = SpotStates(variety, View(spot));
                 spot.Raising = view.Raising < RaiseSteps ? view.Raising + 1 : 0;
-                if (spot.Raising == 0) spot.NextFire = now + TowerInterval;
+                if (spot.Raising == 0)
+                {
+                    spot.NextFire = now + TowerInterval;
+                    d.Towers = null;
+                }
             }
             await Update(player, view.Id, () => InstanceEntities.StateMachineUpdate(view.Id, SpotStateMachine, states),
                 $"Blight tower 0x{view.Id:x} raising {view.Raising}/{RaiseSteps}");

@@ -281,6 +281,7 @@ maintainer-only (`AGENTS.md`, contributors run local tests without committing th
 
 ## Tooling
 
+PerfBench measures [juiced T16 Lockstep frames](../docs/dev/performance.md#juiced-t16-lockstep) in process.
 PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
 The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).

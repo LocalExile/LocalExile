@@ -80,6 +80,7 @@ One scenario per process (catalogues load once per process). Results go to stdou
 | `skills` | one player's skill list (`PlayerSkills`) in two stages of `Game_PERF_SECONDS` (default 10): `rebuild` drops the list before each call (a full build), `life` moves the current life by one between calls (a degeneration or regeneration tick); time, allocation and the share of calls that built the list again. Meant for a saved build (`Game_PERF_SAVES` + `Game_PERF_CHARACTER`): 2026-12-05, a level 100 Slayer with 25+ gems: a build 18 ms and 9.9 MB; a life tick built it every time (15.6 ms, 9.9 MB), after the life-state key 1.3 ms and 0.8 MB with 0.02% builds |
 | `fight` | a character the scenario builds itself, with over 20 skills (a six-linked Smite with Unholy Trinity, auras, Vaal and movement gems), in 400 frames of a fight on a fixed clock where a stat changes in most frames: the Stats phase's time and allocation per frame, how often the skill list was built again, the whole skill lists and stat updates sent and their size, then the list's own build. Every count repeats exactly between runs. Needs no saved character |
 | `killburst` | [Post-kill Lockstep latency](#post-kill-lockstep-latency) across hits and shatters. |
+| `juiced` | [T16 Dunes](#juiced-t16-lockstep) with two Lightning Strike volleys and Legion activation. |
 | `lockstep` | a real lockstep player under the area-frame driver in two phases: (a) an idle player in a Simple Robe with a level 20 Incinerate channel and (b) the many-skill, frequent-stat-change character of `fight` (gear, Smite/Unholy Trinity, a stat source flipping every 37 frames). Fixed 60-frame request script on the 33 ms grid: `0x18e` move click, a fresh `0x18e` click one frame after a held Move start, and ground skill; `0x18f` interaction use and an in-place default attack on a far target; `0x192` held Move updates at the client's ~72 ms cadence and channel aim; `0x195` releases; a queued Move (`extra=3`) during the attack swing; and `0x1b` ticks every 3 frames. Reports per-class request→`0x1ab`/`0x1ad`/`0x1ae` and tick→`0x1c` p50/p90/p95/p99/max, `0x1c` serverDelay and same-frame fraction, held-Move echo cadence, frame interval (including p99.9), every measured frame's input/step/write/total budget (kept outside the 256-frame ring while recording), per-frame messages/bytes, echo record-to-frame-end, input-queue/handler maxima, allocations/CPU over the active request window (drain recorded separately), and entry/first-frame peaks separately. `Game_PERF_SECONDS` (default 8, rounded to 60-frame periods) sets each phase's frames, `Game_PERF_WARMUP` (default 2) the warm-up, `Game_PERF_LOCKSTEP_PROBE=1` prints the slowest area systems to stderr. Loopback wire, no mods; timings use `Program.Outgoing` from `Written` before encryption/socket write, so they are server-side read-to-record-assembly, excluding client transport and socket write completion. Per-frame messages/bytes include the occasional `0x194` probe now that it rides the frame write |
 | `statflips` | one player's stat builds (`CharacterPlayerStats`) in two stages that flip one input at a time: poison stacks on and off while standing still, then moving on and off while never poisoned. Each stage reports the sources sum's cache misses per build, the miss reasons, and the time and allocation per build on a flip build against a steady one. `Game_PERF_CYCLES=N` sets the flip cycles per stage (default 10); `Game_PERF_CHARACTER` runs it on a saved character's gear (which must carry no conditional stats); `Game_PERF_STATFLIPS_STAGE=poison|moving|both` picks the stages (default both) |
 | `poolflips` | one player's stat builds (`CharacterPlayerStats`) in a Simple Robe for `Game_PERF_SECONDS` (default 10) per stage: `steady`, `pools` (maximum life, mana and energy shield ±1 between calls) and `attributes` (strength, dexterity and intelligence ±1), as a buff applied after the sources cache moves them; time per call and the share of calls that rebuilt the sources sum. 2026-12-07 (#1959): 100 % rebuilt on every flip, 0 % after the key compared only the maximum pools a condition read |
@@ -443,6 +444,76 @@ This route ran fewer builds than the earlier 25/s sample.
 | Sweep median for 100 / 300 / 500 monsters (ms) | 5.663 / 13.597 / 20.71 | 5.615 / 12.092 / 19.982 |
 | Lockstep frame interval p99, idle / fight (ms) | 34.138 / 33.97 | 33.901 / 33.538 |
 | Lockstep move to action p99, idle / fight (ms) | 30.579 / 30.56 | 30.568 / 30.563 |
+
+## Juiced T16 Lockstep
+
+On 19 December 2026, Release runs alternated on one host with a fresh process per scenario and no concurrent builds.
+Before was `c2e0993c4b` plus only PerfBench `ea607ae318`. After was `0ec3860dce` with the same harness.
+`juiced` loads the 37 Standard modules and measures 240 server frames on Dunes seed 4981 after entry and warm-up.
+Stat verification ran separately. Stat-build CPU divides time in stat builds by elapsed time.
+
+| Juiced | Before 1 | After 1 | Before 2 | After 2 |
+|---|---:|---:|---:|---:|
+| Frame p50 (ms) | 11.248 | 7.433 | 10.752 | 7.408 |
+| Frame p95 (ms) | 32.659 | 23.75 | 32.357 | 22.275 |
+| Frame p99 (ms) | 102.825 | 71.964 | 104.394 | 64.989 |
+| Frame max (ms) | 208.658 | 175.125 | 211.176 | 173.5 |
+| Frames over 33 ms | 12 | 4 | 11 | 6 |
+| Walking p95 (ms) | 27.607 | 17.625 | 30.93 | 16.855 |
+| First burst peak (ms) | 208.658 | 175.125 | 211.176 | 173.5 |
+| Repeat burst peak (ms) | 102.825 | 71.964 | 104.394 | 64.989 |
+| Legion peak (ms) | 201.909 | 78.618 | 155.784 | 66.765 |
+| Allocated (MB) | 710.264 | 318.674 | 697.721 | 319.043 |
+| GC pause (ms) | 50.121 | 52.065 | 59.785 | 49.705 |
+| Stat-build CPU (%) | 2.741 | 2.788 | 2.771 | 2.69 |
+| CharacterStatSources calls | 697 | 726 | 698 | 718 |
+| Full / incremental skill builds | 39 / 33 | 4 / 66 | 38 / 33 | 4 / 67 |
+
+All four runs had 190 hits, including 72 projectile and 24 Herald hits, and 96 shatters.
+First-burst drops numbered 14, 14, 14 and 15 in table order. The repeat burst dropped 17 items in each run.
+The two volleys killed 48 each. Legion spawned 209 members, Breach 16, Abyss 3, Harbinger 12 and the strongbox 23.
+Beyond spawned 24 packs and Delirium credited 96 kills.
+
+Both bursts and Legion activation still exceeded 33 ms. These are in-process timings. Live client checks remain open.
+Stat verification found no discrepancies in fight, strict killburst or juiced.
+
+Breach, Ultimatum and Delirium publish detached snapshots for shutdown and module reload. Strongboxes record
+guard admission with the pending spawn cursor and flush outstanding waves on reload. These checkpoints update
+the in-memory instance `ContentState`. Periodic SQLite checkpoints do not run `BeforeSaveFlush`, and a hard
+process crash can lose encounter progress.
+
+Killburst cells show survivors / shatters. Both packs went from six full and four incremental skill builds to
+one full and nine incremental builds.
+
+| Killburst | Before 1 | After 1 | Before 2 | After 2 | Strict after |
+|---|---:|---:|---:|---:|---:|
+| Peak (ms) | 39.628 / 30.39 | 36.611 / 27.107 | 38.013 / 33.587 | 37.201 / 26.841 | 33.61 / 27.439 |
+| Stat-build CPU (%) | 1.672 / 1.715 | 1.643 / 1.68 | 1.808 / 1.771 | 2.69 / 1.679 | 2.738 / 1.722 |
+| Allocated (MB) | 48.37 / 55.55 | 25.09 / 27.03 | 48.37 / 55.56 | 25.13 / 27.02 | 25.13 / 27.10 |
+
+| Release, one pair | Before | After |
+|---|---:|---:|
+| Stats per call (µs) | 202.338 | 206.795 |
+| Stats per call (KB) | 128.104 | 110.823 |
+| Statflips poison (µs) | 237.554 | 265.819 |
+| Statflips moving (µs) | 210.653 | 211.742 |
+| Fight Stats per frame (µs) | 1131.917 | 1143.113 |
+| Fight Stats per frame (KB) | 240.055 | 219.933 |
+| Lockstep frame interval p99, idle / fight (ms) | 33.477 / 33.438 | 33.964 / 34.133 |
+| Lockstep move to action p99, idle / fight (ms) | 30.568 / 30.552 | 30.598 / 30.553 |
+
+| Sweep | Before 1 | After 1 | Before 2 | After 2 | Before 3 | After 3 |
+|---|---:|---:|---:|---:|---:|---:|
+| 100 monsters, median (ms) | 5.084 | 5.103 | 5.311 | 4.981 | 5.562 | 4.967 |
+| 100 monsters, allocation (MB) | 0.478 | 0.45 | 0.509 | 0.452 | 0.51 | 0.451 |
+| 300 monsters, median (ms) | 12.118 | 12.185 | 12.054 | 11.951 | 12.308 | 11.85 |
+| 300 monsters, allocation (MB) | 0.709 | 0.683 | 0.71 | 0.682 | 0.709 | 0.682 |
+| 500 monsters, median (ms) | 18.581 | 18.429 | 18.966 | 17.636 | 19.38 | 18.246 |
+| 500 monsters, allocation (MB) | 1.007 | 0.91 | 0.935 | 0.982 | 1.01 | 0.912 |
+
+The median of three Sweep medians fell 6.2%, 1.4% and 3.8% at 100, 300 and 500 monsters. In the first pair,
+the 100 and 300 cases took 0.019 and 0.067 ms longer. Stats and fight allocated less but took slightly longer.
+Poison stat flips took 11.9% longer in the single pair. Both builds reported zero misses for both flip scenarios.
 
 ## Where the remaining cost is
 

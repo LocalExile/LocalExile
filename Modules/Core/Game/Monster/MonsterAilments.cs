@@ -768,7 +768,7 @@ public static partial class Game
         double now)
     {
         string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
-        foreach (var (source, mark) in from.SourceMarks(key).ToList())
+        foreach (var (source, mark) in from.SourceMarks(key))
             to.MarkSource(source, spread, Math.Min(mark, until));
         string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
             : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
@@ -995,42 +995,70 @@ public static partial class Game
     /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of its holder, a monster corpse
     /// included, has the strongest of each kind that reaches it until that ends (MonsterElementalAilments.Proliferated).
     /// In the area's frame.</summary>
-    static void ProliferateLocked(Player player, double now)
+    struct SpreadChoice
     {
-        if (!MonsterElementalAilments.AnySpreadAdded && !player.Area.HasProliferatedAilments) return;
-        List<(SpawnedMonster? M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
-        foreach (var m in player.Area.Monsters.Values)
-            if (!m.Ailments.Idle && !(m.Dead && (m.CorpseConsumed || m.Ailments.Shattered)))
-                foreach (var ailment in m.Ailments.Spreading(now))
-                    (sources ??= []).Add((m, m.Walk.Position(now), ailment));
+        public SpawnedMonster? Origin;
+        public MonsterElementalAilments.Effect? Best, ColdTaken;
+
+        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect)
+        {
+            if (Best is null || (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until)) > 0)
+                (Origin, Best) = (origin, effect);
+            // A weaker Bonechill still increases cold damage under a stronger ordinary chill.
+            if (effect.ColdTaken && (ColdTaken is null
+                || (effect.Magnitude, effect.Until).CompareTo((ColdTaken.Magnitude, ColdTaken.Until)) > 0))
+                ColdTaken = effect;
+        }
+    }
+
+    static void ProliferateLocked(Player player, double now, MonsterActivity state)
+    {
+        var area = player.Area;
+        var choices = state.Effects;
+        choices.Clear();
+        var affected = state.ElementalRecipients;
+        foreach (var (_, m) in state.Elemental)
+            foreach (var ailment in m.Ailments.Spreading(now))
+                Spread(m, m.Walk.Position(now), ailment);
         foreach (var peer in AreaPlayers(player))
         {
-            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, player.Area)) continue;
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, area)) continue;
             foreach (var shock in peer.ElementalAilments.SpreadingShocks(now, peer.Id))
-                (sources ??= []).Add((null, peer.Walk.Position(now), shock));
+                Spread(null, peer.Walk.Position(now), shock);
         }
-        if (sources is null && !player.Area.HasProliferatedAilments) return;
-        player.Area.HasProliferatedAilments = sources is not null;
-        foreach (var m in player.Area.Monsters.Values)
+        area.HasProliferatedAilments = choices.Count != 0;
+        if (affected.Count == 0) return;
+        var order = state.Order;
+        order.Clear();
+        order.AddRange(affected);
+        order.Sort();
+        affected.Clear();
+        foreach (uint id in order)
         {
-            bool reached = sources is not null && !m.Dead && m.Hostile;
-            var at = reached ? m.Walk.Position(now) : default;
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
             for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             {
-                var reaching = reached ? sources!.Where(s => s.Ailment.Kind == kind && !ReferenceEquals(s.M, m)
-                    && Dist(s.At, at) <= s.Ailment.Spread).ToList() : [];
-                var chosen = reaching.Count == 0 ? default : reaching.MaxBy(s => (s.Ailment.Magnitude, s.Ailment.Until));
-                // A weaker Bonechill can still increase cold damage taken under a stronger ordinary chill.
-                MonsterElementalAilments.Effect? coldTaken = chosen.Ailment is { ColdTaken: true } marked ? marked : null;
-                if (kind == Kind.Chill && coldTaken is null)
-                    foreach (var (_, _, ailment) in reaching)
-                        if (ailment.ColdTaken && (coldTaken is null
-                            || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
-                            coldTaken = ailment;
-                m.Ailments.Proliferated(kind, chosen.Ailment, name => m.Effects[name],
-                    coldTaken);
+                var chosen = choices.GetValueOrDefault((id, kind));
+                if (chosen.Best is not null) affected.Add(id);
+                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
-                if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until, now);
+                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
+            }
+        }
+
+        void Spread(SpawnedMonster? origin, (int X, int Y) at, MonsterElementalAilments.Effect effect)
+        {
+            state.Near.Clear();
+            area.CollectNearbyMonsters(at, effect.Spread, now, state.Near);
+            foreach (var key in state.Near)
+            {
+                uint id = key.Value;
+                if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || !m.Hostile || ReferenceEquals(m, origin)
+                    || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
+                affected.Add(id);
+                ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
+                    choices, (id, effect.Kind), out _);
+                choice.Offer(origin, effect);
             }
         }
     }
@@ -1039,40 +1067,51 @@ public static partial class Game
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
     /// reaches it (MonsterIgnites.Proliferated). A monster that starts burning from it gets the ignited buff. Under the
     /// Monsters lock.</summary>
-    static void ProliferateIgnitesLocked(Player player, double now)
+    static void ProliferateIgnitesLocked(Player player, double now, MonsterActivity state)
     {
-        if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite, int PhysicalConversion)>? sources = null;
-        foreach (var (id, m) in player.Area.Monsters)
+        var area = player.Area;
+        var choices = state.Ignites;
+        choices.Clear();
+        var affected = state.IgniteRecipients;
+        foreach (var (sourceId, source) in state.Burning)
         {
-            if (!m.Ignites.MaySpread) continue;
-            // A shattered or consumed corpse is gone: its retained ignites retire, and the copies it gave end below.
-            if (m.Dead && (m.Ailments.Shattered || m.CorpseConsumed))
+            if (source.Dead && (source.Ailments.Shattered || source.CorpseConsumed))
             {
-                m.Ignites.RetireCorpse();
+                source.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (ignite, conversion) in m.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
-                (sources ??= []).Add((id, m.Walk.Position(now), ignite, conversion));
-        }
-        if (sources is null && !player.Area.HasProliferatedIgnites) return;
-        player.Area.HasProliferatedIgnites = sources is not null;
-        foreach (var (id, m) in player.Area.Monsters)
-        {
-            if (sources is null && m.Ignites.Idle) continue;
-            MonsterIgnites.SpreadingIgnite? best = null;
-            uint from = 0;
-            int conversion = 0;
-            var e = m.Effects;
-            if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
-                && !CannotBeIgnited(e))
+            foreach (var (ignite, physical) in source.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
             {
-                var at = m.Walk.Position(now);
-                foreach (var s in sources)
-                    if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
-                        || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
-                        (best, from, conversion) = (s.Ignite, s.Id, s.PhysicalConversion);
+                var at = source.Walk.Position(now);
+                state.Near.Clear();
+                area.CollectNearbyMonsters(at, ignite.Radius, now, state.Near);
+                foreach (var key in state.Near)
+                {
+                    uint id = key.Value;
+                    if (sourceId == id || !area.Monsters.TryGetValue(id, out var target)
+                        || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable
+                        || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
+                    affected.Add(id);
+                    if (!choices.TryGetValue(id, out var old)
+                        || (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until)) > 0)
+                        choices[id] = (sourceId, ignite, physical);
+                }
             }
+        }
+        area.HasProliferatedIgnites = choices.Count != 0;
+        if (affected.Count == 0) return;
+        var order = state.Order;
+        order.Clear();
+        order.AddRange(affected);
+        order.Sort();
+        affected.Clear();
+        foreach (uint id in order)
+        {
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
+            MonsterIgnites.SpreadingIgnite? best = choices.TryGetValue(id, out var chosen) ? chosen.Ignite : null;
+            if (best is not null) affected.Add(id);
+            uint from = chosen.From;
+            int conversion = chosen.Conversion;
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (!m.Dead) ClearSpreadMarks(m, AilmentType.Ignite);
@@ -1994,34 +2033,19 @@ public static partial class Game
 
     static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now, MonsterAiPlan? plan = null)
     {
-        ProliferateLocked(player, now);
+        var activity = Activities.GetOrCreateValue(player.Area);
+        activity.Refresh(player, now);
+        ProliferateLocked(player, now, activity);
         List<(byte[] Packet, string Log)>? changes = null;
         if (ConvertedMonsters.TryGetValue(player.Area, out var converted) && converted.Count > 0)
+        {
+            Roster(player.Area).Changed.UnionWith(converted);
             ExpireConversionTrapsLocked(player, now, changes ??= []);
-        ProliferateIgnitesLocked(player, now);
+        }
+        ProliferateIgnitesLocked(player, now, activity);
         TickBlockTarGroundsLocked(player, now);
-        if (!MonsterElementalAilments.AnyApplied && !player.Area.HasProliferatedAilments && !player.Area.HasSpiderWebs)
-        {
-            var living = player.Area.SyncLivingMonsters();
-            for (int i = 0; i < living.Count; i++)
-            {
-                var (id, m) = living[i];
-                if (m.Dead || m.Life <= 0 || m.Asleep) continue;
-                ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
-            }
-            return changes;
-        }
-        foreach (var (id, m) in player.Area.Monsters)
-        {
-            if (m.Asleep) continue;
-            if ((m.Dead || m.Life <= 0)
-                && (m.CorpseConsumed || m.Ailments.Shattered
-                    || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
-                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
-                        && !ExtinguishedMonsters.TryGetValue(m, out _))))
-                continue;
+        foreach (var (id, m) in activity.Presentation)
             ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
-        }
         return changes;
     }
 

@@ -6,6 +6,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 5. Project
 
+- Check the [T16 frame peaks](../docs/dev/performance.md#juiced-t16-lockstep) in a live Lockstep session.
 - Define native graph integration separately from the [read-only analysis exporter](../docs/dev/passive-graph-data.md).
   Standard startup must preserve the installed 3.29.3c client archive.
   Any client archive mutation requires separate maintainer agreement; automatic graph installation is not approved.

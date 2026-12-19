@@ -305,6 +305,7 @@ static class LegionStasis
         int skipped = 0, sergeants = 0, generals = 0, chests = 0;
         var counts = new int[plan.Factions.Length];
         var skipReasons = new int[5];   // unsupported variety, area closing, no free spot, spawn failed; [4]: how many of those skips were chests
+        var hidden = new global::Game.HiddenMonsterBatch(player);
         bool stopped = false;   // the timer ended while the army was being spawned
 
         async Task Add(int faction, int row, MonsterRarity rarity, int tier, bool chest, bool hoard, int from, int to, int[]? rewards = null)
@@ -318,11 +319,8 @@ static class LegionStasis
             ushort sequence = NextSequence();
             var action = BreakoutAction(player, variety, row, sequence, Hidden, 100);
             float facing = formations[faction].Facing;
-            uint id = await SpawnMonster(player, variety, areaLevel, rarity, at.X, at.Y,
-                currentAction: action, noBodyUntilReleased: true,
-                friendly: false, unrisen: false, alone: false, scripted: true, instanceOwned: true, bulk: true, log: false, rotation: facing,
-                extraStats: RewardStats(rewards, true),
-                placement: MonsterPlacement.Established,   // the formation checked the spot (walkable, clear of the others): no nearest-clear search that could stack two
+            uint id = await hidden.Spawn(variety, areaLevel, rarity, at.X, at.Y,
+                action, facing, RewardStats(rewards, true),
                 shape: monolithId == 0 ? null : o => o with { StateMachine = (o.StateMachine ?? variety.StateMachine)?.Set("present", 0).Set("owning_initiator", (int)monolithId) });
             if (id == 0) { skipped++; skippedBy[faction]++; skipReasons[3]++; if (chest) skipReasons[4]++; return; }
             // Logistical Support (+50% more life per reward) & map_legion_monster_life_+%_final_from_sextant scale stasis MaxLife too.

@@ -15,6 +15,8 @@ public sealed class AreaGrid
 
     readonly Dictionary<long, List<EntityId>> buckets = [];
     readonly Dictionary<EntityId, Entry> entries = [];
+    readonly Dictionary<EntityId, GameServer.Core.World.PlayerWalk> paths = [];
+    bool relocated;
     int pass;
     long clientTileArrival;
 
@@ -23,11 +25,12 @@ public sealed class AreaGrid
         public (int X, int Y) At;
         public int Body;
         public int Pass;
+        public (int Y, int X) ClientTile;
         public long ClientTileArrival;
     }
 
     public int Count => entries.Count;
-    internal long Revision { get; private set; }
+    public long Revision { get; private set; }
     /// <summary>The largest body set so far: queries reach this much past their radius.</summary>
     public int MaxBody { get; private set; }
 
@@ -36,7 +39,16 @@ public sealed class AreaGrid
         (at.Y / TilePlacement.CellsPerTile, at.X / TilePlacement.CellsPerTile);
 
     /// <summary>Where the entity stands; true when it is new or changed position.</summary>
-    public bool Set(EntityId id, (int X, int Y) at, int body = 0)
+    public bool Set(EntityId id, (int X, int Y) at, int body = 0) => Set(id, at, body, arrive: true);
+
+    // Contacts see a teleport immediately. The client's tile order changes only at placement.
+    internal void Relocate(EntityId id, (int X, int Y) at, int body)
+    {
+        if (entries.TryGetValue(id, out var current) && current.At == at && current.Body == body) return;
+        if (Set(id, at, body, arrive: false)) relocated = true;
+    }
+
+    bool Set(EntityId id, (int X, int Y) at, int body, bool arrive)
     {
         if (body > MaxBody) MaxBody = body;
         ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(entries, id, out bool exists);
@@ -52,33 +64,50 @@ public sealed class AreaGrid
                     Unlist(id, oldBucket);
                     List(id, bucket);
                 }
-                if (ClientTileOf(entry.At) != ClientTileOf(at)) entry.ClientTileArrival = ++clientTileArrival;
                 entry.At = at;
+            }
+            if (arrive && (entry.ClientTileArrival == 0 || entry.ClientTile != ClientTileOf(at)))
+            {
+                entry.ClientTile = ClientTileOf(at);
+                entry.ClientTileArrival = ++clientTileArrival;
             }
             entry.Body = body;
             entry.Pass = pass;
             return moved;
         }
         List(id, BucketOf(at));
-        entry = new Entry { At = at, Body = body, Pass = pass, ClientTileArrival = ++clientTileArrival };
+        entry = new Entry { At = at, Body = body, Pass = pass, ClientTile = ClientTileOf(at), ClientTileArrival = arrive ? ++clientTileArrival : 0 };
         Revision++;
         return true;
     }
 
     /// <summary>Ends a pass of <see cref="Set"/>: whoever was not set in it (died, left, removed) goes. True when one went.</summary>
-    public bool EndPass()
+    public bool EndPass() => EndPass(double.NegativeInfinity);
+
+    public double HistoryStart { get; private set; } = double.NegativeInfinity;
+
+    public bool EndPass(double historyStart)
     {
+        bool moved = relocated;
+        relocated = false;
+        if (double.IsFinite(historyStart))
+        {
+            HistoryStart = historyStart;
+            foreach (var (id, walk) in paths)
+                if (walk.SettledSince(historyStart)) paths.Remove(id);
+        }
         List<EntityId>? gone = null;
         foreach (var (id, entry) in entries)
             if (entry.Pass != pass) (gone ??= []).Add(id);
         pass++;
-        if (gone is null) return false;
+        if (gone is null) return moved;
         foreach (var id in gone) Remove(id);
         return true;
     }
 
     public bool Remove(EntityId id)
     {
+        paths.Remove(id);
         if (!entries.Remove(id, out var entry)) return false;
         Unlist(id, BucketOf(entry.At));
         Revision++;
@@ -90,7 +119,7 @@ public sealed class AreaGrid
     public (int Y, int X, long Arrival, EntityId Id) ClientTileScanOrder(EntityId id, (int X, int Y) at)
     {
         var tile = ClientTileOf(at);
-        long arrival = entries.TryGetValue(id, out var entry) && ClientTileOf(entry.At) == tile
+        long arrival = entries.TryGetValue(id, out var entry) && entry.ClientTileArrival != 0 && entry.ClientTile == tile
             ? entry.ClientTileArrival : long.MaxValue;
         return (tile.Y, tile.X, arrival, id);
     }
@@ -130,6 +159,21 @@ public sealed class AreaGrid
                     if (dx * dx + dy * dy <= r * r) into.Add(id);
                 }
             }
+    }
+
+    internal void TrackPath(EntityId id, GameServer.Core.World.PlayerWalk walk) => paths[id] = walk;
+
+    // Neither a slide nor a re-timed walk has a speed limit. Until the entire sweep interval
+    // is at rest, include its owner even outside the usual margin. Exact tests stay with callers.
+    public void NearWalkers((int X, int Y) center, int radius, List<EntityId> into)
+    {
+        Near(center, radius, into);
+        foreach (var id in paths.Keys)
+        {
+            if (!entries.TryGetValue(id, out var entry)) continue;
+            long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
+            if (dx * dx + dy * dy > r * r) into.Add(id);
+        }
     }
 
     // Entity centres in the inclusive rectangle. Adjacent strips can share a bucket, but never an entity.

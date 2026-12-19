@@ -840,7 +840,11 @@ static partial class LegionMonolith
                     ResolveRunner(player, inst) is { } runner ? LegionOutput.Remove(runner, releasePulse) : Task.CompletedTask);
             }
             module.Log($"{PlayerOf(player).Character}: monolith 0x{e.Id:x} timer ended ({reason})");
-            uint[] wokenIds = await ReleaseArmy(module, player, e, reason);
+            uint[] wokenIds;
+            // The breakout replaces shells with fighters. Only the completed swap is a real count.
+            using (global::Game.HoldMonstersRemaining(player))
+                wokenIds = await ReleaseArmy(module, player, e, reason);
+            await global::Game.SendRemainingMonsters(player);
             var data = LegionData.Current;
             double now = global::Game.AreaTime(player);
             if (wokenIds.Length > 0)
@@ -963,8 +967,14 @@ static partial class LegionMonolith
             lock (e) reveal = e.Phase == Phase.Running;
             if (reveal) await RevealMembers(module, player, e, [m], keep: false);
         }
-        try { await LegionStasis.Spawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing, frozenDamageTakenPct, e.Rotation, monolithId: e.Id, lifePerRewardPct: lifePerRewardPct, sextantLifePct: sextantLifePct); }
+        try
+        {
+            using (global::Game.HoldMonstersRemaining(player))
+                await LegionStasis.Spawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
+                    frozenDamageTakenPct, e.Rotation, monolithId: e.Id, lifePerRewardPct: lifePerRewardPct, sextantLifePct: sextantLifePct);
+        }
         finally { lock (e) e.Spawning = false; }
+        await global::Game.SendRemainingMonsters(player);
         Phase phase;
         uint generalId = 0;
         lock (e)

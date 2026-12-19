@@ -408,6 +408,13 @@ public sealed partial class AbyssEncounter
             {
                 if (shareMapFamily) mapFamily ??= plan.Family;
                 var state = Begin(player, plan, area.Level, rng);
+                // Reachable here is the undirected eight-neighbour flood with no transition
+                // edges. A pit in the arrival component has exactly the same reachable cells.
+                if (arrival is not null && Reaches(layout.Near(state.PitCell)))
+                {
+                    state.PitReach = arrival;
+                    state.PitReachKnown = true;
+                }
                 state.Final = false;
                 taken.AddRange(plan.Arms.SelectMany(a => a.Cells));
             }
@@ -624,18 +631,37 @@ public sealed partial class AbyssEncounter
     public void Killed(KillContext kill)
     {
         var states = AllOf(kill.Player);
-        if (!states.Any(s => s.Stage == Stage.Arms)) return;
-        var monster = kill.Monster;
-        Soul? soul = MapRunOf(kill.Player) is { Atlas: true } && !monster.NoRewards
-            ? new(monster.Rarity == MonsterRarity.Unique ? MonsterRarity.Rare : monster.Rarity,
-                monster.Mods.Affixes.Select(mod => mod.Hash).ToArray())
-            : null;
-        var host = new HostKill(kill.At, monster.ObjectId, soul);
-        foreach (var state in states.Where(s => s.Stage == Stage.Arms))
+        HostKill? host = null;
+        for (int i = 0; i < states.Count; i++)
         {
+            var state = states[i];
+            // Arm paths are immutable. The next tick still decides which pieces are open and
+            // which arm wins, after all earlier kills in the burst have been processed.
+            if (state.Stage != Stage.Arms || !NearArm(state, kill.At)) continue;
+            if (host is null)
+            {
+                var monster = kill.Monster;
+                Soul? soul = MapRunOf(kill.Player) is { Atlas: true } && !monster.NoRewards
+                    ? new(monster.Rarity == MonsterRarity.Unique ? MonsterRarity.Rare : monster.Rarity,
+                        monster.Mods.Affixes.Select(mod => mod.Hash).ToArray())
+                    : null;
+                host = new HostKill(kill.At, monster.ObjectId, soul);
+            }
             state.Kills.Enqueue(kill.At);
-            state.HostKills.Enqueue(host);
+            state.HostKills.Enqueue(host.Value);
         }
+    }
+
+    static bool NearArm(State state, (int X, int Y) at)
+    {
+        double r = AbyssTables.InfluenceDistance;
+        foreach (var arm in state.Arms)
+            foreach (var cell in arm.Cells)
+            {
+                double dx = at.X - cell.X, dy = at.Y - cell.Y;
+                if (dx * dx + dy * dy <= r * r) return true;
+            }
+        return false;
     }
 
     static void OnKill(State state, HostKill host)

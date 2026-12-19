@@ -565,6 +565,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    public bool ProjectileUntargetable
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
     /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ
@@ -874,7 +884,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
     }
-    internal volatile AreaBinding? binding;
+    volatile AreaBinding? binding;
+    internal void Bind(AreaBinding? next)
+    {
+        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
+        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        binding = next;
+        if (next is not null && Walk.HasPath) TrackPath();
+    }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
@@ -1199,7 +1216,39 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Fleeing;
     public (int X, int Y)? FleeTo;
     public string Label => label;
-    public PlayerWalk Walk { get; set; } = walk;
+    public PlayerWalk Walk
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            if (binding is { } current)
+            {
+                field.Placed -= Placed;
+                field.PathChanged -= TrackPath;
+                value.Placed += Placed;
+                value.PathChanged += TrackPath;
+                current.Area.MonsterMotionRevision++;
+                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
+                Placed(value.Position(current.Area.Time));
+            }
+            field = value;
+        }
+    } = walk;
+
+    void TrackPath()
+    {
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        current.Area.Grid.TrackPath(new(current.Id), Walk);
+    }
+
+    // A projectile or aura can query the new position before the next movement pass.
+    void Placed((int X, int Y) at)
+    {
+        if (binding is { } current && life > 0)
+            current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+    }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
@@ -1219,6 +1268,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             value = ClampToUnreservedLife(value);
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
+            // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0 && binding is { } current)
+            {
+                current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
+                if (Walk.HasPath) TrackPath();
+            }
             life = value;
             LifeChanged?.Invoke();
         }

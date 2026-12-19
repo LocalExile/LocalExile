@@ -27,7 +27,7 @@ public sealed partial class DeliriumModule
         public readonly ItemCatalog.BaseType[] All =
             [.. ItemsFor(player).All.Where(t => t.Supported && t.DropLevel <= level
                 && !t.Components.Contains("Quest"))];
-        public readonly IReadOnlySet<int> Gems = GemSources.DropPool(ItemsFor(player));
+        IReadOnlySet<int>? gems;
         public readonly IReadOnlySet<int> FragmentStashRows = FragmentStashRowsOf();
         public readonly MapMods? MapMods = global::Game.MapModsOf(player);
         public readonly int Voidstones = System.Numerics.BitOperations.PopCount((uint)global::Game.SocketedVoidstoneMask(player));
@@ -72,7 +72,7 @@ public sealed partial class DeliriumModule
                 24 when Filter.HasCategory("catalyst") => Filter.WeightInCategory("catalyst", t.Id) > 0
                     && t.Id != CurrencyEffects.TaintedCatalyst,
                 23 when Filter.HasPool("blight_oils") => Filter.WeightInPool("blight_oils", t.Id, Level) > 0,
-                _ => Eligible(kind, t, Gems, FragmentStashRows),
+                _ => Eligible(kind, t, kind == 2 ? gems ??= GemSources.DropPool(Catalog) : null, FragmentStashRows),
             };
         }
 
@@ -276,9 +276,9 @@ public sealed partial class DeliriumModule
         return result;
     }
 
-    public static bool Eligible(int kind, ItemCatalog.BaseType t, IReadOnlySet<int> gems, IReadOnlySet<int>? fragmentRows = null) => kind switch
+    public static bool Eligible(int kind, ItemCatalog.BaseType t, IReadOnlySet<int>? gems, IReadOnlySet<int>? fragmentRows = null) => kind switch
     {
-        2 => gems.Contains(t.Row),
+        2 => gems?.Contains(t.Row) == true,
         4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
