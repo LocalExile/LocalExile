@@ -274,6 +274,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
   Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
+  The Nameless Seer and Ipaatiki offer 8-13 uniques (retail clip range, persisted; old 3-item saves re-roll);
+  Cadiro keeps 3.
   Planned Heist generates a Mansion wing. Two clients entered all four invited safehouses guest first,
   completed the leader encounters and collected rewards without changing the saved boards. The Caravan
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
