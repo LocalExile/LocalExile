@@ -1648,6 +1648,7 @@ public static partial class Game
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (made.Binding is not null) player.MonsterAdmitted(id, made);
             if (Rosters.TryGetValue(player.Area, out var roster)) roster.Admit(player.Area, id, made);
+            TrackMapBossSpawn(player, id, made);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
             SpawnedMonster? addedMonster = null;

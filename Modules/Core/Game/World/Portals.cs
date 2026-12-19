@@ -23,10 +23,21 @@ public static partial class Game
         return here is null or { EntryPending: false, PortalsLeft: 0 } || ReferenceEquals(previous, here);
     }
 
-    sealed class MapRunProgress(Guid run, int[] bosses)
+    sealed class MapRunProgress(Guid run, string area)
     {
         public readonly Guid Run = run;
-        public readonly HashSet<int> Bosses = [.. bosses];
+        public readonly HashSet<int> Bosses = [.. CompletionBosses(area)];
+        public readonly HashSet<int> Forms = [.. Packs.For(area)?.Bosses ?? []];
+        public readonly Dictionary<uint, SpawnedMonster> Tracked = [];
+        public int Version = -1, DormantCount;
+        public double ReconcileAt;
+
+        public void Track(uint id, SpawnedMonster monster)
+        {
+            if (monster.Variety is { } v && Bosses.Contains(v.Row)) Tracked[id] = monster;
+            else Tracked.Remove(id);
+        }
+
         public readonly HashSet<int> Killed = [];
         public double NextCheck;
         public volatile bool Completed;
@@ -45,7 +56,7 @@ public static partial class Game
     {
         if (!checkCurrentMonsters) return CurrentMapBossesKilled(player);
         if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return false;
-        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, run.Area.Id));
         lock (progress)
             return progress.Completed || MapBossesDefeatedLocked(player, progress);
     }
@@ -62,25 +73,58 @@ public static partial class Game
             .Select(b => b.Row)];
     }
 
-    /// <summary>Records a map boss's death by its variety row before its corpse can leave the roster (shatter, devour,
-    /// Void Sphere, projectile commits). Also marks a Port shell's pending successor so completion waits for the spawn.</summary>
+    static void TrackMapBossSpawn(Player player, uint id, SpawnedMonster m)
+    {
+        if (player.Instance is not { } instance || !MapRuns.TryGetValue(instance, out var progress)
+            || progress.Completed || progress.Bosses.Count == 0) return;
+        var area = player.Area;
+        lock (progress)
+        {
+            progress.Track(id, m);
+            if (m.Binding is not null && progress.Version + 1 == area.MonstersVersion)
+                progress.Version++;
+            else if (m.Binding is null && progress.DormantCount + 1 == area.DormantMonsters.Count)
+                progress.DormantCount++;
+        }
+    }
+
     public static void RecordMapBossKill(Player player, string varietyId, uint objectId)
     {
-        if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return;
-        if (Monsters.Find(varietyId) is not { } variety) return;
-        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        if (Monsters.Find(varietyId) is { } v) RecordBossDeath(player, v, objectId);
+    }
+
+    // Kill covers personal kills as well as minions and projectile commits. Record the row synchronously
+    // even if the corpse has already gone, then do the portal work outside the commit.
+    internal static void MapBossDeath(KillContext kill)
+    {
+        if ((kill.Monster.Variety ?? Monsters.Find(kill.VarietyId)) is { } v
+            && RecordBossDeath(kill.Player, v, kill.Monster.ObjectId))
+            kill.Later(() => TickMapRunBoss(kill.Player, force: true));
+    }
+
+    static bool RecordBossDeath(Player player, MonsterCatalog.Variety variety, uint id)
+    {
+        if (player.Instance is not { } instance) return false;
+        if (MapRuns.TryGetValue(instance, out var current)
+            && (current.Completed || !current.Forms.Contains(variety.Row) && !BossForms.IsPortShell(variety.Id))) return false;
+        if (MapDevice.ForInstance(player) is not { } run) return false;
+        var progress = current ?? MapRuns.GetValue(instance, _ => new(run.Run, run.Area.Id));
+        bool shell = run.Area.Id == BossForms.PortArea && BossForms.IsPortShell(variety.Id);
+        if (progress.Completed || !shell && !progress.Forms.Contains(variety.Row)) return false;
         lock (progress)
+        {
             if (progress.Bosses.Contains(variety.Row)) progress.Killed.Add(variety.Row);
-        if (run.Area.Id == BossForms.PortArea && BossForms.IsPortShell(variety.Id)
-            && QuestsOf(player).SecondForm(run.Area.Id, variety.Id) is not null)
-            BossForms.RecordPortShellKill(player.Area, objectId);
+            if (shell && QuestsOf(player).SecondForm(run.Area.Id, variety.Id) is not null)
+                BossForms.RecordPortShellKill(player.Area, id);
+        }
+        return true;
     }
 
     public static async Task TickMapRunBoss(Player player, bool force = false)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is not { } instance
             || MapDevice.ForInstance(player) is not { } run) return;
-        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, run.Area.Id));
         double now = AreaTime(player);
         lock (progress)
         {
@@ -96,7 +140,7 @@ public static partial class Game
     public static async Task CompleteMapRun(Player player)
     {
         if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return;
-        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, run.Area.Id));
         lock (progress)
         {
             if (progress.Completed) return;
@@ -142,8 +186,20 @@ public static partial class Game
     static bool MapBossesDefeatedLocked(Player player, MapRunProgress progress)
     {
         if (progress.Bosses.Count == 0) return false;
+        var area = player.Area;
+        double now = AreaTime(player);
+        if (area.MonstersVersion != progress.Version || area.DormantMonsters.Count != progress.DormantCount
+            || now >= progress.ReconcileAt)
+        {
+            progress.Tracked.Clear();
+            foreach (var (id, m) in area.Monsters) progress.Track(id, m);
+            foreach (var (id, m) in area.DormantMonsters) progress.Track(id, m);
+            progress.Version = area.MonstersVersion;
+            progress.DormantCount = area.DormantMonsters.Count;
+            progress.ReconcileAt = now + 2;
+        }
         bool alive = false;
-        foreach (var monster in player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values))
+        foreach (var monster in progress.Tracked.Values)
         {
             if (!monster.Hostile || monster.Variety is not { } variety || !progress.Bosses.Contains(variety.Row)) continue;
             if (monster.Dead || monster.Life <= 0) progress.Killed.Add(variety.Row);
