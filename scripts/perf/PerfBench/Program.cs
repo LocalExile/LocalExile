@@ -14,12 +14,13 @@ using League = GameServer.Core.Accounts.League;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight|lockstep|killburst>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight|lockstep|killburst|juiced>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
 // a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
 // planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
 // loops, one player's stat builds while poison and movement flip, a many-skill character's Smite fight, and server-side
-// lockstep request->frame latency, plus dense projectile contacts and shatters (killburst). One scenario per process
+// lockstep request->frame latency, plus dense projectile contacts and shatters (killburst) and a T16 Standard map (juiced,
+// build GameServer.slnx -c Release first). One scenario per process
 // (catalogues load once per process). Results go to stdout and as JSON lines to artifacts/perf/bench.jsonl
 // (Game_PERF_LABEL names the run). The level generation needs the client in Client/ (either layout) and Node (Tools/ooz), as the
 // Gateway's own. Not a test: it waits on real time and measures this machine.
@@ -29,11 +30,12 @@ static class PerfBenchMain
     static async Task<int> Main(string[] args)
     {
         // ConnectionPerformance reads the lag switch once, at type initialization.
-        if (args.FirstOrDefault() == "killburst")
+        if (args.FirstOrDefault() is "killburst" or "juiced")
         {
             var trace = Environment.GetEnvironmentVariable("Game_TRACE");
             Environment.SetEnvironmentVariable("Game_TRACE", string.IsNullOrEmpty(trace) ? "lag" : trace + ",lag");
         }
+        if (args.FirstOrDefault() == "juiced") { await PerfBench.Juiced(); return 0; }
         // The game data built before anything reads it, as the Gateway does before it listens (the tests' TestEnvironment);
         // catalogue and single measure those loads themselves.
         if (args.FirstOrDefault() is not ("catalogue" or "single")) PerfBench.LoadWorld();
@@ -71,7 +73,7 @@ static class PerfBenchMain
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|lockstep|killburst|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|lockstep|killburst|juiced|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -203,7 +205,7 @@ static class PerfBench
     static string? _world;
 
     // A copy of world.db (or built from sql/ on a clean checkout), then the client tables and the catalogues.
-    public static void LoadWorld()
+    public static void LoadWorld(bool loadGame = true)
     {
         GameServer.Storage.SqlUpdater.Update(GameServer.Core.ClientTables.DefaultPath, "client", log: _ => { });
         _world = Path.Combine(Path.GetTempPath(), $"localexile-perf-world-{Guid.NewGuid():N}.db");
@@ -211,7 +213,7 @@ static class PerfBench
         GameData.Open(_world);
         GameServer.Core.ClientTables.LoadAll();
         WorldLoader.Load();
-        GameServer.Modules.Game.GameModule.LoadData();
+        if (loadGame) GameServer.Modules.Game.GameModule.LoadData();
     }
 
     // What the area-generated message (0x7d) starts: the world frames (the area's driver, its systems and the monster AI)
@@ -1011,23 +1013,91 @@ static class PerfBench
         return boltSpent;
     }
 
-    static async Task KillburstPhase(bool kill, bool warm)
+    sealed class BurstCounters(Player p)
     {
-        const int Frames = 24;
-        string phase = kill ? "shatter" : "survive";
-        using var wire = new Wire();
-        using var reading = new CancellationTokenSource();
-        var p = Player(new(1, "PerfBurst", 1000, 1000, 100, 100, null, []), 4981, wire);
-        p.LeagueModule = new(new League("perfburst", "Standard", false, false), new HashSet<string>(["Game", "Delve"]));
-        p.Connection.LockstepClient = true;
-        p.Connection.Session.Hnc = new HncSender(new byte[64]);
-        var inbox = p.Connection.Inbox = new ClientInbox(p.Connection.Performance);
-        p.Immune = true;
-        p.AiEnabled = false;
-        p.Character.Experience = CharacterStats.ExperienceFor(94);
-        p.Pools = new(94, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000);
-        p.PlayerLife = p.PlayerMana = 10000;
-        p.Walk.Teleport(100, 100, 0);
+        public bool Measuring;
+        public HashSet<SpawnedMonster>? Targets;
+        public int Calls, Rebuilds, Full, Incremental, Hits, Herald, Shatters, Deaths, TotalHits;
+        Game.StatSourcesResult? previous;
+
+        // CharacterStatSources runs this hook once after EquipmentStatSources has checked its cache.
+        public Dictionary<uint, int> Sources(Player player, Dictionary<uint, int> stats)
+        {
+            if (player != p) return stats;
+            if (Measuring)
+            {
+                Calls++;
+                if (!ReferenceEquals(previous, p.StatSourcesCache)) Rebuilds++;
+                previous = p.StatSourcesCache;
+            }
+            if (p.AiEnabled)
+            {
+                stats[Stat.BaseCannotBeStunned] = 1;
+                stats[Stat.ImmuneToFreeze] = 1;
+            }
+            stats[Stat.GlobalAlwaysHit] = 1;
+            stats[Stat.BaseManaReservationEfficiencyPlusPct] = 200;
+            stats[Stat.BaseMaximumMana] = 10000;
+            return stats;
+        }
+
+        // Both build paths call FinalPlayerStatsFrom before replacing records. Observe the previous publication
+        // here and the last one at window end. A full build swaps the container, an incremental one its contents.
+        static readonly Func<Player, IReadOnlyList<GrantedSkill>?> CurrentSkills = typeof(Game)
+            .GetMethod("CurrentPlayerSkills", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<Player, IReadOnlyList<GrantedSkill>?>>();
+        IReadOnlyList<GrantedSkill>? container, records;
+        public void ObserveSkills()
+        {
+            var next = CurrentSkills(p);
+            if (next is null) return;
+            if (Measuring && !ReferenceEquals(next, records))
+            {
+                if (ReferenceEquals(container, p.PlayerSkillsCache)) Incremental++;
+                else Full++;
+            }
+            (container, records) = (p.PlayerSkillsCache, next);
+        }
+
+        public void Start()
+        {
+            previous = p.StatSourcesCache;
+            ObserveSkills();
+            Measuring = true;
+        }
+
+        public void Stop()
+        {
+            ObserveSkills();
+            Measuring = false;
+        }
+
+        // Keep Lightning Bolt damaging but nonlethal. Only the pierced line and Herald can kill.
+        public DamagePacket Damage(Player player, IReadOnlyDictionary<uint, int> stats, SpawnedMonster target, DamagePacket rolled)
+        {
+            if (player != p) return rolled;
+            // A Delirium monster can arrive between consecutive Herald explosions. Keep the benchmark's
+            // lethal damage override on the scripted pack, including when the server catches up after a stall.
+            if (Targets is not null && !Targets.Contains(target)) return DamagePacket.Empty;
+            TotalHits++;
+            if (p.Reservations.Secondary) { Herald++; return DamagePacket.Of(DamageType.Cold, 50000, 50000); }
+            if (rolled[DamageType.Physical].Min > 0) { Hits++; return rolled; }
+            return DamagePacket.Of(DamageType.Lightning, 10, 10);
+        }
+
+        public void Kill(KillContext k)
+        {
+            if (k.Player != p) return;
+            Deaths++;
+            if (k.Monster.Ailments.Shattered) Shatters++;
+        }
+
+        public long Counter(string field) => (long)typeof(ConnectionPerformance)
+            .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p.Connection.Performance)!;
+    }
+
+    static IDisposable EquipBurst(Player p)
+    {
         var items = Game.ItemsOf(p);
         ItemSocket Socket(string name)
         {
@@ -1051,44 +1121,450 @@ static class PerfBench
         items.Add(PlayerInventories.Amulet, 0, 0, Game.UniquesFor(p).Create("Choir of the Storm", new Random(49))
             ?? throw new InvalidOperationException("no Choir of the Storm"));
         var exempt = items.EquipmentSnapshot().Select(e => e.Item.Id).ToHashSet();
-        using var exemptions = GameEvents.RequirementExemptions.Add("Game", player => player == p ? exempt : []);
+        return GameEvents.RequirementExemptions.Add("Game", player => player == p ? exempt : []);
+    }
 
-        bool measuring = false;
-        int calls = 0, rebuilds = 0, full = 0, incremental = 0;
-        Game.StatSourcesResult? previous = null;
-        // CharacterStatSources runs this hook once after EquipmentStatSources has checked its cache.
-        using var sources = GameEvents.PlayerStatSources.Add("Game", (player, stats) =>
+    static async Task ActivateBurst(Player p, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] effects, ushort automation)
+    {
+        foreach (string name in new[] { "Herald of Ice", "Clarity", "Precision", "Haste", "Wrath" })
         {
-            if (player != p) return stats;
-            if (measuring)
-            {
-                calls++;
-                if (!ReferenceEquals(previous, p.StatSourcesCache)) rebuilds++;
-                previous = p.StatSourcesCache;
-            }
-            stats[Stat.GlobalAlwaysHit] = 1;
-            stats[Stat.BaseManaReservationEfficiencyPlusPct] = 200;
-            stats[Stat.BaseMaximumMana] = 10000;
-            return stats;
-        });
-
-        // Both build paths call FinalPlayerStatsFrom before replacing records. Observe the previous publication
-        // here and the last one at window end. A full build swaps the container, an incremental one its contents.
-        var currentSkills = typeof(Game).GetMethod("CurrentPlayerSkills", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<Player, IReadOnlyList<GrantedSkill>?>>();
-        IReadOnlyList<GrantedSkill>? container = null, records = null;
-        void ObserveSkills()
-        {
-            var next = currentSkills(p);
-            if (next is null) return;
-            if (measuring && !ReferenceEquals(next, records))
-            {
-                if (ReferenceEquals(container, p.PlayerSkillsCache)) incremental++;
-                else full++;
-            }
-            (container, records) = (p.PlayerSkillsCache, next);
+            var g = effects.Single(g => g.Name == name);
+            if (Game.SupportedReservationCost(p, g.Id) is not { } cost
+                || !await Game.ToggleAura(p, g.Id, g.Effect, g.Name, cost, g.Level, g.Quality))
+                throw new InvalidOperationException("could not activate " + name);
         }
-        using var skills = GameEvents.FinalStatsBuilding.Add("Game", (player, _) => { if (player == p) ObserveSkills(); });
+        // Use the same controller toggle as the cast pipeline, without admitting an action or paying a cooldown.
+        var toggle = typeof(Game).GetMethod("ToggleCooldownTrigger", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<Player, ushort, Func<bool>, Task<(bool Accepted, bool Activated)>>>();
+        if (!(await toggle(p, automation, () => true)).Activated)
+            throw new InvalidOperationException("could not activate Automation");
+    }
+
+    static ProjectileUse BurstShot(Player p, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) attack, int direct, int x, int y)
+    {
+        var supported = Game.SupportedSkill(p, attack.Id);
+        if (!supported.RequirementsMet || supported.Stats.GetValueOrDefault(Stat.AddPowerChargeOnCriticalStrikePct) <= 0)
+            throw new InvalidOperationException("Lightning Strike missing Power Charge On Critical");
+        var shot = new ProjectileOffense(DamagePacket.Of(DamageType.Physical, 50000, 50000), false, 10000, 10000, 150, attack.Name)
+        {
+            WeaponAttack = true, OwnerAttackProjectile = true, DirectAttackContact = true, AlwaysHits = true,
+            SourceSkill = attack.Id, Effect = attack.Effect, Level = attack.Level, Gem = attack.Gem,
+            SkillStats = supported.Stats, CriticalRoll = new SkillCriticalRoll(0),
+        };
+        return new ProjectileUse(new("LightningStrike") { Speed = 600, Pierce = direct, Range = 20 },
+            new(p.Id), new(p.Id), 1, new(x, y), new(x + 20, y)) { Payload = shot };
+    }
+
+    // A full area needs Standard's content callbacks as well as Game. Use the assemblies from the solution build
+    // in PerfBench's load context so that the scenario and every module share the same Game types and hooks.
+    static LeagueRuntime LoadStandard(Stack<ModuleLifetime> lifetimes)
+    {
+        var league = GameServer.Core.Accounts.LeagueCatalog.FromFolder("Leagues").Find("Standard")
+            ?? throw new InvalidOperationException("missing Standard league");
+        var pending = league.Modules.Select(path =>
+        {
+            string folder = Path.Combine("Modules", path);
+            return (folder, manifest: ModHost.ReadManifest(Path.GetFileName(path),
+                File.ReadAllText(Path.Combine(folder, ModHost.ModuleManifestFile))));
+        }).ToList();
+        var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (pending.Count > 0)
+        {
+            int index = pending.FindIndex(m => m.manifest.Depends.All(loaded.Contains));
+            if (index < 0) throw new InvalidOperationException("unresolved Standard module dependencies");
+            var (folder, manifest) = pending[index];
+            pending.RemoveAt(index);
+            string path = Path.Combine(folder, manifest.Assembly);
+            if (!File.Exists(path)) throw new FileNotFoundException("Build GameServer.slnx -c Release before juiced", path);
+            var entry = Assembly.LoadFrom(path).GetExportedTypes().Single(t => !t.IsAbstract && typeof(IModule).IsAssignableFrom(t));
+            var module = (IModule)Activator.CreateInstance(entry)!;
+            var lifetime = new ModuleLifetime(manifest.Id);
+            lifetimes.Push(lifetime);
+            if (module is IDisposable disposable) lifetime.Own(disposable);
+            module.Load(new PerfModuleContext(lifetime, manifest, folder));
+            loaded.Add(manifest.Id);
+        }
+        return new(league, loaded);
+    }
+
+    public static async Task Juiced()
+    {
+        const string owner = "PerfJuiced", id = "MapWorldsDunes";
+        const uint seed = 4981;
+        HncSender.UseMaskForTests(new byte[64]);
+        _ = ConsoleLog.Value;
+        var lifetimes = new Stack<ModuleLifetime>();
+        try
+        {
+            LoadWorld(loadGame: false);
+            EnsureSaves();
+            var league = LoadStandard(lifetimes);
+            var stats = new Dictionary<uint, int>
+            {
+                [Stat.MapPackSizePlusPct] = 45, [Stat.MapItemDropQuantityPlusPct] = 110, [Stat.MapItemDropRarityPlusPct] = 60,
+                [Stat.MapEndgameFogDepth] = 60, [Stat.MapContainsAdditionalUnstableBreaches] = 1, [Stat.MapSpawnAbysses] = 1,
+                [Stat.MapAreaContainsRituals] = 1, [Stat.MapLegionLeague] = 1, [Stat.MapLegionLeagueExtraSpawns] = 1,
+                // Guarantee a portal per kill and keep the boss from interrupting either reaction chain.
+                [Stat.MapBeyondRules] = 1, [Stat.MapBeyondPortalChancePlusPct] = 600, [Stat.MapBeyondBossesCannotSpawn] = 1,
+                [Stat.MapHarbingerSummonedMinionCountPlusPct] = 100, [Stat.MapSpawnHarbingers] = 1,
+                [Stat.MapNumExtraHarbingers] = 2, [Stat.MapSpawnTormentedSpirits] = 1,
+                [Stat.MapBlightLeague] = 1, [Stat.MapExpeditionLeague] = 1, [Stat.MapUltimatumLeague] = 1, [Stat.MapHarvestLeague] = 1,
+                [Stat.MapHasMonoliths] = 1, [Stat.MapExtraMonoliths] = 2, [Stat.MapAllowShrines] = 1, [Stat.MapNumExtraShrines] = 2,
+                [Stat.MapNumExtraStrongboxes] = 2, [Stat.MapGroundEffectPatchesPer100Tiles] = 15,
+                [Stat.MapGroundEffectRadius] = 10, [Stat.MapGroundIce] = 1,
+            };
+            var hash = AreaTransitionCatalog.HashOf(id)!.Value;
+            var mods = new MapMods(stats, 20) { MapRarity = ItemRarity.Rare };
+            var map = MapDevice.Activate(owner, new(hash, id, "Dunes", 16) { Level = 83 }, mods);
+            var request = new AreaStatsRequest(owner, league.Name, hash, MapDevice.Run.Of(owner, map)) { Seed = seed, AreaStats = stats };
+            var plugins = InstanceEvents.ComposeTerrainPluginStates(league, request);
+            int category = InstanceEvents.ComposeLeagueCategory(league, request);
+            if (AreaLayouts.PlayableSeed(hash, seed, 83, stats, category, plugins) != seed)
+                throw new InvalidOperationException("Dunes seed unavailable");
+            var layout = AreaLayouts.For(hash, seed);
+            if (layout.Walkable is null) throw new InvalidOperationException("missing Dunes terrain");
+            using var wire = new Wire();
+            var p = new Player(layout, 1, seed)
+            {
+                Character = { Name = owner, League = league.Name, ClassRow = 1, Experience = CharacterStats.ExperienceFor(94) },
+                Connection = { PlayerSent = true, LockstepClient = true, Session = new("perf", wire.Stream, wire.Ciphers) { Hnc = new HncSender(new byte[64]) } },
+                Instance = new(), InstanceNumber = 1, LeagueModule = league, Immune = true, AiEnabled = true,
+                Pools = new(94, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000),
+                PlayerLife = 10000, PlayerMana = 10000, CriticalRandom = new(42), IncomingHitRandom = new(43),
+                IgniteRandom = new(44), AttackAccuracyRandom = new(45),
+            };
+            Program.ConnectionMetrics.Add(wire.Ciphers, p.Connection.Performance);
+            MapDevice.Entered(map, p.InstanceNumber);
+            MapDevice.Admit(p.Instance, 1, hash, p.InstanceNumber);
+            p.Instance.AreaStats(() => stats);
+            p.Instance.TerrainPluginStates(() => plugins);
+            p.Walk.Teleport(layout.SpawnX, layout.SpawnY, 0);
+            Program.InGame[p] = 0;
+            try { await JuicedFrames(p, mods); }
+            finally { Program.InGame.TryRemove(p, out _); }
+        }
+        finally
+        {
+            MapDevice.Close(owner);
+            foreach (var lifetime in lifetimes) lifetime.Stop(ex => Console.Error.WriteLine(ex));
+            DeleteSaves();
+        }
+    }
+
+    static async Task<SpawnedMonster[]> PopulateJuiced(Player p)
+    {
+        foreach (var before in GameEvents.BeforeEnterMessages.For(p)) _ = before(p).ToArray();
+        var skeleton = Game.Monsters.Find("Metadata/Monsters/Skeletons/SkeletonMelee")!;
+        var spitter = Game.Monsters.Find("Metadata/Monsters/SandSpitters/SandSpitterUntainted")!;
+        var buried = Game.Monsters.All.First(v => v.Supported && Game.Emerges.Kind(v) == EmergeKind.Buried);
+        var random = new Random(791);
+        var layout = p.Layout;
+        (int X, int Y) Spot(bool near)
+        {
+            int spread = near ? 45 : 360;
+            for (int i = 0; i < 3000; i++)
+            {
+                int dx = random.Next(-spread, spread + 1), dy = random.Next(-spread, spread + 1);
+                if (!near && Math.Max(Math.Abs(dx), Math.Abs(dy)) < 125) continue;
+                int x = layout.SpawnX + dx, y = layout.SpawnY + dy;
+                if (layout.WalkableFor(x, y, 2)) return (x, y);
+            }
+            throw new InvalidOperationException("no walkable spawn");
+        }
+        var victims = new List<SpawnedMonster>();
+        for (int i = 0; i < 1000; i++)
+        {
+            var (x, y) = Spot(i < 65);
+            var rarity = i % 25 == 1 ? MonsterRarity.Rare : i % 10 < 3 ? MonsterRarity.Magic : MonsterRarity.Normal;
+            var kind = i % 6 == 4 ? spitter : skeleton;
+            uint id = await Game.SpawnMonster(p, kind, 83, rarity, x, y, log: false, unrisen: false, alone: false);
+            if (i >= 65 && kind == skeleton && rarity == MonsterRarity.Normal && victims.Count < 96)
+                victims.Add(p.Area.Monsters[id]);
+        }
+        for (int i = 0; i < 64; i++)
+        {
+            var (x, y) = Spot(false);
+            await Game.SpawnMonster(p, buried, 83, MonsterRarity.Normal, x, y, log: false, unrisen: true, alone: false);
+        }
+        var boss = Game.Monsters.Find(Game.CompletionBosses(layout.Id).First().ToString())!;
+        var at = Spot(false);
+        await Game.SpawnMonster(p, boss, 83, MonsterRarity.Unique, at.X, at.Y, log: false, unrisen: false);
+        if (MapDevice.ForInstance(p) is null || Game.CurrentMapBossesKilled(p, true) || p.Area.DormantMonsters.Count == 0
+            || victims.Count != 96 || victims.Any(Game.MonsterGivesNoItems))
+            throw new InvalidOperationException($"invalid Dunes roster: {victims.Count} victims, {p.Area.DormantMonsters.Count} dormant");
+        await GameEvents.RunAreaPopulated(new AreaPopulated(p, 83, (int)p.Seed, []));
+        await GameEvents.RunAreaGenerated(p);
+        await GameEvents.RunPlayerEntered(p);
+        return [.. victims];
+    }
+
+    static async Task JuicedFrames(Player p, MapMods mods)
+    {
+        const int frames = 240, first = 50, repeat = 130, legion = 176, timeoutSeconds = 180;
+        using var reading = new CancellationTokenSource();
+        var inbox = p.Connection.Inbox = new ClientInbox(p.Connection.Performance);
+        using var exemptions = EquipBurst(p);
+        var counters = new BurstCounters(p);
+        using var sources = GameEvents.PlayerStatSources.Add("Game", counters.Sources);
+        using var skills = GameEvents.FinalStatsBuilding.Add("Game", (player, _) => { if (player == p) counters.ObserveSkills(); });
+        using var damage = GameEvents.OutgoingDamage.Add("Game", counters.Damage);
+        using var kills = GameEvents.Kill.Add("Game", counters.Kill);
+        var effects = Game.GemSkillEffects(p).ToArray();
+        var attack = effects.Single(g => g.Name == "Lightning Strike");
+        var automation = effects.Single(g => g.Name == "Automation");
+        var initial = Game.PlayerSkills(p);
+        Game.RecordPlayerSkills(p, initial);
+        p.ClientSkillIds = [.. initial.Select(s => s.Id)];
+        var victims = await PopulateJuiced(p);
+        counters.Targets = [.. victims];
+        // Read the encounter snapshots once outside the sample. The content assemblies aren't project references.
+        JsonElement State(string key) => JsonSerializer.Deserialize<JsonElement>(p.Instance.ContentState[key]);
+        var breach = State("Breach.Encounter").GetProperty("Breaches")[0];
+        var monolith = State("Legion")[0];
+        var harbinger = State("Harbinger/encounters")[0];
+        var abyss = State("Abyss.Pits")[0].GetProperty("Plan").GetProperty("Arms")[0].GetProperty("Cells").EnumerateArray().Last();
+        var layout = p.Layout;
+        int px = layout.SpawnX, py = layout.SpawnY;
+        void Go(int x, int y)
+        {
+            (px, py) = (x, y);
+            p.Walk.Teleport(x, y, Game.AreaTime(p));
+        }
+        void Visit(JsonElement site) => Go(site.GetProperty("X").GetInt32(), site.GetProperty("Y").GetInt32());
+
+        // Keep unrelated AI out of the two projectile paths. Each volley gets a fresh pack of actual map
+        // monsters, 36 in the pierced line and 12 just off it for Herald. Set up before releasing the shot.
+        (int X, int Y) Lane(int start)
+        {
+            for (int y = layout.SpawnY; y < layout.GridH; y++)
+                for (int x = start; x < start + 100; x++)
+                    if (layout.WalkableFor(x + 10, y + 8, 3) && Enumerable.Range(x, 21).All(c => layout.WalkableFor(c, y, 3)))
+                        return (x, y);
+            throw new InvalidOperationException("no open projectile path");
+        }
+        var lane1 = Lane(900);
+        var lane2 = Lane(1200);
+        // Keep the guards' placement search clear of the moving pack at the entrance.
+        var box = layout.Near((830, 675));
+        await MapStrongboxes.SpawnAt(p, [new(box.X, box.Y, null, 83, mods)], new Random(791));
+        uint initiator = breach.GetProperty("Initiator").GetUInt32();
+        int breachSpawns = 0;
+        // A wave can consume a variable number of area rolls. Start each measured action on its own stream.
+        var setRandom = typeof(AreaFrames).GetProperty(nameof(AreaFrames.Rng))!.SetMethod!.CreateDelegate<Action<AreaFrames, Random>>();
+        void ResetRolls(int frame) => setRandom(p.Frames, new AreaSeededRandom(p.Seed + (uint)frame));
+        void Shoot((int X, int Y) lane, int offset)
+        {
+            Go(lane.X, lane.Y);
+            double now = Game.AreaTime(p);
+            for (int i = 0; i < 48; i++)
+            {
+                var m = victims[offset + i];
+                m.Life = 250;
+                m.Asleep = false;
+                var at = (X: px + 9 + i % 4, Y: i < 36 ? py : py + 8);
+                m.Walk.Teleport(at.X, at.Y, now);
+                // Herald queries the spatial grid before the next movement pass.
+                p.Area.Grid.Set(new(m.ObjectId), at, m.StopRange);
+                m.Ailments.Freeze(5, now, _ => 0, _ => 0);
+            }
+            var use = BurstShot(p, attack, 50, px, py);
+            using (Game.ProjectileMutation(p)) Game.ProjectilesFor(p).Release(use);
+        }
+
+        var world = p.Area;
+        long timerStart = 0;
+        double[] timers = new double[frames], stats = new double[frames], ai = new double[frames], steps = new double[frames];
+        Task? area = null;
+        try
+        {
+            p.Frames.Attach(p, inbox, reading);
+            area = StartArea(p);
+            await p.Frames.Run(async () =>
+            {
+                Task WaitFrame() => p.Frames.Wait(p, PlayerUpdateRole.Tour, Program.FrameMs, reading.Token);
+                while (p.Frames.WaitingFirstFrame(p) || p.Frames.Frame < 3) await WaitFrame();
+                await ActivateBurst(p, effects, automation.Id);
+                for (int i = 0; i < 46; i++) await WaitFrame();
+                if (p.Auras.Count != 5 || Game.ElusiveOf(p).Effect(Game.AreaTime(p)) <= 0)
+                    throw new InvalidOperationException("missing reservations or Elusive");
+                long startFrame = p.Frames.Frame + 1;
+                world.Systems.Add("bench before timers", AreaPhase.Input, _ => timerStart = Stopwatch.GetTimestamp(), int.MaxValue);
+                world.Systems.Add("bench after timers", AreaPhase.Timers, _ =>
+                {
+                    if (counters.Measuring) timers[p.Frames.Frame - startFrame] = Stopwatch.GetElapsedTime(timerStart).TotalMilliseconds;
+                }, int.MinValue);
+                var systems = world.Systems.All.Where(s => s.Phase is AreaPhase.Ai or AreaPhase.Stats).ToArray();
+                // MaybeLog resets the lag counters every ten seconds, including during a slow 240-frame run.
+                typeof(ConnectionPerformance).GetField("reportedAt", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(p.Connection.Performance, Stopwatch.GetTimestamp() + timeoutSeconds * Stopwatch.Frequency);
+                int firstKills = 0, firstDrops = 0, repeatKills = 0, repeatDrops = 0;
+                bool activated = false;
+                long builds = counters.Counter("statBuilds"), ticks = counters.Counter("statBuildTicks");
+                int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2);
+                var pauses = GC.GetTotalPauseDuration();
+                long bytes = GC.GetTotalAllocatedBytes(true), start = Stopwatch.GetTimestamp();
+                counters.Start();
+                for (int i = 0; i < frames; i++)
+                {
+                    await WaitFrame();
+                    steps[i] = world.LastStepMs;
+                    foreach (var system in systems)
+                    {
+                        if (world.Frame % system.Every != 0) continue;
+                        if (system.Phase == AreaPhase.Ai) ai[i] += system.LastMs;
+                        else stats[i] += system.LastMs;
+                    }
+                    if (i % 14 == 0)
+                    {
+                        var dest = layout.Near((px + (i % 28 == 0 ? 16 : -16), py + (i % 42 == 0 ? 10 : -10)));
+                        p.Walk.Order(dest.X, dest.Y, Game.AreaTime(p));
+                    }
+                    switch (i)
+                    {
+                        case first: ResetRolls(first); Shoot(lane1, 0); break;
+                        case first + 3:
+                            firstKills = counters.Deaths;
+                            firstDrops = p.Instance.Ground.All().Count;
+                            break;
+                        case 81:
+                            Go(box.X, box.Y);
+                            await MapStrongboxes.OpenNear(p, (px, py), 30);
+                            break;
+                        case 94: Visit(harbinger); break;
+                        case 103: Visit(breach); break;
+                        case repeat:
+                            // Breach saves on state changes. The initial wave is live long before the next save.
+                            breachSpawns = world.Monsters.Values.Count(m => m.SummonerId == initiator);
+                            ResetRolls(repeat);
+                            Shoot(lane2, 48);
+                            break;
+                        case repeat + 3:
+                            repeatKills = counters.Deaths - firstKills;
+                            repeatDrops = p.Instance.Ground.All().Count - firstDrops;
+                            break;
+                        case 146: Go(abyss.GetProperty("Item1").GetInt32(), abyss.GetProperty("Item2").GetInt32()); break;
+                        case legion - 1: Visit(monolith); break;
+                        case legion:
+                            ResetRolls(legion);
+                            var use = new InstanceTransfer.UseSkillOnObject(monolith.GetProperty("Id").GetUInt32(), 0, 1, 0);
+                            foreach (var (owner, work) in GameEvents.ObjectUse.Subscribers(p))
+                                if (owner == "Legion" && await work(p, use, Game.AreaTime(p))) { activated = true; break; }
+                            break;
+                    }
+                }
+                counters.Stop();
+                double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                bytes = GC.GetTotalAllocatedBytes(true) - bytes;
+                pauses = GC.GetTotalPauseDuration() - pauses;
+                gen0 = GC.CollectionCount(0) - gen0;
+                gen1 = GC.CollectionCount(1) - gen1;
+                gen2 = GC.CollectionCount(2) - gen2;
+                builds = counters.Counter("statBuilds") - builds;
+                ticks = counters.Counter("statBuildTicks") - ticks;
+                int drops = p.Instance.Ground.All().Count;
+                await WaitFrame();
+                var budgets = p.Frames.Budget().Where(b => b.Frame >= startFrame && b.Frame < startFrame + frames).ToArray();
+                var encounters = new Dictionary<string, int>
+                {
+                    ["Legion army"] = State("Legion")[0].GetProperty("Army") is { ValueKind: JsonValueKind.Array } army ? army.GetArrayLength() : 0,
+                    ["Breach first wave"] = breachSpawns,
+                    ["Abyss spawns"] = State("Abyss.Pits")[0].GetProperty("ArmMonsters").GetArrayLength(),
+                    ["Harbinger minions"] = State("Harbinger/encounters")[0].GetProperty("Minions").GetArrayLength(),
+                    ["Strongbox guards"] = State("Ambush/boxes").EnumerateArray().Sum(b => b.GetProperty("Guards").GetArrayLength()),
+                    ["Beyond packs"] = State("Beyond/state").GetProperty("PacksSpawned").GetInt32(),
+                    ["Delirium kills"] = State("Delirium.Mirror").GetProperty("Kills").GetInt32(),
+                };
+                if (budgets.Length != frames || timers.Any(ms => ms <= 0) || !activated || Game.CurrentMapBossesKilled(p)
+                    || firstKills != 48 || repeatKills != 48 || counters.Hits != 72 || counters.Herald != 24
+                    || counters.Shatters != 96 || firstDrops <= 0 || repeatDrops <= 0 || encounters.Values.Any(n => n <= 0))
+                    throw new InvalidOperationException($"juiced: {budgets.Length} frames, {firstKills}/{repeatKills} kills, " +
+                        $"{counters.Hits} contacts, {counters.Herald} Herald hits, {counters.Shatters} shatters, " +
+                        $"{firstDrops}/{repeatDrops} drops, {string.Join(", ", encounters)}");
+                void Report(string name, double value, string unit = "") => Record("juiced", name, value, unit);
+                void Series(string name, double[] values, bool median = false)
+                {
+                    var sorted = values.Order().ToArray();
+                    if (median) Report(name + " p50", LockstepTrace.Percentile(sorted, .50), "ms");
+                    Report(name + " p95", LockstepTrace.Percentile(sorted, .95), "ms");
+                    if (name == "frame") Report(name + " p99", LockstepTrace.Percentile(sorted, .99), "ms");
+                    Report(name + " max", sorted[^1], "ms");
+                }
+                var total = budgets.Select(b => b.TotalMs).ToArray();
+                Report("modules", Program.ModulesFor(p).Count);
+                Report("frames", frames);
+                Series("frame", total, true);
+                Report("frames > 33 ms", total.Count(ms => ms > 33));
+                Report("allocated", bytes / 1e6, "MB");
+                Report("GC Gen0", gen0);
+                Report("GC Gen1", gen1);
+                Report("GC Gen2", gen2);
+                Report("GC pause", pauses.TotalMilliseconds, "ms");
+                Series("timers", timers);
+                Series("stats", stats);
+                Series("AI", ai);
+                // Step includes GameArea.Step and the driver continuations. WriteMs is the budget's world output.
+                Report("continuations max", budgets.Select((b, i) => b.StepMs - steps[i]).Max(), "ms");
+                Report("world max", budgets.Max(b => b.WriteMs), "ms");
+                Series("walking", total[..first], true);
+                Report("first kill burst max", total[first..(first + 3)].Max(), "ms");
+                Report("repeat kill burst max", total[repeat..(repeat + 3)].Max(), "ms");
+                Report("Legion activation max", total[legion], "ms");
+                Report("total hits", counters.TotalHits);
+                Report("projectile hits", counters.Hits);
+                Report("kills", counters.Deaths);
+                Report("first kills", firstKills);
+                Report("repeat kills", repeatKills);
+                Report("shatters", counters.Shatters);
+                Report("Herald hits", counters.Herald);
+                Report("ground drops", drops);
+                Report("first drops", firstDrops);
+                Report("repeat drops", repeatDrops);
+                Report("PlayerSkills full", counters.Full);
+                Report("PlayerSkills incremental", counters.Incremental);
+                Report("stat-builds", builds);
+                double buildMs = ticks * 1000d / Stopwatch.Frequency;
+                Report("stat-builds time", buildMs, "ms");
+                Report("stat-builds CPU", 100 * buildMs / elapsed, "%");
+                Report("CharacterStatSources calls", counters.Calls);
+                foreach (var (name, count) in encounters) Report(name, count);
+            }).WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
+        }
+        finally
+        {
+            reading.Cancel();
+            p.Closed = true;
+            inbox.Complete();
+            inbox.DiscardPending();
+            p.Frames.Detach(p);
+            if (area is not null) await area;
+        }
+    }
+
+    static async Task KillburstPhase(bool kill, bool warm)
+    {
+        const int Frames = 24;
+        string phase = kill ? "shatter" : "survive";
+        using var wire = new Wire();
+        using var reading = new CancellationTokenSource();
+        var p = Player(new(1, "PerfBurst", 1000, 1000, 100, 100, null, []), 4981, wire);
+        p.LeagueModule = new(new League("perfburst", "Standard", false, false), new HashSet<string>(["Game", "Delve"]));
+        p.Connection.LockstepClient = true;
+        p.Connection.Session.Hnc = new HncSender(new byte[64]);
+        var inbox = p.Connection.Inbox = new ClientInbox(p.Connection.Performance);
+        p.Immune = true;
+        p.AiEnabled = false;
+        p.Character.Experience = CharacterStats.ExperienceFor(94);
+        p.Pools = new(94, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000);
+        p.PlayerLife = p.PlayerMana = 10000;
+        p.Walk.Teleport(100, 100, 0);
+        using var exemptions = EquipBurst(p);
+        var items = Game.ItemsOf(p);
+
+        var counters = new BurstCounters(p);
+        using var sources = GameEvents.PlayerStatSources.Add("Game", counters.Sources);
+        using var skills = GameEvents.FinalStatsBuilding.Add("Game", (player, _) => { if (player == p) counters.ObserveSkills(); });
+        using var damage = GameEvents.OutgoingDamage.Add("Game", counters.Damage);
+        using var kills = GameEvents.Kill.Add("Game", counters.Kill);
         var effects = Game.GemSkillEffects(p).ToArray();
         var attack = effects.Single(g => g.Name == "Lightning Strike");
         var bolt = effects.Single(g => Program.Skills.EffectId(g.Effect) == Game.LightningBoltEffect);
@@ -1103,16 +1579,7 @@ static class PerfBench
         bool strict = Environment.GetEnvironmentVariable("Game_PERF_STRICT") == "1";
         int delimiter = 0, lastBolt = -1, boltCooldowns = 0;
         bool preSpent = false;
-        int bolts = 0, automationActions = 0, hits = 0, heraldHits = 0, shattered = 0;
-        // Keep Lightning Bolt damaging but nonlethal. Only the pierced line and Herald can kill.
-        using var damage = GameEvents.OutgoingDamage.Add("Game", (player, _, _, rolled) =>
-        {
-            if (player != p) return rolled;
-            if (p.Reservations.Secondary) { heraldHits++; return DamagePacket.Of(DamageType.Cold, 50000, 50000); }
-            if (rolled[DamageType.Physical].Min > 0) { hits++; return rolled; }
-            return DamagePacket.Of(DamageType.Lightning, 10, 10);
-        });
-        using var kills = GameEvents.Kill.Add("Game", k => { if (k.Player == p && k.Monster.Ailments.Shattered) shattered++; });
+        int bolts = 0, automationActions = 0;
         var kind = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite") ?? throw new InvalidOperationException("no ZombieBite");
         int direct = kill ? 40 : 120;
         int count = kill ? 56 : direct;
@@ -1152,34 +1619,12 @@ static class PerfBench
             {
                 Task WaitFrame() => p.Frames.Wait(p, PlayerUpdateRole.Tour, Program.FrameMs, reading.Token);
                 while (p.Frames.WaitingFirstFrame(p) || p.Frames.Frame < 3) await WaitFrame();
-                foreach (string name in new[] { "Herald of Ice", "Clarity", "Precision", "Haste", "Wrath" })
-                {
-                    var g = effects.Single(g => g.Name == name);
-                    if (Game.SupportedReservationCost(p, g.Id) is not { } cost
-                        || !await Game.ToggleAura(p, g.Id, g.Effect, g.Name, cost, g.Level, g.Quality))
-                        throw new InvalidOperationException("could not activate " + name);
-                }
-                // Use the same controller toggle as the cast pipeline, without admitting an action or paying a cooldown.
-                var toggle = typeof(Game).GetMethod("ToggleCooldownTrigger", BindingFlags.NonPublic | BindingFlags.Static)!
-                    .CreateDelegate<Func<Player, ushort, Func<bool>, Task<(bool Accepted, bool Activated)>>>();
-                if (!(await toggle(p, automation.Id, () => true)).Activated)
-                    throw new InvalidOperationException("could not activate Automation");
+                await ActivateBurst(p, effects, automation.Id);
                 for (int i = 0; i < 12; i++) await WaitFrame();
                 // Both self-buffs commit a native cooldown. Lockstep publishes their progress without a 0x1ce.
                 int automated = effects.Count(g => children.Contains(g.Id)
                     && Game.SingleUseState(p, g.Effect, g.Id) is { UseVersion: 1 } state && state.NativeSkillId == g.Id);
-                var supported = Game.SupportedSkill(p, attack.Id);
-                if (!supported.RequirementsMet || supported.Stats.GetValueOrDefault(Stat.AddPowerChargeOnCriticalStrikePct) <= 0)
-                    throw new InvalidOperationException("Lightning Strike missing Power Charge On Critical");
-                var session = Game.ProjectilesFor(p);
-                var shot = new ProjectileOffense(DamagePacket.Of(DamageType.Physical, 50000, 50000), false, 10000, 10000, 150, attack.Name)
-                {
-                    WeaponAttack = true, OwnerAttackProjectile = true, DirectAttackContact = true, AlwaysHits = true,
-                    SourceSkill = attack.Id, Effect = attack.Effect, Level = attack.Level, Gem = attack.Gem,
-                    SkillStats = supported.Stats, CriticalRoll = new SkillCriticalRoll(0),
-                };
-                var use = new ProjectileUse(new("LightningStrike") { Speed = 600, Pierce = direct, Range = 20 },
-                    new(p.Id), new(p.Id), 1, new(100, 100), new(120, 100)) { Payload = shot };
+                var use = BurstShot(p, attack, direct, 100, 100);
                 if (kill)
                     foreach (var monster in monsters)
                         monster.Ailments.Freeze(5, Game.AreaTime(p), _ => 0, _ => 0);
@@ -1203,50 +1648,44 @@ static class PerfBench
                     if (p.Frames.Frame == firstFrame)
                     {
                         burstMarks = p.SkillDynamicRevision;
-                        burstCalls = calls;
+                        burstCalls = counters.Calls;
                     }
                     timerStart = Stopwatch.GetTimestamp();
                 }, int.MaxValue);
                 world.Systems.Add("bench after timers", AreaPhase.Timers, _ =>
                 {
                     systemStart = Stopwatch.GetTimestamp();
-                    if (!measuring) return;
+                    if (!counters.Measuring) return;
                     timers[p.Frames.Frame - firstFrame] = Stopwatch.GetElapsedTime(timerStart, systemStart).TotalMilliseconds;
                     if (p.Frames.Frame == firstFrame)
                     {
                         burstMarks = p.SkillDynamicRevision - burstMarks;
-                        burstCalls = calls - burstCalls;
-                        burstHits = hits;
+                        burstCalls = counters.Calls - burstCalls;
+                        burstHits = counters.Hits;
                         pending = graph.RulePending((int)PlayerStatStep.Sources);
                     }
                 }, int.MinValue);
                 world.Systems.Add("bench after systems", AreaPhase.Bookkeeping, _ =>
                 {
-                    if (!measuring) return;
+                    if (!counters.Measuring) return;
                     int index = (int)(p.Frames.Frame - firstFrame);
                     systems[index] = Stopwatch.GetElapsedTime(systemStart).TotalMilliseconds;
                     statMs[index] = stats.LastMs;
                 }, int.MaxValue);
 
                 // The next frame's timer pass advances this flight through the whole line before Stats runs.
-                using (Game.ProjectileMutation(p)) session.Release(use);
-                var perf = p.Connection.Performance;
-                long Counter(string field) => (long)typeof(ConnectionPerformance)
-                    .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(perf)!;
-                long builds = Counter("statBuilds"), ticks = Counter("statBuildTicks");
+                using (Game.ProjectileMutation(p)) Game.ProjectilesFor(p).Release(use);
+                long builds = counters.Counter("statBuilds"), ticks = counters.Counter("statBuildTicks");
                 int sourceSteps = Game.PlayerStatStepRuns(p, PlayerStatStep.Sources);
-                previous = p.StatSourcesCache;
-                ObserveSkills();
                 long revision = p.SkillDynamicRevision;
                 long bytes = GC.GetTotalAllocatedBytes(true), start = Stopwatch.GetTimestamp();
-                measuring = true;
+                counters.Start();
                 for (int i = 0; i < Frames; i++) await WaitFrame();
-                ObserveSkills();
-                measuring = false;
+                counters.Stop();
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 bytes = GC.GetTotalAllocatedBytes(true) - bytes;
-                builds = Counter("statBuilds") - builds;
-                ticks = Counter("statBuildTicks") - ticks;
+                builds = counters.Counter("statBuilds") - builds;
+                ticks = counters.Counter("statBuildTicks") - ticks;
                 sourceSteps = Game.PlayerStatStepRuns(p, PlayerStatStep.Sources) - sourceSteps;
                 long dynamicChanges = p.SkillDynamicRevision - revision;
                 long gemGain = GemXp() - xp;
@@ -1255,12 +1694,12 @@ static class PerfBench
                 await WaitFrame(); // BeginBudget has now closed the final measured frame.
                 var budgets = p.Frames.Budget().Where(b => b.Frame >= firstFrame && b.Frame < firstFrame + Frames).ToArray();
                 if (budgets.Length != Frames || timers.Any(ms => ms <= 0) || systems.Any(ms => ms <= 0)
-                    || burstHits != direct || hits != direct || deaths != (kill ? count : 0) || bolts != 1
+                    || burstHits != direct || counters.Hits != direct || deaths != (kill ? count : 0) || bolts != 1
                     || automated != 2 || (automationActions == 0 ? cooldowns.Count != 2 : strict || automationActions != 2)
                     || power != 3 || p.Auras.Count != 5 || burstMarks == 0
-                    || kill && (shattered != count || heraldHits != count - direct || gemGain <= 0))
-                    throw new InvalidOperationException($"killburst {phase}: {budgets.Length} frames, {burstHits}/{hits} contacts, {deaths} dead, " +
-                        $"{shattered} shattered, {heraldHits} herald hits, {gemGain} gem XP, {bolts} bolts, " +
+                    || kill && (counters.Shatters != count || counters.Herald != count - direct || gemGain <= 0))
+                    throw new InvalidOperationException($"killburst {phase}: {budgets.Length} frames, {burstHits}/{counters.Hits} contacts, {deaths} dead, " +
+                        $"{counters.Shatters} shattered, {counters.Herald} herald hits, {gemGain} gem XP, {bolts} bolts, " +
                         $"{automated} automated, {automationActions} Automation actions, {cooldowns.Count} cooldowns, " +
                         $"{power} power charges, {p.Auras.Count} auras, {burstMarks} burst dynamic marks");
                 // Check a second admission outside the timed window. Older baselines pre-spent the first use.
@@ -1284,11 +1723,11 @@ static class PerfBench
                     Report(name + " max", values[^1], "ms");
                 }
                 Report("frames", Frames);
-                Report("projectile hits", hits);
+                Report("projectile hits", counters.Hits);
                 Report("Lightning Bolts", bolts);
                 Report("power charges", power);
-                Report("shatters", shattered);
-                Report("Herald hits", heraldHits);
+                Report("shatters", counters.Shatters);
+                Report("Herald hits", counters.Herald);
                 Report("gem XP across sockets", gemGain);
                 Report("dynamic marks", dynamicChanges);
                 Report("Automation casts during setup", automated);
@@ -1310,10 +1749,10 @@ static class PerfBench
                 // Same elapsed-time estimate as ConnectionPerformance's [latency-totals] %cpu.
                 Report("stat-builds CPU", 100 * buildMs / elapsed, "%");
                 Report("Sources step runs", sourceSteps);
-                Report("CharacterStatSources calls", calls);
-                Report("CharacterStatSources cache rebuilds", rebuilds);
-                Report("PlayerSkills full", full);
-                Report("PlayerSkills incremental", incremental);
+                Report("CharacterStatSources calls", counters.Calls);
+                Report("CharacterStatSources cache rebuilds", counters.Rebuilds);
+                Report("PlayerSkills full", counters.Full);
+                Report("PlayerSkills incremental", counters.Incremental);
             }).WaitAsync(TimeSpan.FromSeconds(60));
         }
         finally
@@ -3006,14 +3445,14 @@ sealed class AllocationSampler : System.Diagnostics.Tracing.EventListener
 }
 
 // The Game module's context as the Gateway's module host gives it (ModHost.Context), for the parts of its Load PerfBench runs.
-sealed class PerfModuleContext(IModuleLifetime lifetime) : IModuleContext
+sealed class PerfModuleContext(IModuleLifetime lifetime, ModManifest? manifest = null, string folder = "Modules/Core/Game") : IModuleContext
 {
-    public ModManifest Manifest { get; } = new("Game", "1.0.0", ModKind.Feature, [], "bin/game.dll");
+    public ModManifest Manifest { get; } = manifest ?? new("Game", "1.0.0", ModKind.Feature, [], "bin/game.dll");
     public IModuleLifetime Lifetime => lifetime;
-    public string Folder => "Modules/Core/Game";
-    public void Log(string message) => Console.WriteLine($"[modules] Game: {message}");
+    public string Folder => folder;
+    public void Log(string message) => Console.WriteLine($"[modules] {Manifest.Id}: {message}");
     public void ProvideLeagueRules(Func<LeagueRules> rules) { }
-    public T Settings<T>() => throw new NotSupportedException();
+    public T Settings<T>() => JsonSerializer.Deserialize<T>("{}")!;
     public void SaveSettings<T>(T settings) => throw new NotSupportedException();
 }
 

@@ -7,16 +7,28 @@ public static partial class Game
 {
     public static bool AreaRunsGame(Player player) => AreaSetup.Runs(player);
 
+    static bool HasIndexedChaosDamage(GameArea area) =>
+        HasPestilentDamage(area) || HasSoulrendDamage(area) || HasDarktongueKissDamage(area)
+        || HasFleshrendDamage(area) || HasBlightDamage(area) || HasScorchingRayDamage(area) || HasBloodSpellDamage(area);
+
+    static bool HasMonsterDamageOverTime(GameArea a, MonsterActivity activity) =>
+        a.ActiveIgniteMonsters.Count != 0 || a.ActiveBleedMonsters.Count != 0 || a.ActivePoisonMonsters.Count != 0
+        || a.ActiveLeechReflectionMonsters.Count != 0 || a.ActiveDecayMonsters.Count != 0
+        || activity.Contagions.Count != 0 || activity.Drains.Count != 0 || HasIndexedChaosDamage(a)
+        || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasTrarthusBurn(a) || HasConflagrationBurn(a)
+        || HasCorruptedBloodDamage(a);
+
     public static void StartMonsterDamageOverTime(GameArea area, Player player, object source)
     {
         var frames = player.Frames;
         var running = new System.Runtime.CompilerServices.StrongBox<bool>();
         area.Systems.Add("monster damage over time", AreaPhase.Ailments, a =>
         {
-            if (running.Value
-                || !(a.HasActiveDots || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
-                    || HasSoulrendDamage(a) || HasDarktongueKissDamage(a) || HasFleshrendDamage(a) || HasBlightDamage(a) || HasScorchingRayDamage(a)
-                    || HasTrarthusBurn(a) || HasConflagrationBurn(a) || HasCorruptedBloodDamage(a) || HasBloodSpellDamage(a))
+            var activity = Activities.GetOrCreateValue(a);
+            foreach (uint id in activity.HitTargets)
+                if (a.Monsters.TryGetValue(id, out var m)) activity.ObserveDots(id, m);
+            activity.HitTargets.Clear();
+            if (running.Value || !HasMonsterDamageOverTime(a, activity)
                 || !CurrentGameWork || frames.View is not { } view || view.Closed || view.LeavingArea
                 || view.Paused || !view.Connection.PlayerSent || view.PlayerUpdatesState is not PlayerUpdatesState updates
                 || !PlayerUpdatesCurrent(view, updates)) return;
@@ -42,8 +54,9 @@ public static partial class Game
                 await TickSearingBondDamage(view);
                 await TickTrarthusBurn(view);
                 await TickConflagrationBurn(view);
-                await TickContagions(view);
-                await TickEssenceDrains(view);
+                var activity = Activities.GetOrCreateValue(view.Area);
+                if (activity.Contagions.Count != 0 || HasIndexedChaosDamage(view.Area)) await TickContagions(view);
+                if (activity.Drains.Count != 0) await TickEssenceDrains(view);
             });
         }
         finally

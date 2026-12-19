@@ -120,6 +120,19 @@ public static class DeliriumVolatiles
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
     }
 
+    internal static VolatileState Snapshot(VolatileState source) => new()
+    {
+        Pods = [.. source.Pods.Select(p => new PodEntry(p.Id, p.X, p.Y, p.Path, p.CoreCount, p.IsPack, p.NovaSkillId) { Popped = p.Popped, RemoveAt = p.RemoveAt })],
+        Cores = [.. source.Cores.Select(c => new CoreEntry(c.Id, c.Speed, c.ArmAt, c.FuseAt) { NextMoveAt = c.NextMoveAt })],
+        AmbientIds = [.. source.AmbientIds],
+        Vanishes = [.. source.Vanishes.Select(v => new VanishEntry(v.Id, v.X, v.Y, v.Path) { Vanished = v.Vanished, RemoveAt = v.RemoveAt })],
+        NextPodSpawnAt = source.NextPodSpawnAt,
+        TotalPodsSpawned = source.TotalPodsSpawned,
+        FaridunPods = source.FaridunPods,
+        TotalAmbientSpawned = source.TotalAmbientSpawned,
+        TotalVanishesSpawned = source.TotalVanishesSpawned,
+    };
+
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
     static IEnumerable<Player> AliveClients(Player player) =>
@@ -604,17 +617,23 @@ public static class DeliriumVolatiles
                 if (alive.Any(a => Distance(a.Pos, (vanish.X, vanish.Y)) <= VanishTriggerRadius))
                 {
                     byte[]? hidePacket = null;
+                    bool triggered = false;
                     using (ProjectileMutation(player, advance: false))
                     {
                         if (!player.Area.Monsters.TryGetValue(vanish.Id, out var currentVm) || !ReferenceEquals(currentVm, vm) || vm.Dead || vm.Life == 0)
                             continue;
-                        vanish.Vanished = true;
-                        vanish.RemoveAt = now + PodRemoveDelaySeconds;
+                        triggered = true;
                         vm.Dead = true;
                         vm.Life = 0;
                         vm.NoRewards = true;
                         MonsterStateMachine.TrySet(player, vanish.Id, vm, "visible", 0, out hidePacket);
                     }
+                    if (triggered)
+                        lock (state)
+                        {
+                            vanish.Vanished = true;
+                            vanish.RemoveAt = now + PodRemoveDelaySeconds;
+                        }
                     if (hidePacket is not null)
                         await SendWorldRecord(player, vanish.Id, hidePacket, null);
                 }
@@ -637,8 +656,11 @@ public static class DeliriumVolatiles
             }
             if (fogPaused)
             {
-                core.ArmAt += step;
-                core.FuseAt += step;
+                lock (state)
+                {
+                    core.ArmAt += step;
+                    core.FuseAt += step;
+                }
                 continue;
             }
             var from = cm.Walk.Position(now);
@@ -665,7 +687,7 @@ public static class DeliriumVolatiles
 
             if (target is not null && now >= core.NextMoveAt)
             {
-                core.NextMoveAt = now + 0.2;
+                lock (state) core.NextMoveAt = now + 0.2;
                 var to = Toward(player.Layout, from, targetPos, core.Speed * 0.5);
                 cm.Walk.SetSpeed(core.Speed, now);
                 cm.Walk.Order(to.X, to.Y, now);
@@ -680,10 +702,13 @@ public static class DeliriumVolatiles
         SpawnedMonster pm, byte level, double now, Func<int, int, string, Task>? spawnPackAt)
     {
         byte[]? hidePacket = null;
-        using (ProjectileMutation(player, advance: false))
+        lock (state)
         {
             pod.Popped = true;
             pod.RemoveAt = now + PodRemoveDelaySeconds;
+        }
+        using (ProjectileMutation(player, advance: false))
+        {
             pm.Dead = true;
             pm.Life = 0;
             pm.NoRewards = true;

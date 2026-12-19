@@ -59,6 +59,28 @@ static class DeliriumTouches
     static ushort light;
     // Each monster is rolled once, when the fog first reaches it. One that carries a modifier shows it itself.
     static readonly ConditionalWeakTable<SpawnedMonster, object> Rolled = [];
+    static readonly object Miss = new();
+    static readonly ConditionalWeakTable<GameArea, Candidates> ByArea = new();
+
+    // Preserve table order for RNG and watchers. A failed roll is final, including across dormancy.
+    // Carriers stay in the list even outside the disk so their visuals and watchers can end.
+    sealed class Candidates
+    {
+        int version = -1;
+        readonly List<(uint Id, SpawnedMonster Monster)> entries = [];
+
+        public List<(uint Id, SpawnedMonster Monster)> For(GameArea area)
+        {
+            if (version == area.MonstersVersion) return entries;
+            entries.Clear();
+            foreach (var (id, m) in area.Monsters)
+                if (m.Rarity is MonsterRarity.Normal or MonsterRarity.Magic
+                    && (!Rolled.TryGetValue(m, out var result) || result != Miss))
+                    entries.Add((id, m));
+            version = area.MonstersVersion;
+            return entries;
+        }
+    }
 
     public static void Load()
     {
@@ -125,15 +147,18 @@ static class DeliriumTouches
         bool chases = (state.Chases ??= random.Next(6) < 1) && chase is not null;
         bool skyfires = (state.Skyfires ??= random.Next(5) < 1) && skyfire is not null;
         bool souls = (state.Souls ??= random.Next(5) < 1) && soul is not null;
-        foreach (var (id, monster) in area.Monsters)
+        var candidates = ByArea.GetOrCreateValue(area).For(area);
+        int retained = 0;
+        for (int i = 0; i < candidates.Count; i++)
         {
+            var (id, monster) = candidates[i];
+            candidates[retained++] = (id, monster);
             if (monster is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Normal or MonsterRarity.Magic }
                 || monster.ExcludedFromRemaining || monster.Scripted) continue;
             var carried = Of(monster)?.Kind;
             if (carried is null)
             {
                 if (Rolled.TryGetValue(monster, out _) || fogBorn(monster) || !InFog(state, monster, now)) continue;
-                Rolled.Add(monster, Rolled);
                 bool magic = monster.Rarity == MonsterRarity.Magic;
                 if (random.Next(magic ? 256 : 2045) < 15) carried = kinds[chosen];
                 else if (blasts && random.Next(magic ? 103 : 837) < (magic ? 7 : 16)) carried = blast!;
@@ -148,7 +173,13 @@ static class DeliriumTouches
                 else if (skyfires && random.Next(1003) < 5) carried = skyfire!;
                 else if (souls && random.Next(1003) < 5) carried = soul!;
                 else if (pack is not null && gang is not null && random.Next(magic ? 256 : 2045) < (magic ? 2 : 8)) carried = random.Next(5) < 4 ? pack : gang;
-                else continue;
+                else
+                {
+                    Rolled.Add(monster, Miss);
+                    retained--;
+                    continue;
+                }
+                Rolled.Add(monster, Rolled);
                 Give(player, id, monster, carried.Mod.Roll(ModSection.Explicit, random));
             }
             bool inFog = InFog(state, monster, now);
@@ -164,6 +195,7 @@ static class DeliriumTouches
             if (inFog) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
             else if (area.Buffs.Has(id, light, id, tag: LightTag)) area.Buffs.Clear(id, light, id, tag: LightTag);
         }
+        if (retained < candidates.Count) candidates.RemoveRange(retained, candidates.Count - retained);
         return fresh;
     }
 
