@@ -122,7 +122,8 @@ public static partial class Game
             var p = players[i];
             if (p.Connection.PlayerSent) moved |= grid.Set(new(p.Id), p.Walk.Position(now));
         }
-        return grid.EndPass() | moved;
+        // Keep both endpoints of the previous simulation tick, including quantisation.
+        return grid.EndPass(now - 0.034) | moved;
     }
 
     public static void StepAreaWalkers(Player player, double now)

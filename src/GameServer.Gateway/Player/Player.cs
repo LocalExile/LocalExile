@@ -877,9 +877,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     volatile AreaBinding? binding;
     internal void Bind(AreaBinding? next)
     {
-        if (binding is null && next is not null) Walk.Placed += Placed;
-        if (binding is not null && next is null) Walk.Placed -= Placed;
+        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
+        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
         binding = next;
+        if (next is not null && Walk.HasPath) TrackPath();
     }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
@@ -1214,18 +1215,26 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (binding is { } current)
             {
                 field.Placed -= Placed;
+                field.PathChanged -= TrackPath;
                 value.Placed += Placed;
+                value.PathChanged += TrackPath;
+                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
                 Placed(value.Position(current.Area.Time));
             }
             field = value;
         }
     } = walk;
 
+    void TrackPath()
+    {
+        if (binding is { } current) current.Area.Grid.TrackPath(new(current.Id), Walk);
+    }
+
     // A projectile or aura can query the new position before the next movement pass.
     void Placed((int X, int Y) at)
     {
         if (binding is { } current && life > 0)
-            current.Area.Grid.Set(new(current.Id), at, StopRange);
+            current.Area.Grid.Relocate(new(current.Id), at, StopRange);
     }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
@@ -1248,7 +1257,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
             if (life == 0 && binding is { } current)
-                current.Area.Grid.Set(new(current.Id), Walk.Position(current.Area.Time), StopRange);
+            {
+                current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
+                if (Walk.HasPath) TrackPath();
+            }
             life = value;
             LifeChanged?.Invoke();
         }

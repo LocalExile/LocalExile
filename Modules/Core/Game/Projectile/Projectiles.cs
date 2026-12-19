@@ -964,7 +964,7 @@ public static partial class Game
             // square contacts, and keep the grid's walker margin for movement since the last pass.
             int reach = GameArea.WalkSlack + 1 + (int)Math.Ceiling(radius + (sizeFactor - 1) * area.Grid.MaxBody);
             nearActorIds.Clear();
-            area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), reach, nearActorIds);
+            area.Grid.NearWalkers(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), reach, nearActorIds);
             if (sweepVersion != area.MonstersVersion
                 || !CollectionsMarshal.AsSpan(nearActorIds).SequenceEqual(CollectionsMarshal.AsSpan(sweepIds)))
             {
@@ -1061,13 +1061,15 @@ public static partial class Game
 
         public void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> result)
         {
-            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48)
+            long now = ProjectileRuntime.Time(Player.Area.Time);
+            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48
+                || at < now - ProjectileRuntime.TickQuanta || at > now + 1)
             {
                 CollectActors(at, at, result);
                 return;
             }
             nearActorIds.Clear();
-            Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
+            Player.Area.Grid.NearWalkers(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
                 (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
             nearActorIds.Sort();
             result.EnsureCapacity(nearActorIds.Count + Player.Totems.All.Count + 1);

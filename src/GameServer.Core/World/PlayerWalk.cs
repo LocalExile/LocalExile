@@ -25,7 +25,21 @@ public sealed class PlayerWalk
     private static readonly List<Segment> EmptySegments = [];
     private List<Segment> _segments_ = EmptySegments;
     // Every new walk or change of one goes through here: Changed tells the owner (whether it moves can change).
-    private List<Segment> _segments { get => _segments_; set { _segments_ = value; Changed?.Invoke(); } }
+    private List<Segment> _segments
+    {
+        get => _segments_;
+        set
+        {
+            bool pathChanged = _segments_.Count != 0 || value.Count != 0;
+            _segments_ = value;
+            if (pathChanged) PathChanged?.Invoke();
+            Changed?.Invoke();
+        }
+    }
+
+    public event Action? PathChanged;
+    public bool HasPath => _segments_.Count != 0;
+    public bool SettledSince(double at) => !HasPath || Frame(at) >= ArrivesAt;
 
     /// <summary>The walk changed (a new path, a stop, a hold, a teleport, a speed).</summary>
     public Action? Changed;
@@ -583,6 +597,7 @@ public sealed class PlayerWalk
         else SettleDistance(now);
         Slides = false;
         _orderSpeedScale = 1.0;
+        bool relocated = HasPath || _rest != (x, y);
         _segments = EmptySegments;
         _rest = (x, y);
         _restSince = now;
@@ -590,7 +605,7 @@ public sealed class PlayerWalk
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
-        Placed?.Invoke(_rest);
+        if (relocated) Placed?.Invoke(_rest);
     }
 
     /// <summary>Holds the walker where it is for <paramref name="seconds"/>; then the walk goes on, as the client's does

@@ -1164,7 +1164,7 @@ public sealed class DeliriumMirrorEncounter
         candidates.Clear();
         radius = Math.Min(radius, double.Hypot(player.Layout.GridW, player.Layout.GridH));
         if (radius > 0)
-            player.Area.Grid.Near((state.MirrorX, state.MirrorY), (int)Math.Ceiling(radius) + GameArea.WalkSlack, candidates);
+            player.Area.Grid.NearWalkers((state.MirrorX, state.MirrorY), (int)Math.Ceiling(radius) + GameArea.WalkSlack, candidates);
         foreach (var id in candidates)
         {
             if (!player.Area.Monsters.TryGetValue(id.Value, out var monster)

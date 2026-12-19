@@ -487,7 +487,7 @@ public static partial class Game
                 var cf = carrier.Flags & alliedMask;
                 if (cf == MonsterAuraFlags.None) continue;
                 coverage.Near.Clear();
-                area.Grid.Near(carrier.At, (int)Math.Ceiling(Math.Max(60, HatredBannerRadius)) + GameArea.WalkSlack, coverage.Near);
+                area.Grid.NearWalkers(carrier.At, (int)Math.Ceiling(Math.Max(60, HatredBannerRadius)) + GameArea.WalkSlack, coverage.Near);
                 foreach (var key in coverage.Near)
                 {
                     if (!area.Monsters.TryGetValue(key.Value, out var m) || ReferenceEquals(carrier.Monster, m)

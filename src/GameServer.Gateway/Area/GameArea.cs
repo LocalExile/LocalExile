@@ -228,7 +228,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius)
     {
         var near = new List<EntityId>();
-        Grid.Near(at, (int)Math.Ceiling(radius) + WalkSlack, near);
+        Grid.NearWalkers(at, (int)Math.Ceiling(radius) + WalkSlack, near);
         near.Sort();
         foreach (var id in near)
             if (Monsters.TryGetValue(id.Value, out var m)) yield return new(id.Value, m);
