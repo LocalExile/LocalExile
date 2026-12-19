@@ -252,6 +252,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
+  Remaining Crucible portals stay usable after a completed invitation is claimed, but no longer advertise
+  `MavenPortalsOpen`, so The Maven tracker drops its "Enter the Maven's Crucible" objective.
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
