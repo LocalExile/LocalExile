@@ -966,9 +966,10 @@ public static partial class MonsterSkills
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s");
         if (!actionStarted) return;
-        if (a.Effect == MapBossBladefallEffect)
+        if (IsMonsterBladefall(a.Effect))
         {
-            // Monster Bladefall (the Gardens map boss IguanaMapBoss, effect 5321): the kit skill's use path falls
+            // Monster Bladefall (the Gardens map boss IguanaMapBoss 5321, the Chrome Iguana IguanaMapBossChrome 5322,
+            // and the Undying Outcast Champion UndyingOutcastChampion 5319): the kit skill's use path falls
             // as volleys across the aim, as 5305 falls in the swing path (Monsters.cs): the release fires after the
             // contact, not as one area hit.
             double bladefallContact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);

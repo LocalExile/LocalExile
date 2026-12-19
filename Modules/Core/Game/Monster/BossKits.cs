@@ -1012,9 +1012,10 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
-            // Monster Bladefall (the Gardens map boss IguanaMapBoss, effect 5321): shaped here so every kit path
+            // Monster Bladefall (the Gardens map boss IguanaMapBoss 5321, the Chrome Iguana IguanaMapBossChrome 5322,
+            // and the Undying Outcast Champion UndyingOutcastChampion 5319): shaped here so every kit path
             // (kit boss, unique-only, effects-only) carries the width-scaled volley radius.
-            if (effect is MapBossBladefallEffect && attack.Summon is null && attack.Storm is null
+            if (IsMonsterBladefall(effect) && attack.Summon is null && attack.Storm is null
                 && Shaped(player, variety, level, effect, attack) is { } bladefall)
                 attack = bladefall;
             var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
@@ -2509,11 +2510,12 @@ public static class BossKits
                 ReleaseEffect = null,
             };
         }
-        // Monster Bladefall (the Gardens map boss IguanaMapBoss, effect 5321): each volley carries the skill's own
+        // Monster Bladefall (the Gardens map boss IguanaMapBoss 5321, the Chrome Iguana IguanaMapBossChrome 5322,
+        // and the Undying Outcast Champion UndyingOutcastChampion 5319): each volley carries the skill's own
         // width-0 area radius scaled by (1 + bladefall_width_+% / 100), at least 1. Placed before the area branch
         // so a Bladefall never falls through to it (its AreaRadius is set here; the volley count is read by the
         // Bladefall release from the skill's own stats).
-        if (effect is MapBossBladefallEffect)
+        if (IsMonsterBladefall(effect))
         {
             int baseRadius = SkillArea.BaseRadius("Bladefall", Get);
             int width = Get(Stat.BladefallWidthPlusPct);

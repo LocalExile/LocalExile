@@ -16,6 +16,8 @@ public static partial class Game
     internal static int MercenaryBladefallRadius(Func<uint, int> get) => SkillArea.Radius(BladefallBaseRadius, get, spell: true);
 
     internal const int MapBossBladefallEffect = 5321; // the Gardens map boss IguanaMapBoss's Bladefall
+    // The monsters' own Bladefall: 5321 IguanaBossBladefall, 5322 IguanaBossChromeBladefall, 5319 UndyingBladefall.
+    internal static bool IsMonsterBladefall(int? effect) => effect is MapBossBladefallEffect or 5322 or 5319;
 
     internal static void ReleaseMercenaryBladefall(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int effect = MercenaryBladefallEffect)
