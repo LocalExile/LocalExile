@@ -958,11 +958,20 @@ public sealed partial class AccountStash
         {
             var t = _tabs[tab];
             var slot = InstanceStash.TabSlot(t.Grid.W, t.Grid.H);
-            // StashType.__col5: the native stack limit/display uses the inventory kind, not its shared row 26.
-            slot = slot with { Kind = t.Saved.Type switch
-            {
-                StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
-            } };
+            // Hidden Map/Unique/Breach pages use their own InventoryType so the client accepts a manually dropped item
+            // against the page key (0x1424819e0). StashType.__col5: other special tabs use their kind for stacks/display.
+            slot = slot with { Kind = (byte)(t.Saved.UniqueCategory != 0
+                ? t.Saved.Type switch
+                {
+                    StashRules.Map => InstanceStash.MapSubStashKind,
+                    StashRules.Unique => InstanceStash.UniqueSubStashKind,
+                    StashRules.Breach => InstanceStash.BreachSubStashKind,
+                    _ => slot.Kind,
+                }
+                : t.Saved.Type switch
+                {
+                    StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
+                }) };
             return (slot, [.. t.Items]);
         }
     }
