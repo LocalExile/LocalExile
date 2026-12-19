@@ -390,46 +390,59 @@ What changed:
 
 `killburst` measures 24 frames with five auras, Automation, Choir of the Storm and an empty Standard Delve grant.
 Lightning Strike pierces 120 survivors or shatters 40 frozen targets and Herald of Ice kills another 16.
-The same host ran `70c9b309e0` with the benchmark added and `after-lockstep-kill-fix-v2` on 2026-12-18.
-Each cell shows survivors / shatters. Ranges cover two Release runs. Debug ran once.
+On 18–19 December 2026 the same host alternated `70c9b309e0` and `5b2b8fff1a` with the same PerfBench harness.
+The second build also contains monster combat changes from main through `0ee334643e`. Killburst cells show
+survivors / shatters. CPU divides stat-build time by elapsed scenario time.
 
-| Measure | Before | After |
+| Killburst | Before 1 | After 1 | Before 2 | After 2 |
+|---|---:|---:|---:|---:|
+| Mid-frame `CharacterStatSources` calls | 2,040 / 911 | 3 / 3 | 2,040 / 911 | 3 / 7 |
+| Total source calls | 2,743 / 1,616 | 89 / 96 | 2,743 / 1,616 | 89 / 100 |
+| Timers max (ms) | 347.093 / 173.63 | 29.6 / 23.539 | 364.061 / 165.638 | 27.784 / 22.94 |
+| Stats max (ms) | 21.94 / 32.002 | 12.942 / 15.818 | 21.639 / 26.741 | 20.682 / 15.198 |
+| Frame max (ms) | 356.873 / 186.781 | 40.654 / 34.505 | 373.477 / 176.295 | 38.318 / 34.37 |
+| Allocated (MB) | 288.63 / 195.01 | 48.37 / 55.55 | 288.63 / 195.03 | 48.38 / 55.67 |
+| Stat-build CPU (%) | 3.756 / 4.591 | 2.091 / 1.988 | 3.734 / 4.844 | 1.992 / 2.082 |
+
+| Debug killburst | Before | After |
 |---|---:|---:|
-| Mid-frame `CharacterStatSources` calls | 2,040 / 911 | 3 / 7 |
-| Total source calls in 24 frames | 2,743 / 1,616 | 89 / 100 |
-| Timers max (ms) | 363.0–372.9 / 172.0–176.6 | 30.4 / 22.3–29.8 |
-| Stats max (ms) | 22.7–26.0 / 32.5–33.1 | 21.5–22.3 / 11.7–12.9 |
-| Frame max (ms) | 374.7–382.4 / 186.0–187.3 | 41.2–41.4 / 35.0–44.4 |
-| Allocated (million bytes) | 288.6 / 195.0 | 48.5 / 56.2 |
-| Stat-build CPU estimate | 3.88–4.20% / 5.21–5.23% | 1.81–1.83% / 2.17–2.21% |
-| Debug frame max (ms) | 664.2 / 318.4 | 49.6 / 53.4 |
-| Debug stat-build CPU estimate | 5.19% / 6.63% | 3.09% / 3.76% |
+| Frame max (ms) | 660.077 / 317.801 | 49.103 / 50.958 |
+| Stat-build CPU (%) | 5.158 / 6.957 | 3.149 / 3.343 |
 
 Both packs went from ten full skill builds to six full and four incremental. Peak frames still exceeded 33 ms.
-The CPU estimate divides stat-build time by elapsed scenario time. A thread change can add four source calls
-for shatters because gem levels recheck a thread-local provider counter when refreshing Vaal souls.
-Equipment, levels and passive edits invalidate the combat snapshot. Cruelty is checked on use before Stats.
+A thread change can add four source calls for shatters when Vaal souls refresh. Within-level gem XP resends
+invalidate queued XP delivery while leaving the combat caches intact.
 
-The simulated client counts distinct active cooldowns in Actor `0x02bc` records. Before, two Automation
-`0x01ce` actions and one cooldown arrived. After, both cooldowns arrived without those actions.
-`Game_PERF_STRICT=1` requires this second result, including frozen Withering Step and recovering Phase Run.
-The default also accepts the original pair of actions for measuring older builds.
+PerfBench observes outbound Actor `0x02bc` records on the server. It cannot confirm client consumption.
+Before, the server sent two Automation `0x01ce` actions and one cooldown. After, it sent both cooldowns
+(frozen Withering Step and recovering Phase Run) without those actions. `Game_PERF_STRICT=1` also checks
+that a frame delimiter separates each Choir Lightning Bolt action from its spent cooldown, including a
+second proc outside the timed window. The default accepts the old output for baseline runs.
+The extra strict run peaked at 50.925 / 39.525 ms with 1.902% / 2.031% stat-build CPU.
 
-In a live Lockstep run on build 328228, the client logged no action creation or execution failures for four
-Frostblinks, 27 Signal Prey casts and two Intimidating Cries. Bladefall of Trarthus kept its buff visuals.
+In live Lockstep on client build 328228, four Choir Lightning Bolts each preceded their spent cooldown in
+the Gateway log. The client logged no action creation or execution errors. Earlier live checks covered four
+Frostblinks, 27 Signal Prey casts, two Intimidating Cries and the buff visuals of Bladefall of Trarthus.
 
-A separate Release run used the same character, Riverways seed 749008290 and Cyclone inputs on both builds.
-Across six 10-second Gateway intervals after area entry, `stat-builds` averaged 24.83/s at 3.81% CPU before
-and 25.03/s at 4.15% after. Contacts varied (42 vs 35). These samples measure sustained play.
+The live Release comparison used a copied level-90 character and the same 66-second Cyclone route on
+Riverways seed 749008290. Both runs made 432 attacks, with 17 contacts before and 18 after.
+Across Gateway intervals 2–6, excluding area entry, `stat-builds` averaged 15.17/s at 0.426% CPU before
+and 15.11/s at 0.452% after, up 0.026 percentage points. Including entry gives 0.420% and 0.443%.
+This route ran fewer builds than the earlier 25/s sample.
 
-| Other Release scenarios | Before | After |
+| Release | Before 1 | After 1 | Before 2 | After 2 |
+|---|---:|---:|---:|---:|
+| Stats per call (µs) | 219.559 | 216.658 | 222.544 | 214.874 |
+| Statflips poison (µs) | 258.839 | 257.659 | 259.815 | 254.801 |
+| Statflips moving (µs) | 232.889 | 238.843 | 236.026 | 229.889 |
+| Fight Stats per frame (µs) | 1218.662 | 1196.996 | 1195.199 | 1188.366 |
+| Fight forced full skill list (µs) | 8304.744 | 8943.829 | 8351.363 | 8500.9 |
+
+| Release, one pair | Before | After |
 |---|---:|---:|
-| Stats per call (µs) | 220.5 | 228.2 |
-| Sweep median for 100 / 300 / 500 monsters (ms) | 6.16 / 14.54 / 22.12 | 5.22 / 12.49 / 19.33 |
-| Fight Stats per frame (µs) | 1,240.4 | 1,215.7 |
-| Lockstep frame interval p99, idle / fight (ms) | 34.38 / 34.07 | 33.85 / 33.70 |
-| Lockstep move to action p99, idle / fight (ms) | 30.57 / 30.57 | 30.56 / 30.56 |
-| Statflips per call, poison / moving (µs) | 257.4 / 243.6 | 273.2 / 239.2 |
+| Sweep median for 100 / 300 / 500 monsters (ms) | 5.663 / 13.597 / 20.71 | 5.615 / 12.092 / 19.982 |
+| Lockstep frame interval p99, idle / fight (ms) | 34.138 / 33.97 | 33.901 / 33.538 |
+| Lockstep move to action p99, idle / fight (ms) | 30.579 / 30.56 | 30.568 / 30.563 |
 
 ## Where the remaining cost is
 
