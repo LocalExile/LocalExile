@@ -610,13 +610,18 @@ public static partial class Game
                     || player.NextAttackAt <= skillCutoff && player.LockstepActionBackswingUntil <= skillCutoff);
                 if (skillFree && !canStartSkill && player.LockstepSkill.Pending)
                 {
+                    bool targeted = player.LockstepSkill.Target is not null;
                     player.LockstepSkill.ClearPending();
-                    // Keep Dash tracking separate. Rejected ground taps have no action echo.
-                    if (ConnectionPerformance.TraceLockstep && player.LockstepSkill.Target is null
-                        && (effect is null || !IsDashMovementEffect(SkillsFor(player).EffectId(effect.Value))))
+                    // Rejected taps (including Dash) emit no action echo.
+                    if (ConnectionPerformance.TraceLockstep)
                     {
-                        player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveStartId);
-                        player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveUpdateId);
+                        if (targeted)
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepUseOnObjectId);
+                        else
+                        {
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveStartId);
+                            player.Connection.Performance.CancelLockstepRequests(InstanceProtocol.LockstepMoveUpdateId);
+                        }
                     }
                 }
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
