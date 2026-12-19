@@ -200,6 +200,10 @@ A Bloodline altar opens for a character that was present when its encounter was 
 party then; latecomers are not added) and saves the unlock; switching Bloodline is free.
 Rules the code cannot tell:
 
+- Aul Legacy of the King (multiple choice): each choice raises two named auras' effect by 50% exactly while its charge
+  state holds -- Wrath at maximum Power and Discipline at minimum Power (The King's Contempt), Determination at minimum
+  Endurance and Anger at maximum Endurance (The King's Heritage), Grace at minimum Frenzy and Hatred at maximum Frenzy
+  (The King's Might) -- and the increase comes off when the charges leave that state.
 - Afarud Ritual (Necromantic): the clock of a damageable minion starts when it arrives in an area, so a new area or a
   revival restarts it and a replaced minion keeps it.
   Only whole seconds count, up to 150% increased damage and 50% increased damage taken.
