@@ -495,6 +495,8 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         var mapDevices = VillageMappingService.BuildMapDeviceStates(snap, now);
         var (mapKidnapSlot, mapKidnapFlag) = VillageMappingService.GetMapKidnapState(snap);
         var disenchantTimer = VillageDisenchantingService.BuildDisenchantTimer(snap);
+        var disenchantCell = VillageDisenchantingService.CurrentItemCell(snap.DisenchantQueue,
+            VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson).Disenchant);
 
         return new InstanceVillage.VillageStateSnapshot(
             resources,
@@ -505,10 +507,8 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             shipTimers,
             mapDevices,
             disenchantTimer,
-            VillageDisenchantingService.CurrentItemCell(snap.DisenchantQueue,
-                VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson).Item2).X,
-            VillageDisenchantingService.CurrentItemCell(snap.DisenchantQueue,
-                VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson).Item2).Y,
+            disenchantCell.X,
+            disenchantCell.Y,
             (ulong)Math.Max(0, snap.Town.LastSimulatedUtc > 0 ? snap.Town.LastSimulatedUtc : (long)now),
             shipKidnapSlot,
             shipKidnapFlag,
