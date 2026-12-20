@@ -56,6 +56,13 @@ public static partial class Game
 
     static readonly Store<InstanceState, List<(uint Id, WorldItemObject Item, bool Show)>> GroundChanges = new();
 
+    const int GroundItemViewCells = RelevanceTileRadius * TileSize + TileSize / 2;
+
+    /// <summary>How far from the player, in cells along each axis, ground items stay on their client: receives the radius
+    /// (<see cref="GroundItemViewCells"/>) and returns the one to use. Asked every frame; a change shows fully from the
+    /// next area. Null is the game's.</summary>
+    public static Func<Player, int, int>? GroundItemViewCellsHook { get; set; }
+
     // LeaveWakeZone stops updates but leaves clickable labels behind. Retire only this client's copy.
     // The instance, other viewers and the shared entry replay keep the original ground object.
     internal static void StepGroundView(Player player, (int X, int Y) at)
@@ -69,7 +76,8 @@ public static partial class Game
             changes = GroundChanges.GetOrCreateValue(player.Instance);
         changes.Clear();
         var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
-        ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);
+        int viewCells = GroundItemViewCellsHook is { } hook ? Math.Max(0, hook(player, GroundItemViewCells)) : GroundItemViewCells;
+        ground.CollectViewChanges(player, centre, viewCells, changes);
         foreach (var (id, item, show) in changes)
         {
             // Chests can reserve a drop before the opening animation finishes. A viewer-only create
