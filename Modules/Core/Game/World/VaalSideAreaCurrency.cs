@@ -249,16 +249,12 @@ public static partial class VaalSideAreas
             if (Entered(instance, gate))
                 return true;
             var items = ItemsOf(p);
-            foreach (byte row in CurrencyRows)
+            var catalog = ItemsFor(p);
+            int level = SideLevel(p);
+
+            async Task<bool> UseStack(InventoryItem used, uint inventory, Func<Func<Task>?> pay)
             {
-                uint inventory = PlayerInventories.InventoryId(row);
-                if (use is { } target ? inventory != target.InventoryId : row == PlayerInventories.Cursor) continue;
-                var used = items.Items(row).LastOrDefault(i => !items.IsOffered(i.Id)
-                    && (use is { } specific ? i.Id == specific.ItemId : i.Item.TypeHash == type && items.RowOf(i.Id) == row));
-                if (used is null) continue;
-                var catalog = ItemsFor(p);
                 var currency = catalog.ByHash(used.Item.TypeHash);
-                int level = SideLevel(p);
                 var old = GateRoll(p, gate, level);
                 var changed = Change(catalog.Mods, old, currency?.Id, level, AreaRng(p));
                 if (changed is null)
@@ -268,16 +264,34 @@ public static partial class VaalSideAreas
                 }
                 var raw = JsonSerializer.Serialize(changed);
                 var update = InstanceEntities.ComponentUpdate(id, (byte)index, changed.Properties());
-                if (items.ConsumeOne(row, used.Id) is not { } taken) return true;
+                if (pay() is not { } notify) return true;
                 instance.ContentState[RollKey(gate)] = raw;
-                await Send(p, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [used.Id],
-                    taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventory}: {currency!.Name} used");
-                await Send(p, InstanceItems.ItemUsed(used.Item.TypeHash, inventory, used.Id), $"0x0263 {currency.Name} used on side area");
+                await notify();
+                await Send(p, InstanceItems.ItemUsed(used.Item.TypeHash, inventory, used.Id), $"0x0263 {currency?.Name} used on side area");
                 foreach (var peer in instance.PlayersExcept(p.Id).Prepend(p))
                     if (!peer.Closed && !peer.LeavingArea && Shown(peer, id))
                         await Private(peer, () => SendWorldRecord(peer, id, update, $"side area 0x{id:x} changed to {changed.Rarity}"));
                 return true;
             }
+
+            foreach (byte row in CurrencyRows)
+            {
+                uint inventory = PlayerInventories.InventoryId(row);
+                if (use is { } target ? inventory != target.InventoryId : row == PlayerInventories.Cursor) continue;
+                var used = items.Items(row).LastOrDefault(i => !items.IsOffered(i.Id)
+                    && (use is { } specific ? i.Id == specific.ItemId : i.Item.TypeHash == type && items.RowOf(i.Id) == row));
+                if (used is null) continue;
+                return await UseStack(used, inventory, () =>
+                {
+                    if (items.ConsumeOne(row, used.Id) is not { } taken) return null;
+                    return () => Send(p, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [used.Id],
+                        taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventory}: {catalog.ByHash(used.Item.TypeHash)?.Name} used");
+                });
+            }
+            if (GameEvents.WorldObjectCurrencySources.Any
+                && GameEvents.FindWorldObjectCurrencySource(new(p, id, use?.InventoryId ?? 0, use?.ItemId ?? 0, type ?? 0)) is { } source)
+                return await UseStack(source.Stack, source.InventoryId,
+                    () => source.Consume($"currency used on Vaal side area entrance 0x{id:x}"));
             return true;
         }
         finally

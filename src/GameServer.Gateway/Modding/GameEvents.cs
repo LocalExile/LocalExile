@@ -1846,6 +1846,13 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>An additional source for a currency item used on a world object (a strongbox, an essence monolith or
+    /// another encounter object that takes currency): asked only when the carried inventories and the open stash have no
+    /// matching stack. The first non-null answer supplies the exact stack the unchanged target handler rolls, applies and
+    /// debits through <see cref="WorldObjectCurrencySource.Consume"/>. That callback runs under the encounter's gate after
+    /// the target's change is validated; it must spend one unit atomically and return the action that publishes the
+    /// debit, or null when the stack has gone. The handlers keep all of their own rules, rolls and refusals.</summary>
+    public static readonly GameEvent<Func<WorldObjectCurrencySourceContext, WorldObjectCurrencySource?>> WorldObjectCurrencySources = new();
     /// <summary>Opening an owned Mystery Box record (C→S 0x0206, record id). Return <c>true</c> to claim handling
     /// before the local offline-shop mystery box handler runs.</summary>
     public static readonly GameEvent<Func<Player, uint, Task<bool>>> OpenMysteryBox = new();
@@ -2625,6 +2632,20 @@ public static class GameEvents
 
     public static Task<bool> RunMirroredCurrencyUse(CurrencyUseContext context) =>
         RunCurrencyUseCore(MirroredCurrencyUse, nameof(MirroredCurrencyUse), context);
+
+    /// <summary>The first source a mod offers for this world-object currency use, or null when none does.</summary>
+    public static WorldObjectCurrencySource? FindWorldObjectCurrencySource(WorldObjectCurrencySourceContext context)
+    {
+        if (!WorldObjectCurrencySources.Any) return null;
+        foreach (var (owner, run) in WorldObjectCurrencySources.Subscribers(context.Player))
+        {
+            WorldObjectCurrencySource? source = null;
+            if (GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => source = run(context))
+                && source is not null)
+                return source;
+        }
+        return null;
+    }
 
     static async Task<bool> RunCurrencyUseCore(GameEvent<Func<CurrencyUseContext, Task>> ev, string name, CurrencyUseContext context)
     {

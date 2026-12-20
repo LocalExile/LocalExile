@@ -760,3 +760,31 @@ public sealed class HeistCurioRollContext(
     public Random Random { get; } = random;
     public IList<HeistCurioOffer> Offers { get; } = offers;
 }
+
+/// <summary>A currency use on a world object whose carried and open-stash lookup found no matching stack
+/// (<see cref="GameEvents.WorldObjectCurrencySources"/>). The requested fields name the client's use: 0x74 names an
+/// exact inventory and item, 0x79 names the currency type for a repeat.</summary>
+public sealed class WorldObjectCurrencySourceContext(
+    Player player,
+    uint targetObjectId,
+    uint requestedInventoryId,
+    uint requestedItemId,
+    uint currencyTypeHash)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public uint TargetObjectId { get; } = targetObjectId;
+    public uint InventoryId { get; } = requestedInventoryId;
+    public uint ItemId { get; } = requestedItemId;
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+}
+
+/// <summary>A stack that can pay for a world-object currency use. <see cref="Consume"/> runs under the encounter's
+/// gate once the target change is known to be valid; it spends one unit or returns null, then the returned action
+/// publishes that debit.</summary>
+public sealed class WorldObjectCurrencySource
+{
+    public required uint InventoryId { get; init; }
+    public required GameServer.Core.Protocol.Instance.InventoryItem Stack { get; init; }
+    public required Func<string, Func<Task>?> Consume { get; init; }
+}
