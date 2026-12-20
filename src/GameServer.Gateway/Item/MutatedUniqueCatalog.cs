@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -8,18 +9,24 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class MutatedUniqueCatalog
 {
+    /// <summary>Mod hook, set when a mod loads and put back to null when it unloads: whether a retired Foulborn modifier
+    /// (Mods Id), which <see cref="Mutate"/> otherwise never gives, can be given again.</summary>
+    public static Func<string, bool>? AllowRetiredHook { get; set; }
+
     /// <summary>Nothing to build: the pairs load with the game data (<see cref="GameDataCatalog.FoulbornMods"/>). Kept
     /// for compiled mods that call it.</summary>
     public static void LoadGameData(ModCatalog mods) { }
 
     /// <summary>The uniques that have a Foulborn version: those world.db's unique_item_foulborn_mods names (keys of
     /// <see cref="GameDataCatalog.FoulbornMods"/>, by <see cref="UniqueCatalog.NameKey"/>).</summary>
-    public static IReadOnlyList<string> EligibleUniques(ModCatalog mods) => [.. GameDataCatalog.FoulbornMods.Keys.Order(StringComparer.OrdinalIgnoreCase)];
+    public static IReadOnlyList<string> EligibleUniques(ModCatalog mods) =>
+        [.. GameDataCatalog.FoulbornMods.Keys.Union(_overlays.Select(o => o.Key), StringComparer.OrdinalIgnoreCase)
+            .Where(HasFoulborn).Order(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The Foulborn modifier rows for <paramref name="uniqueName"/>: the ones its unique_item_foulborn_mods
     /// pairs name, which <see cref="Mutate"/> puts in place of their originals. Empty when it has no Foulborn version.</summary>
     public static IReadOnlyList<ModCatalog.Mod> MutatedModsFor(string uniqueName, ModCatalog mods) =>
-        GameDataCatalog.FoulbornMods.TryGetValue(UniqueCatalog.NameKey(uniqueName), out var pairs)
+        PairsOf(uniqueName) is { } pairs
             ? [.. pairs.Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>().Distinct()]
             : [];
 
@@ -34,8 +41,7 @@ public static class MutatedUniqueCatalog
     /// item.</summary>
     public static IReadOnlyList<FoulbornSlot> FoulbornSlots(Item uniqueItem, string uniqueName, ModCatalog mods)
     {
-        if (uniqueItem.Rarity != ItemRarity.Unique
-            || !GameDataCatalog.FoulbornMods.TryGetValue(UniqueCatalog.NameKey(uniqueName), out var pairs)) return [];
+        if (uniqueItem.Rarity != ItemRarity.Unique || PairsOf(uniqueName) is not { } pairs) return [];
         var explicits = new List<(int Index, ModCatalog.Mod Mod)>();
         for (int i = 0; i < uniqueItem.Mods.Count; i++)
             if (uniqueItem.Mods[i].Section == ModSection.Explicit && mods.ByHash(uniqueItem.Mods[i].Hash) is { } mod)
@@ -50,7 +56,8 @@ public static class MutatedUniqueCatalog
             var list = bySlot.TryGetValue(explicits[slot].Index, out var l) ? l : bySlot[explicits[slot].Index] = [];
             // Retired in 3.28. Existing items still need their definitions when loaded.
             list.AddRange(pairs.Where(p => p.Original == original
-                && p.Foulborn is not ("MutatedUniqueRing20IgnitedEnemiesExplode" or "MutatedUniqueGlovesDexInt7PoisonSpread"))
+                && (p.Foulborn is not ("MutatedUniqueRing20IgnitedEnemiesExplode" or "MutatedUniqueGlovesDexInt7PoisonSpread")
+                    || AllowRetiredHook?.Invoke(p.Foulborn) == true))
                 .Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>());
         }
         return [.. bySlot.Where(s => s.Value.Count > 0)
@@ -65,13 +72,57 @@ public static class MutatedUniqueCatalog
     /// or none of its originals is on the item.</summary>
     public static Item? Mutate(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random)
     {
-        if (count <= 0 || uniqueItem.Rarity != ItemRarity.Unique
-            || !GameDataCatalog.FoulbornMods.TryGetValue(UniqueCatalog.NameKey(uniqueName), out _)) return null;
+        if (count <= 0 || uniqueItem.Rarity != ItemRarity.Unique || PairsOf(uniqueName) is null) return null;
         var slots = FoulbornSlots(uniqueItem, uniqueName, mods);
         if (slots.Count == 0) return null;
         var nextMods = uniqueItem.Mods.ToList();
         foreach (var slot in slots.OrderBy(_ => random.Next()).Take(count))
-            nextMods[slot.Index] = UniqueCatalog.RollOwn(slot.Options[random.Next(slot.Options.Count)], ModSection.Explicit, random, null);
+        {
+            var chosen = slot.Options[random.Next(slot.Options.Count)];
+            nextMods[slot.Index] = UniqueCatalog.RollOwn(chosen, ModSection.Explicit, random, stat => RangeOf(uniqueName, chosen, stat));
+        }
         return uniqueItem with { Mods = nextMods, Foulborn = true };
+    }
+
+    sealed record Overlay(long Id, string Key, (string Original, string Foulborn)[] Pairs, UniqueCatalog.RollRange[] Ranges);
+
+    static ImmutableArray<Overlay> _overlays = [];
+    static long _nextOverlay;
+
+    /// <summary>Gives a unique these Foulborn pairs in place of world.db's until the result is disposed or
+    /// <paramref name="owner"/> unloads (<see cref="GameEventOwners"/>); none means it has no Foulborn version. The last
+    /// one registered for a name counts. <paramref name="ranges"/> are the rolls of Foulborn modifiers that differ from
+    /// the modifiers' own.</summary>
+    public static IDisposable RegisterOverlay(string owner, string uniqueName, IEnumerable<(string Original, string Foulborn)> pairs,
+        IEnumerable<UniqueCatalog.RollRange>? ranges = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(uniqueName);
+        var overlay = new Overlay(Interlocked.Increment(ref _nextOverlay), UniqueCatalog.NameKey(uniqueName), [.. pairs], [.. ranges ?? []]);
+        ImmutableInterlocked.Update(ref _overlays, list => list.Add(overlay));
+        return GameEventOwners.Own(owner, new Undo(() => ImmutableInterlocked.Update(ref _overlays, list => list.Remove(overlay))));
+    }
+
+    /// <summary>Whether the unique has a Foulborn version.</summary>
+    public static bool HasFoulborn(string uniqueName) => PairsOf(uniqueName) is { Count: > 0 };
+
+    /// <summary>The (original, Foulborn) modifier ids of a unique: an overlay's, else world.db's; null when neither names it.</summary>
+    public static IReadOnlyList<(string Original, string Foulborn)>? PairsOf(string uniqueName) =>
+        OverlayOf(uniqueName)?.Pairs ?? GameDataCatalog.FoulbornMods.GetValueOrDefault(UniqueCatalog.NameKey(uniqueName));
+
+    static Overlay? OverlayOf(string uniqueName)
+    {
+        string key = UniqueCatalog.NameKey(uniqueName);
+        return _overlays.LastOrDefault(o => o.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static (int Min, int Max)? RangeOf(string uniqueName, ModCatalog.Mod mod, int stat) =>
+        !mod.RangeOverridden(stat) && OverlayOf(uniqueName)?.Ranges.FirstOrDefault(r => r.Mod == mod.Id && r.Stat == stat) is { } own
+            ? (own.Min, own.Max) : null;
+
+    sealed class Undo(Action undo) : IDisposable
+    {
+        Action? _undo = undo;
+        public void Dispose() => Interlocked.Exchange(ref _undo, null)?.Invoke();
     }
 }
