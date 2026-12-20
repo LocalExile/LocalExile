@@ -99,6 +99,9 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
     static bool IsValid(VillageStore.DisenchantQueueRow row) =>
         double.IsFinite(row.DurationSeconds) && row.DurationSeconds > 0 && double.IsFinite(row.ElapsedSeconds);
 
+    /// <summary>A valid row whose work is done: its dust waits for <see cref="TickAsync"/>.</summary>
+    static bool IsCompleted(VillageStore.DisenchantQueueRow row) => IsValid(row) && row.ElapsedSeconds >= row.DurationSeconds;
+
     /// <summary>A row still being worked: the only rows the client's timer and cell describe.</summary>
     static bool IsPending(VillageStore.DisenchantQueueRow row) => IsValid(row) && row.ElapsedSeconds < row.DurationSeconds;
 
@@ -197,12 +200,15 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 if (byId.Remove(row.ItemId, out var held))
                 {
                     // Rows queued under the old estimate take the client's work for their item (their progress kept).
+                    // A finished row stays finished, so its dust is still credited, once, without more work or wages.
                     double duration = DurationSeconds(held.Item);
+                    double elapsed = IsCompleted(row) ? duration
+                        : double.IsFinite(row.ElapsedSeconds) ? Math.Clamp(row.ElapsedSeconds, 0, duration) : 0;
                     queue.Add(row with
                     {
                         SlotIndex = queue.Count,
                         DurationSeconds = duration,
-                        ElapsedSeconds = Math.Min(row.ElapsedSeconds, duration),
+                        ElapsedSeconds = elapsed,
                     });
                 }
 
