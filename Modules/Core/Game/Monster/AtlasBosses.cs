@@ -689,7 +689,10 @@ static class AtlasBosses
         BrainBeamBlastEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(3450, 5176)),
         BrainProjBlastCastEffect or BrainProjBlastEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(3722, 5583)),
         BrainLargeBarrageCastEffect or BrainLargeBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(2326, 6978)),
-        BrainSmallBarrageCastEffect or BrainSmallBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(4652, 6978)),
+        // 11729 MavenBrainSmallProjectileBarrage carries cold base damage 0.8-1.2 at effectiveness 1.2 (half the
+        // decelerating projectile's 2.4, whose table-resolved Cold is 3722-5583): a small cold hit, the video's
+        // "small cold damage + chill". Dev estimate scaled from that row; the video gives no exact numbers.
+        BrainSmallBarrageCastEffect or BrainSmallBarrageEffect => DamagePacket.Of(DamageType.Cold, new DamageRange(1861, 2791)),
         BrainDecelProjEffect or 11753 or 11754 => DamagePacket.Of(DamageType.Cold, new DamageRange(3722, 5583)),
         11755 or 11756 => DamagePacket.Of(DamageType.Cold, new DamageRange(2527, 3791)),
         _ => DamagePacket.Empty,

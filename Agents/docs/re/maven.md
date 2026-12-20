@@ -332,6 +332,19 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 
 Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢复完整轮转：Nucleus 阶段 = 召唤地图 Boss（`AddSummonedBoss`，每 12 s，最多 3 个，Rare 避免顶出额外血条）+ Ion Cannon（`NucleusBar >= 1`，15 s）+ Ball Lightning（11727，10 s）+ Decelerating Projectiles（11752，11 s）+ Volatile Orbs（3 个 / 18 s）+ Small Barrage filler（3.5 s）；Maven 阶段轨道上 = Ball Lightning（8.5 s）+ Decelerating（11 s）+ Ion Cannon（`MavenBar >= 1`，16 s）+ Volatile Orbs（18 s）+ Small Barrage filler（3.5 s）。两段细光束（11723）与 Brain Blast 通道不受影响。
 
+#### 冰霜绕场球链路重做（2026-12-20 六轮，依据视频解析 + 数据表）
+
+- 技能归属（read-in-build）：11729 `MavenBrainSmallProjectileBarrage` 的 StatSet 11679 隐含 `always_pierce`（4624）+ `projectile_uses_contact_position`（4655）+ `use_scaled_contact_offset`（7213），FloatStats `spell_minimum/maximum_base_cold_damage` 0.8/1.2、BaseEffectiveness 1.2，Animation 20 `SpellProjectile` → `epic_barrage_01`（4000 ms，contact 1100 ms）：它是**冰霜 + 不可阻挡（穿透）**的弹幕。视频的「16 发 / 约 35 s」为视频观测值（表里没有数量字段，`BossMoves` 旧值 6 为开发值）。11727 `MavenBrainProjectileBlast` 与 11752–11754 减速弹保持不变。
+- 链路：`MavenBrainFight.StartFrostVolley` 每 35 s 施放（Nucleus 阶段开始即放第一波）；`SwingWith` 只起 `epic_barrage_01` 动作，`actionStarted` 回调里用 `LaunchMonsterProjectile(..., turn: true)` 以 0.15 s 间隔放 16 发，`Range = 140` 让弹体穿过玩家后继续飞到场地边缘 → 弹体在场地边缘撞地形结束，`ProjectileHostile.MonsterProjectileUse` 的 `OnEnd` 钩子（`a.Effect is BrainSmallBarrageCastEffect or BrainSmallBarrageEffect`）调 `MavenEncounter.QueueFrostOrbAt` → 下一个 `MavenFight.Ticks` 的 `TickOrbs` 在落点生成 `MavenBrainOrbitDaemon` 球（`OrbPhase.Orbiting`，r < `OrbEdgeMinRadius = 50` 的落点不算边缘、丢弃）。
+- 球状态机（`MavenEncounter.OrbState` + `OrbPhase { Orbiting, Chasing, Detonating }`，`Sync.Orbs` 字典，随 `Persisted` 持久化并在热重载后按实体 id 重新接管）：
+  - `Orbiting`：以 `OrbAngularSpeed = 0.10 rad/s` 逆时针缓慢绕 `OrbOrbitRadius = 90` 的场边圆周，每 0.25 s 用 `SlideToRoundedCell` + `MoveTo` 滑一小段（开发值）。
+  - 任意玩家进入 `OrbContactRadius = 6` → `Detonating`，锁定 `BlastAt`（当前位置，停止移动），`OrbDetonationDelay = 0.45 s` 后在 `BlastAt` 爆炸：`OrbExplosionRadius = 7`，**冰霜** 2600–3900（开发值），元素穿透 84 级 5% / 85 级 20%，`NeverAilments`（不点燃/冻结/感电，冰霜伤害自然带冰缓）。
+  - 新一波 `StartFrostVolley` 时若场上还有 `Orbiting` 球 → `AwakenOrbs` 把全部绕场球切到 `Chasing`（`AwakeAt = now`，标记 `Lightning`）：以 `OrbChaseStartSpeed = 10` → `OrbChaseMaxSpeed = 40` cells/s、`OrbChaseRampSeconds = 5 s` 线性加速追踪最近玩家；靠近 6 格 → `Detonating`，爆炸改为**闪电** 2600–3900（开发值）。
+  - 取消 45 s 自动过期与 8 个上限（安全上限 `OrbMaxCount = 48`）；爆炸/清场才移除；`MavenEncounter.ClearOrbs` 统一用于 Brain Blast、Nucleus Intermission、两处 OnCleanup，并无条件清 `PendingFrostOrbs`。
+- 触发源变更：贤主轮转里的 `Collapse Volatiles`（11761）不再自动施放（`nextCollapse` 移除），只保留为 `MavenDebug` 的 `collapse` 调试入口（唤醒全部绕场球）；#4 追踪的主触发是新的冰霜弹幕。
+- 调试：`MavenDebug` 新增 `frost-volley`（放一波 16 发冰霜弹幕）与 `awaken-orbs`（唤醒全部绕场球）；`volatiles` 改为直接在场地边缘生成 3 个绕场球。`Trace` 下输出 `[MavenBrain] frost volley: 16 shots, woke N orb(s)`、`[MavenOrb] spawned/detonated`。
+- 未做/边界：球爆炸的 2600–3900 仍是开发值（视频只说「小额冰霜伤害」）；球体视觉沿用 `MavenBrainOrbitDaemon` 自身 ACT，未另做「变紫」切换；视频提到的全局 1.7× 编年史倍率与 130% 暴伤系数未并入这些开发值。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。

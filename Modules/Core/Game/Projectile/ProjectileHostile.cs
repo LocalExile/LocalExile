@@ -898,6 +898,8 @@ public static partial class Game
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Effect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754
                                 ? at => MavenEncounter.QueueGravityWell(player, at)
+                            : a.Effect is AtlasBosses.BrainSmallBarrageCastEffect or AtlasBosses.BrainSmallBarrageEffect
+                                ? at => { MavenEncounter.QueueFrostOrbAt(player, at); return Task.CompletedTask; }
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {
