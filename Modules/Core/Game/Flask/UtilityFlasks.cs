@@ -311,7 +311,8 @@ public static partial class Game
         AreaQuantityRarityPct(null, mods, instance);
 
     /// <summary>Player-aware overload folding active <c>area</c>-targeted rule grants (<see cref="AreaRuleStats"/>)
-    /// into effective area quantity and rarity with zero allocations when no area rule layers are active.</summary>
+    /// into effective area quantity and rarity with zero allocations when no area rule layers are active, then what mods
+    /// make of it for the player's loot (<see cref="GameHooks.AreaQuantityRarity"/>).</summary>
     public static (int Iiq, int Iir) AreaQuantityRarityPct(Player? player, MapMods? mods, InstanceState? instance)
     {
         var instanceLoot = LootStateIfAny(instance);
@@ -340,7 +341,8 @@ public static partial class Game
             areaIir = (int)Math.Clamp(Quantities.Of("map_area_effective_iir", areaIir,
                 MapAreaEffectiveIirInputs, [modsIir, altarIir, appFlag, altarIiq]), int.MinValue, int.MaxValue);
         }
-        return (areaIiq, areaIir);
+        // A player's loot also takes what mods make of the area's (GameHooks.AreaQuantityRarity).
+        return player is null ? (areaIiq, areaIir) : GameHooks.ResolveAreaQuantityRarity(player, (areaIiq, areaIir));
     }
 
     /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,

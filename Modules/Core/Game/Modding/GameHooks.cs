@@ -173,6 +173,21 @@ public static class GameHooks
             GameEventOwners.Guard(owner, nameof(MapAtlas), () => run(league, map, nodes, atlas));
     }
 
+    /// <summary>The increased item quantity and rarity (percent) of the area the player loots in, campaign and maps: receives
+    /// the area's own (map mods, Atlas, Eldritch altars; 0 in the campaign) and returns the ones its monsters, chests,
+    /// strongboxes, gold and map drops use; several subscribers chain.</summary>
+    public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
+
+    internal static (int Iiq, int Iir) ResolveAreaQuantityRarity(Player player, (int Iiq, int Iir) area) =>
+        AreaQuantityRarity.Any ? ResolveAreaQuantityRarityCore(player, area) : area;
+
+    static (int Iiq, int Iir) ResolveAreaQuantityRarityCore(Player player, (int Iiq, int Iir) area)
+    {
+        foreach (var (owner, run) in AreaQuantityRarity.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaQuantityRarity), () => area = run(player, area));
+        return (Math.Max(-100, area.Iiq), Math.Max(-100, area.Iir));
+    }
+
     /// <summary>How far from the player, in cells (10 cells = 1 m), gold on the ground is picked up by itself: receives
     /// the radius (<see cref="SystemSettings.GoldAutoLootRadius"/>) and returns the one to use, 0 to 1000; several
     /// subscribers chain.</summary>
