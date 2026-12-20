@@ -350,6 +350,11 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 - 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
 - 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 106`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 86`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
 
+#### 竞技场环平台改为地形自带 + 外轨半径（2026-12-20 八轮，用户实机确认）
+
+- 客户端的 `maven_arena_active.tmd`（Boss 竞技场瓦片集 `maven_arena_active`）已经把 `MavenPlatform_1/2/3`、`OutsideRings`、`ShadowRings` 作为 tile doodad 画出来；藏身处所用的 `maven_arena.tmd` 则是合并的 `MavenPlatform.ao`（`idle_01` 96 s 循环）+ 同样两个 ring doodad（`animate` 41.6 s / 33.3 s）。之前服务端在 `MavenArena.Populate` 又 `CreateObject` 生成了一套 `MavenPlatform_1/2/3`，ruleset 112 的旋转把我们这套转走、地形那套留在原地 → 截图里环带甩到场外。现在 `Populate` 不再创建这三个平台实体（`rings[]` 留 0，`Platforms`/`SetOuterPlatforms` 对 0 跳过），环的显示与转动交给地形自带的三个环 + `TickRingSpin` 的 state-1 快照（与藏身处同一套客户端动画/旋转机制）。外平台阻塞改为依赖地形对象的 `.ot` 默认值（`_01` 默认阻塞环带、只在东西两块楔形开放）。
+- 绕场球轨道半径：`OrbOuterTrackRadius = 110`（竞技场最边缘，地形边缘约 113–114），`OrbInnerTrackRadius = 86`（内轨），方向/速度不变（外轨顺时针、内轨逆时针、π/16 rad/s）。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。

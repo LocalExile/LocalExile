@@ -37,7 +37,7 @@ static partial class MavenEncounter
     internal const double FrostVolleyFirstShotSeconds = 1.1;   // epic_barrage_01 contact (monster_contacts: 1100 ms)
     internal const double FrostVolleyShotInterval = 0.15;      // dev value: spacing of the 16 shots inside the cast
     internal const double OrbTrackAngularSpeed = OrbitAngularSpeed; // same angular speed as the rotating arena rings
-    internal const int OrbOuterTrackRadius = 106;              // dev value: outer track just inside the terrain edge (~114)
+    internal const int OrbOuterTrackRadius = 110;              // dev value: outer track at the arena's very edge (~113-114)
     internal const int OrbInnerTrackRadius = 86;               // dev value: inner track just outside the walkable disc (~81)
     internal const double OrbDetonationDelay = 1.0;            // video: about 1 s after the player comes close
     internal const double OrbContactRadius = 6.0;              // dev value: how close a player arms the explosion

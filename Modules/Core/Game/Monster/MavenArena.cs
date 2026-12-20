@@ -115,14 +115,13 @@ sealed class MavenArena
         arena.middle = await Create(player, Middle, new(x, y, ["Positioned", "BaseEvents"]));
         uint surrogate = await Create(player, Surrogate, new(loot?.X ?? spawn.X, loot?.Y ?? spawn.Y, ["Positioned", "BaseEvents"]));
 
-        // MavenPlatform_Base defines forcefield at component 3. Only _1 and _2 append TriggerableBlockage.
-        for (int i = 0; i < arena.rings.Length; i++)
-        {
-            string[] components = i == 2 ? ["Positioned", "BaseEvents", "Animated", "StateMachine"]
-                : ["Positioned", "BaseEvents", "Animated", "StateMachine", "TriggerableBlockage"];
-            arena.rings[i] = await Create(player, Platform + (i + 1),
-                new(x + 1, y + 1, components, Blocked: false) { StateMachine = new([0], 0) });
-        }
+        // The arena's three ring platforms (MavenPlatform_1/2/3) are tile doodads of the room's tileset
+        // (metadata/terrain/endgame/mapatlasmaven/tiles/maven_arena_active.tmd): the client's terrain already places
+        // them, with their .ot scripts (globals.rings registration, TriggerableBlockage defaults, forcefield state
+        // machine). Creating them here again gave a second, server-owned copy that the ruleset 112 ring spin rotated
+        // away from the terrain copy (the rings splayed over the void, live 2026-12-20). The server no longer creates
+        // them; the ring spin snapshots (MavenEncounter.TickRingSpin) rotate the terrain's own rings, the same way the
+        // hideout's arena rings move.
 
         await arena.SpawnBody(player, level);
         var (bx, by) = player.LaterFormPoints.GetValueOrDefault(MavenNucleus.Nucleus, (x + 101, y + 1));
@@ -297,6 +296,7 @@ sealed class MavenArena
         for (int i = 0; i < rings.Length; i++)
         {
             uint id = rings[i];
+            if (id == 0) continue; // the terrain places the rings; the server owns no copies (see Populate)
             await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 3, new([field ? 1 : 0], 0)), null);
             // Retail polarity: MavenPlatform_1 (i=0) blocks only when outer/brain-exposed (outer=true);
             // MavenPlatform_2 (i=1) blocks during forcefield body phase (!outer && field).
