@@ -1110,7 +1110,14 @@ public static partial class Game
                     var attackGains = snap.SweepAttackGains;
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
-                    var wound = flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
+                    var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
+                        spell: false, critical, playerStats, skillStats, weaponClass: snap.SweepWeaponClass);
+                    var cutCull = StunCullsLocked(ref woundStun, critical ? snap.CullCritical : snap.CullNormal,
+                        m, playerStats, skillStats, at, AreaRng(player));
+                    // StunCullsLocked pre-rolls when culling or ignite needs the result. Otherwise roll for presentation.
+                    if (!woundStun.Failed && !woundStun.PreRolledWon && HitReaction.RollStun(m, woundStun, at, AreaRng(player)))
+                        woundStun = woundStun with { PreRolledWon = true };
+                    var wound = flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, cutCull,
                         (when, alive, elementalHit) =>
                         {
                             LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
@@ -1138,11 +1145,10 @@ public static partial class Game
                         ? BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
                             + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical) : 100;
                     wound.ImpalePhysical += rolled[DamageType.Physical].Min * Math.Max(0, more) * Math.Max(0, woundImpaleMultiplier) / 100d;
-                    var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
-                        spell: false, critical, playerStats, skillStats, weaponClass: snap.SweepWeaponClass);
-                    if (HitReaction.RollStun(m, woundStun, at, AreaRng(player)) && woundStun.Damage > wound.Stun.Damage)
-                        wound.Stun = woundStun with { PreRolledWon = true };
-                    wound.AddIgnite(player, m, rolled, captured.Ignite, critical, at, playerStats, skillStats);
+                    if (woundStun.PreRolledWon && woundStun.Damage > wound.Stun.Damage)
+                        wound.Stun = woundStun;
+                    wound.AddIgnite(player, m, rolled, StunningMeleeIgnite(captured.Ignite, woundStun),
+                        critical, at, playerStats, skillStats);
                     wound.Contacts.Add(when =>
                     {
                         CursesOnHitLocked(player, m, skillId, false, when, ailmentStats, playerStats,
