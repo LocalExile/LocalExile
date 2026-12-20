@@ -9,6 +9,9 @@ public sealed record PlacedTileObject(string Type, string Model, int X, int Y, f
     /// that authored it; null for tile objects. Used by <see cref="AreaExits"/> to keep overlapping rooms' own objects
     /// attached to their owning room (e.g. The Twilight Temple's Solaris/Lunaris doors).</summary>
     public PlacedRoom? SourceRoom { get; init; }
+
+    /// <summary>A reflected room or tile and the object's own reflection cancel each other.</summary>
+    public bool Mirrored => (Code is >= 4 and < 8) != Flip;
 }
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room

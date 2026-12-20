@@ -248,7 +248,10 @@ public static class AreaTransitionCatalog
             var portalType = Resolve(portal.Type, $"{portal.Type.Split('/')[^1]} at {portal.AtObject.Split('/')[^1]}", notes, out var portalSm);
             placed.Add(new AreaTransitionObject(x, y, to, itself ? at.Model : null, Rotation: at.Rotation,
                 Type: portalType)
-                { SourceType = portal.Type, QuestSource = source, StateMachine = portalSm });
+                {
+                    Flipped = itself && at.Flipped, Scale = itself ? at.Scale : 1,
+                    SourceType = portal.Type, QuestSource = source, StateMachine = portalSm,
+                });
             notes.Add($"quest portal {portal.Type.Split('/')[^1]} at ({x}, {y}) beside {portal.AtObject.Split('/')[^1]} ({at.X}, {at.Y}) → {portal.To}");
         }
     }
@@ -339,7 +342,7 @@ public static class AreaTransitionCatalog
             {
                 var twinType = Resolve(o.Type, $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})", notes, out var twinSm);
                 placed.Add(new AreaTransitionObject(o.X, o.Y, hash, o.Model, Rotation: o.Rotation, Height: float.IsNaN(o.Z) ? null : o.Z,
-                    Type: twinType) { SourceType = o.Type, QuestSource = source, StateMachine = twinSm });
+                    Type: twinType) { Flipped = o.Mirrored, Scale = o.Scale, SourceType = o.Type, QuestSource = source, StateMachine = twinSm });
                 notes.Add($"{type.Split('/')[^1]} at ({o.X}, {o.Y}) → {to} (its twin's tile record, quest rule)");
             }
         }
@@ -480,7 +483,7 @@ public static class AreaTransitionCatalog
             {
                 placed.RemoveAll(t => t.GridX == gate.X && t.GridY == gate.Y);
                 placed.Add(new AreaTransitionObject(gate.X, gate.Y, areaHash, gate.Model, Rotation: gate.Rotation,
-                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { SourceType = gate.Type });
+                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { Flipped = gate.Mirrored, Scale = gate.Scale, SourceType = gate.Type });
             }
             return;
         }
@@ -498,7 +501,7 @@ public static class AreaTransitionCatalog
         placed.Add(new AreaTransitionObject(entrance.X, entrance.Y, destination, entrance.Model, Rotation: entrance.Rotation,
             Height: float.IsNaN(entrance.Z) ? null : entrance.Z)
         {
-            SourceType = entrance.Type,
+            Flipped = entrance.Mirrored, Scale = entrance.Scale, SourceType = entrance.Type,
             Label = LabelHash("ObjectDisplayTextLabyrinthTrialDoor"),
         });
     }
@@ -517,7 +520,7 @@ public static class AreaTransitionCatalog
             notes.Add($"{what}: the way into the Labyrinth chosen at the plaza");
             var labType = Resolve(o.Type, what, notes, out var labSm);
             yield return new AreaTransitionObject(o.X, o.Y, plaza, o.Model, Rotation: o.Rotation, Height: float.IsNaN(o.Z) ? null : o.Z,
-                Type: labType) { SourceType = o.Type, StateMachine = labSm };
+                Type: labType) { Flipped = o.Mirrored, Scale = o.Scale, SourceType = o.Type, StateMachine = labSm };
         }
     }
 
@@ -561,7 +564,8 @@ public static class AreaTransitionCatalog
             // Delve's mine entrance and exit lead to areas no graph node names (Delve_Hub's hub.arm names no exit).
             if (TryDelveEntrance(areaId, o.Model, out ushort delveDestination))
             {
-                placed.Add(new AreaTransitionObject(o.X, o.Y, delveDestination, o.Model, Rotation: o.Rotation, Height: height));
+                placed.Add(new AreaTransitionObject(o.X, o.Y, delveDestination, o.Model, Rotation: o.Rotation, Height: height)
+                    { Flipped = o.Mirrored, Scale = o.Scale });
                 notes.Add($"Delve entrance at ({o.X}, {o.Y}) → {IdOf(delveDestination)}");
                 continue;
             }
@@ -587,6 +591,7 @@ public static class AreaTransitionCatalog
                     placed.Add(new AreaTransitionObject(o.X, o.Y, to.Hash16, o.Model, Rotation: o.Rotation, Height: height,
                         Type: entranceType)
                     {
+                        Flipped = o.Mirrored, Scale = o.Scale,
                         SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id, e.Number),
                         LayoutDisabled = !e.Enabled && openDisabled, Entrance = e.Number, StateMachine = entranceSm,
                     });
@@ -600,7 +605,11 @@ public static class AreaTransitionCatalog
                     placed.Add(new AreaTransitionObject(o.X, o.Y, SubAreaHash(e.FeatureWorldArea) ?? areaHash,
                         string.IsNullOrEmpty(o.Model) ? null : o.Model, Rotation: o.Rotation, Height: height,
                         Type: teleportType)
-                        { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label ?? StairsLabel(o.Model)), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
+                    {
+                        Flipped = o.Mirrored, Scale = o.Scale, TeleportTo = target, Kind = 1,
+                        Label = LabelHash(e.Label ?? StairsLabel(o.Model)), SourceType = o.Type,
+                        LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm,
+                    });
                     notes.Add($"{what}: teleport{e.Number}{(e.Enabled ? "" : "disabled")}{(e.Label is null ? "" : "-" + e.Label)} to ({target.X}, {target.Y}) within the area ({e.Why})");
                     placed[^1] = placed[^1] with { TeleportNumber = e.Number };
                     break;
@@ -620,7 +629,7 @@ public static class AreaTransitionCatalog
                     ushort sideArea = sideAreas[(int)(seed % (uint)sideAreas.Count)];
                     var sideType = Resolve(o.Type, what, notes, out var sideSm);
                     placed.Add(new AreaTransitionObject(o.X, o.Y, sideArea, o.Model, Rotation: o.Rotation, Height: height,
-                        Type: sideType) { SourceType = o.Type, Kind = 2, StateMachine = sideSm });
+                        Type: sideType) { Flipped = o.Mirrored, Scale = o.Scale, SourceType = o.Type, Kind = 2, StateMachine = sideSm });
                     notes.Add($"{what} → {IdOf(sideArea)} (sidearea{e.Number}, {e.Why})");
                     break;
                 // A side area's own way out: where it leads is the instance the player came from, so it is created for
