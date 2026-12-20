@@ -93,12 +93,6 @@ public sealed class ItemDrops
         _ => new(0.0006, 0.02, 0.18),
     };
 
-    /// <summary>Natural item rarity chances for Strongbox contents: a low, normal-monster-like base (community
-    /// observation: most strongbox items are normal/magic unless the box has rarity modifiers). The exact retail
-    /// chest table is unpublished; using the rare-monster table made a rare Ornate box fully rare/unique after its
-    /// hidden rarity. Other containers keep their existing default until each is investigated.</summary>
-    public static Chances ContainerRarityChances => RarityChances(MonsterRarity.Normal);
-
     static readonly string[] IiqInputs = ["raw_pct"];
     static readonly string[] PenaltyInputs = ["enabled", "char_level", "area_level", "level_cap", "level_offset", "per_level_pct"];
     static readonly string[] RarityFactorInputs = ["increased", "multiplier"];
@@ -1102,8 +1096,7 @@ public sealed class ItemDrops
         Container(level, count, increasedRarity, rng, accepts, context, out regular, rarityMultiplier, uniqueMultiplier,
             RarityChances(MonsterRarity.Rare));
 
-    /// <summary>As above with an explicit base rarity table (Strongbox contents use
-    /// <see cref="ContainerRarityChances"/>).</summary>
+    /// <summary>Use the supplied base chances for regular contents only.</summary>
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier,
         double uniqueMultiplier, Chances baseChances)
