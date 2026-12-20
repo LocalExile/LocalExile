@@ -386,10 +386,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(skill.Stats, n);
         var weapons = WeaponProfileFor(player, activeSet: true);
         int CriticalChance() => spell ? SupportedCriticalChance(player, aura.SkillId)
-            : Player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0 ? 0
-            : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
-                + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
-                GlobalCriticalIncrease(weapons, Player) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
+            : SecondaryCriticalChance(0, weapons, Player, Own, herald: herald);
         int SecondaryCriticalMultiplier() => CriticalHitMultiplier(150L + GlobalCriticalMultiplierBonus(weapons, Player)
             + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
@@ -413,7 +410,8 @@ public static partial class Game
                 if (m is null)
                 {
                     var random = AreaRng(player);
-                    bool boltCrit = RandomRolls.Chance(CriticalChance(), 10000, random);
+                    bool boltCrit = !CriticalProhibitedBy(playerStats, attack: false, skill.Stats)
+                        && RandomRolls.Chance(CriticalChance(), 10000, random);
                     var normalProfile = targetProfile(0, 0, false, false, false, default);
                     var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
                         .Scale(boltCrit ? SecondaryCriticalMultiplier() / 100.0 : 1);

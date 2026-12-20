@@ -357,6 +357,21 @@ public static partial class Game
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
 
+    public static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill = null, bool herald = false)
+    {
+        int Own(uint name) => skill?.Invoke(name) ?? 0;
+        if (basePerMyriad is null or < 0
+            || player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0
+            || player(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.VirtualGlobalCannotCrit) != 0)
+            return 0;
+        long basis = (long)basePerMyriad.Value
+            + player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
+            + (herald ? player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0);
+        long increased = GlobalCriticalIncrease(weapons, player) + Own(Stat.CriticalStrikeChancePlusPct);
+        return CriticalChanceFinal.Project(basis, increased, player, skill);
+    }
+
     public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
         GlobalCriticalIncrease(weapons, get) + get(Stat.SpellCriticalStrikeChancePlusPct);
 

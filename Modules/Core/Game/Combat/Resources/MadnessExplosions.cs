@@ -9,11 +9,15 @@ public static partial class Game
     const uint MadnessExplosionChance =
         Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillWhileAffectedByGloriousMadnessChancePct;
 
+    sealed record CapturedMadnessWeapons(WeaponProfile Weapons);
+    static readonly RuleTable<MadnessExplosion, CapturedMadnessWeapons> MadnessExplosionWeapons = new();
+
     static void CaptureMadnessExplosionLocked(Player player, SpawnedMonster corpse)
     {
         if (!corpse.Hostile || player.PlayerLife == 0 || !CurrentGameRules || !MadnessAt(player).Active) return;
         using var scope = new PlayerStatScope(player, fresh: true);
         var playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
+        var weapons = WeaponProfileFor(player, activeSet: true);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         if (!RandomRolls.Chance(Get(MadnessExplosionChance), 100, player.Madness.Random)) return;
         var raw = DamagePacket.Of(DamageType.Chaos, corpse.MaxLife * .25, corpse.MaxLife * .25);
@@ -22,8 +26,10 @@ public static partial class Game
             string slug = type.ToString().ToLowerInvariant();
             raw = raw.Add(type, new(Get(Stat.Of($"global_minimum_added_{slug}_damage")), Get(Stat.Of($"global_maximum_added_{slug}_damage"))));
         }
-        corpse.MadnessExplosion = new(CombatLifetime!, player, playerStats, raw,
+        var receipt = new MadnessExplosion(CombatLifetime!, player, playerStats, raw,
             SkillArea.Radius(MadnessExplosionBaseRadius, Get, spell: false), corpse.Walk.Position(ProjectileWorldTime(player)));
+        MadnessExplosionWeapons.AddOrUpdate(receipt, new(weapons));
+        corpse.MadnessExplosion = receipt;
     }
 
     public static void QueueMadnessExplosionLocked(Player player, uint id, SpawnedMonster corpse)
@@ -77,6 +83,11 @@ public static partial class Game
             var penetration = Penetration.Of(playerStats, Stats, attack: false);
             var resistanceMods = HitResistMods(playerStats);
             var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
+            var weapons = MadnessExplosionWeapons.TryGetValue(receipt, out var capturedWeapons)
+                ? capturedWeapons.Weapons : WeaponProfileFor(player, activeSet: true);
+            MadnessExplosionWeapons.Remove(receipt);
+            int critChance = SecondaryCriticalChance(0, weapons, Get);
+            int baseCritMultiplier = CriticalHitMultiplier(150L + GlobalCriticalMultiplierBonus(weapons, Get), playerStats);
             bool previousSecondary = player.Reservations.Secondary;
             player.Reservations.Secondary = true;
             try
@@ -96,9 +107,6 @@ public static partial class Game
                             (contactDamage ? ContactDamage(player, target, now, playerStats) : default)
                             with { AddedPhysical = added })
                         : isBlinded ? blinded : normal;
-                    var weapons = WeaponProfileFor(player, activeSet: true);
-                    int critChance = Get(Stat.GlobalCannotCrit) != 0 ? 0
-                        : CriticalChanceFinal.Project(Get(AddedBaseCriticalStrike.Generic), GlobalCriticalIncrease(weapons, Get), Get, _ => 0);
                     bool critical = CanCritTarget(target, playerStats, now)
                         && RollCriticalStrikeCore(player, critChance, out _, own: null, attack: false, spell: false,
                             skillRoll: null, playerStats, forced: false, random: player.Madness.Random);
@@ -119,8 +127,7 @@ public static partial class Game
                     int witheredElemental = WitheredElementalHitTaken(target, player.Id, now, playerStats);
                     int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: witheredElemental);
                     if (critical) damage = DamageModel.CriticalDamage(damage,
-                        CriticalMultiplierOn(target, CriticalHitMultiplier(150L + GlobalCriticalMultiplierBonus(weapons, Get),
-                            playerStats), now, playerStats, null, player));
+                        CriticalMultiplierOn(target, baseCritMultiplier, now, playerStats, null, player));
                     int chaosDamage = MonsterHitChaosDamage(target, mitigated, false, now, damage,
                         new HitTakenRules(0, witheredElemental, false));
                     if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats,

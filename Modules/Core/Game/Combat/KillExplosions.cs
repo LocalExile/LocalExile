@@ -179,26 +179,23 @@ public static partial class Game
     /// are left out.</summary>
     internal static int SecondaryExplosionCriticalChance(Player player, uint targetId, int baseChancePermyriad,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool includeWeaponConditions = true)
+        bool includeWeaponConditions = true, WeaponProfile? capturedWeapons = null)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;
-        long basis = (long)baseChancePermyriad + Player(Stat.AdditionalBaseCriticalStrikeChance)
-            + Skill(Stat.AdditionalBaseCriticalStrikeChance);
-        var weapons = includeWeaponConditions ? WeaponProfileFor(player, activeSet: true) : default;
-        long increased = GlobalCriticalIncrease(weapons, Player) + Skill(Stat.CriticalStrikeChancePlusPct);
-        int chance = CriticalChanceFinal.Project(basis, increased, Player, Skill);
+        var weapons = includeWeaponConditions ? (capturedWeapons ?? WeaponProfileFor(player, activeSet: true)) : default;
+        int chance = SecondaryCriticalChance(baseChancePermyriad, weapons, Player, Skill);
         return CriticalChanceOn(player, targetId, chance, null);
     }
 
     internal static bool RollSecondaryExplosionCritical(Player player, uint targetId, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
-        int baseChancePermyriad, double now, bool includeWeaponConditions = true)
+        int baseChancePermyriad, double now, bool includeWeaponConditions = true, WeaponProfile? capturedWeapons = null)
     {
         if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
             return false;
         return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
-            baseChancePermyriad, playerStats, skillStats, includeWeaponConditions), playerStats, skillStats);
+            baseChancePermyriad, playerStats, skillStats, includeWeaponConditions, capturedWeapons), playerStats, skillStats);
     }
 
     /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
@@ -287,7 +284,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull? cull = null, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true,
-        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1)
+        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1,
+        WeaponProfile? capturedWeapons = null)
     {
         var player = session.Player;
         if (consumeCorpse && !corpse.CorpseConsumed)
@@ -311,7 +309,9 @@ public static partial class Game
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
         int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
-        var weapons = hitOwned ? WeaponProfileFor(player, activeSet: true) : default;
+        var weapons = hitOwned ? (capturedWeapons ?? WeaponProfileFor(player, activeSet: true)) : default;
+        int baseCritMultiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+            + GlobalCriticalMultiplierBonus(weapons, Get), ownerStats, source?.Skill);
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
@@ -323,7 +323,7 @@ public static partial class Game
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
-                baseCriticalChance, now, includeWeaponConditions: hitOwned);
+                baseCriticalChance, now, includeWeaponConditions: hitOwned, capturedWeapons: weapons);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
@@ -342,9 +342,7 @@ public static partial class Game
             int criticalMultiplier = 100;
             if (critical)
             {
-                int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                    + GlobalCriticalMultiplierBonus(weapons, Get), ownerStats, source?.Skill);
-                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill, player);
+                criticalMultiplier = CriticalMultiplierOn(enemy, baseCritMultiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }
             var taken = new HitTakenRules(0, witheredElemental, false);
@@ -538,6 +536,7 @@ public static partial class Game
         var state = UniqueKeystoneStateOf(player);
         if (!(state.ToadCooldown ??= new(now, plan.RecoveryRate)).TryUse(now, plan)) return;
         var aim = ExplosiveToadAim(player, origin, now);
+        var weapons = WeaponProfileFor(player, activeSet: true);
         var own = skills.EffectStats(effect, 1).ToDictionary(pair => pair.Item1, pair => pair.Item2);
         int radius = SkillRadius(player, own, spell: false, effect);
         double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * .4;
@@ -555,7 +554,8 @@ public static partial class Game
                 ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, basis,
                     damage.Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
                     "Explosive Toad", source: new(effect, stats, own, true),
-                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion);
+                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion,
+                    capturedWeapons: weapons);
                 if (TakeExplosionArt(player, at))
                     QueueUtilityEffect(player, aim, ChaosExplosionAo, ArtMs(ChaosExplosionAo) / 1000d, "Explosive Toad",
                         scale: AreaArtScale(radius, ChaosExplosionAo));

@@ -34,10 +34,12 @@ public static partial class Game
         var conversion = DamageStats.Conversion(merged, Stats, attack: null);
         var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         bool area = get(Stat.IsAreaDamage) != 0, projectile = get(Stat.BaseIsProjectile) != 0;
+        bool isHerald = false;
         long herald = 0;
         double heraldHitMore = 1, heraldDotMore = 1;
         if (SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId))
         {
+            isHerald = true;
             herald = get(Stat.DamagePlusPctWithHeraldSkills);
             var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
                 : player.Auras.Values.FirstOrDefault(a => a.IsHerald
@@ -53,8 +55,8 @@ public static partial class Game
         var hit = PlayerHitDamage.Resolve(hitRaw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
         var weapons = WeaponProfileFor(player, activeSet: true);
-        int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,
-            playerIncrease: GlobalCriticalIncrease(weapons, Player));
+        int chance = SecondaryCriticalChance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level),
+            weapons, Player, Own, herald: isHerald);
         int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
             + GlobalCriticalMultiplierBonus(weapons, Player) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
         chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);

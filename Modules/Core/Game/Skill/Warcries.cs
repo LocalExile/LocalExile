@@ -560,6 +560,7 @@ public static partial class Game
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
+        WeaponProfile weapons;
         using (ProjectileMutation(player, advance: false))
         {
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
@@ -568,6 +569,7 @@ public static partial class Game
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             TriggerWarcryTrapsLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
+            weapons = WeaponProfileFor(player, activeSet: true);
             OnWarcryReleasedLocked(player, at, radius, now, effectId, stats);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
             GrantWarcryMasteryRageLocked(player, at, radius, now, effectId, stats);
@@ -671,7 +673,7 @@ public static partial class Game
         }
         double releasedAt = AreaTime(player);
         if (Get(CorpseExplosionStat) is int percent and > 0)
-            await ExplodeCorpses(player, at, radius, epoch, percent, stats, own);
+            await ExplodeCorpses(player, at, radius, epoch, percent, stats, own, weapons);
         bool current;
         current = player.ProjectileActive(epoch) && player.PlayerLife > 0;
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
@@ -813,12 +815,14 @@ public static partial class Game
     // warcry scan reaches each corpse after distance / radius * 0.22 s, so the explosions follow that wave order.
     static async Task ExplodeCorpses(Player player,
         (int X, int Y) at, int radius, int epoch, int percent, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int>? own)
+        IReadOnlyDictionary<uint, int>? own, WeaponProfile weapons)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int blast = SkillArea.Radius(CorpseExplosionRadius, Get, spell: false);
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
         var rolls = CorpseExplosionRolls(stats);
+        int baseCritMultiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+            + GlobalCriticalMultiplierBonus(weapons, Get), stats, null);
         var leech = SecondaryHitLeechSources(stats);
         var blind = BlindHitInput.CaptureSecondary(stats);
         var source = new WarcryCorpseDamage(Get, conversion);
@@ -873,7 +877,7 @@ public static partial class Game
                         : addedType == DamageType.Physical ? source.Hit(physical.Add(added.Normalized.NonNegative))
                         : source.Resolve(rawOnTarget);
                     // Deathrattle is an ascendancy non-skill corpse explosion: warcry skill/support stats do not apply.
-                    bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, null, 0, now);
+                    bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, null, 0, now, capturedWeapons: weapons);
                     contact = RollSecondaryExplosionDamage(rolls, contact, m, critical, now, rng, stats, null);
                     bool invert = rolls.InvertsResistance(rng);
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
@@ -883,9 +887,7 @@ public static partial class Game
                     int criticalMultiplier = 100;
                     if (critical)
                     {
-                        int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                            + GlobalCriticalMultiplierBonus(WeaponProfileFor(player, activeSet: true), Get), stats, null);
-                        criticalMultiplier = CriticalMultiplierOn(m, multiplier, now, stats, null, player);
+                        criticalMultiplier = CriticalMultiplierOn(m, baseCritMultiplier, now, stats, null, player);
                         damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     }
                     var taken = new HitTakenRules(0, witheredElemental, false);
