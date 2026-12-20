@@ -124,8 +124,8 @@ public static partial class Game
     {
         public readonly List<BlightLayer> Layers = [];
         public double From = now, Carry;
-        public double HinderUntil, RegenerationFrom, RegenerationUntil;
-        public int Slow, Regeneration, ShownCount;
+        public double HinderUntil;
+        public int Slow, ShownCount;
         public double VaalHinderUntil;
         public int VaalSlow, VaalChaosTaken;
         public uint ShownSource;
@@ -214,13 +214,6 @@ public static partial class Game
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
             () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
             () => SpellCentre(player, source.Effect, player.Walk.Position(ProjectileWorldTime(player)), aim));
-    }
-
-    static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
-    {
-        if (!BlightDebuffs.TryGetValue(monster, out var state) || state.Regeneration == 0 || to <= from) return 1;
-        double overlap = Math.Max(0, Math.Min(to, state.RegenerationUntil) - Math.Max(from, state.RegenerationFrom));
-        return 1 + overlap / (to - from) * Math.Clamp(state.Regeneration / 100d, -1, 0);
     }
 
     static BlightDebuff BlightOn(GameArea area, uint id, SpawnedMonster monster, double now)
@@ -370,13 +363,7 @@ public static partial class Game
         bool active = state.HinderUntil > now;
         state.Slow = active ? Math.Max(state.Slow, applied) : applied;
         state.HinderUntil = Math.Max(state.HinderUntil, now + duration);
-        if (regeneration < 0)
-        {
-            bool regenerationActive = state.RegenerationUntil > now;
-            if (!regenerationActive) state.RegenerationFrom = now;
-            state.RegenerationUntil = Math.Max(state.RegenerationUntil, now + duration);
-            state.Regeneration = regenerationActive ? Math.Min(state.Regeneration, regeneration) : regeneration;
-        }
+        RecordHinderRegeneration(monster, now, now + duration, regeneration);
         RecordHinderChaosTakenLocked(monster, now, duration, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
@@ -428,7 +415,6 @@ public static partial class Game
             state.Layers[i] = layer with { Until = now + (layer.Until - now) * scale };
         }
         if (state.HinderUntil > now) state.HinderUntil = now + (state.HinderUntil - now) * scale;
-        if (state.RegenerationUntil > now) state.RegenerationUntil = now + (state.RegenerationUntil - now) * scale;
         if (state.VaalHinderUntil > now) state.VaalHinderUntil = now + (state.VaalHinderUntil - now) * scale;
     }
 }
