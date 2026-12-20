@@ -825,6 +825,7 @@ public static partial class Game
                 ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }
+        if (!ValidCascadeCount(gem.Stats)) return;
         bool cursedGround = TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats, out var placement);
         var doomBlast = cursedGround ? null : DoomBlastForCastLocked(player, gem);
         int radius = CurseRadius(player, skill, false, gem, playerStats);

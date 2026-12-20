@@ -4196,12 +4196,18 @@ public static partial class Game
     internal static double CascadeDelay(IReadOnlyDictionary<uint, int> skill, int index) =>
         (1 + index / 2) * .10 * Math.Max(0, 1 + skill.GetValueOrDefault(Stat.SupportSpellCascadeAreaDelayPlusPct) / 100d);
 
+    // Player supports grant one per side. Giga Storm Call uses two and mercenary Icestorm reaches three.
+    static bool ValidCascadeCount(int sides) => sides is >= 0 and <= 3;
+
+    static bool ValidCascadeCount(IReadOnlyDictionary<uint, int> stats) =>
+        ValidCascadeCount(stats.GetValueOrDefault(Stat.SupportSpellCascadeNumberOfCascadesPerSide));
+
     public static List<(int X, int Y)> SpellCascadeAreas(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
         (int X, int Y) from, (int X, int Y) to, int? resolvedRadius = null)
     {
         var areas = new List<(int X, int Y)>();
         int sides = stats.GetValueOrDefault(Stat.SupportSpellCascadeNumberOfCascadesPerSide);
-        if (sides <= 0 || from == to) return areas;
+        if (!ValidCascadeCount(sides) || sides == 0 || from == to) return areas;
         int radius = resolvedRadius ?? SkillRadius(player, stats, spell: true, effect);
         if (radius <= 0) return areas;
         bool sideways = stats.GetValueOrDefault(Stat.SupportSpellCascadeSideways) != 0;

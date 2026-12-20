@@ -31,7 +31,7 @@ public static partial class Game
         // SelfBuff/RighteousFire routes and their family validation rather than a separate early branch.
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
-        if (skill.Name is null) return null;
+        if (skill.Name is null || !ValidCascadeCount(gem.Stats)) return null;
         var resolution = ResolveTriggerPayload(player, id, gem, family);
         if (!resolution.Available || resolution.Route?.Prepare is null) return null;
         var opts = options ?? DefaultTriggerPayloadOptions;
@@ -564,7 +564,7 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
-        if (skill.Name is null || !current()) return;
+        if (skill.Name is null || !current() || !ValidCascadeCount(gem.Stats)) return;
         string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
         if (MinionUtility(effect) || CurseCatalog.All.ContainsKey(effect) || TriggerChaosDebuff(effect))
         {
