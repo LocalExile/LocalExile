@@ -249,10 +249,24 @@ public static partial class Game
                             skillStats: source.Stats, meleeKill: true);
                     continue;
                 }
+                int executed = 0;
+                void DispatchContacts(FlaskIgniteLeech? receipt)
+                {
+                    // Count the contact that killed or phased the target. Only the first can pay a combined ignite.
+                    for (int i = 0; i < executed; i++)
+                        QueueRareHitFlask(player, target, i == 0 ? receipt : null);
+                }
                 bool interrupted = false;
                 foreach (var contact in wound.Contacts)
+                {
+                    executed++;
                     if (!contact(now)) { interrupted = true; break; }
-                if (interrupted) continue;
+                }
+                if (interrupted)
+                {
+                    DispatchContacts(null);
+                    continue;
+                }
                 var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
                     now, now, wound.Impale, AreaRng(player));
                 if (impale.Applied) player.RecentEvents.Record("impaled", now);
@@ -261,7 +275,11 @@ public static partial class Game
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
                     ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
                     impaleBonus: (int)impale.Reflected, breakdown: wound.AilmentHit);
-                if (hit is not { } applied) continue;
+                if (hit is not { } applied)
+                {
+                    DispatchContacts(null);
+                    continue;
+                }
                 if (applied.StageStarts)
                 {
                     CommitBossStage(player, wound.Id, target, now);
@@ -284,9 +302,7 @@ public static partial class Game
                             AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
                             playerStats: stats, skillStats: source.Stats);
                 }
-                // Keep each cut's trigger, but only the first can pay the combined ignite.
-                for (int i = 0; i < wound.Contacts.Count; i++)
-                    QueueRareHitFlask(player, target, i == 0 ? igniteLeech : null);
+                DispatchContacts(igniteLeech);
                 if (applied.Life == 0)
                 {
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
