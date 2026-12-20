@@ -890,14 +890,14 @@ public static partial class Game
             if (!splitDualStrike && !state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
                 && !m.AttackEvasion.Hits(hitChance, at, player.AttackAccuracyRandom))
                 return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, Evaded: true);
-            // A Vaal Flicker wound is blocked once, when the combined hit settles.
-            bool monsterBlocked = overlay.FlickerCuts is null && MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
+            bool monsterBlocked = MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
                 attacker: playerStats, playerId: player.Id, weaponClass: snap.SweepWeaponClass, weaponLocal: snap.WeaponLocal);
             if (monsterBlocked)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                if (MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
+                // A blocked cut has no immediate damage and leaves no wound. Blocked damage applies at settlement.
+                if (overlay.FlickerCuts is not null || MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
                     || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil))
                 {
                     var fromPos = state.ProxyActor?.At ?? player.Walk.Position(hitAt);
@@ -1108,6 +1108,19 @@ public static partial class Game
                     var captured = profile;
                     var ailmentStats = snap.AilmentSkillStats;
                     var attackGains = snap.SweepAttackGains;
+                    var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
+                    // The cut is a zero-damage hit. Its contact effects can change the very next swing.
+                    AilmentsOnHitLocked(player, id, m, DamagePacket.Empty, false, critical, multiplier, playerStats,
+                        ailmentStats, at, AreaRng(player), sourceEffect: gem.Effect, sourceSkill: skillId,
+                        attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                        meleeStrike: true, skipElementalAilments: true);
+                    ChargesOnHit(player, m, critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
+                        melee: true, skillStats: skillStats);
+                    if (!ResolveWoundImpaleLocked(player, m, id, at, impaleRules, playerStats, skillStats))
+                    {
+                        flickerCuts.Discard(m);
+                        return default;
+                    }
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
                     var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
@@ -1139,7 +1152,6 @@ public static partial class Game
                     double woundMultiplier = Math.Max(0, more)
                         * (critical ? BifurcatedCriticalMultiplier(multiplier, twiceCritical) / 100d : 1);
                     wound.AilmentHit = wound.AilmentHit.Add(taken.Scale(woundMultiplier));
-                    var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
                     if (wound.Effects.Count == 1 || critical) wound.Impale = impaleRules;
                     int woundImpaleMultiplier = critical
                         ? BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
@@ -1149,14 +1161,6 @@ public static partial class Game
                         wound.Stun = woundStun;
                     wound.AddIgnite(player, m, rolled, StunningMeleeIgnite(captured.Ignite, woundStun),
                         critical, at, playerStats, skillStats);
-                    wound.Contacts.Add(when =>
-                    {
-                        CursesOnHitLocked(player, m, skillId, false, when, ailmentStats, playerStats,
-                            playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
-                        ChargesOnHit(player, m, critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
-                            melee: true, skillStats: skillStats, deferRareHit: true);
-                        return ResolveWoundImpaleLocked(player, m, id, when, impaleRules, playerStats, skillStats);
-                    });
                 }
                 return default;
             }

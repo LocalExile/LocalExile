@@ -57,7 +57,6 @@ public static partial class Game
             public Cull Cull;
             public StunHit Stun;
             public DamagePacket AilmentHit = DamagePacket.Empty;
-            public readonly List<Func<double, bool>> Contacts = [];
             public double ImpalePhysical;
             public ImpaleRules Impale;
             public MonsterIgnites.Settings Ignite;
@@ -91,6 +90,12 @@ public static partial class Game
             Area.Buffs.Set(id, new(VaalFlickerCutBuff, player.Id, skill,
                 Stacks: (ushort)wound.Effects.Count, Tag: tag));
             return wound;
+        }
+
+        public void Discard(SpawnedMonster target)
+        {
+            if (Targets.Remove(target, out var wound))
+                Area.Buffs.Clear(wound.Id, VaalFlickerCutBuff, player.Id, tag: tag);
         }
 
         public void Clear()
@@ -251,24 +256,11 @@ public static partial class Game
                             skillStats: source.Stats, meleeKill: true);
                     continue;
                 }
-                int executed = 0;
-                void DispatchContacts(FlaskIgniteLeech? receipt)
-                {
-                    // Count the contact that killed or phased the target. Only the first can pay a combined ignite.
-                    for (int i = 0; i < executed; i++)
-                        QueueRareHitFlask(player, target, i == 0 ? receipt : null);
-                }
-                bool interrupted = false;
-                foreach (var contact in wound.Contacts)
-                {
-                    executed++;
-                    if (!contact(now)) { interrupted = true; break; }
-                }
-                if (interrupted)
-                {
-                    DispatchContacts(null);
-                    continue;
-                }
+                if (AvoidsMonsterHit(target)) continue;
+                CursesOnHitLocked(player, target, gem.Id, false, now, source.Stats, stats,
+                    playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
+                ChargesOnHit(player, target, wound.Critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
+                    melee: true, skillStats: source.Stats, deferRareHit: true);
                 var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
                     now, now, wound.Impale, AreaRng(player));
                 if (impale.Applied) player.RecentEvents.Record("impaled", now);
@@ -279,7 +271,7 @@ public static partial class Game
                     impaleBonus: (int)impale.Reflected, breakdown: wound.AilmentHit);
                 if (hit is not { } applied)
                 {
-                    DispatchContacts(null);
+                    QueueRareHitFlask(player, target, null);
                     continue;
                 }
                 if (applied.StageStarts)
@@ -304,7 +296,7 @@ public static partial class Game
                             AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
                             playerStats: stats, skillStats: source.Stats);
                 }
-                DispatchContacts(igniteLeech);
+                QueueRareHitFlask(player, target, igniteLeech);
                 if (applied.Life == 0)
                 {
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
