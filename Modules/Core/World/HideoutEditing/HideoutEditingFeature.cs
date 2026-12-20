@@ -177,6 +177,28 @@ static partial class HideoutEditingFeature
                 await SendInUseDecorations(player, inUse: true, inUseHashes);
         }
         await SyncHideoutRulesBinding(player);
+        await SyncHideoutMusic(player);
+    }
+
+    static int MusicOverrideStatValue(ushort? musicRow) =>
+        musicRow is null or 0 or InstanceHideoutEditing.DefaultMusicRow ? 0 : musicRow.Value;
+
+    // World::UpdateMusic (0x141658e10) reads primary area stat map_music_override (0x21e5 / Stat.MapMusicOverride)
+    // and plays Music.dat[val] (0 = hideout default, 1 = Silence, 2 = Random, >2 = track row).
+    static async Task SyncHideoutMusic(Player player)
+    {
+        int value = MusicOverrideStatValue(global::Game.AccountHideoutMusic(player));
+        if (value == 0) return;
+        await Send(player, InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value),
+            $"0x019e hideout music override {value}");
+    }
+
+    static async Task BroadcastHideoutMusic(Player player, ushort? musicRow)
+    {
+        int value = MusicOverrideStatValue(musicRow);
+        byte[] packet = InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value);
+        foreach (var member in AreaPlayers(player))
+            await Send(member, packet, $"0x019e hideout music override {value}");
     }
 
     // S→C 0x02c9 HideoutRules (row 17) mode 0: bind a leaderboard map device's HideoutDoodads row + entity id.
@@ -443,18 +465,18 @@ static partial class HideoutEditingFeature
                 : $"Reclaimed {custom.Count} hideout decoration(s).");
     }
 
-    /// <summary>C→S 0x255: validates and persists the hideout music box selection (u16 Music.dat row; 0xffff = default).</summary>
-    internal static Task SetMusic(Player player, ushort musicRow)
+    /// <summary>C→S 0x255: validates, persists, and broadcasts the hideout music box selection (u16 Music.dat row; 0/0xffff = default).</summary>
+    internal static async Task SetMusic(Player player, ushort musicRow)
     {
-        if (!CanEditHere(player)) return Task.CompletedTask;
+        if (!CanEditHere(player)) return;
         if (HideoutCatalog.HideoutMusicName(musicRow) is not { } track)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused 0x0255 hideout music row {musicRow}: not available in hideouts");
-            return Task.CompletedTask;
+            return;
         }
         global::Game.SetAccountHideoutMusic(player, player.Layout.Id, musicRow);
+        await BroadcastHideoutMusic(player, musicRow);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0255 hideout music set to row {musicRow} ({track}), saved");
-        return Task.CompletedTask;
     }
 
     /// <summary>What a case at <paramref name="key"/> shows: its item (any league's, <see cref="global::Game.DisplayCaseContents"/>).
@@ -955,6 +977,7 @@ static partial class HideoutEditingFeature
         if (removedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, removedHashes);
         if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
 
+        if (musicRow is not null) await BroadcastHideoutMusic(player, musicRow);
         player.Furniture = null;
         await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");
