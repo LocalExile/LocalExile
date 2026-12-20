@@ -239,10 +239,10 @@ public static partial class Game
         foreach (var pending in struck)
         {
             var marker = pending.Marker;
-            if (marker.Effect == SparkDaemon && pending.Sequence is ushort sequence)
+            if (SparkPair(marker.Effect) is not null && pending.Sequence is ushort sequence)
             {
                 if (ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
-                    ArchitectProjectiles.Spark(player, marker.Owner, marker.Monster, marker.At, sequence);
+                    ArchitectProjectiles.Spark(player, marker.Owner, marker.Monster, marker.At, sequence, marker.Effect);
                 continue;
             }
             await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, pending)));
