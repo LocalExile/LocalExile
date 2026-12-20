@@ -407,6 +407,15 @@ public static partial class Game
             int fork = EffectStat(Stat.ProjectilesFork) != 0 || EffectStat(Stat.ArrowsFork) != 0 || SkillStat(Stat.ProjectilesFork) != 0
                 ? Math.Clamp(1 + EffectStat(Stat.NumberOfAdditionalForksBase) + SkillStat(Stat.NumberOfAdditionalForksBase), 1, 4)
                 : profile.Fork;
+            // The random terrain bounce (Spectral Sawblade). The client draws the leg's end in grid cells at
+            // min(per bounce, all bounces - consumed) from the two max-travel stats
+            // (Agents/docs/re/projectiles/continuation-and-memory.md §9), so they are cells here as they are.
+            // Only shots with the terrain-only flag and a per-bounce distance take it: the others stay as before.
+            int bounceX = EffectStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes) + SkillStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes);
+            int bounceLeg = EffectStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce) + SkillStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce);
+            int bounceAll = EffectStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces) + SkillStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces);
+            bool bounceRandomly = bounceX > 0 && bounceLeg > 0
+                && EffectStat(Stat.ProjectilesBounceRandomlyTerrainOnly) + SkillStat(Stat.ProjectilesBounceRandomlyTerrainOnly) != 0;
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
@@ -416,6 +425,10 @@ public static partial class Game
                     + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
+                TerrainBounces = bounceRandomly ? bounceX : profile.TerrainBounces,
+                BounceRandomly = bounceRandomly,
+                BounceMaxLegCells = bounceRandomly ? bounceLeg : 0,
+                BounceMaxTotalCells = bounceRandomly ? Math.Max(0, bounceAll) : 0,
             };
         }
         if (nativeEffect == MercenaryKineticBolt)

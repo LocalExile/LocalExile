@@ -845,6 +845,34 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
                 p.SegmentOrigin = p.Position;
+                if (p.BounceRandomly)
+                {
+                    // a random direction in the half-plane away from the wall (the client draws from the full circle;
+                    // we keep a leg from starting into the wall). The leg is min(per bounce, all bounces - consumed),
+                    // as Agents/docs/re/projectiles/continuation-and-memory.md §9.2 has it: the first bounce consumes
+                    // nothing; a terrain bounce goes on as a clone without the baseline, so from the second one the
+                    // whole travel since launch is consumed.
+                    var n = c.Normal;
+                    var remaining = p.BounceMaxTotal - (p.SawFirstBounce ? p.Distance : 0);
+                    p.SawFirstBounce = true;
+                    if (remaining <= 0)
+                    {
+                        End(p, c.End.Value, terrainNormal: c.Normal);
+                        return;
+                    }
+                    var budget = Math.Min(p.BounceMaxLeg, remaining);
+                    var perp = new ProjectileVector(-n.Y, n.X);
+                    var a = p.Random.NextDouble() * Math.PI - Math.PI / 2;
+                    var dir = n * Math.Cos(a) + perp * Math.Sin(a);
+                    if (!double.IsFinite(dir.X) || !double.IsFinite(dir.Y) || dir.Length <= 0)
+                        dir = (p.Direction - n * (2 * p.Direction.Dot(n)));
+                    if (!double.IsFinite(dir.X) || !double.IsFinite(dir.Y) || dir.Length <= 0) dir = n;
+                    p.Direction = dir.Unit;
+                    p.Position += n * .001;
+                    p.Remaining = budget;
+                    Publish(ProjectileEventKind.Redirect, p);
+                    return;
+                }
                 p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
                 p.Position += c.Normal * .001;
                 Publish(ProjectileEventKind.Redirect, p);
