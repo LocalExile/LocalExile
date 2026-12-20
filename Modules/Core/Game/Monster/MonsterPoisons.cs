@@ -146,7 +146,8 @@ public static partial class Game
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
-        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false, bool fatalPestilent = false)
+        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false, bool fatalPestilent = false,
+        bool rollOnly = false, double mergedDps = 0)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -158,14 +159,14 @@ public static partial class Game
         if (duration <= 0) return false;
         return TryPoisonOnHitLockedCore(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
             poisonSkill, duration, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance, ownHit,
-            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly, fatalPestilent);
+            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly, fatalPestilent, rollOnly, mergedDps);
     }
 
     static bool TryPoisonOnHitLockedCore(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell, bool critical,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, MonsterPoisons.Settings settings,
         double now, Random random, SkillPoisonStats poisonSkill, double duration, out double perSecond, out double seconds,
         bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit, bool? wasNotChilledBefore,
-        List<double>? appliedPoisonDamage, bool scriptedAlly, bool fatalPestilent)
+        List<double>? appliedPoisonDamage, bool scriptedAlly, bool fatalPestilent, bool rollOnly, double mergedDps)
     {
         perSecond = seconds = 0;
         int Player(uint key) => playerStats.GetValueOrDefault(key);
@@ -185,7 +186,7 @@ public static partial class Game
             : (allDamage || Get(Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
             + (allDamage || Get(Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
             + (allDamage || Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
-        if (phys + chaos + elemental <= 0) return false;
+        if (mergedDps <= 0 && phys + chaos + elemental <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         int stacks = fatalPestilent ? target.Poisons.StacksAtDeath(now) : target.Poisons.Stacks(now);
@@ -218,24 +219,28 @@ public static partial class Game
             chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)
                 + Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
 
-        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
+        if (mergedDps <= 0 && !settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
-        if (CannotBePoisoned(target.Effects)) return false;
-        int avoid = AvoidPoisonPct(target.Effects, critical);
-        if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
+        if (!rollOnly)
+        {
+            if (CannotBePoisoned(target.Effects)) return false;
+            int avoid = AvoidPoisonPct(target.Effects, critical);
+            if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
+        }
 
         var ranges = poisonAgainstVines && settings.AllDamageAgainstVines is { } vines
             ? vines : new(settings.Min, settings.Max, settings.CriticalMin, settings.CriticalMax);
         var (min, max) = critical ? (ranges.CriticalMin, ranges.CriticalMax) : (ranges.Min, ranges.Max);
-        perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
+        perSecond = mergedDps > 0 ? mergedDps : min + (Math.Max(min, max) - min) * random.NextDouble();
         seconds = duration * MonsterPoisons.SelfDuration(name => target.Effects[name]);
+        if (rollOnly) return perSecond > 0 && seconds > 0;
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
         int doubleChance = !scriptedAlly && Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
             ? Math.Min(finalChance, 100) : 0;
         if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
             doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
-        bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
+        bool additionalAllowed = mergedDps <= 0 && Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed && stacks == 0 ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed

@@ -1276,7 +1276,8 @@ public static partial class Game
         bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false, uint? witherAttacker = null,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
         DamagePacket? precomputedTaken = null, HitAilmentContext? context = null, bool cursesAlreadyApplied = false,
-        (DamagePacket Damage, bool Critical)? elementalHitOverride = null, bool skipElementalAilments = false)
+        (DamagePacket Damage, bool Critical)? elementalHitOverride = null, bool skipElementalAilments = false,
+        (VaalFlickerCuts.Wounds Wound, DamagePacket Damage)? flickerCut = null, double mergedPoisonDps = 0)
     {
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
@@ -1688,7 +1689,8 @@ public static partial class Game
             {
                 var prepared = PreparePoison(m.Poisons.StacksAtDeath(now));
                 TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, prepared.Settings, now, random,
-                    poisonSkill, out _, out _, playerAilmentOwned, preCursed, prepared.Chance, owned, fatalPestilent: true);
+                    poisonSkill, out _, out _, playerAilmentOwned, preCursed, prepared.Chance, owned, fatalPestilent: true,
+                    mergedDps: mergedPoisonDps);
             }
             CountKillingHitAilmentsLocked(m, now);
             if (owned) RecordKilledByCriticalStrike(m, critical);
@@ -1895,7 +1897,20 @@ public static partial class Game
 
         bool poisonPossible = poison.Seconds > 0 || poison.RecentDuration is not null;
         int poisonStacksBefore = poisonPossible ? m.Poisons.Stacks(now) : 0;
-        if (poisonPossible)
+        if (poisonPossible && flickerCut is { } cut)
+        {
+            // Use this cut's eligibility and range. Only the combined hit may occupy a poison slot.
+            var prepared = PreparePoison(poisonStacksBefore);
+            if (TryPoisonOnHitLocked(player, m, cut.Damage, spell, critical, playerStats, skill, prepared.Settings,
+                now, random, poisonSkill, out double dps, out _, playerAilmentOwned, preCursed, prepared.Chance,
+                owned, rollOnly: true))
+            {
+                if (cut.Wound.PoisonDps == 0) cut.Wound.Poison = prepared.Settings;
+                cut.Wound.PoisonDps += dps;
+            }
+            poisonPossible = false;
+        }
+        if (poisonPossible && mergedPoisonDps <= 0)
         {
             bool poisonAgainstVines = poison.AllDamageAgainstVines is { } vineDamage
                 && (critical ? vineDamage.CriticalMax : vineDamage.Max) > 0
@@ -1928,7 +1943,7 @@ public static partial class Game
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
                 elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
-                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
+                wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null, mergedDps: mergedPoisonDps))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")

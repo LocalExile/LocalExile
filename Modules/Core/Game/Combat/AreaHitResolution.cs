@@ -1109,11 +1109,14 @@ public static partial class Game
                     var ailmentStats = snap.AilmentSkillStats;
                     var attackGains = snap.SweepAttackGains;
                     var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
+                    var wound = flickerCuts.ForTarget(id, m);
+                    wound.AddBleed(player, m, captured.Bleed, rolled[DamageType.Physical].Max > 0,
+                        critical, at, playerStats, skillStats);
                     // The cut is a zero-damage hit. Its contact effects can change the very next swing.
                     AilmentsOnHitLocked(player, id, m, DamagePacket.Empty, false, critical, multiplier, playerStats,
                         ailmentStats, at, AreaRng(player), sourceEffect: gem.Effect, sourceSkill: skillId,
                         attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                        meleeStrike: true, skipElementalAilments: true);
+                        meleeStrike: true, skipElementalAilments: true, poison: captured.Poison, flickerCut: (wound, mitigated));
                     ChargesOnHit(player, m, critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
                         melee: true, skillStats: skillStats);
                     if (!ResolveWoundImpaleLocked(player, m, id, at, impaleRules, playerStats, skillStats))
@@ -1130,29 +1133,15 @@ public static partial class Game
                     // StunCullsLocked pre-rolls when culling or ignite needs the result. Otherwise roll for presentation.
                     if (!woundStun.Failed && !woundStun.PreRolledWon && HitReaction.RollStun(m, woundStun, at, AreaRng(player)))
                         woundStun = woundStun with { PreRolledWon = true };
-                    var wound = flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, cutCull,
-                        (when, alive, elementalHit) =>
-                        {
-                            LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
-                            if (!alive && elementalHit is null) return;
-                            bool cursed = m.HasCurses && m.Curses.HasActive(when);
-                            AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
-                                ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
-                                sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                meleeStrike: true, cursesAlreadyApplied: true,
-                                elementalHitOverride: elementalHit, skipElementalAilments: elementalHit is null);
-                            if (!alive) return;
-                            bool physical = rolled[DamageType.Physical].Max > 0;
-                            if ((physical || CanAggravateBleed(captured.Bleed))
-                                && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
-                                    playerOwned: true, playerStats: playerStats, skillStats: skillStats,
-                                    cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
-                                foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
-                        });
+                    flickerCuts.Add(wound, damage, chaosDamage, critical, hitCode, cutCull,
+                        () => LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical));
+                    wound.Mitigated = wound.Mitigated.Add(mitigated);
+                    wound.Multiplier = Math.Max(wound.Multiplier, multiplier);
+                    wound.AilmentStats ??= ailmentStats;
                     double woundMultiplier = Math.Max(0, more)
                         * (critical ? BifurcatedCriticalMultiplier(multiplier, twiceCritical) / 100d : 1);
                     wound.AilmentHit = wound.AilmentHit.Add(taken.Scale(woundMultiplier));
-                    if (wound.Effects.Count == 1 || critical) wound.Impale = impaleRules;
+                    if (wound.Leech.Count == 1 || critical) wound.Impale = impaleRules;
                     int woundImpaleMultiplier = critical
                         ? BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
                             + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical) : 100;

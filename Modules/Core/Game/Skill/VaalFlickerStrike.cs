@@ -62,7 +62,30 @@ public static partial class Game
             public MonsterIgnites.Settings Ignite;
             public double IgniteDps;
             public bool IgniteCritical;
-            public readonly List<Action<double, bool, (DamagePacket Damage, bool Critical)?>> Effects = [];
+            public readonly List<Action> Leech = [];
+            public DamagePacket Mitigated = DamagePacket.Empty;
+            public int Multiplier;
+            public IReadOnlyDictionary<uint, int>? AilmentStats;
+            public MonsterPoisons.Settings Poison;
+            public double PoisonDps;
+            public MonsterIgnites.Settings Bleed;
+            public double BleedDps;
+            public bool BleedCritical;
+
+            public void AddBleed(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool physical,
+                bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
+            {
+                critical &= !settings.NeverFromCrit;
+                if (!RollBleedOnHit(player, target, settings, critical, at, true, stats, skill, null, physical, true, 0))
+                {
+                    if (BleedDps == 0 && CanAggravateBleed(settings)) Bleed = settings;
+                    return;
+                }
+                var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
+                if (BleedDps == 0) Bleed = settings;
+                BleedDps += min + (Math.Max(min, max) - min) * player.IgniteRandom.NextDouble();
+                BleedCritical |= critical;
+            }
 
             public void AddIgnite(Player player, SpawnedMonster target, DamagePacket rolled, MonsterIgnites.Settings settings,
                 bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
@@ -77,19 +100,22 @@ public static partial class Game
             }
         }
 
-        public Wounds Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, Action<double, bool, (DamagePacket Damage, bool Critical)?> effects)
+        public Wounds ForTarget(uint id, SpawnedMonster target)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
+            return wound;
+        }
+
+        public void Add(Wounds wound, int damage, int chaos, bool critical, byte hitCode, Cull cull, Action leech)
+        {
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
             wound.Chaos = ActorScale.Saturate((long)wound.Chaos + chaos);
             wound.HitCode = hitCode;
             wound.Critical |= critical;
-            if (wound.Effects.Count == 0 || cull.Threshold > wound.Cull.Threshold) wound.Cull = cull;
-            wound.Effects.Add(effects);
-            Area.Buffs.Set(id, new(VaalFlickerCutBuff, player.Id, skill,
-                Stacks: (ushort)wound.Effects.Count, Tag: tag));
-            return wound;
+            if (wound.Leech.Count == 0 || cull.Threshold > wound.Cull.Threshold) wound.Cull = cull;
+            wound.Leech.Add(leech);
+            Area.Buffs.Set(wound.Id, new(VaalFlickerCutBuff, player.Id, skill,
+                Stacks: (ushort)wound.Leech.Count, Tag: tag));
         }
 
         public void Discard(SpawnedMonster target)
@@ -279,8 +305,22 @@ public static partial class Game
                     CommitBossStage(player, wound.Id, target, now);
                     applied = applied with { StageStarts = false };
                 }
-                for (int i = 0; i < wound.Effects.Count; i++)
-                    wound.Effects[i](now, applied.Life > 0, i == 0 ? (wound.AilmentHit, wound.Critical) : null);
+                foreach (var leech in wound.Leech) leech();
+                var gains = AttackAilmentGains.Capture(stats, attack: true);
+                AilmentsOnHitLocked(player, wound.Id, target, wound.Mitigated, false, wound.Critical, wound.Multiplier,
+                    stats, wound.AilmentStats, now, AreaRng(player), sourceEffect: gem.Effect, poison: wound.Poison,
+                    sourceSkill: gem.Id, attackGains: gains, projectileDamage: false, projectileFreezeChance: 0,
+                    meleeStrike: true, cursesAlreadyApplied: true, elementalHitOverride: (wound.AilmentHit, wound.Critical),
+                    mergedPoisonDps: wound.PoisonDps);
+                if (applied.Life > 0 && (wound.BleedDps > 0 || CanAggravateBleed(wound.Bleed)))
+                {
+                    double total = wound.BleedDps;
+                    var bleed = wound.Bleed.WithRanges(new(total, total, total, total));
+                    if (BleedOnHitLocked(player, wound.Id, target, bleed, wound.BleedCritical, now, BleedReflected(stats),
+                        playerOwned: true, playerStats: stats, skillStats: source.Stats, physicalHit: total > 0,
+                        attackHit: true, chanceRolled: total > 0) is { } bleeding)
+                        foreach (var record in bleeding) session.Packet(record, null);
+                }
                 FlaskIgniteLeech? igniteLeech = null;
                 if (wound.IgniteDps > 0)
                 {
@@ -293,7 +333,7 @@ public static partial class Game
                         KillIgnitedLocked(player, target, ignite, wound.IgniteCritical, now, playerStats: stats, skillStats: source.Stats);
                     else
                         igniteLeech = IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
-                            AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
+                            gains, playerIgnite: true, ownIgnite: true,
                             playerStats: stats, skillStats: source.Stats);
                 }
                 QueueRareHitFlask(player, target, igniteLeech);
