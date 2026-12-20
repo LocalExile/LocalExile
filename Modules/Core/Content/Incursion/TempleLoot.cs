@@ -99,7 +99,7 @@ static class TempleLoot
                         0 => CurrencyEffects.JewellersOrb, 1 => CurrencyEffects.ChromaticOrb, _ => CurrencyEffects.OrbOfFusing,
                     }),
                     "Currency" when Has("Vaal") => Base(CurrencyEffects.VaalOrb),
-                    "Currency" when Has("Maps") => Base(CurrencyEffects.CartographersChisel),
+                    "Currency" when Has("Maps") => drops.Scarab(rng, level),
                     "Currency" => drops.CurrencyDrop(level, rng),
                     "Chests" when Has("AtziriFragments") => Base($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{rng.Next(1, 5)}"),
                     "Chests" when Has("OfferingToTheGoddess") => Base("Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess"),

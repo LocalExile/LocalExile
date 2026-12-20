@@ -298,7 +298,7 @@ static class HeistRewards
             "Corrupted" => t.Id == "Metadata/Items/Currency/CurrencyCorrupt",
             "QualityCurrency" => t.Id is "Metadata/Items/Currency/CurrencyWeaponQuality"
                 or "Metadata/Items/Currency/CurrencyArmourQuality" or "Metadata/Items/Currency/CurrencyGemQuality"
-                or "Metadata/Items/Currency/CurrencyFlaskQuality" or "Metadata/Items/Currency/CurrencyMapQuality",
+                or "Metadata/Items/Currency/CurrencyFlaskQuality",
             "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             _ => false,
         };

@@ -235,7 +235,6 @@ public static class EldritchAltars
             ["orb_of_unmaking"] = "Metadata/Items/Currency/CurrencyAtlasPassiveRefund",
             ["enkindling_orb"] = "Metadata/Items/Currency/CurrencyEnkindlingOrb",
             ["instilling_orb"] = "Metadata/Items/Currency/CurrencyInstillingOrb",
-            ["cartographers_chisel"] = "Metadata/Items/Currency/CurrencyMapQuality",
             ["orb_of_alchemy"] = "Metadata/Items/Currency/CurrencyUpgradeToRare",
             ["orb_of_chance"] = "Metadata/Items/Currency/CurrencyUpgradeRandomly",
             ["lesser_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber1",

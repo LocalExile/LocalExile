@@ -547,7 +547,6 @@ public static partial class Game
         "Metadata/Items/Currency/CurrencyArmourQuality",
         "Metadata/Items/Currency/CurrencyFlaskQuality",
         "Metadata/Items/Currency/CurrencyGemQuality",
-        "Metadata/Items/Currency/CurrencyMapQuality",
     ];
 
     static readonly (SynthesisedStatKeys Chance, SynthesisedStatKeys? Count, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
@@ -618,7 +617,7 @@ public static partial class Game
         }
     }
 
-    // One of the five standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
+    // One standard quality currency weighted by DropDataProvider.CurrencyWeights, a stack of one.
     static ItemDrops.Drop? QualityCurrency(Player player, int level, Random rng)
     {
         var catalog = ItemsFor(player);
