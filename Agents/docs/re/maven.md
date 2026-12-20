@@ -345,6 +345,11 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 - 调试：`MavenDebug` 新增 `frost-volley`（放一波 16 发冰霜弹幕）与 `awaken-orbs`（唤醒全部绕场球）；`volatiles` 改为直接在场地边缘生成 3 个绕场球。`Trace` 下输出 `[MavenBrain] frost volley: 16 shots, woke N orb(s)`、`[MavenOrb] spawned/detonated`。
 - 未做/边界：球爆炸的 2600–3900 仍是开发值（视频只说「小额冰霜伤害」）；球体视觉沿用 `MavenBrainOrbitDaemon` 自身 ACT，未另做「变紫」切换；视频提到的全局 1.7× 编年史倍率与 130% 暴伤系数未并入这些开发值。
 
+#### 冰霜绕场球最终行为修正（2026-12-20 七轮，用户实机纠正）
+
+- 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
+- 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 106`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 86`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。

@@ -30,7 +30,7 @@ static class MavenDebug
     {
         "basic", "cascade", "tri-beam", "super-fire", "circle-slam", "collapse", "memory", "final-beams", "teleport",
         "ball", "large-barrage", "small-barrage", "decel", "ion", "blast", "beams", "volatiles",
-        "frost-volley", "awaken-orbs",
+        "frost-volley",
     };
 
     internal static string? Normalize(string? skill)

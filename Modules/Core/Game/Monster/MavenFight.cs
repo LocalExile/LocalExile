@@ -25,24 +25,23 @@ static partial class MavenEncounter
     // rotation grows clockwise on screen (0 faces north/-Y, +pi/2 faces east/+X). A negative rate therefore spins
     // the arena rings counter-clockwise.
     internal const double RingAngularSpeed = -OrbitAngularSpeed;
-    // Volatile Orb chain (the frost volley mechanic): the Nucleus' frost volley (11729 MavenBrainSmallProjectileBarrage,
-    // a cold projectile with always_pierce) fires 16 piercing projectiles about every 35 s; a projectile that reaches
-    // the arena edge leaves an orb that circles the rim slowly; the orb explodes after a short delay when a player
-    // comes close (cold + chill); when a new volley is fired while orbs still orbit, every orbiting orb wakes, chases
-    // the player with a speed ramp and explodes for lightning. The video gives the 35 s cadence, the 16 projectiles
-    // and the "small cold damage + chill" qualitatively; every other number below is a dev value.
+    // Volatile Orb chain (the frost orb mechanic). The Nucleus' frost volley (11729 MavenBrainSmallProjectileBarrage,
+    // a cold projectile with always_pierce) fires 16 piercing projectiles about every 35 s, evenly spread around the
+    // arena; a projectile that reaches the arena edge leaves an orb on one of two concentric tracks — even slots on
+    // the outer track (clockwise), odd slots on the inner track (counter-clockwise), both at the arena rings'
+    // angular speed. An orb never chases: when a player comes close it stops and explodes about 1 s later (cold +
+    // chill). The video gives the cadence, the 16 projectiles, the two tracks and directions, the 1 s delay and the
+    // "small cold damage + chill" qualitatively; every number marked dev is a development value.
     internal const double FrostVolleyIntervalSeconds = 35.0;   // video: about 35 s between frost volleys
-    internal const int FrostVolleyProjectiles = 16;            // video: 16 projectiles per volley
+    internal const int FrostVolleyProjectiles = 16;            // video: 16 projectiles per volley (8 per track)
     internal const double FrostVolleyFirstShotSeconds = 1.1;   // epic_barrage_01 contact (monster_contacts: 1100 ms)
     internal const double FrostVolleyShotInterval = 0.15;      // dev value: spacing of the 16 shots inside the cast
-    internal const int OrbOrbitRadius = 90;                    // dev value: orbs circle the arena rim (ArenaRadius)
-    internal const double OrbAngularSpeed = 0.10;              // dev value: rad/s, slow counter-clockwise orbit
-    internal const double OrbDetonationDelay = 0.45;           // dev value: the video only says "delayed"
+    internal const double OrbTrackAngularSpeed = OrbitAngularSpeed; // same angular speed as the rotating arena rings
+    internal const int OrbOuterTrackRadius = 106;              // dev value: outer track just inside the terrain edge (~114)
+    internal const int OrbInnerTrackRadius = 86;               // dev value: inner track just outside the walkable disc (~81)
+    internal const double OrbDetonationDelay = 1.0;            // video: about 1 s after the player comes close
     internal const double OrbContactRadius = 6.0;              // dev value: how close a player arms the explosion
     internal const double OrbExplosionRadius = 7.0;            // dev value: blast radius of the orb explosion
-    internal const double OrbChaseStartSpeed = 10.0;           // dev value: cells/s when the orb is awakened
-    internal const double OrbChaseMaxSpeed = 40.0;             // dev value: cells/s after the chase ramp
-    internal const double OrbChaseRampSeconds = 5.0;           // dev value: ramp from start to max speed
     internal const int OrbMaxCount = 48;                       // safety cap: three volleys of 16
     internal const double OrbEdgeMinRadius = 50;               // dev value: ends nearer the centre are not the arena edge
     internal const int PlatformRadius = 20;           // dev value: the two outer platforms' safe radius
@@ -63,19 +62,19 @@ static partial class MavenEncounter
     internal const int FinalBeamHalfWidth = 3;        // dev value (cells)
     internal const double FinalGapHalfWidth = 6.5;    // dev value (cells)
 
-    internal enum OrbPhase { Orbiting, Chasing, Detonating }
+    internal enum OrbPhase { Orbiting, Detonating }
 
     internal sealed class OrbState
     {
         public uint Id;
         public OrbPhase Phase = OrbPhase.Orbiting;
-        /// <summary>When a frost volley woke the orb (starts the chase speed ramp).</summary>
-        public double AwakeAt;
         /// <summary>&gt; 0: armed and no longer moving; the explosion lands at DetonateAt on BlastAt.</summary>
         public double DetonateAt;
         public (int X, int Y) BlastAt;
-        /// <summary>An awakened orb explodes for lightning; an orb a player walked into explodes for cold + chill.</summary>
-        public bool Lightning;
+        /// <summary>Screen math angle on its track (atan2(y - cy, x - cx)).</summary>
+        public double Angle;
+        /// <summary>Outer track: clockwise; inner track: counter-clockwise.</summary>
+        public bool OuterTrack;
     }
 
     internal sealed class Well
@@ -114,6 +113,8 @@ static partial class MavenEncounter
         public double NextOrbAt, NextBallAt, NextDecelAt, NextIonAt, NextSummonAt;
         /// <summary>Area time the arena rings started spinning (0 = not started yet); angle = RingAngularSpeed * (now - this).</summary>
         public double RingSpinStart;
+        /// <summary>The base angle of the current frost volley's 16 evenly spaced slots (orbs snap onto them).</summary>
+        public double FrostVolleyBaseAngle;
     }
 
     static readonly Store<InstanceState, Sync> States = new();
@@ -122,7 +123,7 @@ static partial class MavenEncounter
     // The module hot-reloads while the servers run; the static States table above is lost on reload, which used to
     // reset the shared phase machine (NucleusActive/NucleusDone/MavenBar) and leave the Nucleus stranded immune to
     // every hit including /kill. Persist the phase fields on the instance (it survives module reloads and saves).
-    sealed record PersistedOrb(uint Id, int Phase, double AwakeAt, double DetonateAt, int X, int Y, bool Lightning);
+    sealed record PersistedOrb(uint Id, int Phase, double DetonateAt, int X, int Y, double Angle, bool OuterTrack);
 
     sealed record Persisted(
         int MavenBar, int NucleusBar, bool BlastRunning, double BlastStart, double BlastAt, bool BlastHit,
@@ -161,8 +162,8 @@ static partial class MavenEncounter
             foreach (var o in p.Orbs ?? [])
                 s.Orbs[o.Id] = new OrbState
                 {
-                    Id = o.Id, Phase = (OrbPhase)Math.Clamp(o.Phase, 0, 2), AwakeAt = o.AwakeAt,
-                    DetonateAt = o.DetonateAt, BlastAt = (o.X, o.Y), Lightning = o.Lightning,
+                    Id = o.Id, Phase = (OrbPhase)Math.Clamp(o.Phase, 0, 1), DetonateAt = o.DetonateAt,
+                    BlastAt = (o.X, o.Y), Angle = o.Angle, OuterTrack = o.OuterTrack,
                 };
         }
         catch (JsonException) { }
@@ -179,8 +180,8 @@ static partial class MavenEncounter
                 s.NucleusActive, s.NucleusDone, s.Final, s.FinalBeamsOn, s.FinalBeamsStart,
                 s.Uber, s.UberClassified, s.PlatformsKnown, s.PlatformA.X, s.PlatformA.Y,
                 s.PlatformB.X, s.PlatformB.Y, s.RingSpinStart,
-                [.. s.Orbs.Values.Select(o => new PersistedOrb(o.Id, (int)o.Phase, o.AwakeAt, o.DetonateAt,
-                    o.BlastAt.X, o.BlastAt.Y, o.Lightning))]));
+                [.. s.Orbs.Values.Select(o => new PersistedOrb(o.Id, (int)o.Phase, o.DetonateAt,
+                    o.BlastAt.X, o.BlastAt.Y, o.Angle, o.OuterTrack))]));
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
     }
@@ -210,22 +211,6 @@ static partial class MavenEncounter
         var s = Of(player);
         if (s.Orbs.Count + s.PendingFrostOrbs.Count >= OrbMaxCount) return;
         s.PendingFrostOrbs.Add((at.X, at.Y));
-    }
-
-    /// <summary>A new frost volley wakes every orb still orbiting the arena edge: it chases the player, and an
-    /// awakened orb's explosion is lightning (the video: the second volley sets the 16 orbs chasing).</summary>
-    internal static int AwakenOrbs(Sync s, double now)
-    {
-        int woken = 0;
-        foreach (var orb in s.Orbs.Values)
-        {
-            if (orb.Phase != OrbPhase.Orbiting) continue;
-            orb.Phase = OrbPhase.Chasing;
-            orb.AwakeAt = now;
-            orb.Lightning = true;
-            woken++;
-        }
-        return woken;
     }
 
     /// <summary>Retires every orb and pending orb of the fight (Brain Blast, phase changes, cleanup).</summary>
@@ -955,14 +940,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 pending.Add((now + 3, hitAt, 12, slam, ExplosionArt));
                 break;
             case "collapse": case "collapse-volatiles":
-                if (s.Orbs.Count == 0)
-                {
-                    await Announce("MavenDebug: no Volatile Orbs are active; test Nucleus/volatiles first.");
-                    break;
-                }
                 CastClip(player, AtlasBosses.MavenCollapseVolatilesEffect, 6);
-                int wokenCollapse = MavenEncounter.AwakenOrbs(s, now);
-                await Announce($"MavenDebug: collapse woke {wokenCollapse} orb(s).");
+                await Announce("Mine!");
                 break;
             case "memory": case "memory-game":
                 if (mem == Memory.None) await StartMemoryGame(player, now, centre, s);
@@ -1998,7 +1977,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         if (s.NucleusDone) return;
 
         // Maven bars: while the Nucleus rides the orbit it uses Ball Lightning, Decelerating Projectiles, the Ion
-        // Cannon from the second Maven bar on and the frost volley (whose second volley wakes orbiting orbs).
+        // Cannon from the second Maven bar on and the frost volley (its 16 orbs ride the two arena tracks).
         if (now >= nextBall)
         {
             nextBall = now + 8.5;
@@ -2083,20 +2062,18 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 brainAtCentre = false;
                 break;
             case "volatiles": case "volatile-orbs":
-                for (int i = 0; i < 3; i++)
+                // One full volley layout (16 slots around the arena, base angle 0): even slots land on the outer
+                // track, odd slots on the inner track.
+                for (int i = 0; i < MavenEncounter.FrostVolleyProjectiles; i++)
                 {
-                    double a = AreaRng(player).NextDouble() * Math.Tau;
+                    double a = i * Math.Tau / MavenEncounter.FrostVolleyProjectiles;
                     await SpawnFrostOrb(player, s, centre,
-                        (centre.X + (int)Math.Round(Math.Cos(a) * MavenEncounter.OrbOrbitRadius),
-                            centre.Y + (int)Math.Round(Math.Sin(a) * MavenEncounter.OrbOrbitRadius)));
+                        (centre.X + (int)Math.Round(Math.Cos(a) * MavenEncounter.OrbOuterTrackRadius),
+                            centre.Y + (int)Math.Round(Math.Sin(a) * MavenEncounter.OrbOuterTrackRadius)));
                 }
                 break;
             case "frost-volley":
                 await StartFrostVolley(player, centre, s, now);
-                break;
-            case "awaken-orbs":
-                int woken = MavenEncounter.AwakenOrbs(s, now);
-                await Announce($"MavenDebug: woke {woken} orb(s).");
                 break;
             default:
                 await Announce($"MavenDebug: unknown brain skill '{skill}'. See scripts/dev/maven_iterate.ps1.");
@@ -2226,17 +2203,21 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
     /// <summary>The Nucleus' frost volley (11729 MavenBrainSmallProjectileBarrage): a cold projectile with
     /// <c>always_pierce</c> (the video's "unblockable frost projectiles"). The brain plays its 4 s SpellProjectile
-    /// clip (epic_barrage_01) and fires 16 shots aimed at the target, 0.15 s apart (dev spacing); each shot pierces the
-    /// player for a small cold hit + chill and flies on until the arena edge, where ProjectileHostile's end hook
-    /// queues the orb it leaves behind (MavenEncounter.QueueFrostOrbAt). When orbs already orbit the rim, this volley
-    /// wakes them all to chase (video: the chase unlocks with a second volley).</summary>
+    /// clip (epic_barrage_01) and fires 16 shots evenly spread around the arena, 0.15 s apart (dev spacing): even
+    /// slots aim at the outer track and odd slots at the inner track. Each shot flies to the arena edge (piercing a
+    /// player on the way for a small cold hit + chill) and leaves an orb where it ends at the edge
+    /// (ProjectileHostile's end hook -> MavenEncounter.QueueFrostOrbAt).</summary>
     async Task StartFrostVolley(Player target, (int X, int Y) centre, MavenEncounter.Sync s, double now)
     {
         var debug = MavenDebug.Read();
-        int woken = MavenEncounter.AwakenOrbs(s, now);
+        int n = MavenEncounter.FrostVolleyProjectiles;
+        // The 16 slots are spread evenly around the arena; a random base angle turns each volley's layout. Even
+        // slots ride the outer track, odd slots the inner track.
+        double baseAngle = AreaRng(target).NextDouble() * Math.Tau;
+        s.FrostVolleyBaseAngle = baseAngle;
         if (debug.Trace)
-            Console.WriteLine($"[MavenBrain] frost volley: {MavenEncounter.FrostVolleyProjectiles} shots, woke {woken} orb(s) t={now:0.000}");
-        // Range keeps the shot flying past the aim to the arena's blocked cells, so the end is at the arena edge.
+            Console.WriteLine($"[MavenBrain] frost volley: {n} shots around the arena, base={baseAngle:0.000} t={now:0.000}");
+        // Range keeps the shot flying past its aim to the terrain's blocked cells, so its end is at the arena edge.
         var attack = Attack(target, AtlasBosses.BrainSmallBarrageCastEffect) with { Range = 140 };
         if (debug.PlayerGod) attack = attack with { NoPlayerDamage = true };
         var shot = AtlasBosses.BrainSmallShot;
@@ -2248,35 +2229,54 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 {
                     if (!boss.Dead && boss.ActionGeneration == generation) await PlayBrainClip(1); // epic_barrage_01
                 });
-                for (int i = 0; i < MavenEncounter.FrostVolleyProjectiles; i++)
+                for (int i = 0; i < n; i++)
                 {
+                    double a = baseAngle + i * Math.Tau / n;
+                    int radius = i % 2 == 0 ? MavenEncounter.OrbOuterTrackRadius : MavenEncounter.OrbInnerTrackRadius;
+                    (int X, int Y) aim = (centre.X + (int)Math.Round(Math.Cos(a) * radius),
+                        centre.Y + (int)Math.Round(Math.Sin(a) * radius));
                     double releaseAt = started + MavenEncounter.FrostVolleyFirstShotSeconds
                         + i * MavenEncounter.FrostVolleyShotInterval;
-                    LaunchMonsterProjectile(target, id, boss, attack, shot, generation, null, releaseAt, sequence, turn: true);
+                    LaunchMonsterProjectile(target, id, boss, attack, shot, generation, aim, releaseAt, sequence);
                 }
             });
-        MavenEncounter.Save(target);
     }
 
-    async Task SpawnFrostOrb(Player player, MavenEncounter.Sync s, (int X, int Y) centre, (int X, int Y) at)
+    async Task SpawnFrostOrb(Player player, MavenEncounter.Sync s, (int X, int Y) centre, (int X, int Y) landing)
     {
         if (s.Orbs.Count >= MavenEncounter.OrbMaxCount) return;
         if (Monsters.Find(MavenNucleus.OrbVariety) is not { Supported: true } v) return;
-        var cell = player.Layout.Near(at);
+        // The landing cell only gives the direction: the orb snaps onto the nearest of the volley's evenly spaced
+        // slots (even slots on the outer track, odd slots on the inner track), so the orbs are evenly spread.
+        int n = MavenEncounter.FrostVolleyProjectiles;
+        double theta = Math.Atan2(landing.Y - centre.Y, landing.X - centre.X);
+        int slot = (((int)Math.Round((theta - s.FrostVolleyBaseAngle) / Math.Tau * n) % n) + n) % n;
+        double angle = s.FrostVolleyBaseAngle + slot * Math.Tau / n;
+        bool outer = slot % 2 == 0;
+        int radius = outer ? MavenEncounter.OrbOuterTrackRadius : MavenEncounter.OrbInnerTrackRadius;
+        var cell = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
+            centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
         uint oid = 0;
+        // Scripted: the orb monster runs no AI of its own (it neither chases nor uses its own explode skill);
+        // TickOrbs drives its track slide and its approach detonation.
         await SpawnMonster(player, v, boss.Level, MonsterRarity.Normal, cell.X, cell.Y, log: true,
-            owned: (_, m) => { m.NoRewards = true; m.Aggro = true; m.ExcludedFromRemaining = true; oid = m.ObjectId; });
+            scripted: true,
+            owned: (_, m) =>
+            {
+                m.NoRewards = true; m.Aggro = false;
+                m.ExcludedFromRemaining = true; oid = m.ObjectId;
+            });
         if (oid == 0) return;
-        s.Orbs[oid] = new MavenEncounter.OrbState { Id = oid };
+        s.Orbs[oid] = new MavenEncounter.OrbState { Id = oid, Angle = angle, OuterTrack = outer };
         if (MavenDebug.Read().Trace)
-            Console.WriteLine($"[MavenOrb] spawned 0x{oid:x} at {cell} (r={MavenEncounter.Dist(cell, centre):0})");
+            Console.WriteLine($"[MavenOrb] spawned 0x{oid:x} at {cell} track={(outer ? "outer" : "inner")} angle={angle:0.000}");
     }
 
-    /// <summary>Volatile Orb state machine: an orb orbits the arena rim at OrbAngularSpeed (or chases an accelerating
-    /// path once awakened); when a player comes within OrbContactRadius it arms, stops, and explodes OrbDetonationDelay
-    /// later at the armed cell — cold + chill for an orbiting orb, lightning for an awakened one, with the level's
-    /// elemental penetration (5 % at 84, 20 % at 85). Chasing orbs ramp from OrbChaseStartSpeed to OrbChaseMaxSpeed
-    /// over OrbChaseRampSeconds. There is no time limit: an orb lives until it explodes or the fight clears it.</summary>
+    /// <summary>Volatile Orb state machine (the video's frost orbs): 16 orbs ride two concentric tracks evenly spread
+    /// — the outer track clockwise, the inner track counter-clockwise, both at the arena rings' angular speed
+    /// (OrbitAngularSpeed). An orb never chases: when a player comes within OrbContactRadius it stops where it is
+    /// and explodes OrbDetonationDelay (1 s) later for cold + chill with the level's elemental penetration (5 % at
+    /// 84, 20 % at 85). There is no time limit: an orb lives until it explodes or the fight clears it.</summary>
     async Task TickOrbs(Player player, double now, (int X, int Y) centre, MavenEncounter.Sync s)
     {
         // Frost volley projectiles that reached the arena edge leave an orb there.
@@ -2316,14 +2316,11 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 if (now < orbState.DetonateAt) continue;
                 if (!god)
                 {
-                    // Dev values: the video gives only "small cold damage + chill" for an orbiting orb and lightning
-                    // for the awakened ones; 11757/11759 stat sets expose no resolved numbers.
-                    var boom = orbState.Lightning
-                        ? DamagePacket.Of(DamageType.Lightning, new DamageRange(2600, 3900))
-                        : DamagePacket.Of(DamageType.Cold, new DamageRange(2600, 3900));
-                    var attack = new MonsterAttack(AtlasBosses.Skill(Variety,
-                        orbState.Lightning ? AtlasBosses.BrainProjBlastCastEffect : AtlasBosses.BrainSmallBarrageCastEffect),
-                        1.0, 45, boom)
+                    // Dev values: the video only says the orb's blast is a small cold hit with a chill; the
+                    // 11757/11759 stat sets expose no resolved damage numbers.
+                    var boom = DamagePacket.Of(DamageType.Cold, new DamageRange(2600, 3900));
+                    var attack = new MonsterAttack(
+                        AtlasBosses.Skill(Variety, AtlasBosses.BrainSmallBarrageCastEffect), 1.0, 45, boom)
                     {
                         Spell = true, Scripted = true, NoContact = true,
                         Ailments = NeverAilments,
@@ -2337,13 +2334,15 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 await CampaignBossHelpers.RetireMonsters(player, [oid]);
                 s.Orbs.Remove(oid);
                 if (MavenDebug.Read().Trace)
-                    Console.WriteLine($"[MavenOrb] detonated 0x{oid:x} at {orbState.BlastAt} type={(orbState.Lightning ? "lightning" : "cold")}");
+                    Console.WriteLine($"[MavenOrb] detonated 0x{oid:x} at {orbState.BlastAt}");
                 continue;
             }
 
             var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
             if (target is not null && Distance(at, target.Walk.Position(now)) <= MavenEncounter.OrbContactRadius)
             {
+                // Armed: the orb stops where it is (no slide is sent while it is armed) and explodes
+                // OrbDetonationDelay later at this cell.
                 orbState.Phase = MavenEncounter.OrbPhase.Detonating;
                 orbState.BlastAt = at;
                 orbState.DetonateAt = now + MavenEncounter.OrbDetonationDelay;
@@ -2351,28 +2350,15 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             }
             if (seconds <= 0) continue;
 
-            if (orbState.Phase == MavenEncounter.OrbPhase.Chasing && target is not null)
-            {
-                double ramp = Math.Clamp((now - orbState.AwakeAt) / MavenEncounter.OrbChaseRampSeconds, 0, 1);
-                double speed = MavenEncounter.OrbChaseStartSpeed
-                    + (MavenEncounter.OrbChaseMaxSpeed - MavenEncounter.OrbChaseStartSpeed) * ramp;
-                var goal = target.Walk.Position(now);
-                double gap = Distance(at, goal), travel = speed * seconds;
-                (int X, int Y) to = gap <= 0.01 ? at
-                    : gap <= travel ? goal
-                    : (at.X + (int)Math.Round((goal.X - at.X) * travel / gap),
-                        at.Y + (int)Math.Round((goal.Y - at.Y) * travel / gap));
-                if (to != at) await SlideOrb(player, oid, orb, at, to, seconds, now);
-            }
-            else
-            {
-                // Slow continuous counter-clockwise orbit at the arena rim.
-                double angle = Math.Atan2(at.Y - centre.Y, at.X - centre.X)
-                    - MavenEncounter.OrbAngularSpeed * seconds;
-                (int X, int Y) to = (centre.X + (int)Math.Round(Math.Cos(angle) * MavenEncounter.OrbOrbitRadius),
-                    centre.Y + (int)Math.Round(Math.Sin(angle) * MavenEncounter.OrbOrbitRadius));
-                if (to != at) await SlideOrb(player, oid, orb, at, to, seconds, now);
-            }
+            // Two concentric tracks at the arena rings' speed: the outer track turns clockwise (the screen math
+            // angle grows), the inner track counter-clockwise (it shrinks).
+            double direction = orbState.OuterTrack ? 1 : -1;
+            orbState.Angle += direction * MavenEncounter.OrbTrackAngularSpeed * seconds;
+            int trackRadius = orbState.OuterTrack
+                ? MavenEncounter.OrbOuterTrackRadius : MavenEncounter.OrbInnerTrackRadius;
+            (int X, int Y) to = (centre.X + (int)Math.Round(Math.Cos(orbState.Angle) * trackRadius),
+                centre.Y + (int)Math.Round(Math.Sin(orbState.Angle) * trackRadius));
+            if (to != at) await SlideOrb(player, oid, orb, at, to, seconds, now);
         }
     }
 
@@ -2382,6 +2368,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         orb.Walk.SlideToRoundedCell(from, to, seconds, now);
         await SendWorldRecord(player, oid, InstanceProtocol.MoveTo(oid, to.X, to.Y, (float)seconds,
             InstanceProtocol.FollowTerrain), null);
+        if (MavenDebug.Read().Trace)
+            Console.WriteLine($"[MavenOrb] slide 0x{oid:x} {from}->{to} in {seconds:0.00}s");
     }
 
     protected override async Task Intermission(Player player, double now)
