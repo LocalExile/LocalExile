@@ -2323,8 +2323,10 @@ public static partial class Game
                     if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }
                     if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask;
+                    double lifeCarryBefore = lifeCarry, lifeCarryAfter;
                     using (RecoverySourceScope.Suppress())
                         afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
+                    lifeCarryAfter = lifeCarry;
                     double oneShotLife = fortificationExpiryLife + corpseRecovery + masteryRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
                     bool recoveryCoversDot = !dissolutionActive && !HardcoreProgressBlocked(player)
@@ -2350,7 +2352,8 @@ public static partial class Game
                         double lifeRecoupPart = vaalPact || cannotRecover ? 0 : recoupLife;
                         double lifeLeech = cannotRecover ? 0 : leeched.Life;
                         RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask, PetrifiedBlood.RecoveryMaximum(player, lifeBefore, recoveryCeilingPct), 0,
-                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)]);
+                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)],
+                            lifeCarryBefore, lifeCarryAfter);
                     }
                     RecoveryReport.Pool(player, "life", "flask", afterBurn, lifeAfter, life);
                     uint bladefallPayment = 0;

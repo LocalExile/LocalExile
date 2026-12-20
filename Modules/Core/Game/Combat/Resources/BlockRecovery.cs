@@ -108,7 +108,7 @@ public static partial class Game
         {
             uint manaBefore = player.PlayerMana;
             player.PlayerMana = RecoveryPool.Advance(manaBefore, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
-            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, manaBefore, player.PlayerMana, mana);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, manaBefore, player.PlayerMana, mana, (uint)UnreservedMana(player));
         }
         if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldRecoveryCeiling(player, stats));
 

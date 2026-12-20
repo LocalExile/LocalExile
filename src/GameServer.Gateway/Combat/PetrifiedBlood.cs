@@ -320,12 +320,13 @@ public static class PetrifiedBlood
         uint after = RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
         if (amount <= 0) return after;
         // Commit before publishing (callers assign the same value right after), so a listener that spends Life changes the
-        // new value and the caller keeps it: the returned value is the pool as the listeners left it.
-        bool commit = after != current && player.PlayerLife == current && GameEvents.PlayerRecovered.Any
+        // new value and the caller keeps it: the returned value is the pool as the listeners left it. A waste-only report
+        // (nothing gained) leaves the pool alone, and a listener's change to it is kept the same way.
+        bool observed = GameEvents.PlayerRecovered.Any && player.PlayerLife == current
             && RecoverySourceScope.Current != RecoverySourceScope.Suppressed;
-        if (commit) player.PlayerLife = after;
-        RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount);
-        return commit ? player.PlayerLife : after;
+        if (observed && after != current) player.PlayerLife = after;
+        RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount, maximum);
+        return observed ? player.PlayerLife : after;
     }
 
     /// <summary>The highest Life a recovery of <paramref name="current"/> Life can reach: the unreserved maximum, held at Low Life

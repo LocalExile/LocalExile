@@ -206,7 +206,7 @@ public static partial class Game
         {
             double manaGain = Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana));
             player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain, ref session.ManaInstantCarry);
-            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain, (uint)UnreservedMana(player));
         }
         double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
@@ -281,7 +281,7 @@ public static partial class Game
                 {
                     double manaGain = Amount(player.Pools.Mana);
                     player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain, ref session.ManaInstantCarry);
-                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain);
+                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain, (uint)UnreservedMana(player));
                 }
                 if (lose && mana != player.PlayerMana)
                 {

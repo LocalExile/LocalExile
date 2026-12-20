@@ -296,14 +296,14 @@ public static partial class Game
             {
                 uint before = player.PlayerMana;
                 player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), instant.Mana, ref session.ManaInstantCarry);
-                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana);
+                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana, (uint)UnreservedMana(player));
             }
             if (gain.Mana > 0)
             {
                 using var onHit = RecoverySourceScope.Enter("onHit");
                 uint before = player.PlayerMana;
                 player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), gain.Mana, ref session.ManaInstantCarry);
-                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, gain.Mana);
+                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, gain.Mana, (uint)UnreservedMana(player));
             }
         }
         double shieldLeech = instant.EnergyShield, shieldGain = session.RecoversEnergyShield ? gain.EnergyShield : 0;
@@ -419,7 +419,7 @@ public static partial class Game
         {
             uint before = player.PlayerMana;
             player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);
-            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana, (uint)UnreservedMana(player));
             session.InstantManaChanged |= player.PlayerMana != before;
         }
         if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));

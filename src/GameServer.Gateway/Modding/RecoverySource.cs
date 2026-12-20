@@ -7,31 +7,56 @@ using System.Runtime.CompilerServices;
 public static class RecoverySourceScope
 {
     static readonly AsyncLocal<string?> current = new();
+    // While no mod listens, scopes live in a per-thread slot instead (no allocation); see DamageSourceScope.
+    [ThreadStatic] static string? light;
+    [ThreadStatic] static string?[]? lightStack;
+    [ThreadStatic] static int lightDepth;
 
     /// <summary>The recovery source in effect: "regen", "leech", "recoup", "onHit" (life, mana or energy shield gained on hit: not leech),
     /// "onKill", "onBlock", "flask", "esRecharge" (energy shield recharge, apart from its regeneration), "skill", or "other" outside any scope.</summary>
-    public static string Current => current.Value ?? "other";
+    public static string Current => light ?? current.Value ?? "other";
 
     /// <summary>Source of a pool change whose recovery its caller reports with <see cref="RecoveryReport.Split"/>;
     /// <see cref="RecoveryReport.Pool"/> skips it.</summary>
     public const string Suppressed = "\0suppressed";
 
-    /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Free (no AsyncLocal write, no
-    /// allocation) while no mod listens to <see cref="GameEvents.PlayerRecovered"/>.</summary>
+    /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Allocation-free while no mod listens
+    /// to <see cref="GameEvents.PlayerRecovered"/>; scopes must be disposed on the thread that entered them.</summary>
     public static IDisposable Enter(string source)
     {
-        if (!GameEvents.PlayerRecovered.Any) return NoScope.Instance;
+        if (!GameEvents.PlayerRecovered.Any)
+        {
+            var stack = lightStack ??= new string?[8];
+            if (lightDepth == stack.Length) Array.Resize(ref stack, lightDepth * 2);
+            lightStack = stack;
+            stack[lightDepth++] = light;
+            light = source;
+            return LightScope.Instance;
+        }
         var previous = current.Value;
+        var previousLight = light;
+        light = null;
         current.Value = source;
-        return new Restore(previous);
+        return new Restore(previous, previousLight);
     }
 
     /// <summary>Enters <see cref="Suppressed"/>: the nested pool changes are not reported on their own.</summary>
     public static IDisposable Suppress() => Enter(Suppressed);
 
-    sealed class Restore(string? previous) : IDisposable
+    sealed class Restore(string? previous, string? previousLight) : IDisposable
     {
-        public void Dispose() => current.Value = previous;
+        public void Dispose() { current.Value = previous; light = previousLight; }
+    }
+
+    sealed class LightScope : IDisposable
+    {
+        public static readonly LightScope Instance = new();
+        public void Dispose()
+        {
+            if (lightDepth == 0) { light = null; return; }
+            light = lightStack![--lightDepth];
+            lightStack[lightDepth] = null;
+        }
     }
 }
 
@@ -56,11 +81,24 @@ public static class RecoveryReport
 
     /// <summary>Reports a recovery of <paramref name="pool"/> ("life", "mana", "energyShield") from <paramref name="before"/> to
     /// <paramref name="after"/>. <paramref name="attempted"/> is the recovery asked for; the part past the maximum is wasted.</summary>
-    public static void Pool(Player player, string pool, string source, uint before, uint after, double attempted)
+    public static void Pool(Player player, string pool, string source, uint before, uint after, double attempted, uint cap = 0)
     {
         if (GameEvents.PlayerRecovered.Snapshot.IsEmpty || source == RecoverySourceScope.Suppressed) return;
         int amount = after > before ? (int)Math.Min(int.MaxValue, after - before) : 0;
-        int wasted = double.IsFinite(attempted) && attempted > 0
+        int wasted;
+        int index = PoolIndex(pool);
+        if (cap > 0 && index >= 0 && double.IsFinite(attempted) && attempted > 0)
+        {
+            // The pool's ceiling is known: a pool that ended there wasted the rest of the attempt, fractions included, which
+            // are carried to the next report like Split's; a pool below it keeps its own fraction, so nothing is wasted.
+            var own = carries.GetValue(player, _ => new Carries());
+            lock (own)
+            {
+                if (after >= cap) wasted = Take(ref own.Wasted[index], Math.Max(0, before + Math.Min(attempted, uint.MaxValue) - after));
+                else { own.Wasted[index] = 0; wasted = 0; }
+            }
+        }
+        else wasted = double.IsFinite(attempted) && attempted > 0
             ? (int)Math.Clamp(Math.Floor(before + Math.Min(attempted, uint.MaxValue)) - after, 0, int.MaxValue) : 0;
         if (amount == 0 && wasted == 0) return;
         GameEvents.RunPlayerRecovered(player, pool, source, amount, wasted, player.Frames.Now(player));
@@ -75,7 +113,7 @@ public static class RecoveryReport
     /// remainder), and one <see cref="GameEvents.PlayerRecovered"/> is raised per part with anything gained or wasted. Parts with
     /// no finite positive amount are ignored, and a total that is not finite is rejected.</summary>
     public static void Split(Player player, string pool, uint before, uint after, uint cap, double spent,
-        ReadOnlySpan<(string Source, double Amount)> parts)
+        ReadOnlySpan<(string Source, double Amount)> parts, double carryBefore = double.NaN, double carryAfter = 0)
     {
         if (GameEvents.PlayerRecovered.Snapshot.IsEmpty) return;
         double asked = 0;
@@ -89,7 +127,12 @@ public static class RecoveryReport
         }
         if (largest < 0 || !double.IsFinite(asked) || asked > int.MaxValue) return;
         if (!double.IsFinite(spent)) spent = 0;
-        double change = Math.Clamp(after - (double)before + spent, 0, asked + 1);
+        // With the pool's own carried fraction before and after (RecoveryPool.Advance's carry), the change is exact: the pool
+        // plus its fraction, plus what the tick spent, never more than asked. Without it, spending next to a ceiling is
+        // ambiguous (the pool can absorb a spend in its carry), so the change is the whole points moved, at most a point past the ask.
+        double change = double.IsNaN(carryBefore)
+            ? Math.Clamp(after - (double)before + spent, 0, asked + 1)
+            : Math.Clamp(after + carryAfter - (before + carryBefore) + spent, 0, asked);
         double lost = after >= cap ? Math.Max(0, asked - change) : 0;
         int gain, waste;
         int index = PoolIndex(pool);
@@ -101,7 +144,6 @@ public static class RecoveryReport
             {
                 gain = Take(ref own.Gained[index], change);
                 waste = Take(ref own.Wasted[index], lost);
-                if (after < cap) own.Wasted[index] = 0;
             }
         }
         if (gain == 0 && waste == 0) return;
@@ -128,8 +170,8 @@ public static class RecoveryReport
     static int Take(ref double carry, double amount)
     {
         double total = carry + amount;
-        double whole = Math.Min(Math.Floor(total), int.MaxValue);
-        carry = total - whole;
+        double whole = Math.Clamp(Math.Floor(total + 1e-9), 0, int.MaxValue);
+        carry = Math.Max(total - whole, -4);   // a debt is a floor's fraction; a larger one is not ours (a listener's spend)
         return (int)whole;
     }
 

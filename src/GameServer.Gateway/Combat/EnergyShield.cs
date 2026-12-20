@@ -149,7 +149,7 @@ public sealed class EnergyShield
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
         // Published once the pool is committed: a listener that spends from it changes the new value.
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, target, amount);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, target, amount, cap);
     }
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
@@ -166,7 +166,7 @@ public sealed class EnergyShield
         uint after = Current;
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, after, amount);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, after, amount, cap);
     }
     /// <summary>Loss of a pool, independent of incoming damage and its recharge interruption.</summary>
     public void Lose(double amount, ref double carry)
@@ -317,6 +317,7 @@ public sealed class EnergyShield
         double rechargeSeconds = Math.Max(0, to - Math.Max(from, start));
         double regen = RegenPerMinute(Maximum, get), elapsed = to - from;
         double regenPoints = regen * elapsed / 60, rechargePoints = recharge * rechargeSeconds / 60;
+        double fractionBefore = fraction;
         double change = fraction + regenPoints + rechargePoints;
         if (Quantities.HasOverrides)
             change = Math.Max(0, Quantities.OfDouble("energy_shield_advance_change", change, AdvanceInputs, [fraction, regen, elapsed, recharge, rechargeSeconds]));
@@ -329,6 +330,6 @@ public sealed class EnergyShield
         if (Full) RecoveryReachedFull?.Invoke();
         // Regeneration and recharge are told apart: only the part that ran contributes, with the pool's own change shared out.
         if (Owner is not null)
-            RecoveryReport.Split(Owner, "energyShield", before, Current, ceiling, 0, [("regen", regenPoints), ("esRecharge", rechargePoints)]);
+            RecoveryReport.Split(Owner, "energyShield", before, Current, ceiling, 0, [("regen", regenPoints), ("esRecharge", rechargePoints)], fractionBefore, fraction);
     }
 }
