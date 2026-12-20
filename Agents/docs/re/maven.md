@@ -328,6 +328,10 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 - 爆炸画面是同一 rig 的 `cannon_01/fire_projectiles/aoe_impact.ao`：`default_animation = "impact"`，`impact` 动画挂 `impact_midline.pet`（峰值粒子 + ScreenShake，粒子的 `particle_duration = 0.3`、`max_emitter_duration = 0.01`，是一次性爆点）。
 - 修复：`AtlasBosses` 新增 `MavenSuperFireProjectile` / `MavenSuperFireImpactArt` 常量（`MavenSuperFireShot` 的 metadata 改用常量）；`ProjectileHostile.MonsterProjectileUse` 对 `projectile.Metadata == MavenSuperFireProjectile` 把 `ProjectilePresentation.EventEffect` 设为 `ProjectileEventKind.End → MavenSuperFireImpactArt`、`EffectAnimatedFlags = 8`（播放 AO 默认动画）、`EffectLifetime = 1.2 s`。投射物命中玩家（`Enemy`）、撞地形（`Terrain`）或飞到射程尽头（`Distance`）时都会由 End 事件在原地生成爆炸。伤害判定（直击的火伤）不变。
 
+#### 贤主之核技能轮转恢复（2026-12-20 五轮）
+
+Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢复完整轮转：Nucleus 阶段 = 召唤地图 Boss（`AddSummonedBoss`，每 12 s，最多 3 个，Rare 避免顶出额外血条）+ Ion Cannon（`NucleusBar >= 1`，15 s）+ Ball Lightning（11727，10 s）+ Decelerating Projectiles（11752，11 s）+ Volatile Orbs（3 个 / 18 s）+ Small Barrage filler（3.5 s）；Maven 阶段轨道上 = Ball Lightning（8.5 s）+ Decelerating（11 s）+ Ion Cannon（`MavenBar >= 1`，16 s）+ Volatile Orbs（18 s）+ Small Barrage filler（3.5 s）。两段细光束（11723）与 Brain Blast 通道不受影响。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。
