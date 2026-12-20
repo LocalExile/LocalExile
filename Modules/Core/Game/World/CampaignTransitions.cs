@@ -181,6 +181,7 @@ public static partial class Game
         return transition with
         {
             Components = components,
+            Height = CampaignTransitionType(transition) == ResonatorDeviceType + "Transition" ? null : transition.Height,
             TransitionState = state,
             InteractionState = (byte)(hasInteraction && open ? 1 : 0),
             Wake = open,
@@ -476,6 +477,9 @@ public static partial class Game
         await RetryPendingCampaignTransitions(player, "quest flags " + string.Join(", ", effective));
     }
 
+    const string ResonatorDeviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
+    const string ResonatorLeverType = ResonatorDeviceType + "Lever";
+
     sealed class ResonatorAttemptState
     {
         public InstanceState? Instance;
@@ -530,18 +534,16 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} ResonatorLever: already used");
                 return;
             }
-            const string leverType = "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceLever";
-            const string deviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
             uint? leverId = null, deviceId = null;
             lock (player.QuestObjects)
                 foreach (var (id, value) in player.QuestObjects)
                 {
-                    if (value.Rule.ObjectType == leverType) leverId = id;
-                    else if (value.Rule.ObjectType == deviceType) deviceId = id;
+                    if (value.Rule.ObjectType == ResonatorLeverType) leverId = id;
+                    else if (value.Rule.ObjectType == ResonatorDeviceType) deviceId = id;
                 }
-            int leverIa = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
-            int leverTr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
-            int deviceTr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
+            int leverIa = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "InteractionAction");
+            int leverTr = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "Transitionable");
+            int deviceTr = AreaTransitionCatalog.ComponentIndex(ResonatorDeviceType, "Transitionable");
             long attemptToken = NextResonatorAttempt(player, instance, out var attemptState);
             bool startedSpinUp = false;
             bool committed = false;

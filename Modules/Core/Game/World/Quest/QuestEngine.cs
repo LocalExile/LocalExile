@@ -648,6 +648,9 @@ public static partial class Game
         if (rule.GoneWhenTransitioned && QuestObjectTransitioned(player, rule)) return;
         if (!QuestsOf(player).Exists(rule.ObjectType, f => ClientHasQuestFlag(player, f))) return;
         uint id = player.TakeObjectId();
+        // The summit room's fixed heights put the Resonator, lever and exit effect above the platform.
+        // Let Positioned follow the terrain, as for the exit in ApplyCampaignTransitionState.
+        if (rule.ObjectType is ResonatorDeviceType or ResonatorLeverType) at = at with { Z = null };
         lock (player.QuestObjects) player.QuestObjects[id] = (rule, at, info);
         bool done = QuestObjectTransitioned(player, rule);
         if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
