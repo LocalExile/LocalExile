@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -72,6 +73,29 @@ public sealed class VillageMappingService(IOperationsHost host)
             is not { } renamed) return null;
         next = renamed.Next;
         return new(renamed.OldId, renamed.Renamed);
+    }
+
+    static readonly ConcurrentDictionary<TownScope, SemaphoreSlim> RunOrder = new();
+
+    /// <summary>
+    /// Held while a run's start or end commits and its row 88 replacement is sent, so every client gets the replacements
+    /// in commit order: a stop committed while a start's sends are still pending cannot be overtaken by them (and the
+    /// idle slot shown running). Not reentrant: never held across another call that takes it.
+    /// </summary>
+    static async Task<IDisposable> InRunOrderAsync(string account, string league)
+    {
+        var gate = RunOrder.GetOrAdd(TownScope.Of(account, league), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        return new RunOrderHeld(gate);
+    }
+
+    sealed class RunOrderHeld(SemaphoreSlim gate) : IDisposable
+    {
+        int released;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0) gate.Release();
+        }
     }
 
     /// <summary>Sends a committed <see cref="SwapRunningMap"/> to every client of the town.</summary>
@@ -267,6 +291,7 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var catalog = ItemsFor(player);
         RunningMapSwap? flag = null;
+        using var order = await InRunOrderAsync(account, league);
         bool stopped = host.MutateSnapshot(account, league, snap =>
         {
             var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == cmd.MapDeviceIndex);
@@ -412,6 +437,7 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var catalog = ItemsFor(player);
         RunningMapSwap? flag = null;
+        using var order = await InRunOrderAsync(account, league);
         host.MutateSnapshot(account, league, snap =>
         {
             var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == devIdx);
@@ -533,6 +559,8 @@ public sealed class VillageMappingService(IOperationsHost host)
         VillageSharedInventories.EnsureMigrated(player, host);
         var mappers = host.GetWorkersForJob(account, league, (byte)(OperationsData.JobMappingFirst + deviceIdx));
         if (mappers.Count == 0) return false;
+
+        using var order = await InRunOrderAsync(account, league);
 
         var snapBefore = host.ReadSnapshot(account, league);
         var existingBefore = snapBefore?.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
@@ -709,6 +737,7 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var catalog = ItemsFor(player);
         RunningMapSwap? flag = null;
+        using var order = await InRunOrderAsync(account, league);
         host.MutateSnapshot(account, league, snap =>
         {
             var nextSummary = summary with
@@ -744,6 +773,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, completed {completionPct}%)");
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
         }
+        order.Dispose(); // the next start takes it
 
         if (pauseAfter) return false;
         return await TryStartNextMapAsync(player, account, league, deviceIdx, clearPause: false);
@@ -765,6 +795,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         var catalog = ItemsFor(player);
         RunningMapSwap? flag = null;
 
+        using var order = await InRunOrderAsync(account, league);
         host.WithTownTransaction(account, league, () =>
         {
             var dev = host.ReadSnapshot(account, league)?.MapDevices
@@ -921,6 +952,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         var addedItems = new List<InventoryItem>();
         int completedCount = 0;
 
+        using var order = await InRunOrderAsync(account, league);
         host.WithTownTransaction(account, league, () =>
         {
             // The completed maps leave the row first: when the row cannot be read whole the host changes nothing, and the

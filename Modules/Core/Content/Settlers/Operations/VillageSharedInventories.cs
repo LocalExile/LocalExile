@@ -197,20 +197,26 @@ public static class VillageSharedInventories
         uint invId = PlayerInventories.InventoryId(row);
         var sent = new HashSet<Player>();
 
+        // One client's failed send (a disconnect) must not keep the others, or the caller's next step, from going on.
         if (actor is not null && !actor.Closed && !actor.LeavingArea)
         {
             sent.Add(actor);
-            await Send(actor, InstanceItems.InventoryChange(invId, ItemsOf(actor).NextRevision(row), removedIds, addedItems), label);
+            await TrySendAsync(actor);
         }
 
         foreach (var peer in VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)))
+            if (sent.Add(peer)) await TrySendAsync(peer);
+
+        async Task TrySendAsync(Player to)
         {
-            if (!sent.Add(peer)) continue;
             try
             {
-                await Send(peer, InstanceItems.InventoryChange(invId, ItemsOf(peer).NextRevision(row), removedIds, addedItems), label);
+                await Send(to, InstanceItems.InventoryChange(invId, ItemsOf(to).NextRevision(row), removedIds, addedItems), label);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+            {
+                Console.WriteLine($"[settlers] {label} not sent to {CharacterName(to)}: {ex.Message}");
+            }
         }
     }
 
