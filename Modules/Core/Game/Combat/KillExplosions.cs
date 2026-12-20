@@ -179,23 +179,23 @@ public static partial class Game
     /// are left out.</summary>
     internal static int SecondaryExplosionCriticalChance(Player player, uint targetId, int baseChancePermyriad,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool includeWeaponConditions = true, WeaponProfile? capturedWeapons = null)
+        WeaponProfile? capturedWeapons = null)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;
-        var weapons = includeWeaponConditions ? (capturedWeapons ?? WeaponProfileFor(player, activeSet: true)) : default;
+        var weapons = capturedWeapons ?? WeaponProfileFor(player, activeSet: true);
         int chance = SecondaryCriticalChance(baseChancePermyriad, weapons, Player, Skill);
         return CriticalChanceOn(player, targetId, chance, null);
     }
 
     internal static bool RollSecondaryExplosionCritical(Player player, uint targetId, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
-        int baseChancePermyriad, double now, bool includeWeaponConditions = true, WeaponProfile? capturedWeapons = null)
+        int baseChancePermyriad, double now, WeaponProfile? capturedWeapons = null)
     {
         if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
             return false;
         return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
-            baseChancePermyriad, playerStats, skillStats, includeWeaponConditions, capturedWeapons), playerStats, skillStats);
+            baseChancePermyriad, playerStats, skillStats, capturedWeapons), playerStats, skillStats);
     }
 
     /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
@@ -323,7 +323,7 @@ public static partial class Game
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
-                baseCriticalChance, now, includeWeaponConditions: true, capturedWeapons: weapons);
+                baseCriticalChance, now, capturedWeapons: weapons);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
@@ -338,14 +338,14 @@ public static partial class Game
             int witheredElemental = WitheredElementalHitTaken(enemy, player.Id, now, witherElementalPerStack);
             uint lifeBefore = enemy.Life;
             int damage = MonsterTakesMitigated(enemy, resisted, false, now, random: rng,
-                additionalElementalTakenPct: witheredElemental);
+                additionalElementalTakenPct: witheredElemental, secondary: true);
             int criticalMultiplier = 100;
             if (critical)
             {
                 criticalMultiplier = CriticalMultiplierOn(enemy, baseCritMultiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }
-            var taken = new HitTakenRules(0, witheredElemental, false);
+            var taken = new HitTakenRules(0, witheredElemental, false, Secondary: true);
             int chaosDamage = MonsterHitChaosDamage(enemy, resisted, false, now, damage, taken);
             bool resonance = source is { PlayerOwned: true, SkillId: not null }
                 && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));

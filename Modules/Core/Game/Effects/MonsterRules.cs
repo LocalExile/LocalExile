@@ -337,7 +337,7 @@ public static partial class Game
         return val >= low && val <= high;
     }
 
-    static bool PassesMonsterChecks(SpawnedMonster m, FxRules.MonsterCheck[] checks, bool spell, bool critical, bool blocked, bool melee, int own, double now)
+    static bool PassesMonsterChecks(SpawnedMonster m, FxRules.MonsterCheck[] checks, bool spell, bool critical, bool blocked, bool melee, int own, double now, bool secondary = false)
     {
         if (checks.Length == 0) return true;
         int i = 0;
@@ -353,7 +353,7 @@ public static partial class Game
                 {
                     "critical" => critical,
                     "spell" => spell,
-                    "attack" => !spell,
+                    "attack" => !spell && !secondary,
                     "melee" => melee,
                     "blocked" => blocked,
                     "normal" => m.Rarity == MonsterRarity.Normal,
@@ -609,7 +609,11 @@ public static partial class Game
 
     /// <summary>Fires monster <c>when_hit</c> rules when <paramref name="player"/>'s hit lands on monster <paramref name="m"/>.</summary>
     public static void MonsterWhenHitRulesLocked(Player player, uint monsterId, SpawnedMonster m,
-        bool spell, bool critical, bool melee, double now)
+        bool spell, bool critical, bool melee, double now) =>
+        MonsterWhenHitRulesLocked(player, monsterId, m, spell, critical, melee, now, secondary: false);
+
+    internal static void MonsterWhenHitRulesLocked(Player player, uint monsterId, SpawnedMonster m,
+        bool spell, bool critical, bool melee, double now, bool secondary)
     {
         if (!EffectRules.Enabled || m.Dead || m.Life == 0) return;
         var league = LeagueFor(player);
@@ -626,7 +630,7 @@ public static partial class Game
             foreach (var rule in rules)
             {
                 if (!MatchesMonsterRule(m, rule, out int own)) continue;
-                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee, own, now)) continue;
+                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee, own, now, secondary)) continue;
                 if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
                 ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
             }

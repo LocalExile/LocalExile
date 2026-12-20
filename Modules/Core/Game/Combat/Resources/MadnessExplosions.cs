@@ -125,11 +125,12 @@ public static partial class Game
                         return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, defenses, invert) / 100));
                     });
                     int witheredElemental = WitheredElementalHitTaken(target, player.Id, now, playerStats);
-                    int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: witheredElemental);
-                    if (critical) damage = DamageModel.CriticalDamage(damage,
-                        CriticalMultiplierOn(target, baseCritMultiplier, now, playerStats, null, player));
+                    int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: witheredElemental,
+                        secondary: true);
+                    int criticalMultiplier = critical ? CriticalMultiplierOn(target, baseCritMultiplier, now, playerStats, null, player) : 100;
+                    if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     int chaosDamage = MonsterHitChaosDamage(target, mitigated, false, now, damage,
-                        new HitTakenRules(0, witheredElemental, false));
+                        new HitTakenRules(0, witheredElemental, false, Secondary: true));
                     if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats,
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
@@ -138,8 +139,9 @@ public static partial class Game
                         CommitBossStage(player, id, target, now);
                         hit = hit with { StageStarts = false };
                     }
-                    AilmentsOnHitLocked(player, id, target, mitigated, false, critical, 100, playerStats, null, now,
-                        player.Madness.Random, poison: profile.Poison, blind: BlindHitInput.Capture(playerStats, null));
+                    AilmentsOnHitLocked(player, id, target, mitigated, false, critical, criticalMultiplier, playerStats, null, now,
+                        player.Madness.Random, sourceEffect: -1, poison: profile.Poison,
+                        blind: BlindHitInput.CaptureSecondary(playerStats, null), secondaryHit: true);
                     if (target.Life == 0)
                         KillIgnitedLocked(player, target, profile.Ignite, critical, now, playerStats: playerStats);
                     if (target.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0

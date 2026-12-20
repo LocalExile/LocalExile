@@ -244,6 +244,9 @@ public static partial class Game
             if (GetIn(stats, Stat.AttackDamagePlusPctPer75ArmourOrEvasionOnShield) is int shieldDamage and not 0
                 && ActiveShieldDefences(player) is { } shield)
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
+            if (GetIn(stats, Stat.CriticalMultiplierPlusPctPer10MaxEsOnShield) is int shieldCritMulti and not 0
+                && ActiveShieldDefences(player) is { EnergyShield: > 0 } critShield)
+                AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)(critShield.EnergyShield / 10) * shieldCritMulti);
             if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, GetIn(stats, Stat.MaximumEnergyShieldPlusPct) * 30L / 100);
             int staffSocketLifeMana = GetIn(stats, Stat.MaximumLifeAndManaPlusPctIfRedAndBlueSocketOnStaff);

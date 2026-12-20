@@ -4680,12 +4680,15 @@ public static partial class Game
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
-        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
+        bool isSpell = spell ?? !attack;
+        bool secondary = !attack && !isSpell;
+        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: isSpell, now, takenPct, ignorePhys, random,
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress,
+            suppressed: suppressed, secondary: secondary);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
-            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction));
+            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction, secondary));
     }
 
     static int MonsterElementalArmourShare(SpawnedMonster m, DamageType type, double now)

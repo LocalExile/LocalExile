@@ -109,7 +109,7 @@ public static partial class Game
                 && (PlayerStat(Stat.AlwaysShockLowLifeEnemies) != 0 || SkillStat(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
             if (name is Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal
-                or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) return Spell ? 0 : SkillStat(name);
+                or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) return Spell || SecondaryHit ? 0 : SkillStat(name);
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => CriticalEffect + ShockVsCursed + LightningVsChilled,
@@ -245,7 +245,7 @@ public static partial class Game
 
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null,
-        MonsterDefenseDerived? derived = null, MonsterModEffects? effects = null)
+        MonsterDefenseDerived? derived = null, MonsterModEffects? effects = null, bool secondary = false)
     {
         var e = effects ?? m.Effects;
         var d = derived ?? Derived(e);
@@ -259,7 +259,7 @@ public static partial class Game
         {
             double plain = increasedPct + shockMagnitude + chillDamageTaken + frozenDamageTaken + m.TakenFromPlayer.All
                 + (elemental ? m.TakenFromPlayer.Elemental + d.ElementalDamageTakenPlusPct : 0)
-                + (hit ? HitDebuffTaken(m, spell, now) : 0);
+                + (hit && !secondary ? HitDebuffTaken(m, spell, now) : 0);
             double plainResult = e.DamageTaken(spell, plain) * d.Toughness
                 * (hit ? EnemyFortificationHitFactor(m, now) : 1);
             return plainResult;
@@ -268,7 +268,7 @@ public static partial class Game
             + frozenDamageTaken + VoidSphereDamageTaken(m, now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + d.ElementalDamageTakenPlusPct
                 + ShockedOrFrozenElementalTakenPct(m, now) : 0)
-            + (overTime ? d.DegenEffectPlusPct : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
+            + (overTime ? d.DegenEffectPlusPct : 0) + (hit && !secondary ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
@@ -1344,7 +1344,7 @@ public static partial class Game
         bool preCursed = m.HasCurses && m.Curses.HasActive(now);
         if (context?.HitEventsNeeded != false)
             HitLandedLocked(player, m, critical, spell, skill, who ?? (playerHit ? CombatActors.Self : CombatActors.Trap), sourceSkill, now,
-                mitigated, playerStats, targetId, wasNotChilledBefore: !chilledBeforeHit);
+                mitigated, playerStats, targetId, enemyWasFullLife: null, wasNotChilledBefore: !chilledBeforeHit, secondary: secondaryHit);
         long sapChilling = 0, coldSnapSap = 0, extraSapChance = 0;
         bool allColdSkillDamageCanSap = false;
         if (context?.SapPossible != false)
@@ -1517,7 +1517,7 @@ public static partial class Game
         if (closeRangeFrenzy > 0 && InCloseRange(player, m, now) && RandomRolls.Chance(closeRangeFrenzy, 100, random))
             GainFromAttackAilmentLocked(player, true, ChargeType.Frenzy, Stat.GainFrenzyChargeOnCriticalStrikeAtCloseRangePct);
         // Use the hit's typed mitigation, including the target's armour at impact, for ailment thresholds.
-        var taken = precomputedTaken ?? MonsterTakenComponents(m, mitigated, spell, now);
+        var taken = precomputedTaken ?? MonsterTakenComponents(m, mitigated, spell, now, new HitTakenRules(0, 0, false, Secondary: secondaryHit));
         if (critical) taken = taken.Scale(criticalMultiplier / 100.0);
         bool tinctureWeapon = !spell && !secondaryHit && Player(Stat.TinctureApplied) != 0;
         int frozenShock = context?.FrozenShockPossible != false && spell && m.Ailments.Magnitude(Kind.Freeze, now) > 0
@@ -1756,7 +1756,7 @@ public static partial class Game
         }
         if (needHitDebuffs)
             HitDebuffsOnHitLocked(m, calc.ContactGet, spell, critical, now, random,
-                targetWasFullLife: false, minionAttack: false, chaosSpell: spell && chaosSkill);
+                targetWasFullLife: false, minionAttack: false, chaosSpell: spell && chaosSkill, secondaryHit: secondaryHit);
         else if (m.Hostile && !m.Dead && m.Life != 0 && context?.FullLifeMarkPossible != false)
             ConsumeFullLifeHitMark(m, now);
         // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
@@ -1776,7 +1776,7 @@ public static partial class Game
         {
             if (blindChilled > 0 && chilledBeforeHit)
             {
-                if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);
+                if (blind == default) blind = secondaryHit ? BlindHitInput.CaptureSecondary(playerStats, skill) : BlindHitInput.Capture(playerStats, skill);
                 blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
             }
             InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random,
@@ -1938,11 +1938,11 @@ public static partial class Game
         }
         if (context?.FleePossible != false)
         {
-            int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);
+            int fleeChance = MonsterFlee.Chance(spell || secondaryHit, playerGet, skillGet);
             if (owned && m.Bleeds.IgnitedAt(now))
                 fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
             if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now, secondary: secondaryHit);
             if (fleeChance > 0 && TryFleeFromHitLocked(player, m, hitOrigin ?? player.Walk.Position(now), fleeChance, now))
             {
                 // Which hit made it run, and from what chance: the stat sources are not logged by the panel, and a fleeing
@@ -1952,7 +1952,7 @@ public static partial class Game
             }
         }
         else if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now, secondary: secondaryHit);
         if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
         bool directReflect = (ownHit ?? playerHit) && context?.PlayerDirectReflectPossible != false
             && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0

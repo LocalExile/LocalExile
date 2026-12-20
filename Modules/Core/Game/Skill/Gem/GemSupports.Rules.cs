@@ -2501,10 +2501,9 @@ public static partial class Game
         {
             bool herald = skills.EffectId(gem.Effect) is { } effectId && IsHeraldAura(effectId);
             int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
-            if (extraBaseCrit != 0 && baseCrit is >= 0)
-                baseCrit = ActorScale.Saturate((long)baseCrit.Value + extraBaseCrit);
             var weapons = WeaponProfileFor(player, activeSet: true);
-            int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald, extraIncrease: extraIncrease);
+            int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald,
+                extraIncrease: extraIncrease, extraBaseCrit: extraBaseCrit);
             return DisplayedCriticalChance(player, chance, Player);
         }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)

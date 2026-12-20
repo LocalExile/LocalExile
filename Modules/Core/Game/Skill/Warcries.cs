@@ -884,14 +884,14 @@ public static partial class Game
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental, invertElemental: invert);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
-                    int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
+                    int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental, secondary: true);
                     int criticalMultiplier = 100;
                     if (critical)
                     {
                         criticalMultiplier = CriticalMultiplierOn(m, baseCritMultiplier, now, stats, null, player);
                         damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     }
-                    var taken = new HitTakenRules(0, witheredElemental, false);
+                    var taken = new HitTakenRules(0, witheredElemental, false, Secondary: true);
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId, critical: critical);

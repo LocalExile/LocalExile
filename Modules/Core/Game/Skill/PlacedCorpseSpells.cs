@@ -213,7 +213,7 @@ public static partial class Game
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
             if (playerHit) ignite = VoraciousFlame(ignite, Get);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
-            var blind = BlindHitInput.Capture(caster, own);
+            var blind = BlindHitInput.CaptureSecondary(caster, own);
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
@@ -278,7 +278,8 @@ public static partial class Game
                             caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
-                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
+                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default,
+                            secondaryHit: true);
                         IgniteOnHitLocked(this, id, monster, ignite, critical, now, playerIgnite: playerHit);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }

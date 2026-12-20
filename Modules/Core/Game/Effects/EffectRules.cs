@@ -2032,7 +2032,7 @@ public static partial class EffectRules
             (_, ChargeEvent.Inflict { Monster: { } inflicted }) => Rarity(fact, inflicted.Rarity),
             ("spell", HitLanded h) => h.Spell,
             ("spell", ChargeEvent.Block b) => b.Spell,
-            ("attack", HitLanded h) => !h.Spell,
+            ("attack", HitLanded h) => !h.Spell && !h.Secondary,
             ("attack", ChargeEvent.Block b) => !b.Spell,
             ("killed", HitLanded h) => h.Killed,
             ("frozen", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, h.At ?? Game.ProjectileWorldTime(player)) > 0,
@@ -2056,7 +2056,7 @@ public static partial class EffectRules
             ("melee", ChargeEvent.Stun s) => s.Melee,
             ("melee", ChargeEvent { MeleeAttacker: var meleeAttacker } and (ChargeEvent.WhenHit or ChargeEvent.Block)) => meleeAttacker,
             ("melee", HitLanded h) => Game.MeleeHit(player, h),
-            ("bow", HitLanded h) => !h.Spell && Game.BowWorn(player),
+            ("bow", HitLanded h) => !h.Spell && !h.Secondary && Game.BowWorn(player),
             // The hit's own damage by type, after the monster's mitigation ("on Hit with Fire Damage").
             ("deals_fire", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Fire].Max > 0,
             ("deals_cold", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Cold].Max > 0,
