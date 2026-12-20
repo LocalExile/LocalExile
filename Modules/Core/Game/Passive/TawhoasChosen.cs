@@ -705,7 +705,7 @@ public static partial class Game
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         knockback = TakeNativeKnockbackLocked(m);
-                        if (!m.Ailments.Shattered && hitIgnite.CanIgnite(rolled)
+                        if (hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);

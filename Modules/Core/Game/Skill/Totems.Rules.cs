@@ -1590,7 +1590,7 @@ public static partial class Game
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
                 if (incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
-                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0 && !m.Ailments.Shattered
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
                         ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
                         crit, now, default, out double igniteDps, playerIgnite: false) is { } ignitePackets)

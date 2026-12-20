@@ -398,15 +398,25 @@ public static partial class Game
         bool playerIgnite = true, IReadOnlyDictionary<uint, int>? playerStats = null,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool? cursedBeforeHit = null)
     {
-        if (target.Invulnerable || target.Ignites.DiedBurning || target.Ailments.Shattered) return;
+        if (target.Invulnerable || target.Ignites.DiedBurning) return;
         IgniteOnHitLocked(player, MonsterIdOf(player, target), target, settings, critical, now, default, out _,
             playerIgnite, ownIgnite: playerIgnite, playerStats, skillStats, cursedBeforeHit);
     }
 
-    // The area object id of a monster the caller holds without its id.
-    static uint MonsterIdOf(Player player, SpawnedMonster m) =>
-        m.ObjectId != 0 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(m.ObjectId), m) ? m.ObjectId
-            : player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
+    // A killing hit that shattered its monster leaves no corpse to burn or spread from, but an ignite it would have
+    // inflicted still makes it an ignited kill (MonsterIgnites.DiedBurning: KillRecovery, KillExplosions).
+    static void CreditShatteredIgniteLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings,
+        bool critical, double now, bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
+    {
+        if (target.Ignites.DiedBurning) return;
+        settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        var e = target.Effects;
+        bool igniteCrit = critical && !settings.NeverFromCrit;
+        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
+            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite],
+                now + settings.Seconds / target.Ignites.ExpiryRate);
+    }
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
@@ -416,6 +426,11 @@ public static partial class Game
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
+        if (target.Ailments.Shattered)
+        {
+            CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+            return null;
+        }
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;

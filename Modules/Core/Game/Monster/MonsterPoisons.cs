@@ -142,6 +142,23 @@ public static partial class Game
         TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
             poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance: 0, ownHit: playerOwned);
 
+    /// <summary>The poison of a hit already dealt and accepted (<paramref name="accepted"/>, an item or trigger skill's).
+    /// A killing hit poisons the corpse too, unless it shattered, and the death snapshot (CaptureLethalStateLocked, taken
+    /// before this poison) is refreshed to count it, as AilmentsOnHitLocked does for skill hits.</summary>
+    static bool AcceptedHitPoisonLocked(Player player, SpawnedMonster target, MonsterHit accepted, DamagePacket mitigated,
+        bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
+        MonsterPoisons.Settings settings, double now, Random random)
+    {
+        bool killingHit = accepted.Life == 0;
+        if (killingHit && target.Ailments.Shattered) return false;
+        if (!TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+                default, out _, out _, playerOwned: true, cursedBeforeHit: null, elementalSkillChance: 0, ownHit: true,
+                killingHit: killingHit))
+            return false;
+        if (killingHit) target.Poisons.RememberDeath(now);
+        return true;
+    }
+
     static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,

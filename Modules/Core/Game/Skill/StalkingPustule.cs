@@ -108,8 +108,8 @@ public static partial class Game
                 out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
                 continue;
             if (damage > 0 && !accepted.StageStarts
-                && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
-                    gem.Stats, poison, now, rng, out _, out _))
+                && AcceptedHitPoisonLocked(player, monster, accepted, resisted, spell: true, critical, playerStats,
+                    gem.Stats, poison, now, rng))
             {
                 player.Area.ActivePoisonMonsters.Add(id);
                 ShowPoisonBuff(player, id, monster, PoisonBuffToShow(player, monster, now));

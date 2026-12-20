@@ -1956,7 +1956,7 @@ public static partial class Game
             int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource, MaimStat);
-            if (!immune && !target.Ailments.Shattered && ignite.CanIgnite(rolled))
+            if (!immune && ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(this, contact.Target.Id, target, ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),

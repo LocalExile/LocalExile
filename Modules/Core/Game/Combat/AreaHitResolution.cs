@@ -1362,7 +1362,7 @@ public static partial class Game
                     ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
                         flameSurgeGroundDps, skillStats, playerStats);
                 var hitIgnite = StunningMeleeIgnite(profile.Ignite, stun);
-                if (!m.Ailments.Shattered && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                if ((critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
                         out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,

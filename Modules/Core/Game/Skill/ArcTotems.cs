@@ -318,7 +318,7 @@ public static partial class Game
                     decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
                         totem ? emitter : 0, More: damageMore),
                     who: totem ? CombatActors.Totem : mine ? CombatActors.Mine : CombatActors.Trap);
-                if ((crit ? ignite.CriticalMax : ignite.Max) > 0 && !m.Ailments.Shattered)
+                if ((crit ? ignite.CriticalMax : ignite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, more), crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
             }

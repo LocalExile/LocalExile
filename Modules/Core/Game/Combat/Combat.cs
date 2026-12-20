@@ -1190,7 +1190,7 @@ public static partial class Game
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 var hitIgnite = StunningMeleeIgnite(prehit.Ignite, stun);
                 // A killing hit ignites and cuts the corpse too, unless it shattered.
-                if (!m.Ailments.Shattered && hitIgnite.CanIgnite(ownRolled)
+                if (hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,

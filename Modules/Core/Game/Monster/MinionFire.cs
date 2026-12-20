@@ -322,7 +322,7 @@ public static partial class Game
             bool alive = target.Life > 0 && !target.Dead;
             if (alive) WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
             // A killing hit ignites the corpse too, unless it shattered.
-            if (!target.Ailments.Shattered && ignite.Max > 0
+            if (ignite.Max > 0
                 && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
                     playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)

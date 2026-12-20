@@ -2438,7 +2438,7 @@ public static partial class Game
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
-            if (!m.Ailments.Shattered && profile.Ignite.Max > 0)
+            if (profile.Ignite.Max > 0)
             {
                 var ignite = RepeatAilment(profile.Ignite, targetAilmentMore * igniteMore);
                 if (IgniteOnHitLocked(player, id, m, ignite, critical, now, default, out double igniteDps,

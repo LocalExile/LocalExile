@@ -1519,7 +1519,7 @@ public static partial class Game
                         var hitIgnite = splitDualStrike ? hitIgniteSettings
                             : ReferenceEquals(hitInputs, capturedInputs) && ReferenceEquals(offHitInputs, offInputs)
                                 ? ignite : Ignite(hitInputs, offHitInputs);
-                        if (!m.Ailments.Shattered && hitIgnite.CanIgnite(rolled)
+                        if (hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, ailmentMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, ailmentMore),
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);

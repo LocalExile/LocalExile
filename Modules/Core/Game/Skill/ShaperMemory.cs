@@ -237,7 +237,7 @@ public static partial class Game
                             playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
                             blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
                             attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
-                        if (ailments.Ignite.Max > 0 && !enemy.Ailments.Shattered)
+                        if (ailments.Ignite.Max > 0)
                             IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                                 default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
                     }
