@@ -33,7 +33,7 @@ public static partial class Game
         int Area(uint key) => key == SkillArea.BaseIncreased
             ? stats.GetValueOrDefault(key) + context.Get(Stat.ExplosiveArrowRadiusPlusPct)
             : stats.GetValueOrDefault(key);
-        int baseRadius = Math.Max(0, 15 + stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+        int baseRadius = Math.Max(0, ActorScale.Saturate(15L + stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus)));
         var damage = new ProjectileOffenseAlternate(SupportedHitFrom(explosion, suppress: false), null,
             WithOverheat(player, skill, NotedIgnite(player, skill, WithIgniteSpread(
                 IgniteSettingsFrom(rows, hand, context.Get, player), playerStats, own, spell: false, hand))),
@@ -155,6 +155,10 @@ public static partial class Game
             return fuseHit;
         }
 
+        public double AilmentMultiplier => Math.Max(0, 1 + (double)Count * Spec!.AilmentPerFuse / 100d);
+        public double BlastRadius => Math.Max(1, Math.Floor(((long)Spec!.BaseRadius
+            + Math.Min(Spec.RadiusCap, (long)Count * Spec.RadiusPerFuse)) * Spec.RadiusScale));
+
         public (DamagePacket Hit, MonsterIgnites.Settings Ignite, bool Critical, bool IgniteCritical) Resolve(
             SpawnedMonster target, uint targetId, double at, DamageRange addedPhysical, Random random)
         {
@@ -197,12 +201,12 @@ public static partial class Game
                 igniteMax += maximum * shot.AilmentProfileMore;
                 igniteCritical |= ailmentCrit;
             }
-            double ailments = Math.Max(0, 1 + Count * Spec!.AilmentPerFuse / 100d);
+            double ailments = AilmentMultiplier;
             ignite = ignite.WithRanges(new(igniteMin, igniteMax, igniteMin, igniteMax)).ScaleDamage(ailments) with
             {
                 Chance = int.MaxValue, ChilledTarget = null, NeverFromCrit = false, OnlyFromCrit = false,
             };
-            return (hit.Scale(Math.Max(0, 1 + Count * Spec.HitPerFuse / 100d)), ignite, critical, igniteCritical);
+            return (hit.Scale(Math.Max(0, 1 + (double)Count * Spec!.HitPerFuse / 100d)), ignite, critical, igniteCritical);
         }
     }
 
@@ -417,7 +421,7 @@ public static partial class Game
 
             var spec = group.Spec!;
             var first = (ProjectileOffense)group.First.Payload!;
-            double ailments = Math.Max(0, 1 + group.Count * spec.AilmentPerFuse / 100d);
+            double ailments = group.AilmentMultiplier;
             var blast = first with
             {
                 ExplosiveBlast = group,
@@ -428,7 +432,7 @@ public static partial class Game
                 ExplosiveFuse = null, Spider = null, SpiderArea = null, VsBlinded = null,
                 HitPacket = false, MirageSource = null
             };
-            double radius = Math.Max(1, Math.Floor((spec.BaseRadius + Math.Min(spec.RadiusCap, group.Count * spec.RadiusPerFuse)) * spec.RadiusScale));
+            double radius = group.BlastRadius;
             Effect((int)Math.Round(centre.X), (int)Math.Round(centre.Y), spec.Art, ProjectileRuntime.Time(1), radius);
             Runtime.Impact(group.First with { Payload = blast }, centre, new("explosive-arrow", radius));
         }
