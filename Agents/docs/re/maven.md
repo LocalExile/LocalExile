@@ -322,6 +322,12 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 - **转阶段外侧轨道开放**：`MavenPlatform_01.ao` 的 Hull（`walk_tri`）在 r≈81..134 的环上只留**东西两个约 40° 的楔形开口**（角度 161°..200° 与 341°..21°，即 PlatformA(131,230)/PlatformB(327,228) 所在的两块外侧平台），`MavenPlatform_02.ao` 的 Hull 覆盖整圈。旧代码把 `maven_boss_start_rings` + sub-id 2 当成“开平台”，实际什么都没开；`emerged` 时 `Platforms(true,false)` 让 `_2` 阻塞整圈，于是转阶段玩家走不上外圈。现在 `MavenArena.SetOuterPlatforms(open)` 只切两个环的 `TriggerableBlockage`（不碰 forcefield StateMachine，避免平台 fadeout）：开 = `_1` 阻塞（只留两楔形）+ `_2` 开放；关 = `_1` 开放 + `_2` 阻塞。`MavenFight.Intermission` 进入 2 s 缓冲时打开，`ResolveBrainBlast` 结算后关闭，`OnBound` 在 BlastRunning 时对回归玩家重发打开状态。`OnPlatform` 改为与楔形一致的判定：r 84..122 且与平台方向夹角 ≤18°（中心取 PlatformA/B 中点）。
 - **记忆游戏**：粉色扩散圈内持续伤害保持 18,846/s 三元素（6282/s 各一份，85 级 ×1.07，`DamageOverTime` 不走穿透）并附 Maven's Game 50% 减速；踩错惩罚由 `×1.5`（上限 4.0）提高到 `×2.5`（`MemoryWrongSpeedup`，上限 `MemoryMaxSpeed = 6.0`），踩对仍为 `×0.8`（下限 0.25）并回退 8% 进度——一次踩错需要 4 步以上踩对才能把速度压回 1 以下，红绿来回刷不再可行。
 
+#### 贤主火球（Sun Projectile / 11750）撞击爆炸特效（2026-12-20 四轮）
+
+- 现状：投射物本体 `cannon_01/fire_projectiles/f_projectile.ao` 只有 `projectile` 粒子动画（`f_projectile.sm` + `projectile_midline.pet`），它的 `impact` 动画只有一条 `SoundEvents`（`Canon/Fire/Impact`）没有任何粒子——client.db `projectile_clips` 里 `Metadata/Projectiles/MavenSuperFireProjectile` 的 `impact`（index 0，466 ms）播的就是这个只有声音的 clip，所以命中/落地时只有声音没有爆炸画面。
+- 爆炸画面是同一 rig 的 `cannon_01/fire_projectiles/aoe_impact.ao`：`default_animation = "impact"`，`impact` 动画挂 `impact_midline.pet`（峰值粒子 + ScreenShake，粒子的 `particle_duration = 0.3`、`max_emitter_duration = 0.01`，是一次性爆点）。
+- 修复：`AtlasBosses` 新增 `MavenSuperFireProjectile` / `MavenSuperFireImpactArt` 常量（`MavenSuperFireShot` 的 metadata 改用常量）；`ProjectileHostile.MonsterProjectileUse` 对 `projectile.Metadata == MavenSuperFireProjectile` 把 `ProjectilePresentation.EventEffect` 设为 `ProjectileEventKind.End → MavenSuperFireImpactArt`、`EffectAnimatedFlags = 8`（播放 AO 默认动画）、`EffectLifetime = 1.2 s`。投射物命中玩家（`Enemy`）、撞地形（`Terrain`）或飞到射程尽头（`Distance`）时都会由 End 事件在原地生成爆炸。伤害判定（直击的火伤）不变。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。

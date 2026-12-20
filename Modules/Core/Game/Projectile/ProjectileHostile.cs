@@ -843,6 +843,17 @@ public static partial class Game
                 EffectAnimatedFlags = 8,
                 EffectLifetime = ProjectileRuntime.Time(1.4),
             };
+        // The Maven's Sun Projectile (11750): f_projectile.ao's own `impact` clip is only a sound, so the explosion
+        // (cannon_01/fire_projectiles/aoe_impact.ao, its `impact` animation with the burst particles and screen shake)
+        // is spawned where the shot stops — on the player, on terrain, or at the end of its flight. The End event
+        // fires as the projectile object is retired on contact.
+        if (projectile.Metadata == AtlasBosses.MavenSuperFireProjectile)
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.End ? AtlasBosses.MavenSuperFireImpactArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.2),
+            };
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"

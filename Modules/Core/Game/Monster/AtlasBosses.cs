@@ -157,6 +157,12 @@ static class AtlasBosses
     internal const int MavenColdCannonEffect = 11749;
     internal const int MavenSuperFireEffect = 11750;
     internal const int MavenSuperFireImpactEffect = 11751;
+    /// <summary>The Maven's Sun Projectile metadata and the art of its explosion. The projectile's own
+    /// f_projectile.ao carries only the flight particles and an impact sound; the burst (impact_midline.pet plus
+    /// screen shake) is the `impact` animation of the shared fire_projectiles rig's aoe_impact.ao.</summary>
+    internal const string MavenSuperFireProjectile = "Metadata/Projectiles/MavenSuperFireProjectile";
+    internal const string MavenSuperFireImpactArt =
+        "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/cannon_01/fire_projectiles/aoe_impact.ao";
     internal const int MavenCollapseVolatilesEffect = 11761;
     /// <summary>MavenLaserBeamImpacts: the six Tri-Beam target varieties 9030-9035 carry this effect
     /// (Fire 2270-3405 at Req 84, Fire 4827-7241 at Req 85 with maven_cutter_beam_debuff, GeometryAttack Id 590/948).</summary>
@@ -373,7 +379,7 @@ static class AtlasBosses
         new("Metadata/Projectiles/MavenCannonColdProjectile", 1500, false, 4)
         { Pierce = -1, AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo MavenSuperFireShot { get; } =
-        new("Metadata/Projectiles/MavenSuperFireProjectile", 750, false, 4) { AnimationKey = "SpellProjectileFire" };
+        new(MavenSuperFireProjectile, 750, false, 4) { AnimationKey = "SpellProjectileFire" };
     // The sequential counts come from BossMoves.Barrages (Cascade 5, Ball Lightning 5, Decelerating 3): each release
     // carries one projectile and the server re-aims the following ones, so Count stays 1 here.
     internal static SkillCatalog.MonsterProjectileInfo BrainBlastShot { get; } =
