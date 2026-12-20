@@ -39,8 +39,9 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
 Ctrl+click `0x13` sends three LE32 words (`pageIndex`, `itemId`, `extra`) at `0x14032a230` and `0x1415876a0`.
 The zero-based page selects a manager-1 inventory from the open `0x09` or `0x0a` list.
 On entry, `0x0d` clears each device name, idle ships use port 0 with failure `0xff` and empty cargo, and `0x08` clears the notice.
-The `0x04` disenchant timer covers the whole queue in work units. Worker power contributes 100 units per point per
-funded second (`0x1424c2e20`, `0x1424c5250`).
+The `0x04` disenchant timer covers the items still to disenchant in work units (a finished item waiting for its dust is
+left out of both counters and of the cell). Worker power contributes 100 units per point per funded second
+(`0x1424c2e20`, `0x1424c5250`).
 The window times the item in that cell (`0x141769310`) as (100 + 100 for a unique, else 25 per explicit
 modifier) * 240 * the dust formula's item level multiplier, minus the timer's elapsed; "Time to Disenchant all Items"
 (`0x141769650`) is the timer's total minus elapsed. Both divide by the workers' rate.
