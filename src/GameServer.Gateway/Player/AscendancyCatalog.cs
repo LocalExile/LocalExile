@@ -169,6 +169,8 @@ public sealed class AscendancyCatalog
         var characters = ClientTables.Table("Characters");
         byte[] baseClasses = characters.Select(r => checked((byte)r.Int("IntegerId"))).ToArray();
         var ascendancies = ClientTables.Table("Ascendancy");
+        if (!ascendancies.HasColumn("Character"))
+            throw new InvalidDataException("Ascendancy: missing required Character column");
         var passives = ClientTables.Table("PassiveSkills");
         var rows = new Dictionary<ushort, ClientRow>();
         foreach (var r in passives)
