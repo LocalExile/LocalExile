@@ -58,6 +58,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   conditional jewels are listed in the unique-jewels catalogue. Docs: [unique jewels](../docs/game/unique-jewels.md).
 - Ordinary ascendancy selection, point awards, allocations, paid refunds (refund points or gold) and saves; changing
   class at the Altar once no main ascendancy node is allocated.
+  Classless rows from merged client data do not appear as character ascendancy choices.
   Docs: [ascendancies](../docs/game/ascendancies.md).
 - Phrecia ascendancy selection through the native Labyrinth selector in a league listing the mod: its names, art and
   combined passive graph are presented before the choice, C→S 0x39 saves the Phrecia identity, and tree, points and
