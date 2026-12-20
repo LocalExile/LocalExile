@@ -938,6 +938,11 @@ public static partial class MonsterSkills
             await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
             return;
         }
+        if (AhuatotliBloodMeteors(m.Variety, a.Effect))
+        {
+            await PlayAhuatotliBloodMeteors(player, id, m, action, a, use.Seconds);
+            return;
+        }
         if (TowerLevitation(m.Variety, a.Effect))
         {
             await PlayTowerLevitation(player, id, m, action, a);

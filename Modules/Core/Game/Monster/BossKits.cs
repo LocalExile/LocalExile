@@ -260,6 +260,7 @@ public static class BossKits
         if (MonsterSkills.IsFleshrendRaise(effect) || effect == MercenaryTemporalAnomaly || IsMercenaryArrowClone(effect)) return true;
         if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect)
             || TowerProjectiles(variety, effect) || TowerWallHook(variety, effect) || TowerLevitation(variety, effect)
+            || AhuatotliBloodMeteors(variety, effect)
             || variety.Row == TowerPair.Bazur && effect == 6710
             || JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || StrandBladeFlurry(variety, effect))
             return true;
@@ -623,7 +624,8 @@ public static class BossKits
             }
             bool isBarrage = BossMoves.IsBarrage(catalog, effect, level);
             if (TowerPair.EmpowerSkill(variety, effect) || TowerProjectiles(variety, effect)
-                || TowerLevitation(variety, effect) || TowerWallHook(variety, effect) || variety.Row == TowerPair.Bazur && effect is 6710 or 6712
+                || TowerLevitation(variety, effect) || TowerWallHook(variety, effect) || AhuatotliBloodMeteors(variety, effect)
+                || variety.Row == TowerPair.Bazur && effect is 6710 or 6712
                 || StrandBladeFlurry(variety, effect) || CellsGhostBrutus(variety, effect) || JeineiCloneArrows.Handles(variety, effect))
             {
                 var actionStats = GolemData.Skill(catalog, effect, level).Stats;
@@ -661,6 +663,26 @@ public static class BossKits
                         Ranged = true, AreaRadius = radius, Projectile = shot,
                         Use = new(MonsterSkillShape.TargetDebuff, 0, cast, actionStats),
                     }), Math.Max(cooldown, cast + 5)) { CooldownGroup = 6715 });
+                    continue;
+                }
+                if (AhuatotliBloodMeteors(variety, effect))
+                {
+                    if (catalog.Projectile(DelveBloodMeteorPath) is not { } art) continue;
+                    // 9948 and 9949 carry no radius stat: the landing radius of 10 is our own value (scaled by any
+                    // area stat); the collision radius is the Projectiles row's.
+                    double radius = SkillArea.Radius(10, key => actionStats.GetValueOrDefault(key), spell: true);
+                    var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, true,
+                        catalog.ProjectileContactCells(art.Id) ?? 2)
+                    {
+                        AreaRadius = radius,
+                    };
+                    double cast = catalog.CastTimeMs(effect) / 1000d;
+                    kit.Add(new(effect, ScaleNewNativeAction(nativeAttack with
+                    {
+                        Effect = effect, Spell = true, Seconds = cast, Ranged = true,
+                        AreaRadius = radius, Range = 70, Projectile = shot,
+                        Use = new(MonsterSkillShape.TargetDebuff, 0, cast, actionStats),
+                    }), cooldown));
                     continue;
                 }
                 if (TowerLevitation(variety, effect))
