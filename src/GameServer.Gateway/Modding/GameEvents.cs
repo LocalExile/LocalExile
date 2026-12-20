@@ -1580,7 +1580,8 @@ public static class GameEvents
     /// "evaded" or "dodged" (the attack or spell never lands; <paramref name="Incoming"/> is empty, as no damage is rolled),
     /// "suppressed" (spell suppression prevents part of the hit; <paramref name="Incoming"/> is the damage prevented and
     /// <see cref="MonsterHitTaken"/> still fires for the rest) or "blocked" (<paramref name="Incoming"/> is the hit as it
-    /// would have landed; <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
+    /// would have landed: per type after resistances and damage taken modifiers (and suppression), before the block's reduction;
+    /// <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
     public static readonly GameEvent<Action<PlayerHitAvoided>> PlayerHitAvoided = new();
     /// <summary>A player's Life, Mana or Energy Shield is recovered (gained or clamped off at the maximum): (pool, source, amount,
     /// wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised where the recovery is applied.</summary>

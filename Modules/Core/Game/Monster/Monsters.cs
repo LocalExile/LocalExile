@@ -6214,6 +6214,9 @@ public static partial class Game
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
         var suppressedAway = DamagePacket.Empty;
+        // Per type, what a blocked hit would have dealt after mitigation (and suppression); built only for a subscriber.
+        var unblockedLanded = DamagePacket.Empty;
+        bool reportUnblocked = blocked && (GameEvents.PlayerHitAvoided.Any || GameEvents.MonsterHitTaken.Any);
         bool elementalHeals = StatOf(Stat.BaseElementalDamageHeals) != 0;
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
@@ -6294,6 +6297,7 @@ public static partial class Game
                 suppressedAway = suppressedAway.Add(type, new(beforeSuppression - value, beforeSuppression - value));
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
+            if (reportUnblocked && unblockedValue > 0) unblockedLanded = unblockedLanded.Add(type, new(unblockedValue, unblockedValue));
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
             if (type == DamageType.Chaos) chaosDamage += value;
             if (type == DamageType.Physical)
@@ -6511,7 +6515,7 @@ public static partial class Game
             GainMercenaryChainRage(player, id, m, a, player.Id, here, now);
         }
         if (suppressed) GameEvents.RunPlayerHitAvoided(player, id, m, "suppressed", suppressedAway, now);
-        if (blocked) GameEvents.RunPlayerHitAvoided(player, id, m, "blocked", shifted, now);
+        if (blocked) GameEvents.RunPlayerHitAvoided(player, id, m, "blocked", unblockedLanded, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         int debilitateMs = StatOf(Stat.DebilitateWhenHitMs);
