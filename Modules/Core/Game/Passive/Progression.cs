@@ -1443,7 +1443,8 @@ public static partial class Game
                     GameEvents.ResolveRequirementAttribute(player, Stat.Dexterity, Math.Max(dex, requirement)),
                     GameEvents.ResolveRequirementAttribute(player, Stat.Intelligence, Math.Max(intel, requirement)));
             }
-            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
+            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment,
+                GameEvents.ResolveRequirementLevel(player, level ?? player.Pools.Level),
                 Totals, before, exemptions, catalog.Mods);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
@@ -4456,7 +4457,7 @@ public static partial class Game
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var skills = SkillsFor(player);
-        int playerLevel = player.Pools.Level;
+        int playerLevel = GameEvents.ResolveRequirementLevel(player, player.Pools.Level);
         int corruptedBonus = PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct);
         Item? lastBlueHost = null;
         int blueBonus = 0;

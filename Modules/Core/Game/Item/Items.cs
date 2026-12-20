@@ -322,7 +322,8 @@ public static partial class Game
             why = missing;
             return null;
         }
-        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect, player.Pools.Level), type.MaxLevel);
+        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect,
+            GameEvents.ResolveRequirementLevel(player, player.Pools.Level)), type.MaxLevel);
         if (level >= max) { why = $"{ItemsFor(player).GemName(gem)} is at its highest level ({max})"; return null; }
         return gem with { GemExperience = type.ExperienceFor(level + 1) };
     }
@@ -1768,7 +1769,7 @@ public static partial class Game
                 reqInt = Math.Max(reqInt, g.Int);
             }
         }
-        if (player.Pools.Level < reqLevel) return false;
+        if (GameEvents.ResolveRequirementLevel(player, player.Pools.Level) < reqLevel) return false;
         if (ignoreAttributes) return true;
         if (reqStr > 0 && RequirementAttribute(player, Stat.Strength, player.Pools.Strength) < reqStr) return false;
         if (reqDex > 0 && RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity) < reqDex) return false;

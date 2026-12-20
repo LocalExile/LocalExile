@@ -2081,7 +2081,7 @@ public static partial class Game
         int effect = type.Variant(gem.GemVariant).Effect;
         if (effect < 0) return null;
         string name = ItemsFor(player).GemName(gem);
-        int characterLevel = snapshot?.Level ?? player.Pools.Level;
+        int characterLevel = GameEvents.ResolveRequirementLevel(player, snapshot?.Level ?? player.Pools.Level);
         if (SkillsFor(player).PlayerLevelReq(effect, level) is int needs and > 0 && characterLevel < needs)
             return $"{name} at level {level} requires level {needs} (character is {characterLevel})";
         if (snapshot?.IgnoreAttributeRequirements ?? player.Pools.IgnoreAttributeRequirements) return null;
