@@ -174,7 +174,7 @@ public static partial class Game
         var at = monster.Walk.Position(deathAt);
         var cast = new MonsterContagion.Cast(dps, mark.Seconds, mark.Radius, Caster: mark.Caster) { Loot = mark.Loot };
         var dots = PestilentDots.GetOrCreateValue(area);
-        foreach (var (targetId, target) in area.MonstersNear(at, mark.Radius))
+        foreach (var (targetId, target) in area.MonstersNear(at, mark.Radius, deathAt))
         {
             if (target.Dead || target.Life == 0 || !target.Hostile || target.OwnerId is not null
                 || target.Invulnerable || target.Effects[Stat.BaseCannotBeDamaged] != 0
