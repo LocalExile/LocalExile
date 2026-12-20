@@ -54,7 +54,7 @@ Wiki 记载 Maven 的战斗段重复三次，Nucleus 伴随战斗并使用自己
 
 Maven 段内的技能没有在公开资料或当前静态表中形成固定逐秒轮转表。以下按能力和阶段写出可见技能，不把技能表的 `CastTime` 当成冷却时间，也不把 ACT 行顺序当成实际施放顺序。
 
-来源：[The Maven — Maven phases / Nucleus phases / Final phase](https://www.poewiki.net/wiki/The_Maven#Maven_phases)、[Maxroll The Maven Boss Guide — Phases](https://maxroll.gg/poe/bosses/the-maven-boss-guide)。
+来源：[The Maven — Maven phases / Nucleus phases / Final phase](https://www.poewiki.net/wiki/The_Maven#Maven_phases)、Maxroll 的 The Maven Boss Guide（Phases 一节）。
 
 ## 3. 可见机制、动作预警与规避
 
@@ -78,7 +78,7 @@ Maven 段内的技能没有在公开资料或当前静态表中形成固定逐�
 
 Wiki 特别说明 Memory Game 从错误区域开始时未必会计作错误，正确起步才会以绿色闪烁确认第一步。该注记与攻略“错步后几乎无法完成”的简化说法不同，应以 Wiki 的更具体规则为准。普通遭遇、Uber 遭遇与不同游戏版本的球体持留规则也有差别。
 
-来源：[The Maven](https://www.poewiki.net/wiki/The_Maven)、[Maxroll The Maven Boss Guide — Skills Breakdown](https://maxroll.gg/poe/bosses/the-maven-boss-guide)。
+来源：[The Maven](https://www.poewiki.net/wiki/The_Maven)、Maxroll 的 The Maven Boss Guide（Skills Breakdown 一节）。
 
 ## 4. Maven 的客户端技能表与动作
 
@@ -170,7 +170,7 @@ Nucleus row 9021 的 GrantedEffectsKeys 共有 16 项。主技能与辅助 effec
 | Tri-Beam Claws  | 地面扫线                   | 另施加 Maven’s Punishment        |
 | Memory Game     | 标准节奏                   | 播放更快                          |
 
-来源：[The Maven — Uber boss variant](https://www.poewiki.net/wiki/The_Maven#Uber_boss_variant)、[Maxroll The Maven Boss Guide — Uber Maven](https://maxroll.gg/poe/bosses/the-maven-boss-guide)。
+来源：[The Maven — Uber boss variant](https://www.poewiki.net/wiki/The_Maven#Uber_boss_variant)、Maxroll 的 The Maven Boss Guide（Uber Maven 一节）。
 
 ## 8. 证据边界与未决项
 
@@ -347,7 +347,7 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 
 ### 8.1.9 Bilibili 实战录像（仅作定性视觉佐证）
 
-视频 [BV1S94y1Q7N7《85级超级贤主打法教学 - S19赛季区》](https://www.bilibili.com/video/BV1S94y1Q7N7/) 的 AI 字幕与故事板帧提供旧版本的战术/画面参考：02:00 字幕提醒位移时仍可能被 1–2 个球命中；04:00 讲散弹时移动躲避，故事板见场内分散球体；06:00 讲橙色散弹火球不宜贴近；08:00 讲记忆地板顺序与扩张圈；09:00/10:00 讲并展示横穿场地的激光。视频没有可靠当前版本 build 身份，故事板是稀疏 480×270 抽帧，不能凭它把某条画面直接绑定到 GrantedEffects id、确定动作时钟或伤害值。该录像只支持定性走位/画面存在，不覆盖本文件的 3.29.3c 表、反编译与实机记录。
+视频 BV1S94y1Q7N7《85级超级贤主打法教学 - S19赛季区》（bilibili） 的 AI 字幕与故事板帧提供旧版本的战术/画面参考：02:00 字幕提醒位移时仍可能被 1–2 个球命中；04:00 讲散弹时移动躲避，故事板见场内分散球体；06:00 讲橙色散弹火球不宜贴近；08:00 讲记忆地板顺序与扩张圈；09:00/10:00 讲并展示横穿场地的激光。视频没有可靠当前版本 build 身份，故事板是稀疏 480×270 抽帧，不能凭它把某条画面直接绑定到 GrantedEffects id、确定动作时钟或伤害值。该录像只支持定性走位/画面存在，不覆盖本文件的 3.29.3c 表、反编译与实机记录。
 
 ## 8.2 飞天拉丝：释放链核查（2026-12-19）
 
@@ -412,7 +412,7 @@ GE1872 → StatSet1884 → per-level rows16131/16132 在本机表中是 **Fire 2
 
 ### 8.2.5 用户指定视频：连续画面与历史伤害实测
 
-[BV1R142147ts](https://www.bilibili.com/video/BV1R142147ts/)，作者 **Lvanb**，API `pubdate=1721838093`（2024-07-25 00:21:33 +08:00），590秒。作者把该招称“6、飞天拉丝（语音：别动）”，口述左右各三束、每0.1秒一次**闪电法术命中**、可格挡可法压。伤害卡报普通 **1319–3957 / 5%元素穿透**，85级 **2799–8398 / 20%元素穿透**，Uber另有最大元素抗性-10与10秒不能恢复。这是外部作者历史实测，不能称为本机3.29.3c表值，更不能把全片统一倍率直接套进所有技能。
+BV1R142147ts（bilibili），作者 **Lvanb**，API `pubdate=1721838093`（2024-07-25 00:21:33 +08:00），590秒。作者把该招称“6、飞天拉丝（语音：别动）”，口述左右各三束、每0.1秒一次**闪电法术命中**、可格挡可法压。伤害卡报普通 **1319–3957 / 5%元素穿透**，85级 **2799–8398 / 20%元素穿透**，Uber另有最大元素抗性-10与10秒不能恢复。这是外部作者历史实测，不能称为本机3.29.3c表值，更不能把全片统一倍率直接套进所有技能。
 
 故事板 `want_sec/got_sec` 是稀疏近似标签，不能作为连续时间实证。后续通过同视频公开播放流截取真实短片段：`logs/maven-tribeam-reference/hd-001..080.jpg` 以 **video t=180.0+(帧号-1)×0.1秒** 提取；例如 `hd-033.jpg` 是 **183.2秒**。`reference-180-185-6-sheet.jpg` 是360p流的0.4秒间隔连帧。hd024（182.3秒）未见六条长束、hd025（182.4秒）已见；所查帧到hd051（185.0秒）仍有清楚长束，hd052后开始变成短尾/残效。这只是视觉窗口，不是对象生命周期或伤害起止时刻。
 
@@ -462,4 +462,4 @@ GE1872 → StatSet1884 → per-level rows16131/16132 在本机表中是 **Fire 2
 
 ### 二手攻略
 
-- [Maxroll The Maven Boss Guide](https://maxroll.gg/poe/bosses/the-maven-boss-guide) — seven-segment phase breakdown, Nucleus health thresholds and supplementary skill explanations. Current Wiki takes priority where the two disagree.
+- Maxroll's The Maven Boss Guide — seven-segment phase breakdown, Nucleus health thresholds and supplementary skill explanations. Current Wiki takes priority where the two disagree.
