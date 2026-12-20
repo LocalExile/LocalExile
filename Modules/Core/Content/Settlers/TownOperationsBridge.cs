@@ -398,6 +398,12 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var beforeSaved = savedList.ToArray();
             uint beforeNextId = state.NextSharedItemId;
             var items = VillageSharedInventories.DeserializeList(savedList, catalog);
+            // Writing back only what was read would drop an entry the game data cannot read: leave the row as it is.
+            if (items.Count < savedList.Count)
+            {
+                VillageSharedInventories.LogUnreadRow(row, savedList.Count - items.Count);
+                return default!;
+            }
             uint nextId = Math.Max(VillageSharedInventories.FirstSharedItemId, state.NextSharedItemId);
             foreach (var it in items) if (it.Id >= nextId) nextId = it.Id + 1;
 

@@ -131,7 +131,9 @@ public interface IOperationsHost
     /// <summary>Fast check whether account+league shared row 87 or 88 currently holds any items.</summary>
     bool HasSharedInventoryItems(string account, string league, byte row);
 
-    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock.</summary>
+    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock. When an entry of the row cannot
+    /// be read (its item type unknown to the game data), <paramref name="mutate"/> is not called, nothing is written and
+    /// the result is <c>default</c>: callers treat that as nothing having changed.</summary>
     T MutateSharedInventory<T>(
         string account,
         string league,
@@ -564,6 +566,12 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             var (nextId, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
             var targetSaved = row == VillageSharedInventories.DisenchantRow ? dis : map;
             var items = VillageSharedInventories.DeserializeList(targetSaved, catalog);
+            // Writing back only what was read would drop an entry the game data cannot read: leave the row as it is.
+            if (items.Count < targetSaved.Count)
+            {
+                VillageSharedInventories.LogUnreadRow(row, targetSaved.Count - items.Count);
+                return (null, default!);
+            }
             var (changed, result) = mutate(items, () => nextId++);
             if (!changed) return (null, result);
 

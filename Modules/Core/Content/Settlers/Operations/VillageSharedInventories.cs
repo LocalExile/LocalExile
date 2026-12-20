@@ -51,6 +51,10 @@ public static class VillageSharedInventories
         return list;
     }
 
+    /// <summary>Logs a shared row left unchanged because <paramref name="unread"/> of its saved items could not be read.</summary>
+    internal static void LogUnreadRow(byte row, int unread) =>
+        Console.WriteLine($"[settlers] shared village row {row} left unchanged: {unread} saved item(s) the game data cannot read");
+
     public static List<SavedSharedItem> SerializeList(IReadOnlyList<InventoryItem> items, ModCatalog? mods)
     {
         var list = new List<SavedSharedItem>(items.Count);
@@ -582,6 +586,27 @@ public static class VillageSharedInventories
         }
         catch (JsonException) { }
         return (nextId, dis, map);
+    }
+
+    /// <summary>
+    /// For a snapshot mutation: gives the saved item in (<paramref name="x"/>, <paramref name="y"/>) of
+    /// <paramref name="row"/> the next shared id, so the client takes a remove + add as that item being replaced. Only that
+    /// record's id changes: every other saved entry, one the game data cannot read included, is written back as it was.
+    /// Null (nothing changed) when the cell holds no item, another item than <paramref name="expectedId"/>, or one that
+    /// cannot be read.
+    /// </summary>
+    internal static (VillageStore.TownSnapshot Next, uint OldId, InventoryItem Renamed)? RenameSavedItem(
+        VillageStore.TownSnapshot snap, byte row, int x, int y, ItemCatalog catalog, uint? expectedId = null)
+    {
+        var (nextId, dis, map) = ReadFromStateJson(snap.Town.StateJson);
+        var saved = row == DisenchantRow ? dis : map;
+        int idx = saved.FindIndex(i => i.X == x && i.Y == y);
+        if (idx < 0 || expectedId is uint id && saved[idx].Id != id) return null;
+        if (OperationsData.DeserializeItem(saved[idx].ItemJson, catalog) is not { } item) return null;
+        var old = saved[idx];
+        saved[idx] = old with { Id = nextId++ };
+        string json = WriteIntoStateJson(snap.Town.StateJson, nextId, dis, map);
+        return (snap with { Town = snap.Town with { StateJson = json } }, old.Id, new InventoryItem(saved[idx].Id, old.X, old.Y, item));
     }
 
     internal static string WriteIntoStateJson(string stateJson, uint nextId, List<SavedSharedItem> dis, List<SavedSharedItem> map)

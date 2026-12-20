@@ -270,7 +270,8 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
             }
             if (completedCount == 0) return;
             long dust = 0;
-            host.MutateSharedInventory(account, league, VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
+            // False only when the grid cannot be read whole (the host refuses): the rows then wait with their items.
+            bool read = host.MutateSharedInventory(account, league, VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
             {
                 items.RemoveAll(item =>
                 {
@@ -281,6 +282,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 });
                 return (removed.Count > 0, true);
             });
+            if (!read) return;
             host.MutateSnapshot(account, league, snap =>
             {
                 var resources = snap.Resources.ToDictionary(r => r.ResourceId);
