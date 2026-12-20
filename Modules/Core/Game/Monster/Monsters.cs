@@ -6415,6 +6415,7 @@ public static partial class Game
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
         var suppressedAway = DamagePacket.Empty;
+        bool reportSuppressed = GameEvents.PlayerHitAvoided.Any;   // built only for a subscriber
         // Per type, what a blocked hit would have dealt after mitigation (and suppression); built only for a subscriber.
         var unblockedLanded = DamagePacket.Empty;
         bool reportUnblocked = blocked && (GameEvents.PlayerHitAvoided.Any || GameEvents.MonsterHitTaken.Any);
@@ -6495,7 +6496,7 @@ public static partial class Game
             {
                 int beforeSuppression = value;
                 value = DamageModel.Suppress(value, suppression.Effect);
-                suppressedAway = suppressedAway.Add(type, new(beforeSuppression - value, beforeSuppression - value));
+                if (reportSuppressed) suppressedAway = suppressedAway.Add(type, new(beforeSuppression - value, beforeSuppression - value));
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
             if (reportUnblocked && unblockedValue > 0) unblockedLanded = unblockedLanded.Add(type, new(unblockedValue, unblockedValue));

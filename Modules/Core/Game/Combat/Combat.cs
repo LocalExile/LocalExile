@@ -4942,10 +4942,10 @@ public static partial class Game
             critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now)
         {
             // A hit the player didn't deal directly comes from a device or a minion: the ambient scope's kind when it names
-            // one (a trap, mine or totem detonating or firing), else a minion.
+            // one (a trap, mine, totem or minion scope), else unknown (the skill of the scope kept): never guessed as a minion.
             Source = ResolveDamageSource(source ?? (directPlayerHit || reflected ? null
                     : DamageSourceScope.Current is { Kind: "trap" or "mine" or "totem" or "minion" } device ? device
-                    : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
+                    : new DamageSource("unknown", DamageSourceScope.Current?.Skill)),
                 reflected ? "reflect" : null),
         });
     }

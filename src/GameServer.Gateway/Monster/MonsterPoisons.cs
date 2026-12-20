@@ -249,7 +249,13 @@ public sealed class MonsterPoisons
 
     /// <summary>Whether ticks record which skills' stacks dealt them (<see cref="TakeShares"/>); set by a caller with a
     /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
-    public bool TrackSkills { get; set; }
+    public bool TrackSkills
+    {
+        get => trackSkills;
+        // Turning it off forgets what was recorded, so a later observed tick never reports a stale share.
+        set { if (!value) shares.Clear(); trackSkills = value; }
+    }
+    bool trackSkills;
     readonly DamageShares shares = new();
 
     /// <summary>Splits <paramref name="total"/>, the damage the advances since the last take returned, among the skills
