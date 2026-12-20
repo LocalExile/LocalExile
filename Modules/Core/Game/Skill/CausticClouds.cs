@@ -716,7 +716,7 @@ public static partial class Game
                 if (lifeDamage <= 0)
                 {
                     ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
-                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        chaos, desecrated, wallPrimary, wallSecondary, siphoning,
                         lifeBefore, shieldBefore, at);
                     continue;
                 }
@@ -746,46 +746,44 @@ public static partial class Game
                     source.World(id, InstanceProtocol.LifeUpdate(id, life));
                 if (GameEvents.MonsterDamageOverTime.Any)
                     ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
-                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        chaos, desecrated, wallPrimary, wallSecondary, siphoning,
                         lifeBefore, shieldBefore, at);
             }
         }
 
-        // The skill of the ground that dealt this type: the plain ground first, then a wall, siphoning or desecrated one.
-        static string? GroundSkill(GroundExposure exposure, DamageType type) => type switch
-        {
-            DamageType.Fire => (exposure.Fire ?? exposure.WallPrimary ?? exposure.WallSecondary)?.Skill,
-            DamageType.Cold => (exposure.Cold ?? exposure.Siphoning)?.Skill,
-            DamageType.Chaos => (exposure.Chaos ?? exposure.Desecrated)?.Skill,
-            DamageType.Physical => exposure.Physical?.Skill,
-            _ => null,
-        };
-
+        // One tick can sum several grounds (a plain ground, flame walls, siphoning, desecrated ground), each placed by its own
+        // skill: it is reported once per (type, placing skill), the parts summing to the tick, the tick's life and shield loss
+        // shared out by damage and the killing blow on the last part.
         static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
-            int physical, int fire, int cold, int chaos, int wallPrimary, int wallSecondary, int siphoning,
+            int physical, int fire, int cold, int chaos, int desecrated, int wallPrimary, int wallSecondary, int siphoning,
             uint lifeBefore, uint shieldBefore, double at)
         {
-            Span<int> byType = stackalloc int[5];
-            byType[(int)DamageType.Physical] = physical;
-            byType[(int)DamageType.Fire] = fire;
-            byType[(int)DamageType.Cold] = cold;
-            byType[(int)DamageType.Chaos] = chaos;
-            static void AddExtra(Span<int> totals, DamageGround? g, int amount)
+            var parts = new List<(DamageType Type, string? Skill, int Amount)>(8);
+            void Add(DamageType type, DamageGround? ground, int amount)
             {
-                if (g is not null && amount > 0) totals[(int)g.Type] = ActorScale.Saturate((long)totals[(int)g.Type] + amount);
+                if (amount <= 0) return;
+                string? skill = ground?.Skill;
+                for (int i = 0; i < parts.Count; i++)
+                    if (parts[i].Type == type && parts[i].Skill == skill)
+                    {
+                        parts[i] = (type, skill, ActorScale.Saturate((long)parts[i].Amount + amount));
+                        return;
+                    }
+                parts.Add((type, skill, amount));
             }
-            AddExtra(byType, exposure.WallPrimary, wallPrimary);
-            AddExtra(byType, exposure.WallSecondary, wallSecondary);
-            AddExtra(byType, exposure.Siphoning, siphoning);
+            Add(DamageType.Physical, exposure.Physical, physical);
+            Add(DamageType.Fire, exposure.Fire, fire);
+            Add(DamageType.Cold, exposure.Cold, cold);
+            Add(DamageType.Chaos, exposure.Chaos, chaos);
+            Add(DamageType.Chaos, exposure.Desecrated, desecrated);
+            Add(exposure.WallPrimary?.Type ?? DamageType.Fire, exposure.WallPrimary, wallPrimary);
+            Add(exposure.WallSecondary?.Type ?? DamageType.Fire, exposure.WallSecondary, wallSecondary);
+            Add(exposure.Siphoning?.Type ?? DamageType.Cold, exposure.Siphoning, siphoning);
+            if (parts.Count == 0) return;
+            parts.Sort((x, y) => x.Type.CompareTo(y.Type));
 
             long sum = 0;
-            int lastPositive = -1;
-            for (int i = 0; i < 5; i++)
-            {
-                if (byType[i] > 0) { sum += byType[i]; lastPositive = i; }
-            }
-            if (sum <= 0) return;
-
+            foreach (var part in parts) sum += part.Amount;
             int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - monster.Life));
             int shieldLost = shieldBefore > 0
                 ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(monster).Current))
@@ -793,17 +791,16 @@ public static partial class Game
             bool killed = lifeBefore > 0 && monster.Life == 0;
             long acc = 0;
             int prevLife = 0, prevShield = 0;
-            for (int i = 0; i <= lastPositive; i++)
+            for (int i = 0; i < parts.Count; i++)
             {
-                int amt = byType[i];
-                if (amt <= 0) continue;
-                acc += amt;
-                int nextLife = i == lastPositive ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
-                int nextShield = i == lastPositive ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
+                bool last = i == parts.Count - 1;
+                acc += parts[i].Amount;
+                int nextLife = last ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
+                int nextShield = last ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
                 GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
-                    player, id, monster, (DamageType)i, amt,
+                    player, id, monster, parts[i].Type, parts[i].Amount,
                     nextLife - prevLife, nextShield - prevShield,
-                    killed && i == lastPositive, at) { Source = new DamageSource("dot", GroundSkill(exposure, (DamageType)i)) });
+                    killed && last, at) { Source = new DamageSource("dot", parts[i].Skill) });
                 prevLife = nextLife;
                 prevShield = nextShield;
             }
