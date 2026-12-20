@@ -1611,9 +1611,9 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    // Ion-only dev rotation: nextBall/nextDecel/nextOrb/nextSummon/nextFiller are suspended with the other skills
-    // (restore together with the Act() rotation block from git history).
-    double nextIon, nextBeamTick, nextBeamFx, beamStartAt;
+    // Skill rotation timers (seconds, area time): map-boss summons, Ball Lightning, Decelerating Projectiles, Volatile
+    // Orbs, the small-barrage filler, the Ion Cannon, and the thin beams' 30 hits/s clock and rotation updates.
+    double nextOrb, nextBall, nextDecel, nextIon, nextSummon, nextFiller, nextBeamTick, nextBeamFx, beamStartAt;
     uint beamFxA, beamFxB;
     readonly List<uint> ionBeams = [];
     (int X, int Y) ionOrigin;
@@ -1943,14 +1943,41 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
         if (s.NucleusActive && !s.NucleusDone)
         {
-            // Dev/test request: the Nucleus casts nothing but the Ion Cannon (every 15 s, first cast immediately).
-            // The other rotation entries (summon, ball lightning, decelerating projectiles, orbs, small barrage) are
-            // suspended until the Ion Cannon presentation is approved; restore them by uncommenting the block in git
-            // history (this file before the 2026-12-20 ion-only change).
-            if (now >= nextIon)
+            // Nucleus phase: summon map bosses, Ion Cannon in bars 2/3, Ball Lightning, Decelerating Projectiles,
+            // Volatile Orbs and a small barrage filler.
+            if (now >= nextSummon)
+            {
+                nextSummon = now + 12;
+                await AddSummonedBoss(player, s, centre);
+            }
+            if (s.NucleusBar >= 1 && now >= nextIon)
             {
                 nextIon = now + 15;
                 await StartIonCannon(target, centre, playerAt, now);
+                return;
+            }
+            if (now >= nextBall)
+            {
+                nextBall = now + 10;
+                ShootBlip(target, AtlasBosses.BrainProjBlastCastEffect, 4);
+                return;
+            }
+            if (now >= nextDecel)
+            {
+                nextDecel = now + 11;
+                ShootBlip(target, AtlasBosses.BrainDecelProjEffect, 4);
+                return;
+            }
+            if (now >= nextOrb)
+            {
+                nextOrb = now + 18.0; // dev value: 3 orbs about every 18 s (Bilibili frames; wiki confirms orbiting orbs).
+                await SpawnOrbs(player, s, centre, 3);
+                return;
+            }
+            if (now >= nextFiller)
+            {
+                nextFiller = now + 3.5;
+                ShootBlip(target, AtlasBosses.BrainSmallBarrageCastEffect, 1);
             }
             return;
         }
@@ -1981,14 +2008,61 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         blastCast = false;
         if (s.NucleusDone) return;
 
-        // Dev/test request: while the Nucleus rides the orbit during the Maven bars, it also casts only the Ion
-        // Cannon (16 s cadence, no bar gate); the ball/dec/orb/filler entries are suspended alongside the
-        // Nucleus-phase ones.
-        if (now >= nextIon)
+        // Maven bars: while the Nucleus rides the orbit it uses Ball Lightning, Decelerating Projectiles, the Ion
+        // Cannon from the second Maven bar on, Volatile Orbs and a small barrage filler.
+        if (now >= nextBall)
+        {
+            nextBall = now + 8.5;
+            ShootBlip(target, AtlasBosses.BrainProjBlastCastEffect, 4);
+            return;
+        }
+        if (now >= nextDecel)
+        {
+            nextDecel = now + 11;
+            ShootBlip(target, AtlasBosses.BrainDecelProjEffect, 4);
+            return;
+        }
+        if (s.MavenBar >= 1 && now >= nextIon)
         {
             nextIon = now + 16;
             await StartIonCannon(target, centre, playerAt, now);
+            return;
         }
+        if (now >= nextOrb)
+        {
+            nextOrb = now + 18.0; // dev value: 3 orbs about every 18 s (Bilibili frames; wiki confirms orbiting orbs).
+            await SpawnOrbs(player, s, centre, 3);
+            return;
+        }
+        if (now >= nextFiller)
+        {
+            nextFiller = now + 3.5;
+            ShootBlip(target, AtlasBosses.BrainSmallBarrageCastEffect, 1);
+        }
+    }
+
+    /// <summary>One of the Maven's map bosses joins the Nucleus phase: at most three at once, from a fixed pool,
+    /// spawned Rare so they do not raise a second boss life bar.</summary>
+    async Task AddSummonedBoss(Player player, MavenEncounter.Sync s, (int X, int Y) centre)
+    {
+        if (s.Adds.Count >= 3) return;
+        string[] pool =
+        [
+            "Metadata/Monsters/Kaom/KaomMapBoss",
+            "Metadata/Monsters/Goatman/GoatmanLeapSlamMapBoss",
+            "Metadata/Monsters/GhostPirates/GhostPirateMapBoss1",
+            "Metadata/Monsters/DemonFourLegged/BossFourLeggedDemonUniqueMap",
+            "Metadata/Monsters/Bandits/FrostfireMageMapBoss",
+        ];
+        string variant = pool[AreaRng(player).Next(pool.Length)];
+        if (Monsters.Find(variant) is not { Supported: true } v) return;
+        double a = AreaRng(player).NextDouble() * Math.Tau;
+        var at = player.Layout.Near((centre.X + (int)(Math.Cos(a) * 34), centre.Y + (int)(Math.Sin(a) * 34)));
+        // Rare, not Unique: a Unique spawn raises a boss life bar of its own, and three summoned map bosses would
+        // stack three extra bars beside the Maven's (live 2026-12-15, the arena showed 3 bars).
+        uint aid = await SpawnMonster(player, v, boss.Level, MonsterRarity.Rare, at.X, at.Y, log: true,
+            owned: (_, m) => { m.NoRewards = true; m.Aggro = !MavenDebug.Read().PlayerGod; m.ExcludedFromRemaining = true; });
+        if (aid != 0) s.Adds.Add(aid);
     }
 
     async Task RunBrainTestSkill(Player player, double now, (int X, int Y) centre, (int X, int Y) playerAt,
