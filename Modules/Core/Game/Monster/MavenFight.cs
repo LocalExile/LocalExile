@@ -596,13 +596,15 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 case "blast":
                     s.NucleusActive = false; s.NucleusDone = false;
                     s.BlastRunning = true; s.BlastHit = false;
-                    s.BlastStart = now; s.BlastAt = now + MavenEncounter.BlastSeconds;
+                    s.BlastStart = now;
+                    s.BlastAt = now + MavenEncounter.BlastLeadSeconds + MavenEncounter.BlastSeconds;
                     if (Phases is { Active: false })
                     {
                         boss.Life = Math.Min(boss.Life, (uint)Math.Max(1, (ulong)boss.MaxLife * (uint)Math.Max(1, Phases.NextPercent) / 100));
                         Phases.Begin(boss.Life, boss.MaxLife);
                     }
                     boss.DamageImmune = true;
+                    await FlashSafePlatforms(player, s);
                     break;
                 case "final":
                     s.BlastRunning = false; s.BlastHit = true;
@@ -1455,19 +1457,28 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
     }
 
     /// <summary>Golden flash marking the two outer safe platforms during the ~2 s lead-in before the Brain Blast
-    /// channel: reveal_platform.ao clip 4 (1-based `flash_start`) is the warm flare (sparks + fire_flare). Three
-    /// 120° wedges at PlatformRadius scale (the mesh covers the 90-cell arena at scale 1.8, so base radius 50 cells)
-    /// make a full disc around each platform.</summary>
+    /// channel: reveal_platform.ao clip 4 (1-based `flash_start`: flash_line plus the warm golden burst
+    /// flash_start.pet — sparks.mat + fire_flare_5x5.mat — at ~0.45 s). Three 120° wedges at ~1.4x PlatformRadius
+    /// scale (the mesh covers the 90-cell arena at scale 1.8, so base radius 50 cells) make a disc covering each
+    /// safe wedge; the clip is replayed once mid-lead so the markers visibly blink twice before the channel.</summary>
     async Task FlashSafePlatforms(Player player, MavenEncounter.Sync s)
     {
-        float scale = MavenEncounter.PlatformRadius / 50f;
+        MavenEncounter.EnsurePlatforms(player, s, Stage(player));
+        float scale = MavenEncounter.PlatformRadius / 50f * 1.4f;
+        uint[] created = [];
         foreach (var platform in new[] { s.PlatformA, s.PlatformB })
             for (int sector = 0; sector < 3; sector++)
             {
-                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 0.6, scale,
+                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 1.3, scale,
                     MemorySectorRotation(sector));
+                created = [.. created, fx];
                 await AnimateEffect(player, fx, MemoryClipFlashStart);
             }
+        var pulse = created;
+        SendAfter(player, MavenEncounter.BlastLeadSeconds * 0.5, async () =>
+        {
+            foreach (uint fx in pulse) await AnimateEffect(player, fx, MemoryClipFlashStart);
+        });
     }
 
     /// <summary>The Brain Blast's arena-wide explosion: it lands after the 4 s channel (11726), hits everyone who is
@@ -2052,8 +2063,20 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             case "blast": case "brain-blast":
                 s.BlastRunning = true;
                 s.BlastHit = false;
-                s.BlastAt = now + MavenEncounter.BlastSeconds;
+                s.BlastStart = now;
+                s.BlastAt = now + MavenEncounter.BlastLeadSeconds + MavenEncounter.BlastSeconds;
                 brainAtCentre = false;
+                // Debug entry: same golden platform markers as the real Intermission.
+                MavenEncounter.EnsurePlatforms(player, s, centre);
+                for (int sector = 0; sector < 3; sector++)
+                    foreach (var platform in new[] { s.PlatformA, s.PlatformB })
+                    {
+                        float rot = (sector switch { 2 => -90f, 1 => 30f, _ => 150f }) * MathF.PI / 180f + MathF.PI / 2f;
+                        uint fx = await Effect(player, platform,
+                            "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/memory_game/arena_platform/reveal_platform.ao",
+                            MavenEncounter.BlastLeadSeconds + 1.3, MavenEncounter.PlatformRadius / 50f * 1.4f, rot);
+                        await All(InstanceProtocol.AnimationUpdate(fx, 0, (ushort)4, 1));
+                    }
                 break;
             case "beams": case "brain-beams":
                 s.NucleusActive = true;

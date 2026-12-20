@@ -355,6 +355,10 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 - 客户端的 `maven_arena_active.tmd`（Boss 竞技场瓦片集 `maven_arena_active`）已经把 `MavenPlatform_1/2/3`、`OutsideRings`、`ShadowRings` 作为 tile doodad 画出来；藏身处所用的 `maven_arena.tmd` 则是合并的 `MavenPlatform.ao`（`idle_01` 96 s 循环）+ 同样两个 ring doodad（`animate` 41.6 s / 33.3 s）。之前服务端在 `MavenArena.Populate` 又 `CreateObject` 生成了一套 `MavenPlatform_1/2/3`，ruleset 112 的旋转把我们这套转走、地形那套留在原地 → 截图里环带甩到场外。现在 `Populate` 不再创建这三个平台实体（`rings[]` 留 0，`Platforms`/`SetOuterPlatforms` 对 0 跳过），环的显示与转动交给地形自带的三个环 + `TickRingSpin` 的 state-1 快照（与藏身处同一套客户端动画/旋转机制）。外平台阻塞改为依赖地形对象的 `.ot` 默认值（`_01` 默认阻塞环带、只在东西两块楔形开放）。
 - 绕场球轨道半径：`OrbOuterTrackRadius = 110`（竞技场最边缘，地形边缘约 113–114），`OrbInnerTrackRadius = 86`（内轨），方向/速度不变（外轨顺时针、内轨逆时针、π/16 rad/s）。
 
+#### 转阶段金色闪烁提示（2026-12-20 九轮）
+
+- `FlashSafePlatforms` 现覆盖全部发起路径：正常转阶段（`MavenFight.Intermission`）、调试 `forcePhase: "blast"`、调试技能请求 `blast`（`MavenBrainFight.RunBrainTestSkill`，此前这条路径没有 2 s 缓冲也没有闪烁）。三条路径都在 `BlastAt` 前留 `BlastLeadSeconds = 2 s`，并在两侧安全平台（PlatformA/B）各放 3 个 120° 扇形 `reveal_platform.ao`（scale = PlatformRadius/50×1.4 ≈ 0.56）播放 1-based clip 4 `flash_start`（flash_line + 0.45 s 的暖金色 `flash_start.pet`：sparks.mat + fire_flare_5x5.mat），并在缓冲中点（1 s 后）重播一次形成两次金色闪烁；对象寿命 `BlastLeadSeconds + 1.3`。
+
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 
 - 不发 ActionType **1100**（`MavenMemoryGame`）：客户端会在 `0x141bc1b21` 解引用空的 `ArenaMiddle` 实体。
