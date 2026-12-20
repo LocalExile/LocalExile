@@ -961,7 +961,11 @@ public sealed class MonsterIgnites
     }
 
     static bool CanSpread(Ignite ignite, double now) =>
-        ignite.Spread > 0 && !ignite.Proliferated && ignite.From <= now && now < ignite.Until;
+        ignite.Spread > 0 && (!ignite.Proliferated || ProliferatedCopiesSpread) && ignite.From <= now && now < ignite.Until;
+
+    /// <summary>When true, a proliferated copy keeps its source's radius and spreads on in turn (enemy 1 to 2, then 2 to
+    /// 3...); it still ends when the first ignite does. False is the game's: a copy does not spread again.</summary>
+    public static bool ProliferatedCopiesSpread { get; set; }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
         SpreadingIgnites(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius, i.Loot));
@@ -969,7 +973,7 @@ public sealed class MonsterIgnites
     public IEnumerable<SpreadingIgnite> SpreadingIgnites(double now)
     {
         foreach (var i in active.Count > 0 ? active : corpse)
-            if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
+            if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry };
     }
@@ -1001,8 +1005,8 @@ public sealed class MonsterIgnites
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
+        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: ProliferatedCopiesSpread ? s.Radius : 0, Proliferated: true,
+            Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
                 PreventsWitherExpiry = s.PreventsWitherExpiry });
         hasTakenAsChaos |= s.TakenAsChaos;

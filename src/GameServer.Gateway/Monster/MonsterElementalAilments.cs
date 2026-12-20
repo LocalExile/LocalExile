@@ -503,8 +503,14 @@ public sealed class MonsterElementalAilments
     /// <summary>This monster's own chills, freezes and shocks that spread, alive or a corpse. Each is an aura of its own
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
     /// stronger one's.</summary>
-    public IEnumerable<Effect> Spreading(double now) => effects.Count == 0 ? [] : effects
-        .Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now));
+    public IEnumerable<Effect> Spreading(double now) =>
+        (effects.Count == 0 ? [] : effects.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)))
+        .Concat(!ProliferatedCopiesSpread || spread.Count == 0 ? []
+            : spread.Values.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)).ToList());
+
+    /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
+    /// to 2, then 2 to 3...); it still ends when the first one does. False is the game's: a copy does not spread again.</summary>
+    public static bool ProliferatedCopiesSpread { get; set; }
 
     /// <summary>Proliferation (wiki Elemental proliferation): the strongest spreading ailment of a kind whose radius
     /// reaches this monster affects it at the same effect until that one ends, like an aura; the copy does not spread
@@ -515,7 +521,7 @@ public sealed class MonsterElementalAilments
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken)
     {
         bool applies = source is not null && !Immune(kind, target);
-        if (applies) spread[kind] = source! with { Spread = 0, OnKill = false, ShockStackLimit = 0 };
+        if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0 };
         else spread.Remove(kind);
         if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
     }

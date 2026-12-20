@@ -395,8 +395,14 @@ public static class GatewayProjectileSkillProfiles
                 : TornadoShotChildren(p, get, effect == "TornadoShot");
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
-        return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
+        p = ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
+        return ResolvedHook is { } hook ? hook(effect, p, get) : p;
     }
+
+    /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,
+    /// the profile and the skill's stats, and returns the profile to fire (its hit rules, end areas...). Null is the
+    /// game's.</summary>
+    public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook { get; set; }
 
     static ProjectileProfile SoulrendSpiral(ProjectileProfile profile, Func<uint, int> get)
     {

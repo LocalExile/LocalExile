@@ -720,9 +720,18 @@ public sealed class SkillCatalog
         _tables is { } t && effectRow >= 0 && effectRow < t.Effects.Count ? t.Effects[effectRow].CastTime : 0;
 
     /// <summary>A GrantedEffects row's cooldown at a level in ms (GEPL Cooldown: Haste 1200, Righteous Fire 300), 0 when
-    /// it has none.</summary>
-    public int CooldownMs(int effectRow, int level) =>
-        _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
+    /// it has none. <see cref="CooldownHook"/> may change a cooldown it has.</summary>
+    public int CooldownMs(int effectRow, int level)
+    {
+        int ms = _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
+        return ms > 0 && CooldownHook is { } hook && EffectId(effectRow) is { } id ? Math.Max(1, hook(id, level, ms)) : ms;
+    }
+
+    /// <summary>Changes the cooldown <see cref="CooldownMs"/> gives a GrantedEffects row that has one: receives the row's
+    /// Id, the level and the cooldown in ms, and returns the one to use (at least 1, so a row with a cooldown keeps
+    /// one). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
+    /// read here. Null is the game's.</summary>
+    public static Func<string, int, int, int>? CooldownHook { get; set; }
 
     public int CooldownUses(int effectRow, int level) =>
         _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int row and >= 0 ? t.Cooldowns[row].Uses : 0;

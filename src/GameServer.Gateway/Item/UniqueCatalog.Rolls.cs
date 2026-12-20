@@ -111,6 +111,11 @@ public sealed partial class UniqueCatalog
         ["ChargeBonusMaximumPowerCharges"] = ["ChargeBonusMaximumPowerCharges"],
     };
 
+    /// <summary>Changes the weight of an option of a unique's roll group (unique_item_roll_options: Voices' 1, 3, 5 or 7
+    /// passives): receives the unique's name, the option's mod Id and its weight, and returns the one to use (0 or less
+    /// leaves the option out). Null is the game's.</summary>
+    public static Func<string, string, int, int>? RollWeightHook { get; set; }
+
     IEnumerable<RollPool> RollGroupPools(Definition definition)
     {
         bool repeats = definition.Name == "Precursor's Emblem";
@@ -123,6 +128,7 @@ public sealed partial class UniqueCatalog
             for (int i = 0; i < group.Options.Length; i++)
             {
                 int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
+                if (RollWeightHook is { } hook) weight = hook(definition.Name, group.Options[i], weight);
                 if (weight <= 0) continue;
                 if (items.Mods.ById(group.Options[i]) is { } mod)
                     options.Add(new RollOption(mod, weight) { Excludes = repeats ? PrecursorExclusions.GetValueOrDefault(mod.Id, []) : [] });
