@@ -1146,7 +1146,8 @@ public static partial class Game
                     {
                         CursesOnHitLocked(player, m, skillId, false, when, ailmentStats, playerStats,
                             playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
-                        ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                        ChargesOnHit(player, m, critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
+                            melee: true, skillStats: skillStats, deferRareHit: true);
                         return ResolveWoundImpaleLocked(player, m, id, when, impaleRules, playerStats, skillStats);
                     });
                 }

@@ -269,6 +269,7 @@ public static partial class Game
                 }
                 for (int i = 0; i < wound.Effects.Count; i++)
                     wound.Effects[i](now, applied.Life > 0, i == 0 ? (wound.AilmentHit, wound.Critical) : null);
+                FlaskIgniteLeech? igniteLeech = null;
                 if (wound.IgniteDps > 0)
                 {
                     double dps = wound.IgniteDps;
@@ -279,10 +280,13 @@ public static partial class Game
                     if (applied.Life == 0)
                         KillIgnitedLocked(player, target, ignite, wound.IgniteCritical, now, playerStats: stats, skillStats: source.Stats);
                     else
-                        IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
+                        igniteLeech = IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
                             AttackAilmentGains.Capture(stats, attack: true), playerIgnite: true, ownIgnite: true,
                             playerStats: stats, skillStats: source.Stats);
                 }
+                // Keep each cut's trigger, but only the first can pay the combined ignite.
+                for (int i = 0; i < wound.Contacts.Count; i++)
+                    QueueRareHitFlask(player, target, i == 0 ? igniteLeech : null);
                 if (applied.Life == 0)
                 {
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),

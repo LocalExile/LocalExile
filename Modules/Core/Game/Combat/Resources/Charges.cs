@@ -62,6 +62,13 @@ public static partial class Game
         GameEvents.RaiseCombat(player, e);
     }
 
+    static void QueueRareHitFlask(Player player, SpawnedMonster m, FlaskIgniteLeech? igniteLeech)
+    {
+        if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+            QueueFlaskTrigger(player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
+                { IgniteLeech = igniteLeech });
+    }
+
     // A player hit on a monster that landed (Attack, AreaSkillHit, a projectile's impact): its "on hit", "on critical
     // strike" and "on non-critical strike" gains. effect: the gem skill's GrantedEffects row (-1: the default attack).
     // primary: the use's first target; once-per-use grants (the Frenzy gem) come only from it. skillStats: the used
@@ -73,14 +80,13 @@ public static partial class Game
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
         IReadOnlyDictionary<uint, int>? skillStats = null, Func<uint, int>? skillLookup = null,
-        bool skipHitEvent = false, bool skipNearbyCharges = false, FlaskIgniteLeech? igniteLeech = null)
+        bool skipHitEvent = false, bool skipNearbyCharges = false, FlaskIgniteLeech? igniteLeech = null,
+        bool deferRareHit = false)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
                 random: null, skillStats: spell ? null : skillStats);
-        if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-            QueueFlaskTrigger(player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
-                { IgniteLeech = igniteLeech });
+        if (!deferRareHit) QueueRareHitFlask(player, m, igniteLeech);
         Func<uint, int>? skill = null;
         if (skillLookup is not null) skill = skillLookup;
         else if (skillStats is { Count: > 0 })

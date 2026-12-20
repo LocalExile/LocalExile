@@ -283,9 +283,7 @@ public static partial class Game
                         level: supported.Level, melee: false, skillStats: own, igniteLeech: igniteLeech);
                     CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 }
-                else if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-                    QueueFlaskTrigger(Player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
-                        { IgniteLeech = igniteLeech });
+                else if (playerHit) QueueRareHitFlask(Player, monster, igniteLeech);
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
                 else if (accepted.Life == 0) DevourOnKill(Player, monster, own);
                 StunHit? stun = scavenging ? OwnerStun(Player, supported.Effect, monster, damage, resisted, melee: false,
