@@ -977,7 +977,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Siphoning Trap links to the closest eligible enemies, chilling them and applying its cold damage over time.
   The owner regenerates life and mana based on affected enemies when the gem grants regeneration.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
-- Bladefall places timed volleys and eligible lingering blades for supported mine, totem and triggered casts.
+- Bladefall scatters lingering blades on walkable ground within each eligible volley, including mine, totem and triggered casts.
 - Blade Blast chains through up to 50 landed blades across direct, triggered and proxy casts, honoring blade retention.
 - Blade Blast of Unloading consumes up to ten orbiting blades in a sequence of expanding blasts.
 - Blade Blast of Dagger Detonation adds eligible weapon damage to its nova, including on spell totems.
