@@ -56,7 +56,8 @@ public static class Progression
     /// experience; beyond it the experience is scaled by ((L + 5) / (L + 5 + d^2.5))^1.5, d the levels past the safe
     /// zone (L the player's level), at least 0.01. From level 95 another 1 / (1 + 0.1 * (L - 94)) applies, even in the
     /// safe zone, and the per-level divisor 3.1.0 added (<see cref="HighLevelPenalty"/>). Monsters above level 70 use
-    /// <see cref="EffectiveMonsterLevel"/> for d.
+    /// <see cref="EffectiveMonsterLevel"/> for d. <see cref="LevelDifferencePenaltyHook"/> may change the part that
+    /// comes from d.
     /// </summary>
     public static double LevelPenalty(int playerLevel, int monsterLevel)
     {
@@ -65,12 +66,19 @@ public static class Progression
         double d = Math.Max(Math.Abs(playerLevel - effMonster) - safeZone, 0);
         double l = playerLevel + 5;
         double penalty = Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.5);
+        if (LevelDifferencePenaltyHook is { } hook && penalty < 1) penalty = hook(playerLevel, effMonster, penalty);
         double highDiv = playerLevel >= 95 ? HighLevelPenalty[Math.Min(playerLevel, 99) - 95] : 1;
         if (playerLevel >= 95) penalty /= (1 + 0.1 * (playerLevel - 94)) * highDiv;
         double code = Math.Max(0.01, penalty);
         return !CoreQuantities.HasOverrides ? code
             : CoreQuantities.OfDouble("experience_level_penalty", code, LevelPenaltyInputs, [playerLevel, effMonster, highDiv]);
     }
+
+    /// <summary>Changes the part of <see cref="LevelPenalty"/> that comes from the level difference: receives the player's
+    /// level, the monster's effective level and the experience's multiplier (below 1; not called inside the safe zone),
+    /// and returns the multiplier to use. The reduction from level 95 and the 0.01 minimum apply after it. Null is the
+    /// live game's penalty.</summary>
+    public static Func<int, double, double, double>? LevelDifferencePenaltyHook { get; set; }
 
     /// <summary>The wiki's "3.1 XP Penalty" for levels 95 to 99 (Experience, Experience penalties).</summary>
     static readonly double[] HighLevelPenalty = [1.065, 1.115, 1.187, 1.2825, 1.4];
