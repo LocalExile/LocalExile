@@ -2414,20 +2414,24 @@ public static partial class Game
         return extraIncrease;
     }
 
+    static bool IsSecondaryCriticalSkill(SkillCatalog skills, int effect, SkillHitPlan hitPlan) =>
+        hitPlan.Kind == SkillHitKind.Secondary || skills.EffectId(effect) == "DetonateDeadAltX";
+
     static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
         int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
         Action<Func<long, int>>? captureAttackChance = null)
     {
-        var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
+        var skills = SkillsFor(player);
+        var hitPlan = SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality);
+        bool secondary = IsSecondaryCriticalSkill(skills, gem.Effect, hitPlan);
         // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
         if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
-            && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
+            && !secondary) return 0;
         var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
         int Own(uint name) => release && IsCriticalProhibition(name) ? 0
             : gem.Stats.GetValueOrDefault(name);
         int Player(uint name) => release && IsCriticalProhibition(name) ? 0
             : playerStats.GetValueOrDefault(name);
-        var skills = SkillsFor(player);
         extraIncrease += SkillTypeCriticalIncrease(player, gem, Player, Own);
         bool isAttack = skills.IsAttack(gem.Effect);
         if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
@@ -2493,7 +2497,7 @@ public static partial class Game
                 chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
             return DisplayedCriticalChance(player, chance, Player);
         }
-        if (hitPlan.Kind == SkillHitKind.Secondary)
+        if (secondary)
         {
             bool herald = skills.EffectId(gem.Effect) is { } effectId && IsHeraldAura(effectId);
             int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
@@ -2663,7 +2667,8 @@ public static partial class Game
             && PlacedKind(gem) is (true, false))
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
         bool attack = skills.IsAttack(gem.Effect);
-        bool secondary = forceSecondary || (!attack && SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality).Kind == SkillHitKind.Secondary);
+        bool secondary = forceSecondary || (!attack && IsSecondaryCriticalSkill(skills, gem.Effect,
+            SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality)));
         if (!secondary && (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0))
             extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);

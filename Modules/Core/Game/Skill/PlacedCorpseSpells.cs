@@ -231,8 +231,8 @@ public static partial class Game
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(poacherType, added));
                 if (contact.IsZero) continue;
                 bool critical = scavenging && CanCritTarget(monster, caster, now)
-                    && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
-                        own, attack: false, skillRoll: criticalRoll, playerStats: caster);
+                    && RollCriticalStrikeCore(Player, CriticalChanceOn(Player, id, criticalChance, null), out _,
+                        own, attack: false, spell: false, skillRoll: criticalRoll, playerStats: caster, forced: false, random: null);
                 var rolled = hitRolls.RollWithExtraRolls(contact, rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {

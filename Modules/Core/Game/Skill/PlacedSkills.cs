@@ -2462,7 +2462,7 @@ public static partial class Game
                 }
             }
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-            if (!m.Dead && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
+            if (!m.Dead && attack && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
             {
                 var bleed = RepeatAilment(profile.Bleed, targetAilmentMore);
                 foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false,

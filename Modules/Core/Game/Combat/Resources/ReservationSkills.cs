@@ -411,11 +411,12 @@ public static partial class Game
                 if (m is null)
                 {
                     var random = AreaRng(player);
-                    bool boltCrit = !CriticalProhibitedBy(playerStats, attack: false, skill.Stats)
-                        && RandomRolls.Chance(CriticalChance(), 10000, random);
+                    bool boltCrit = RollCriticalStrikeCore(player, CriticalChance(), out bool boltTwiceCritical, skill.Stats,
+                        attack: false, spell, skillRoll: null, playerStats, forced: false, random: random);
                     var normalProfile = targetProfile(0, 0, false, false, false, default);
+                    int boltMultiplier = boltCrit ? BifurcatedCriticalMultiplier(SecondaryCriticalMultiplier(), boltTwiceCritical) : 100;
                     var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
-                        .Scale(boltCrit ? SecondaryCriticalMultiplier() / 100.0 : 1);
+                        .Scale(boltCrit ? boltMultiplier / 100.0 : 1);
                     rolledBolt = hitRolls.ForCriticalStrike(boltCrit, playerStats, skill.Stats)
                         .ApplyDamageMultiplier(rolledBolt, random);
                     var boltStats = new Dictionary<uint, int>(skill.Stats) { [Stat.NeverShock] = 1 };

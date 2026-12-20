@@ -338,8 +338,7 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0, bool secondary = false, long baseIncreasedExtra = 0,
-        Func<long, int, int>? projectChance = null)
+        long extraIncreased = 0, bool secondary = false, Func<long, int, int>? projectChance = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -361,7 +360,6 @@ public static partial class Game
             effects = effects with { CritChanceIncreased = ActorScale.Saturate(effects.CritChanceIncreased + extraIncreased) };
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
-        if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         bool prohibited = CriticalProhibitedBy(playerStats, attack, skillStats);
         if (projectChance is not null && (effects.CritChanceIncreased != 0 || effects.BaseCritPermyriad != 0))
         {
@@ -370,19 +368,14 @@ public static partial class Game
             return effects.CritChanceMoreFactor == 1.0 ? projected
                 : (int)Math.Clamp(Math.Round(projected * effects.CritChanceMoreFactor), 0, 10_000);
         }
+        if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
         var weapons = WeaponProfileFor(player, activeSet: true);
-        long baseInc = (secondary
-            ? Sum(Stat.CriticalStrikeChancePlusPct)
-                + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
-                + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
-                + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-            : spell
-                ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
-                    + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
-                    + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
-                    + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-                : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum)) + baseIncreasedExtra;
+        long baseInc = attack
+            ? AttackBaseCriticalStrike.IncreasedSum(weapons, Sum)
+            : (spell ? Sum(Stat.SpellCriticalStrikeChancePlusPct) : 0)
+                + GlobalCriticalIncrease(weapons, playerStats.GetValueOrDefault)
+                + (skillStats is null ? 0L : GlobalCriticalIncrease(weapons, skillStats.GetValueOrDefault));
         return TargetStateModifiers.CriticalChance(chance, baseInc, in effects, prohibited);
     }
 
