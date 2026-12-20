@@ -530,7 +530,7 @@ public sealed partial class MercenaryModule
         if (run.Body != 0 && run.Stage is Stage.Met or Stage.Talk or Stage.Countdown)
         {
             var host = player.Instance.World.Runner ?? player;
-            if (!host.Area.Monsters.ContainsKey(run.Body) && !host.Area.DormantMonsters.ContainsKey(run.Body))
+            if (!host.Area.Monsters.ContainsKey(run.Body) && !host.Area.DormantRoster.ContainsKey(run.Body))
             {
                 lock (run)
                 {
@@ -573,9 +573,9 @@ public sealed partial class MercenaryModule
         var world = player.Instance.World;
         int miIdx = -1;
         if ((player.Area.Monsters.TryGetValue(id, out var existing)
-                || player.Area.DormantMonsters.TryGetValue(id, out existing)
+                || player.Area.DormantRoster.TryGetValue(id, out existing)
                 || world.Area.Monsters.TryGetValue(id, out existing)
-                || world.Area.DormantMonsters.TryGetValue(id, out existing))
+                || world.Area.DormantRoster.TryGetValue(id, out existing))
             && existing.Variety is { } ev)
             miIdx = IndexOf(ev.ComponentsOrBase, "MinimapIcon");
         else if (world.MonsterOrigins.TryGetValue(id, out var origin))
@@ -584,9 +584,9 @@ public sealed partial class MercenaryModule
         if (existing is not null) ClearEncounterShrines(player, existing);
         bool removed = world.MonsterOrigins.TryRemove(id, out _);
         removed |= player.Area.Monsters.Remove(id);
-        removed |= player.Area.DormantMonsters.Remove(id);
+        removed |= player.Area.DormantRoster.Remove(id);
         removed |= world.Area.Monsters.Remove(id);
-        removed |= world.Area.DormantMonsters.Remove(id);
+        removed |= world.Area.DormantRoster.Remove(id);
         lock (player.Npcs) removed |= player.Npcs.Remove(id);
 
         Player? viewer = null;
@@ -594,7 +594,7 @@ public sealed partial class MercenaryModule
         {
             viewer ??= member;
             removed |= member.Area.Monsters.Remove(id);
-            removed |= member.Area.DormantMonsters.Remove(id);
+            removed |= member.Area.DormantRoster.Remove(id);
             lock (member.Npcs) removed |= member.Npcs.Remove(id);
         }
         if (!removed || viewer is null) return;
@@ -1253,9 +1253,9 @@ public sealed partial class MercenaryModule
         var world = player.Instance.World;
         foreach (uint id in leavers)
             if (player.Area.Monsters.ContainsKey(id)
-                || player.Area.DormantMonsters.ContainsKey(id)
+                || player.Area.DormantRoster.ContainsKey(id)
                 || world.Area.Monsters.ContainsKey(id)
-                || world.Area.DormantMonsters.ContainsKey(id)
+                || world.Area.DormantRoster.ContainsKey(id)
                 || world.MonsterOrigins.ContainsKey(id))
                 await Remove(player, id);
     }
@@ -1329,8 +1329,8 @@ public sealed partial class MercenaryModule
     static SpawnedMonster? EncounterActor(Player player, uint id)
     {
         var area = player.Instance.World.Area;
-        return player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)
-            ?? area.Monsters.GetValueOrDefault(id) ?? area.DormantMonsters.GetValueOrDefault(id);
+        return player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantRoster.GetValueOrDefault(id)
+            ?? area.Monsters.GetValueOrDefault(id) ?? area.DormantRoster.GetValueOrDefault(id);
     }
 
     void OnKill(KillContext kill)

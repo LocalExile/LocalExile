@@ -525,7 +525,7 @@ public static partial class Game
 
     static bool AnyKilledAllRemaining(Player player, Quests.KilledAllRule rule) =>
         player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
-        || player.Area.DormantMonsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || player.Area.DormantRoster.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
         || HeldBackLocked(player).Any(h => Monsters.Find(h.Variety.ToString()) is { } v && rule.Varieties.Contains(v.Id));
 
     // ---- area entry ----

@@ -1316,7 +1316,7 @@ public sealed class BreachEncounter
             encounter.AllMonsterIds.TryAdd(id, 0);
             encounter.OwnedMonsters[id] = breach;
             if (runner.Area.Monsters.TryGetValue(id, out var monster)
-                || runner.Area.DormantMonsters.TryGetValue(id, out monster))
+                || runner.Area.DormantRoster.TryGetValue(id, out monster))
                 monster.SummonerId = breach.Initiator;
         }
     }
@@ -1432,7 +1432,7 @@ public sealed class BreachEncounter
     /// or dormant).</summary>
     internal static int Alive(Player runner, List<uint> ids) =>
         ids.Count(id =>
-            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
+            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantRoster.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
 
     static bool Touches(Player player, Breach breach)
     {
@@ -1670,7 +1670,7 @@ public sealed class BreachEncounter
                 bool dormant = false;
                 if (!area.Monsters.TryGetValue(id, out var monster))
                 {
-                    if (!area.DormantMonsters.TryGetValue(id, out monster)) continue;
+                    if (!area.DormantRoster.TryGetValue(id, out monster)) continue;
                     dormant = true;
                 }
                 if (monster.Dead || monster.Life == 0) continue;
@@ -1678,7 +1678,7 @@ public sealed class BreachEncounter
                 monster.Dead = true;
                 monster.Aggro = false;
                 monster.ActionGeneration++;
-                if (dormant) area.DormantMonsters.Remove(id);
+                if (dormant) area.DormantRoster.Remove(id);
                 else area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 try { await SendWorldRemoval(runner, id, $"0x02bd Breach {breach.Index} wave monster 0x{id:x} removed"); }

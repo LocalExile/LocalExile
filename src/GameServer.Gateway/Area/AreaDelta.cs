@@ -173,7 +173,7 @@ public sealed class AreaDelta(GameArea area)
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
         if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null
             && (record.Entity & 0xF0000000) != 0x20000000 && (record.Entity & 0xF8000000) != 0x08000000
-            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantMonsters.ContainsKey(record.Entity)
+            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantRoster.ContainsKey(record.Entity)
             && !area.Objects.Has(record.Entity))
         {
             lock (viewers)

@@ -254,135 +254,90 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     }
 }
 
-/// <summary>Buried monsters can change without a life event or an active roster change.</summary>
-public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>,
-    IDictionary<uint, SpawnedMonster>, ICollection<KeyValuePair<uint, SpawnedMonster>>,
-    IReadOnlyDictionary<uint, SpawnedMonster>, IEnumerable<KeyValuePair<uint, SpawnedMonster>>
+/// <summary>Buried monsters can change without a life event or an active roster change. Writes through this type advance
+/// <see cref="Version"/> directly. Legacy code can still write the base <see cref="SortedDictionary{TKey, TValue}"/>
+/// methods through <see cref="GameArea.DormantMonsters"/> (their non-virtual dispatch cannot be intercepted); those
+/// changes are observed before <see cref="Version"/> is returned, including a same-key replacement.</summary>
+public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
 {
-    static readonly IComparer<KeyValuePair<uint, SpawnedMonster>> KeyOrder =
-        Comparer<KeyValuePair<uint, SpawnedMonster>>.Create(static (a, b) => a.Key.CompareTo(b.Key));
+    int version;
+    bool snapshotCurrent = true;
+    uint[] observedKeys = [];
+    SpawnedMonster[] observedMonsters = [];
 
-    readonly Dictionary<uint, SpawnedMonster> fast = [];
-    KeyValuePair<uint, SpawnedMonster>[]? sorted = [];
-
-    internal KeyValuePair<uint, SpawnedMonster>[] EnsureSorted()
+    public int Version
     {
-        var cached = Volatile.Read(ref sorted);
-        if (cached is not null) return cached;
-        int n = fast.Count;
-        if (n == 0) { Volatile.Write(ref sorted, []); return []; }
-        var arr = new KeyValuePair<uint, SpawnedMonster>[n];
-        int i = 0;
-        foreach (var kv in fast) arr[i++] = kv;
-        Array.Sort(arr, KeyOrder);
-        Volatile.Write(ref sorted, arr);
-        return arr;
+        get
+        {
+            if (!snapshotCurrent) Capture();
+            else if (!MatchesSnapshot())
+            {
+                version++;
+                Capture();
+            }
+            return version;
+        }
     }
-
-    public int Version { get; private set; }
-    public new int Count => fast.Count;
-    public new bool ContainsKey(uint id) => fast.ContainsKey(id);
-    public new bool TryGetValue(uint id, [MaybeNullWhen(false)] out SpawnedMonster value) => fast.TryGetValue(id, out value);
-    public SpawnedMonster? GetValueOrDefault(uint id) => fast.GetValueOrDefault(id);
 
     public new SpawnedMonster this[uint id]
     {
-        get => fast[id];
-        set { fast[id] = value; base[id] = value; Volatile.Write(ref sorted, null); Version++; }
+        get => base[id];
+        set { base[id] = value; Changed(); }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { fast.Add(id, monster); base.Add(id, monster); Volatile.Write(ref sorted, null); Version++; }
+    public new void Add(uint id, SpawnedMonster monster) { base.Add(id, monster); Changed(); }
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
-        if (fast.ContainsKey(id)) return false;
+        if (ContainsKey(id)) return false;
         Add(id, monster);
         return true;
     }
 
     public new bool Remove(uint id)
     {
-        if (!fast.Remove(id)) return false;
-        base.Remove(id);
-        Volatile.Write(ref sorted, null);
-        Version++;
+        if (!base.Remove(id)) return false;
+        Changed();
         return true;
     }
 
-    public bool Remove(uint id, out SpawnedMonster monster) => fast.TryGetValue(id, out monster!) && Remove(id);
+    public bool Remove(uint id, out SpawnedMonster monster) => TryGetValue(id, out monster!) && Remove(id);
 
-    public new void Clear() { fast.Clear(); base.Clear(); Volatile.Write(ref sorted, []); Version++; }
+    public new void Clear() { base.Clear(); Changed(); }
 
-    public new MonsterTable.Enumerator GetEnumerator() => new(EnsureSorted());
-    public new KeyView Keys => new(this);
-    public new ValueView Values => new(this);
-
-    SpawnedMonster IDictionary<uint, SpawnedMonster>.this[uint key] { get => this[key]; set => this[key] = value; }
-    ICollection<uint> IDictionary<uint, SpawnedMonster>.Keys => base.Keys;
-    ICollection<SpawnedMonster> IDictionary<uint, SpawnedMonster>.Values => base.Values;
-    void IDictionary<uint, SpawnedMonster>.Add(uint key, SpawnedMonster value) => Add(key, value);
-    bool IDictionary<uint, SpawnedMonster>.Remove(uint key) => Remove(key);
-    void ICollection<KeyValuePair<uint, SpawnedMonster>>.Add(KeyValuePair<uint, SpawnedMonster> item) => Add(item.Key, item.Value);
-    void ICollection<KeyValuePair<uint, SpawnedMonster>>.Clear() => Clear();
-    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Contains(KeyValuePair<uint, SpawnedMonster> item) =>
-        fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value);
-    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Remove(KeyValuePair<uint, SpawnedMonster> item) =>
-        fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value) && Remove(item.Key);
-    void ICollection<KeyValuePair<uint, SpawnedMonster>>.CopyTo(KeyValuePair<uint, SpawnedMonster>[] array, int arrayIndex) =>
-        EnsureSorted().CopyTo(array, arrayIndex);
-    int ICollection<KeyValuePair<uint, SpawnedMonster>>.Count => Count;
-    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.IsReadOnly => false;
-
-    IEnumerable<uint> IReadOnlyDictionary<uint, SpawnedMonster>.Keys => Keys;
-    IEnumerable<SpawnedMonster> IReadOnlyDictionary<uint, SpawnedMonster>.Values => Values;
-    IEnumerator<KeyValuePair<uint, SpawnedMonster>> IEnumerable<KeyValuePair<uint, SpawnedMonster>>.GetEnumerator() => GetEnumerator();
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-
-    public readonly struct KeyView(DormantMonsterTable owner) : ICollection<uint>, IReadOnlyCollection<uint>
+    void Changed()
     {
-        public int Count => owner.Count;
-        bool ICollection<uint>.IsReadOnly => true;
-        public bool Contains(uint key) => owner.ContainsKey(key);
-        public void CopyTo(uint[] array, int arrayIndex)
-        {
-            ArgumentNullException.ThrowIfNull(array);
-            var entries = owner.EnsureSorted();
-            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
-                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
-            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Key;
-        }
-        void ICollection<uint>.Add(uint item) => throw new NotSupportedException();
-        void ICollection<uint>.Clear() => throw new NotSupportedException();
-        bool ICollection<uint>.Remove(uint item) => throw new NotSupportedException();
-        public MonsterTable.KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
-        IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        version++;
+        snapshotCurrent = false;
     }
 
-    public readonly struct ValueView(DormantMonsterTable owner) : ICollection<SpawnedMonster>, IReadOnlyCollection<SpawnedMonster>
+    bool MatchesSnapshot()
     {
-        public int Count => owner.Count;
-        bool ICollection<SpawnedMonster>.IsReadOnly => true;
-        public bool Contains(SpawnedMonster value)
+        if (Count != observedKeys.Length) return false;
+        int i = 0;
+        foreach (var (id, monster) in this)
         {
-            var entries = owner.EnsureSorted();
-            var cmp = EqualityComparer<SpawnedMonster>.Default;
-            for (int i = 0; i < entries.Length; i++)
-                if (cmp.Equals(entries[i].Value, value)) return true;
-            return false;
+            if (i >= observedKeys.Length || id != observedKeys[i] || !ReferenceEquals(monster, observedMonsters[i]))
+                return false;
+            i++;
         }
-        public void CopyTo(SpawnedMonster[] array, int arrayIndex)
+        return i == observedKeys.Length;
+    }
+
+    // Called after a counted write (no second increment) or after observing an uncounted legacy write.
+    void Capture()
+    {
+        if (observedKeys.Length != Count)
         {
-            ArgumentNullException.ThrowIfNull(array);
-            var entries = owner.EnsureSorted();
-            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
-                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
-            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Value;
+            observedKeys = new uint[Count];
+            observedMonsters = new SpawnedMonster[Count];
         }
-        void ICollection<SpawnedMonster>.Add(SpawnedMonster item) => throw new NotSupportedException();
-        void ICollection<SpawnedMonster>.Clear() => throw new NotSupportedException();
-        bool ICollection<SpawnedMonster>.Remove(SpawnedMonster item) => throw new NotSupportedException();
-        public MonsterTable.ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
-        IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        int i = 0;
+        foreach (var (id, monster) in this)
+        {
+            observedKeys[i] = id;
+            observedMonsters[i] = monster;
+            i++;
+        }
+        snapshotCurrent = true;
     }
 }

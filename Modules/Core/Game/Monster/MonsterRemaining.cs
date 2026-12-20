@@ -22,9 +22,9 @@ public static partial class Game
         {
             if (area.Monsters.TryGetValue(id, out var m) && MonsterLiving(m)) roster.Counted.Add(id);
             else roster.Counted.Remove(id);
-            if (area.DormantMonsters.Count > 0)
+            if (area.DormantRoster.Count > 0)
             {
-                if (area.DormantMonsters.TryGetValue(id, out var dormant) && MonsterLiving(dormant)) roster.DormantLiving.Add(id);
+                if (area.DormantRoster.TryGetValue(id, out var dormant) && MonsterLiving(dormant)) roster.DormantLiving.Add(id);
                 else roster.DormantLiving.Remove(id);
             }
         }
