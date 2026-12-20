@@ -338,12 +338,13 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, bool secondary = false)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
+        bool attack = !spell && !secondary;
         if (AlwaysCritShockedTarget(target, playerStats, skillStats, now)
-            && !CriticalProhibitedBy(playerStats, !spell, skillStats))
+            && !CriticalProhibitedBy(playerStats, attack, skillStats))
             return 10_000;
         if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
@@ -362,14 +363,19 @@ public static partial class Game
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
         var weapons = WeaponProfileFor(player, activeSet: true);
-        long baseInc = spell
-            ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
+        long baseInc = secondary
+            ? Sum(Stat.CriticalStrikeChancePlusPct)
                 + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
                 + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
                 + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-            : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum);
+            : spell
+                ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
+                    + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
+                    + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+                    + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+                : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum);
         return TargetStateModifiers.CriticalChance(chance, baseInc, in effects,
-            CriticalProhibitedBy(playerStats, !spell, skillStats));
+            CriticalProhibitedBy(playerStats, attack, skillStats));
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>

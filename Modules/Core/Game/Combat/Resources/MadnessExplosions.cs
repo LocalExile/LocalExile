@@ -17,9 +17,9 @@ public static partial class Game
         if (!corpse.Hostile || player.PlayerLife == 0 || !CurrentGameRules || !MadnessAt(player).Active) return;
         using var scope = new PlayerStatScope(player, fresh: true);
         var playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
-        var weapons = WeaponProfileFor(player, activeSet: true);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         if (!RandomRolls.Chance(Get(MadnessExplosionChance), 100, player.Madness.Random)) return;
+        var weapons = WeaponProfileFor(player, activeSet: true);
         var raw = DamagePacket.Of(DamageType.Chaos, corpse.MaxLife * .25, corpse.MaxLife * .25);
         foreach (var type in DamageTypes.ConversionOrder)
         {

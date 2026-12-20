@@ -2221,7 +2221,7 @@ public static partial class Game
                 CriticalChanceOn(player, id, normalCritical.Chance, normalCritical.VsBlinded, normalCritical.VsGround,
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
-                melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
+                melee: !spell && SkillsFor(player).IsMelee(placed.Effect), secondary: !attack && !spell);
             return RollCriticalStrikeCore(player, chance, out twiceCritical, placed.Own, attack, spell,
                 criticalRoll, owner, forced: false, random: null);
         }

@@ -55,10 +55,11 @@ public static partial class Game
         var hit = PlayerHitDamage.Resolve(hitRaw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
         var weapons = WeaponProfileFor(player, activeSet: true);
+        long skillCritIncrease = SkillTypeCriticalIncrease(player, supported, Player, Own);
         int chance = SecondaryCriticalChance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level),
-            weapons, Player, Own, herald: isHerald);
-        int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
-            + GlobalCriticalMultiplierBonus(weapons, Player) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
+            weapons, Player, Own, herald: isHerald, extraIncrease: skillCritIncrease);
+        int multiplier = SupportedCriticalMultiplier(player, supported, hitWeapon: null, playerStats,
+            weapons: weapons, forceSecondary: true);
         chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);
         double factor = CriticalStrikePolicy.DamageFactor(playerStats, chance, multiplier,
             CriticalExtraRollsFor(player, playerStats, supported.Stats));

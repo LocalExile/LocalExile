@@ -560,7 +560,7 @@ public static partial class Game
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
-        WeaponProfile weapons;
+        WeaponProfile weapons = default;
         using (ProjectileMutation(player, advance: false))
         {
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
@@ -569,7 +569,8 @@ public static partial class Game
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             TriggerWarcryTrapsLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
-            weapons = WeaponProfileFor(player, activeSet: true);
+            if (stats.GetValueOrDefault(CorpseExplosionStat) > 0)
+                weapons = WeaponProfileFor(player, activeSet: true);
             OnWarcryReleasedLocked(player, at, radius, now, effectId, stats);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
             GrantWarcryMasteryRageLocked(player, at, radius, now, effectId, stats);

@@ -384,11 +384,12 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
-        var weapons = WeaponProfileFor(player, activeSet: true);
+        var weapons = spell ? default : WeaponProfileFor(player, activeSet: true);
         int CriticalChance() => spell ? SupportedCriticalChance(player, aura.SkillId)
-            : SecondaryCriticalChance(0, weapons, Player, Own, herald: herald);
-        int SecondaryCriticalMultiplier() => CriticalHitMultiplier(150L + GlobalCriticalMultiplierBonus(weapons, Player)
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+            : SecondaryCriticalChance(0, weapons, Player, Own, herald: herald,
+                extraIncrease: SkillTypeCriticalIncrease(player, skill, Player, Own));
+        int SecondaryCriticalMultiplier() => SupportedCriticalMultiplier(player, skill, hitWeapon: null, playerStats,
+            weapons: weapons, forceSecondary: true);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
         HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;

@@ -2374,24 +2374,14 @@ public static partial class Game
         SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release, extraIncrease, weaponCritical,
             extraBaseCrit, null, projectileContact);
 
-    static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
-        Action<Func<long, int>>? captureAttackChance = null)
+    static long SkillTypeCriticalIncrease(Player player, SupportedGem gem, Func<uint, int> Player, Func<uint, int> Own)
     {
-        var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
-        // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
-        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
-            && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
+        long extraIncrease = 0;
         // Inspiration: "Supported Skills have (6-11)% increased Critical Strike Chance per Inspiration Charge".
         int inspirationCharges = SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
         if (inspirationCharges > 0
             && Stat.CriticalStrikeChancePlusPctPerRighteousCharge is var chargeCrit)
             extraIncrease += (long)gem.Stats.GetValueOrDefault(chargeCrit) * inspirationCharges;
-        var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
-        int Own(uint name) => release && IsCriticalProhibition(name) ? 0
-            : gem.Stats.GetValueOrDefault(name);
-        int Player(uint name) => release && IsCriticalProhibition(name) ? 0
-            : playerStats.GetValueOrDefault(name);
         var skills = SkillsFor(player);
         var placed = PlacedKind(gem);
         if (skills.IsVaal(gem.Effect))
@@ -2421,6 +2411,24 @@ public static partial class Game
             extraIncrease += (long)Player(Stat.ChaosCriticalStrikeChancePlusPct) + Own(Stat.ChaosCriticalStrikeChancePlusPct);
         if (fire || cold || lightning)
             extraIncrease += (long)Player(Stat.ElementalCriticalStrikeChancePlusPct) + Own(Stat.ElementalCriticalStrikeChancePlusPct);
+        return extraIncrease;
+    }
+
+    static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
+        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
+        Action<Func<long, int>>? captureAttackChance = null)
+    {
+        var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
+        // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
+        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
+            && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
+        var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
+        int Own(uint name) => release && IsCriticalProhibition(name) ? 0
+            : gem.Stats.GetValueOrDefault(name);
+        int Player(uint name) => release && IsCriticalProhibition(name) ? 0
+            : playerStats.GetValueOrDefault(name);
+        var skills = SkillsFor(player);
+        extraIncrease += SkillTypeCriticalIncrease(player, gem, Player, Own);
         bool isAttack = skills.IsAttack(gem.Effect);
         if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
         if (isAttack)
@@ -2483,6 +2491,16 @@ public static partial class Game
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (siphonPerCharge != 0)
                 chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
+            return DisplayedCriticalChance(player, chance, Player);
+        }
+        if (hitPlan.Kind == SkillHitKind.Secondary)
+        {
+            bool herald = skills.EffectId(gem.Effect) is { } effectId && IsHeraldAura(effectId);
+            int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
+            if (baseCrit is not null && extraBaseCrit != 0)
+                baseCrit = ActorScale.Saturate((long)baseCrit.Value + extraBaseCrit);
+            var weapons = WeaponProfileFor(player, activeSet: true);
+            int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald, extraIncrease: extraIncrease);
             return DisplayedCriticalChance(player, chance, Player);
         }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
@@ -2611,7 +2629,7 @@ public static partial class Game
         SupportedCriticalMultiplier(player, SupportedSkill(player, skillId), hitWeapon, CharacterPlayerStats(player), hand);
 
     static int SupportedCriticalMultiplier(Player player, SupportedGem gem, SkillCatalog.Unarmed? hitWeapon,
-        IReadOnlyDictionary<uint, int> playerStats, AttackHand? hand = null)
+        IReadOnlyDictionary<uint, int> playerStats, AttackHand? hand = null, WeaponProfile? weapons = null, bool forceSecondary = false)
     {
         long extra = (long)gem.Stats.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + NightbladeCriticalMultiplier(player, gem.Stats);
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + gem.Stats.GetValueOrDefault(key);
@@ -2642,9 +2660,10 @@ public static partial class Game
         if (GolemStat(gem.Stats, Stat.TrapCriticalStrikeMultiplierPlusPerPowerCharge) is int trapPerPower and not 0
             && PlacedKind(gem) is (true, false))
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
-        if (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0)
-            extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         bool attack = skills.IsAttack(gem.Effect);
+        bool secondary = forceSecondary || (!attack && SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality).Kind == SkillHitKind.Secondary);
+        if (!secondary && (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0))
+            extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);
         if (attack && skills.RequiresShield(gem.Effect)
             && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
@@ -2653,7 +2672,7 @@ public static partial class Game
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
-        var equipped = WeaponProfileFor(player, activeSet: true);
+        var equipped = weapons ?? WeaponProfileFor(player, activeSet: true);
         if (attack && equipped.DualWield && !skills.RequiresShield(gem.Effect))
         {
             var selected = AttackWeaponProfile(equipped, hitWeapon ?? HandWeapon(player, activeHand));
@@ -2662,7 +2681,9 @@ public static partial class Game
         }
         extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, equipped, activeHand,
             k => ActorScale.Saturate(Sum(k)));
-        return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
-            : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);
+        long baseMultiplier = attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
+            : secondary ? DamageModel.BaseCriticalStrikeMultiplier + GlobalCriticalMultiplierBonus(equipped, playerStats.GetValueOrDefault)
+            : player.Pools.SpellCriticalStrikeMultiplier;
+        return CriticalHitMultiplier(baseMultiplier + extra, playerStats, gem.Stats);
     }
 }
