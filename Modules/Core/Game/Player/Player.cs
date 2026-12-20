@@ -345,6 +345,7 @@ public static partial class Game
         ProtectLinkedPlayersOnDeath(player);
         ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
+        if (player.PlayerUpdatesState is PlayerUpdatesState updates) updates.InsanityDue = 0;
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
         if (nearbyFrenzyCharges > 0)
@@ -801,7 +802,7 @@ public static partial class Game
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         uint lifePaid = lifeCost;
-        if (upfront && useSpell && lifeCost > 0)
+        if (upfront && useSpell && lifeCost > 0 && CastingSpell(player, supported.Effect))
             RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats, triggered);
         if (lifePaid > 0) CorruptingFeverOnLifeSpentLocked(player, lifePaid, skillId, AreaTime(player));
@@ -1432,6 +1433,16 @@ public static partial class Game
                     InstanceEntities.RemoveBuff(player.Id, overloadBuff), "0x01c2 elemental overload window ended");
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
+            if (state.InsanityDue > 0 && !player.Paused && !player.LeavingArea && AreaTime(player) >= state.InsanityDue)
+            {
+                state.InsanityDue = 0;
+                if (player.PlayerLife > 0 && HasInsanityStat(player))
+                {
+                    state.InsanityDue = AreaTime(player) + NextInsanityDelay(AreaRng(player));
+                    await FireInsanityEffect(player);
+                    if (!PlayerUpdatesCurrent(player, state)) return;
+                }
+            }
             await SendTemporaryAuraExpiry(player);
         });
         if (VerifyPresentations)
@@ -1441,6 +1452,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
+        ReconcileInsanityEffects(player, CharacterPlayerStats(player));
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
