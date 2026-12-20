@@ -422,6 +422,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Corridor walls, meteor mazes, rotating beams and clone volleys run on the area clock.
   Storm radii, projection timing and AI weights remain provisional.
   See [Sirus](../docs/game/sirus.md) and [client actions](../docs/game/sirus-client.md).
+- Daresso's Dream pit waves release Rotten Gladiators with their wave and count them toward gate clearance.
 - Maven arena re-entry, Al-Hezmin's Citadel and Colosseum Daresso's model swaps verified live in 3.29.3d.
 - Act 11 pinnacle bosses (arenas and spawns verified live in 3.29.3d; full AI/combat tuning pending): The Maven (with
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
