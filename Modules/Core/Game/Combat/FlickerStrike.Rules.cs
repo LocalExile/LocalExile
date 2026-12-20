@@ -75,9 +75,9 @@ public static partial class Game
                 double d = Math.Max(0, Dist(playerAt, entry.At) - Math.Max(0, entry.Size));
                 if (d < nearest) nearest = d;
             }
-            string detail = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
-                : double.IsFinite(nearest) ? $" (nearest {nearest:0.1} > {range})" : " (no awake hostile)";
-            LastFlickerRefusalDetail.AddOrUpdate(player, detail);
+            var search = FlickerSearches.GetOrCreateValue(player);
+            search.Refusal = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
+                : double.IsFinite(nearest) ? $" (nearest {nearest:0.0} > {range})" : " (no awake hostile)";
         }
         return null;
     }
@@ -86,7 +86,12 @@ public static partial class Game
 
     internal delegate (int X, int Y)? FlickerLandingResolver(uint id, (int X, int Y) at, ref int detourBudget);
 
-    static readonly Store<Player, string> LastFlickerRefusalDetail = new();
+    // A held skill can be refused every frame. Register the player with the store once, not once per refusal.
+    sealed class FlickerSearch
+    {
+        public string? Refusal;
+    }
+    static readonly Store<Player, FlickerSearch> FlickerSearches = new();
 
     /// <summary>A uniformly random hostile monster in range (for Multistrike repeat auto-targeting), or null when none is in range.</summary>
     internal static (uint Id, (int X, int Y) At)? PickRandomFlickerTarget(
@@ -335,8 +340,8 @@ public static partial class Game
         string skill, (int X, int Y)? playerAt = null)
     {
         string where = playerAt is { } p ? $" from ({p.X}, {p.Y})" : "";
-        string detail = LastFlickerRefusalDetail.TryGetValue(player, out var d) ? d : "";
-        LastFlickerRefusalDetail.Remove(player);
+        string? detail = FlickerSearches.TryGetValue(player, out var search)
+            ? Interlocked.Exchange(ref search.Refusal, null) : null;
         Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range{where}{detail}");
         return SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} ({skill} refused, cost back)");
     }
