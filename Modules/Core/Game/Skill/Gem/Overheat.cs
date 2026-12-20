@@ -21,7 +21,7 @@ public static partial class Game
         int perThree = skill(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed);
         if (perThree <= 0) return 1;
         int consumed = FortificationOf(player).ConsumeAll(now);
-        return Math.Max(0, 1 + perThree * (consumed / 3) / 100.0);
+        return Math.Max(0, 1 + (double)perThree * (consumed / 3) / 100.0);
     }
 
     /// <summary>This skill's last use's Overheat more ailment damage (1 when it consumed fewer than three stacks).</summary>
