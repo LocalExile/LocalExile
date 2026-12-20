@@ -92,6 +92,15 @@ public sealed partial class UniqueCatalog
         if (string.IsNullOrWhiteSpace(definition.BaseTypeId))
             throw new ArgumentException("Unique definition BaseTypeId must be non-empty.", nameof(definition));
         ArgumentNullException.ThrowIfNull(definition.Mods);
+        foreach (var group in definition.RollGroups ?? [])
+        {
+            if (group is null || group.Options is null)
+                throw new ArgumentException("Unique definition RollGroups must not hold a null group or Options.", nameof(definition));
+            if (!ValidCount(group.Count) || group.HighLevelCount is int more && !ValidCount(more))
+                throw new ArgumentException($"Unique definition roll group counts must be 0 to {MaxRollCount}.", nameof(definition));
+            if (group.HighLevel is < 1 or > 100)
+                throw new ArgumentException("Unique definition roll group HighLevel must be an item level from 1 to 100.", nameof(definition));
+        }
     }
 
     sealed class Undo(Action undo) : IDisposable
@@ -281,17 +290,35 @@ public sealed partial class UniqueCatalog
             yield return ($"{definition.Name} ({label})", definition with { ItemLevel = (byte)level });
     }
 
-    /// <summary>The item levels above <paramref name="definition"/>'s own from which one of its roll groups draws more
-    /// rows, each with its label, the random modifiers it draws there (Watcher's Eye: "3 mods", its three aura modifiers
-    /// from item level 86, as the Uber Elder drops it), in order.</summary>
-    static IEnumerable<(int Level, string Label)> HighLevels(Definition definition) =>
-        (definition.RollGroups ?? [])
-            .Where(g => (g.Variant is null || g.Variant == definition.CreationVariant)
-                && g.HighLevel is int level && level > definition.ItemLevel && level <= 100
-                && g.HighLevelCount is int more && more != g.Count)
-            .GroupBy(g => g.HighLevel!.Value)
-            .OrderBy(levelGroups => levelGroups.Key)
-            .Select(levelGroups => (levelGroups.Key, $"{levelGroups.Sum(g => g.HighLevelCount!.Value)} mods"));
+    /// <summary>The most random rows one roll group can draw, and one item in total: a custom definition above it is
+    /// rejected, and its aliases skipped, rather than summed.</summary>
+    internal const int MaxRollCount = 1000;
+
+    /// <summary>The item levels above <paramref name="definition"/>'s own at which its roll groups together draw a
+    /// different number of random rows, each with its label, that number (Watcher's Eye: "3 mods", its three aura
+    /// modifiers from item level 86, as the Uber Elder drops it), in order. The number counts every row drawn at that
+    /// level, not only the groups that change there. A label another level or a named variant of the definition already
+    /// has is left out: the named variant keeps the name.</summary>
+    static IEnumerable<(int Level, string Label)> HighLevels(Definition definition)
+    {
+        var groups = (definition.RollGroups ?? [])
+            .Where(g => g.Variant is null || g.Variant == definition.CreationVariant).ToArray();
+        // Sums of invalid counts are meaningless: a definition that skipped overlay validation gets no aliases.
+        if (groups.Any(g => !ValidCount(g.Count) || g.HighLevelCount is int more && !ValidCount(more))) yield break;
+        long Draws(int level) => groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
+        var seen = new HashSet<long> { Draws(definition.ItemLevel) };
+        foreach (int level in groups.Where(g => g.HighLevel is int from && from > definition.ItemLevel && from <= 100)
+            .Select(g => g.HighLevel!.Value).Distinct().Order())
+        {
+            long draws = Draws(level);
+            string label = $"{draws} mods";
+            if (draws > MaxRollCount || !seen.Add(draws)
+                || definition.Variants?.Any(v => v.Name.Equals(label, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            yield return (level, label);
+        }
+    }
+
+    static bool ValidCount(int count) => count is >= 0 and <= MaxRollCount;
 
     /// <summary>"Watcher's Eye (3 mods)": the definition at the item level whose label <see cref="HighLevels"/> gives, or null.</summary>
     static Definition? LevelVariant(Definition definition, string wanted) =>
@@ -353,13 +380,14 @@ public sealed partial class UniqueCatalog
         if (variantStart > 0 && name.EndsWith(')'))
         {
             string parent = NameKey(name[..variantStart]), wanted = name[(variantStart + 2)..^1];
-            foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
-                if (LevelVariant(definition, wanted) is { } leveled) return leveled;
-            // The bases of one unique can have different variants (Grand Spectrum).
+            // The bases of one unique can have different variants (Grand Spectrum). A named variant comes before a
+            // generated "N mods" alias of the same name.
             var named = All.Where(d => d.Variants is not null && NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
             foreach (var definition in named)
                 if (definition.Variants!.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } selected)
                     return definition with { CreationVariant = selected.Name };
+            foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
+                if (LevelVariant(definition, wanted) is { } leveled) return leveled;
             if (named.Length > 0) return null;
             // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
             // Uber Eldritch pool whose ascendancy notable the jewel rolls.
@@ -390,17 +418,17 @@ public sealed partial class UniqueCatalog
             Definition? found = null;
             foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
             {
-                if (LevelVariant(definition, wantedVariant) is { } leveled && MatchesBase(definition, null))
-                {
-                    if (found is not null) return null;
-                    found = leveled;
-                }
-                else if (definition.Variants is { Length: > 0 } variants
+                if (definition.Variants is { Length: > 0 } variants
                     && variants.FirstOrDefault(v => v.Name.Equals(wantedVariant, StringComparison.OrdinalIgnoreCase)) is { } selected
                     && MatchesBase(definition, selected.BaseTypeId))
                 {
                     if (found is not null) return null;
                     found = definition with { CreationVariant = selected.Name };
+                }
+                else if (LevelVariant(definition, wantedVariant) is { } leveled && MatchesBase(definition, null))
+                {
+                    if (found is not null) return null;
+                    found = leveled;
                 }
                 // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
                 // Uber Eldritch pool whose ascendancy notable the jewel rolls.
