@@ -251,6 +251,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Ready map-ore nodes and altars advertise the interaction click flag; each encounter clears it when it starts.
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Kingsmarch side quests 198..202 set their mid-quest league flags (615/617, 621, 625, 628, 631) on a launched
   shipment, claimed shipping reward, smelted bar, assigned crop, completed disenchant and finished map run;
