@@ -122,27 +122,6 @@ public sealed partial class UniqueCatalog
     static long DrawsAt(IEnumerable<RollGroup> groups, int level) =>
         groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
 
-    /// <summary>The item levels from which <paramref name="definition"/>'s roll groups together draw more random rows
-    /// than at every lower item level, with that total (Watcher's Eye: 3 rows from item level 86, 2 below), in order.
-    /// Only rises are listed; the count below the first level is the definition's base count. Uses the groups of no
-    /// variant and of the definition's chosen variant; a definition with invalid counts lists nothing.</summary>
-    public static IReadOnlyList<(int Level, int Rows)> RowsByItemLevel(Definition definition)
-    {
-        var groups = (definition.RollGroups ?? [])
-            .Where(g => g is { Options: not null } && (g.Variant is null || g.Variant == definition.CreationVariant)).ToArray();
-        if (groups.Any(g => !ValidCount(g.Count) || g.HighLevelCount is int more && !ValidCount(more))) return [];
-        var rises = new List<(int, int)>();
-        long best = DrawsAt(groups, 0);
-        foreach (int level in groups.Where(g => g.HighLevel is >= 1 and <= 100).Select(g => g.HighLevel!.Value).Distinct().Order())
-        {
-            long draws = DrawsAt(groups, level);
-            if (draws <= best) continue;
-            best = draws;
-            if (draws <= MaxRollCount) rises.Add((level, (int)draws));
-        }
-        return rises;
-    }
-
     sealed class Undo(Action undo) : IDisposable
     {
         Action? _undo = undo;

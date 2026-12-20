@@ -221,6 +221,11 @@ public static class ItemCrafter
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
                         if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
                         if (pool.Repeats) rollLine["repeats"] = true;
+                        if (pool.HighLevel is int highLevel && pool.HighLevelCount is int highCount)
+                        {
+                            rollLine["highLevel"] = highLevel;
+                            rollLine["highLevelCount"] = highCount;
+                        }
                         rollLine["options"] = options;
                         rollLines.Add(rollLine);
                     }
@@ -293,11 +298,6 @@ public static class ItemCrafter
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
-                    // Where the item level changes how many rows are drawn: Waypoint shows it by the item level control.
-                    var levelRows = UniqueCatalog.RowsByItemLevel(resolved);
-                    if (levelRows.Count > 0)
-                        uniqueLine["rowsByItemLevel"] = new JsonArray([.. levelRows.Select(r =>
-                            (JsonNode)new JsonObject { ["itemLevel"] = r.Level, ["rows"] = r.Rows })]);
                     var uniqueEnchanting = Enchanting(template, type);
                     if (uniqueEnchanting.ToJsonString() != enchantingByBase.GetValueOrDefault(type.Id, "[]")) uniqueLine["enchanting"] = uniqueEnchanting;
                     int maximumQuality = CurrencyEffects.MaximumQualityOf(template, items.Mods);
