@@ -1050,7 +1050,8 @@ public static partial class Game
         if (IsLeapSlam(player, effect) || gatheringLightning || skills.ActionHash(effect) is HolyHammersAction or EarthshatterFissures.Action
             || IsDirectedFissure(effectId) || effectId is "SparkAltY" or "BallLightningAltX"
             || IsTrarthusChainHook(effectId) || IsRainOfArrowsVariant(effectId) || IsStormRain(effectId)
-            || IsChargedDash(player, effect) || IsIceSpear(effectId) || IsWaveOfConviction(effectId) || IsSpectralHelix(effectId))
+            || IsChargedDash(player, effect) || IsIceSpear(effectId) || IsWaveOfConviction(effectId) || IsSpectralHelix(effectId)
+            || IsConcoction(effectId))
             stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         if (LacerateEffect(effectId))
         {
