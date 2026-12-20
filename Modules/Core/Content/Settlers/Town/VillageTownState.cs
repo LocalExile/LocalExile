@@ -556,6 +556,8 @@ public enum VillageTutorialFlags : long
     FirstRecruitHired = 1L << 4,
     FirstGoldDeposited = 1L << 5,
     FirstWorkerAssigned = 1L << 6,
+    /// <summary>Production evidence for LqfBarSmelted; kept after the last bar is exported.</summary>
+    FirstBarSmelted = 1L << 7,
 }
 
 /// <summary>

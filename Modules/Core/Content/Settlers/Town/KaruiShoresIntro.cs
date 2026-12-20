@@ -468,13 +468,17 @@ public static class KaruiShoresIntro
     static async Task ReconcileProductionQuestProgressAsync(Player player)
     {
         var state = VillageTownService.GetState(player);
-        bool cropsPlanted = false, barSmelted = false;
+        bool cropsPlanted = false, barSmelted;
         lock (state.Gate)
         {
             foreach (byte crop in state.FarmPlotCropResource)
                 if (crop is >= VillageData.ResWheat and <= VillageData.ResOrbisfera) { cropsPlanted = true; break; }
-            for (int resource = VillageData.ResRefinedIron; resource <= VillageData.ResRefinedVerisium; resource++)
-                if (state.Resources[resource] != 0) { barSmelted = true; break; }
+            // Once a bar exists the milestone is earned even if a shipment spends it before this tick. The latch is
+            // part of the village save, and stock remains a catch-up source for saves from before the latch existed.
+            barSmelted = state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstBarSmelted);
+            if (!barSmelted)
+                for (int resource = VillageData.ResRefinedIron; resource <= VillageData.ResRefinedVerisium; resource++)
+                    if (state.Resources[resource] != 0) { barSmelted = true; break; }
         }
         var milestones = new List<int>(2);
         if (cropsPlanted) milestones.Add(LqfFarmCropsAssigned);

@@ -252,10 +252,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
   Ready map-ore nodes and altars advertise the interaction click flag; each encounter clears it when it starts.
+  Crimson Iron and Verisium commit their wave counters before publishing, and a failed viewer send is isolated.
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Kingsmarch side quests 198..202 set their mid-quest league flags (615/617, 621, 625, 628, 631) on a launched
   shipment, claimed shipping reward, smelted bar, assigned crop, completed disenchant and finished map run;
-  Johan's tutorial reward offers then set the final flags. Planted crops and stored bars are reconciled on entry/tick.
+  Johan's tutorial reward offers then set the final flags. The first produced bar is latched in the village save even
+  if it is exported before catch-up; only actual reward placement sets 617 (stale page rows are cleared uncredited),
+  and the claim and disenchant milestones commit before inventory presentation sends.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`

@@ -562,6 +562,8 @@ public static class VillageWorkersAndEconomy
                 {
                     state.Resources[inputRes] -= (uint)produced;
                     state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    if (jobType == VillageData.JobTypeSmelting)
+                        state.TutorialFlags |= VillageTutorialFlags.FirstBarSmelted;
                     changed = true;
                 }
             }

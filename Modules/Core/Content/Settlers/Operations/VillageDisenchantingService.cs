@@ -238,9 +238,10 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
 
         if (removed.Count > 0)
         {
+            // Commit the milestone before presenting the inventory change: a failed actor send must not lose 628.
+            await KaruiShoresIntro.OnItemDisenchantedAsync(player);
             await VillageSharedInventories.BroadcastRowChangeAsync(player, account, league, VillageSharedInventories.DisenchantRow,
                 removed, [], $"0x00bf village disenchanted {removed.Count} item(s)");
-            await KaruiShoresIntro.OnItemDisenchantedAsync(player);
         }
         return changed;
     }
