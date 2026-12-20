@@ -502,11 +502,11 @@ public sealed class MonsterElementalAilments
 
     /// <summary>This monster's own chills, freezes and shocks that spread, alive or a corpse. Each is an aura of its own
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
-    /// stronger one's.</summary>
+    /// stronger one's. Read lazily: the caller collects every choice before <see cref="Proliferated"/> changes a copy.</summary>
     public IEnumerable<Effect> Spreading(double now) =>
         (effects.Count == 0 ? [] : effects.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)))
         .Concat(!ProliferatedCopiesSpread || spread.Count == 0 ? []
-            : spread.Values.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)).ToList());
+            : spread.Values.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)));
 
     /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
     /// to 2, then 2 to 3...); it still ends when the first one does. False is the game's: a copy does not spread again.</summary>

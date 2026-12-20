@@ -625,7 +625,7 @@ public static class ItemCrafter
                 error = string.IsNullOrWhiteSpace(spec.Base) ? $"No unique \"{spec.Unique}\"" : $"No unique \"{spec.Unique}\" on base \"{spec.Base}\"";
                 return null;
             }
-            if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
+            if (spec.Foulborn == true && !MutatedUniqueCatalog.HasFoulborn(definition.Name))
             { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
             int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
             int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);

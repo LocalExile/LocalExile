@@ -63,6 +63,16 @@ public static partial class Game
     /// next area. Null is the game's.</summary>
     public static Func<Player, int, int>? GroundItemViewCellsHook { get; set; }
 
+    static int GroundItemViewCellsOf(Func<Player, int, int> hook, Player player)
+    {
+        try { return Math.Max(0, hook(player, GroundItemViewCells)); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] Game.GroundItemViewCellsHook failed: {ex.Message}");
+            return GroundItemViewCells;
+        }
+    }
+
     // LeaveWakeZone stops updates but leaves clickable labels behind. Retire only this client's copy.
     // The instance, other viewers and the shared entry replay keep the original ground object.
     internal static void StepGroundView(Player player, (int X, int Y) at)
@@ -76,7 +86,7 @@ public static partial class Game
             changes = GroundChanges.GetOrCreateValue(player.Instance);
         changes.Clear();
         var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
-        int viewCells = GroundItemViewCellsHook is { } hook ? Math.Max(0, hook(player, GroundItemViewCells)) : GroundItemViewCells;
+        int viewCells = GroundItemViewCellsHook is { } hook ? GroundItemViewCellsOf(hook, player) : GroundItemViewCells;
         ground.CollectViewChanges(player, centre, viewCells, changes);
         foreach (var (id, item, show) in changes)
         {

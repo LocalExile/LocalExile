@@ -724,7 +724,13 @@ public sealed class SkillCatalog
     public int CooldownMs(int effectRow, int level)
     {
         int ms = _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
-        return ms > 0 && CooldownHook is { } hook && EffectId(effectRow) is { } id ? Math.Max(1, hook(id, level, ms)) : ms;
+        if (ms <= 0 || CooldownHook is not { } hook || EffectId(effectRow) is not { } id) return ms;
+        try { return Math.Max(1, hook(id, level, ms)); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] SkillCatalog.CooldownHook failed for {id}: {ex.Message}");
+            return ms;
+        }
     }
 
     /// <summary>Changes the cooldown <see cref="CooldownMs"/> gives a GrantedEffects row that has one: receives the row's

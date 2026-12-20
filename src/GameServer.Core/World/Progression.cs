@@ -66,7 +66,15 @@ public static class Progression
         double d = Math.Max(Math.Abs(playerLevel - effMonster) - safeZone, 0);
         double l = playerLevel + 5;
         double penalty = Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.5);
-        if (LevelDifferencePenaltyHook is { } hook && penalty < 1) penalty = hook(playerLevel, effMonster, penalty);
+        if (LevelDifferencePenaltyHook is { } hook && penalty < 1)
+        {
+            try
+            {
+                double changed = hook(playerLevel, effMonster, penalty);
+                if (double.IsFinite(changed)) penalty = changed;
+            }
+            catch (Exception ex) { Console.WriteLine($"[events] Progression.LevelDifferencePenaltyHook failed: {ex.Message}"); }
+        }
         double highDiv = playerLevel >= 95 ? HighLevelPenalty[Math.Min(playerLevel, 99) - 95] : 1;
         if (playerLevel >= 95) penalty /= (1 + 0.1 * (playerLevel - 94)) * highDiv;
         double code = Math.Max(0.01, penalty);
@@ -76,8 +84,8 @@ public static class Progression
 
     /// <summary>Changes the part of <see cref="LevelPenalty"/> that comes from the level difference: receives the player's
     /// level, the monster's effective level and the experience's multiplier (below 1; not called inside the safe zone),
-    /// and returns the multiplier to use. The reduction from level 95 and the 0.01 minimum apply after it. Null is the
-    /// live game's penalty.</summary>
+    /// and returns the multiplier to use. The reduction from level 95 and the 0.01 minimum apply after it; a result that
+    /// is not a finite number keeps the game's. Null is the live game's penalty.</summary>
     public static Func<int, double, double, double>? LevelDifferencePenaltyHook { get; set; }
 
     /// <summary>The wiki's "3.1 XP Penalty" for levels 95 to 99 (Experience, Experience penalties).</summary>

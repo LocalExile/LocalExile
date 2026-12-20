@@ -992,11 +992,12 @@ public sealed class MonsterIgnites
 
     public bool ApplySpreadWithPhysicalConversion(SpreadingIgnite? source, int physicalConversion, double now)
     {
+        int radius = source is { } spreading && ProliferatedCopiesSpread ? spreading.Radius : 0;
         int at = active.FindIndex(i => i.Proliferated && i.Until > now);
         if (at >= 0)
         {
             var current = active[at];
-            if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
+            if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry)
@@ -1005,7 +1006,7 @@ public sealed class MonsterIgnites
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: ProliferatedCopiesSpread ? s.Radius : 0, Proliferated: true,
+        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
                 PreventsWitherExpiry = s.PreventsWitherExpiry });

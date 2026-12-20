@@ -91,28 +91,44 @@ public sealed class ItemDrops
 
     const double MaxTierPicks = 1_000_000;
 
+    /// <summary>The most a kill's currency result is multiplied by "more currency" and the party's share together, so a
+    /// huge <see cref="DropWeights.CurrencyMore"/> cannot schedule an unbounded number of extra rolls.</summary>
+    const double MaxCurrencyScale = 1_000;
+
     static double TierPicks(TieredPick pick, double rarityFactor)
     {
         if (TierPicksHook is not { } hook) return 1;
-        double picks = hook(pick, rarityFactor);
+        double picks;
+        try { picks = hook(pick, rarityFactor); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] ItemDrops.TierPicksHook failed for {pick}: {ex.Message}");
+            return 1;
+        }
         return double.IsFinite(picks) && picks > 0 ? Math.Min(picks, MaxTierPicks) : 1;
     }
 
     /// <summary>The weights that make one pick as likely to give each entry as the rarest of <paramref name="picks"/>
     /// picks with the given weights. The lower an entry's base weight, the rarer it is; equal ones stay in proportion. A
-    /// rare entry's chance grows almost <paramref name="picks"/> times, and the commonest ones' fall toward none.</summary>
+    /// rare entry's chance grows almost <paramref name="picks"/> times, and the commonest ones' fall toward none. An entry
+    /// whose weight or base weight is not a finite positive number gets none; picks that are not a finite positive
+    /// number count as 1.</summary>
     public static double[] RarestOfPicks(IReadOnlyList<(double BaseWeight, double Weight)> entries, double picks)
     {
         var result = new double[entries.Count];
+        if (!double.IsFinite(picks) || picks <= 0) picks = 1;
+        static bool Usable((double BaseWeight, double Weight) e) =>
+            double.IsFinite(e.Weight) && e.Weight > 0 && double.IsFinite(e.BaseWeight) && e.BaseWeight > 0;
+        int[] order = [.. Enumerable.Range(0, entries.Count).Where(i => Usable(entries[i])).OrderBy(i => entries[i].BaseWeight)];
         double total = 0;
-        for (int i = 0; i < entries.Count; i++) total += Math.Max(0, entries[i].Weight);
-        if (total <= 0) return result;
-        int[] order = [.. Enumerable.Range(0, entries.Count).Where(i => entries[i].Weight > 0).OrderBy(i => entries[i].BaseWeight)];
+        foreach (int i in order) total += entries[i].Weight;
+        if (!(total > 0) || !double.IsFinite(total)) return result;
         double rarer = 0, before = 0;
         for (int start = 0; start < order.Length;)
         {
-            int end = start;
-            double tier = 0;
+            // Each tier takes at least its first entry, so the scan always moves on.
+            int end = start + 1;
+            double tier = entries[order[start]].Weight;
             for (; end < order.Length && entries[order[end]].BaseWeight == entries[order[start]].BaseWeight; end++)
                 tier += entries[order[end]].Weight;
             rarer += tier;
@@ -1277,9 +1293,10 @@ public sealed class ItemDrops
         var chances = KillChances(rarity, increasedRarity, rarityMultiplier, partyUnique);
         double dropPenalty = characterLevel is int cl ? DropPenaltyMultiplier(cl, areaLevel ?? monsterLevel) : 1.0;
         int itemLevel = monsterLevel + ItemLevelBonus(rarity);
-        double currencyMore = (double.IsFinite(cat.CurrencyMore) ? Math.Max(0, cat.CurrencyMore) : 1.0) * (weights?.CurrencyMore ?? 1);
+        double currencyMore = Math.Min(MaxCurrencyScale,
+            (double.IsFinite(cat.CurrencyMore) ? Math.Max(0, cat.CurrencyMore) : 1.0) * (weights?.CurrencyMore ?? 1));
         double partyCurrencyRatio = double.IsFinite(cat.PartyCurrencyRatio) && cat.PartyCurrencyRatio > 0 ? cat.PartyCurrencyRatio : 1.0;
-        double totalCurrencyScale = currencyMore * partyCurrencyRatio;
+        double totalCurrencyScale = Math.Min(MaxCurrencyScale, currencyMore * partyCurrencyRatio);
         // The party's quantity bonus is in `quantity`; the items it does not cover drop at the solo rate again.
         double partyQuantity = double.IsFinite(cat.PartyQuantityFactor) && cat.PartyQuantityFactor > 1.0 ? cat.PartyQuantityFactor : 1.0;
         double partyExcludedKeep = 1.0 / partyQuantity;
@@ -1328,7 +1345,8 @@ public sealed class ItemDrops
         // Scarabs, cards and the global rare drops are items without rarity rolled on their own: the monster's own
         // quantity times the share of such items it still drops (normal 1, magic 3.5, rare 3, unique 5.9).
         double noRarityScale = InnateQuantity(rarity) * noRarityShare;
-        double cardPicks = TierPicks(TieredPick.Card, chances.RarityFactor);
+        double? cardPicksAsked = null;
+        double CardPicks() => cardPicksAsked ??= TierPicks(TieredPick.Card, chances.RarityFactor);
         if (mapTier > 0)
         {
             double scarabMore = double.IsFinite(cat.ScarabMore) ? Math.Max(0, cat.ScarabMore) : 1.0;
@@ -1346,14 +1364,14 @@ public sealed class ItemDrops
             double cardChance = cardBase * noRarityScale * quantity * partyExcludedKeep * dropPenalty * cardMore * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(cardChance * cardInc, rng);
             for (int c = 0; c < cardCount; c++)
-                if (AreaCard(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea, regionalOnly: false, cardPicks) is { } card)
+                if (AreaCard(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea, regionalOnly: false, CardPicks()) is { } card)
                     drops.Add(card);
 
             if (areaCardPack)
             {
                 int extraCards = RollExactCount(cardChance * PackCardScale.Value, rng);
                 for (int c = 0; c < extraCards; c++)
-                    if (AreaCard(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea, regionalOnly: true, cardPicks) is { } card)
+                    if (AreaCard(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea, regionalOnly: true, CardPicks()) is { } card)
                         drops.Add(card);
             }
         }
@@ -1362,7 +1380,7 @@ public sealed class ItemDrops
             double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * noRarityScale * quantity * partyExcludedKeep * dropPenalty * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(campaignChance, rng);
             for (int c = 0; c < cardCount; c++)
-                if (AreaCard(rng, monsterLevel, areaId, mapTier: 0, weights, ctx, secondaryArea: null, regionalOnly: false, cardPicks) is { } card)
+                if (AreaCard(rng, monsterLevel, areaId, mapTier: 0, weights, ctx, secondaryArea: null, regionalOnly: false, CardPicks()) is { } card)
                     drops.Add(card);
         }
         if ((monsterLevel >= DivineVesselDropLevel || mapTier >= 1) && (weights is null || weights.Equipment > 0 || weights.Scarabs > 0)

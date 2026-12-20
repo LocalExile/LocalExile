@@ -396,7 +396,13 @@ public static class GatewayProjectileSkillProfiles
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
         p = ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
-        return ResolvedHook is { } hook ? hook(effect, p, get) : p;
+        if (ResolvedHook is not { } hook) return p;
+        try { return hook(effect, p, get); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] GatewayProjectileSkillProfiles.ResolvedHook failed for {effect}: {ex.Message}");
+            return p;
+        }
     }
 
     /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,

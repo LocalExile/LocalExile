@@ -492,7 +492,7 @@ public static partial class Game
         if (league.HardMode) chanceFactor *= 0.35;
         var instanceLoot = LootStateIfAny(player.Instance);
         var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(player, mods, player.Instance);
-        double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq) / 100.0;
+        double effectiveAreaIiqFactor = Math.Max(0L, 100L + areaIiq) / 100.0;
         if (mods is not null)
         {
             if (mods.Get(Stat.MapMonsterNoMapDrops) > 0) return null;

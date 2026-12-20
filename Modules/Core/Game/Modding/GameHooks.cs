@@ -175,8 +175,12 @@ public static class GameHooks
 
     /// <summary>The increased item quantity and rarity (percent) of the area the player loots in, campaign and maps: receives
     /// the area's own (map mods, Atlas, Eldritch altars; 0 in the campaign) and returns the ones its monsters, chests,
-    /// strongboxes, gold and map drops use; several subscribers chain.</summary>
+    /// strongboxes, gold and map drops use, each from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
     public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
+
+    /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (10,000 times), so the
+    /// percent stays well inside an int wherever 100 is added to it.</summary>
+    public const int MaxAreaQuantityRarity = 1_000_000;
 
     internal static (int Iiq, int Iir) ResolveAreaQuantityRarity(Player player, (int Iiq, int Iir) area) =>
         AreaQuantityRarity.Any ? ResolveAreaQuantityRarityCore(player, area) : area;
@@ -185,7 +189,7 @@ public static class GameHooks
     {
         foreach (var (owner, run) in AreaQuantityRarity.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(AreaQuantityRarity), () => area = run(player, area));
-        return (Math.Max(-100, area.Iiq), Math.Max(-100, area.Iir));
+        return (Math.Clamp(area.Iiq, -100, MaxAreaQuantityRarity), Math.Clamp(area.Iir, -100, MaxAreaQuantityRarity));
     }
 
     /// <summary>How far from the player, in cells (10 cells = 1 m), gold on the ground is picked up by itself: receives

@@ -128,7 +128,14 @@ public sealed partial class UniqueCatalog
             for (int i = 0; i < group.Options.Length; i++)
             {
                 int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
-                if (RollWeightHook is { } hook) weight = hook(definition.Name, group.Options[i], weight);
+                if (RollWeightHook is { } hook)
+                {
+                    try { weight = hook(definition.Name, group.Options[i], weight); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[events] UniqueCatalog.RollWeightHook failed for {definition.Name} {group.Options[i]}: {ex.Message}");
+                    }
+                }
                 if (weight <= 0) continue;
                 if (items.Mods.ById(group.Options[i]) is { } mod)
                     options.Add(new RollOption(mod, weight) { Excludes = repeats ? PrecursorExclusions.GetValueOrDefault(mod.Id, []) : [] });
