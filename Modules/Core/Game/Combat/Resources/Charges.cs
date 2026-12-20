@@ -849,16 +849,9 @@ public static partial class Game
                 refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
-                    // A charge move can flip a charge-conditional stat (the Legacy of the King choices'
-                    // ..._while_at_(maximum|minimum)_<kind>_charges): mark the Sources step so the next Stats
-                    // phase requalifies the charge flags, the Auras step so the graph re-runs the Auras rule
-                    // after ReconcileOwnAuras re-stamps the records from the fresh flags, and the pools and
-                    // client publish the changed number (ReconcileOwnAuras raises AuraStatsDirty,
-                    // WithOwnAuraRecords publishes it). Gated on the player: the Legacy of the King owner
-                    // (notable 10696 allocated, state-independent) or cached sources carrying a
-                    // charge-conditional aura stat, so ordinary players' charge moves mark nothing.
-                    if (AuraCatalog.HasChargeConditionalAuraEffect(player.StatSourcesCache?.Sources)
-                        || player.Character.DescendancyNodes.Contains((ushort)10696))
+                    // FoldPassiveConditions resolves Legacy of the King's six stats to plain aura effects.
+                    // Rebuild the sources and active auras when its owner's charges change.
+                    if (player.Character.DescendancyNodes.Contains((ushort)10696))
                     {
                         Game.MarkPlayerStats(player, PlayerStatStep.Sources);
                         Game.MarkPlayerStats(player, PlayerStatStep.Auras);

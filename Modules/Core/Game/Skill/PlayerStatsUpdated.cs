@@ -9,7 +9,7 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         PresentStats(player);
         RecoveryRatesChanged(player);
-        ReconcileInsanityEffects(player);
+        ReconcileInsanityEffects(player, stats);
         double now = AreaTime(player);
         double buffExpiryRate = RecipientEffectTime.Rate(1, Get);
         FortificationOf(player).SetExpiryRate(now, buffExpiryRate);

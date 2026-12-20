@@ -345,6 +345,7 @@ public static partial class Game
         ProtectLinkedPlayersOnDeath(player);
         ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
+        if (player.PlayerUpdatesState is PlayerUpdatesState updates) updates.InsanityDue = 0;
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
         if (nearbyFrenzyCharges > 0)
@@ -1432,6 +1433,16 @@ public static partial class Game
                     InstanceEntities.RemoveBuff(player.Id, overloadBuff), "0x01c2 elemental overload window ended");
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
+            if (state.InsanityDue > 0 && !player.Paused && !player.LeavingArea && AreaTime(player) >= state.InsanityDue)
+            {
+                state.InsanityDue = 0;
+                if (player.PlayerLife > 0 && HasInsanityStat(player))
+                {
+                    state.InsanityDue = AreaTime(player) + NextInsanityDelay(AreaRng(player));
+                    await FireInsanityEffect(player);
+                    if (!PlayerUpdatesCurrent(player, state)) return;
+                }
+            }
             await SendTemporaryAuraExpiry(player);
         });
         if (VerifyPresentations)
@@ -1441,7 +1452,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
-        StartInsanityEffects(player, state);
+        ReconcileInsanityEffects(player, CharacterPlayerStats(player));
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
