@@ -345,6 +345,7 @@ public static partial class Game
         ProtectLinkedPlayersOnDeath(player);
         ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
+        if (player.PlayerUpdatesState is PlayerUpdatesState updates) updates.InsanityDue = 0;
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
         if (nearbyFrenzyCharges > 0)
@@ -386,11 +387,12 @@ public static partial class Game
         RetireBladeFlurry(player, player.ChannelGeneration);
         MirageWarriorsRetire(player);
         player.RetireOwnedCombat();
-        player.ChannelSkill = 0;
+        double deathAt = AreaTime(player);
+        SetChannelSkill(player, 0, deathAt);
         player.ChannelGeneration++;
         lock (LevelUpdatesFor(player).Gate)
         {
-            StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
+            StartPaidChannelRecovery(player, player.PaidChannel, deathAt);
             ClearPaidChannel(player);
         }
         player.ChannelMovement = default;
@@ -800,7 +802,7 @@ public static partial class Game
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         uint lifePaid = lifeCost;
-        if (upfront && useSpell && lifeCost > 0)
+        if (upfront && useSpell && lifeCost > 0 && CastingSpell(player, supported.Effect))
             RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats, triggered);
         if (lifePaid > 0) CorruptingFeverOnLifeSpentLocked(player, lifePaid, skillId, AreaTime(player));
@@ -1431,6 +1433,16 @@ public static partial class Game
                     InstanceEntities.RemoveBuff(player.Id, overloadBuff), "0x01c2 elemental overload window ended");
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
+            if (state.InsanityDue > 0 && !player.Paused && !player.LeavingArea && AreaTime(player) >= state.InsanityDue)
+            {
+                state.InsanityDue = 0;
+                if (player.PlayerLife > 0 && HasInsanityStat(player))
+                {
+                    state.InsanityDue = AreaTime(player) + NextInsanityDelay(AreaRng(player));
+                    await FireInsanityEffect(player);
+                    if (!PlayerUpdatesCurrent(player, state)) return;
+                }
+            }
             await SendTemporaryAuraExpiry(player);
         });
         if (VerifyPresentations)
@@ -1440,6 +1452,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
+        ReconcileInsanityEffects(player, CharacterPlayerStats(player));
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
@@ -1748,6 +1761,7 @@ public static partial class Game
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
+            using var statScope = new PlayerStatScope(player);
             AdvanceUtilityFlasks(player, updates);
             await AdvanceMonsterFlaskDrain(player, updates.Schedule.Now(player));
             await PublishFlaskChanges(player);
@@ -3213,6 +3227,7 @@ public static partial class Game
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
         PrepareMapTrialReturn(player);
+        PrepareCampaignTransitions(player);
         DepravedTrinity.ConfigureRoutes(player);
         var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
         var cls = SkillsFor(player).ClassFor(classRow);
@@ -3334,11 +3349,12 @@ public static partial class Game
         {
             lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
             messages.Add(($"0x02bb create area transition 0x{id:x} {transition}",
-                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition),
+                    awake: AreaTransitionCreateAwake(transition))));
         }
         foreach (var (id, effect) in layout.Effects)
             messages.Add(($"0x02bb create transition effect 0x{id:x} {effect}",
-                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(), awake: true)));
+                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(TransitionEffectInitialState(player, id, effect)), awake: true)));
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",

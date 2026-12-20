@@ -25,6 +25,12 @@ public static class MonsterCandidateCues
     internal const byte MaliceDeathStance = 1; // AfflictionMinion4.act's second stance overrides only the death clips.
 
     internal const int SewerCascade = 8434, SewerNova = 6896, SewerBurst = 6444;
+    internal const int SirenCascade = 8437, SirenBurst = 6445; // The Sanguine Siren
+    internal static bool IsBurstCascade(int effect) => effect is SewerCascade or SirenCascade;
+    // The only skills of the Infernal and the Rime Sentinel: three ways to place the novas of one swing.
+    internal const int SentinelRing = 8476, SentinelSweep = 8477, SentinelBackSweep = 8478;
+    internal const int SentinelFireNova = 6897, SentinelColdNova = 6898;
+    internal static bool IsSentinelCascade(int effect) => effect is SentinelRing or SentinelSweep or SentinelBackSweep;
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LightningSlam =
         [
             new("contact", Game.LightningCascade, MonsterComboDispatch.TriggeredAction) { AlsoTrigger = [Game.LightningTrigger, Game.SparkDaemon] },
@@ -32,6 +38,12 @@ public static class MonsterCandidateCues
         ];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SewerSlam =
         [new("contact", SewerNova) { AlsoTrigger = [SewerBurst], AreaHitsAllPlayers = true }];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SirenSwarm =
+        [new("contact", SirenBurst) { AreaHitsAllPlayers = true }];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SentinelFire =
+        [new("contact", SentinelFireNova) { AreaHitsAllPlayers = true }];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SentinelCold =
+        [new("contact", SentinelColdNova) { AreaHitsAllPlayers = true }];
 
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
         [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
@@ -93,6 +105,9 @@ public static class MonsterCandidateCues
         : parentEffect == Game.ArchitectLightning && variety.GrantedEffects?.Contains(Game.LightningCascade) == true
             ? LightningSlam
         : parentEffect == SewerCascade ? SewerSlam
+        : parentEffect == SirenCascade ? SirenSwarm
+        : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelFireNova) == true ? SentinelFire
+        : IsSentinelCascade(parentEffect) && variety.GrantedEffects?.Contains(SentinelColdNova) == true ? SentinelCold
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
         : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings
@@ -103,7 +118,7 @@ public static class MonsterCandidateCues
         : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
-        effect is SewerCascade or 10061 || IsDisgustVomit(variety, effect);
+        effect == 10061 || IsBurstCascade(effect) || IsSentinelCascade(effect) || IsDisgustVomit(variety, effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;
@@ -162,6 +177,8 @@ public static class MonsterCandidateCues
         || (effect is Game.LightningCascade or Game.LightningTrigger or Game.SparkDaemon
             && variety?.GrantedEffects?.Contains(Game.ArchitectLightning) == true)
         || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
+        || (effect == SirenBurst && variety?.GrantedEffects?.Contains(SirenCascade) == true)
+        || (effect is SentinelFireNova or SentinelColdNova && variety?.GrantedEffects?.Any(IsSentinelCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);

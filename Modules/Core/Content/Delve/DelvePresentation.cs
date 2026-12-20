@@ -32,11 +32,9 @@ public sealed partial class DelveModule
         uint id = WorldOf(player).NewObjectId();
         state.StartTrigger = id;
         state.StartTriggerAt = at;
-        // 509.017 is the mesh's full span. Keep the visible edge and gameplay radius in the same units.
-        var blob = new EffectObject(at.X, at.Y, StartCircleModel)
-            { Scale = DelveJourney.StartRadius * (250f / 23) / (509.017f / 2) }.Blob();
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob), "Delve starting circle: waiting for player to leave");
+            InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
+            "0x02bb DelveRobotTrigger: waiting for player to leave the starting circle");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
     }
 
@@ -46,7 +44,15 @@ public sealed partial class DelveModule
         uint id = state.StartTrigger;
         state.StartTrigger = 0;
         state.StartTriggerAt = null;
-        await RemoveSceneObject(player, id);
+        var real = PlayerOf(player);
+        if (!real.Closed && !real.LeavingArea)
+        {
+            await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 3, 2),
+                "0x02bc DelveRobotTrigger state 1->2");
+            await AreaDelay(real, 0.25);
+        }
+        if (!real.Closed && !real.LeavingArea)
+            await RemoveSceneObject(player, id);
     }
 
     static async Task EnsureDestinationLight(IPlayer player, State state, (int X, int Y) at)

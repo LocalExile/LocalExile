@@ -112,6 +112,7 @@ public static partial class Game
         }
         int beforeWard = afterShell;
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, now, byMinion: byMinion);
         if (afterWard != beforeWard && beforeWard > 0)
         {
             double ratio = AbsorbedHitRatio(beforeWard, afterWard);

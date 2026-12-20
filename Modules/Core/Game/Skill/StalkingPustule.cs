@@ -46,17 +46,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!DetonateDeadCorpseNearLocked(player, at, StalkingPustuleEffect, now)) return;
 
-            var cooldown = CooldownForSkill(player, skillId);
-            if (cooldown is not null)
-            {
-                if (!TryBeginCooldownUseCore(player, live.Effect, cooldown, instant: true, () => { }, out var ticket,
-                        null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                        cooldownAt: now)
-                    || ticket?.TryExecute(player, live.Effect) != true)
-                    return;
-                ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-                session.Enqueue(() => SendNativeCooldownRefresh(player));
-            }
+            if (!TryItemTriggerCooldown(player, skillId, live, now)) return;
 
             bool Current() => session.Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
                 && player.ProjectileActive(epoch) && !player.Closed && !player.LeavingArea && !player.Paused
@@ -68,7 +58,7 @@ public static partial class Game
             var action = InstanceProtocol.InstantAction(player.Id, skillId, at.X, at.Y,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Stalking Pustule triggered on kill"));
+            PublishItemTrigger(player, session, action, "0x01ce Stalking Pustule triggered on kill");
         });
     }
 

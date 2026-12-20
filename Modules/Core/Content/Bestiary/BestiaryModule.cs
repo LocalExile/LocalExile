@@ -120,6 +120,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.AreaGenerated.Add(id, BestiaryAltar.Place);
         GameEvents.PlayerEntered.Add(id, BestiaryAltar.Entered);
         GameEvents.ObjectUse.Add(id, BestiaryAltar.Use);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(WaypointCatalog.MenagerieHub, BestiaryAltar.CleanupClosedWindowPreviews));
         module.Lifetime.Own(Quests.Register(id, [new BestiaryCove.Gates()]));
         GameEvents.PlayerEntered.Add(id, BestiaryCove.Entered);
         GameEvents.PlayerLeaving.Add(id, BestiaryCove.Leaving);
@@ -144,10 +145,10 @@ public sealed class BestiaryModule : IModule
             await BestiaryAltar.Craft(module, player, InstanceBestiary.ReadCraft(bytes));
             return true;
         });
-        GameEvents.Packet(BestiaryAltar.SelectBeastsId).Add(id, (player, bytes) =>
+        GameEvents.Packet(BestiaryAltar.SelectBeastsId).Add(id, async (player, bytes) =>
         {
-            BestiaryAltar.SetManualBeasts(module, player, bytes);
-            return Task.FromResult(true);
+            await BestiaryAltar.SetManualBeastsAsync(module, player, bytes.ToArray());
+            return true;
         });
         GameEvents.Packet(BestiaryAltar.QuickMoveId).Add(id, async (player, bytes) =>
         {

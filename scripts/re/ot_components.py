@@ -851,6 +851,8 @@ QUEST_TILE_TYPES = [
     "Metadata/Terrain/Act5/Area7/Objects/VaultDoor",
     "Metadata/Terrain/Act5/Area8/Objects/KitavaDoor",
     "Metadata/Terrain/Act8/Area1/Objects/HiddenDoor",
+    "Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate",
+    "Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate",
     "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumDoubleDoors",
     "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumDoubleDoorsDaresso",
     "Metadata/Terrain/Mountain/Arena/Colosseum/Objects/ColosseumDoubleDoorsSpawner",

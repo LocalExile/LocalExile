@@ -137,6 +137,10 @@ public static class ServerLevels
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
 
     public static byte[]? DelveTerrain(uint seed) => DelveTerrains.GetValueOrDefault(seed);
+    /// <summary>Registers a generated Delve terrain window before the transfer ticket is issued, so the Gateway's
+    /// layout preparation sees it as a supported area instead of falling back to an empty captured grid.</summary>
+    public static void RegisterDelveTerrain(uint seed, byte[] terrain) =>
+        DelveTerrains.TryAdd(seed, (byte[])terrain.Clone());
     public static Level? PrepareDelve(uint seed, byte level, byte[] terrain)
     {
         if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;

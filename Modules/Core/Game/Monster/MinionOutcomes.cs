@@ -413,14 +413,18 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (var (id, transition) in player.Layout.AreaTransitions)
-            {
-                if (TransitionFlag(player, transition) is not { } flag || !quest.Effective.Contains(flag)) continue;
-                state.OutputQueue.Add(new([], "quest area transition (current eligibility)", TargetId: id,
-                    Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
-            }
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
+            if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
+            {
+                string[] effectiveFlags = [.. quest.Effective];
+                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
+                {
+                    if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                    await SyncCampaignTransitionsForFlags(player, effectiveFlags);
+                    await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effectiveFlags)}");
+                });
+            }
         }
         var kill = new KillContext(player, monster, variety.Id, at)
         {
@@ -501,12 +505,39 @@ public static partial class Game
     public static Task PublishMinionOutcomes(Player player) =>
         PublishMinionOutcomesFor(player, CombatLifetime);
 
+    // Most map kills leave the overlay at "more than 50". Prove that with a prefix of the live table.
+    // A party member may still need the count, and Thorough Exploration needs the exact total.
+    static bool RemainingAlreadyCapped(Player player, ref List<SpawnedMonster>? witnesses)
+    {
+        const int cap = InstanceProtocol.MonstersRemainingMoreThan50;
+        if (player.SentMonstersRemaining != cap || player.Area.Monsters.Count < cap
+            || player.Instance?.Presence.PlayersExcept(player.Id).Length > 0
+            || MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) > 0) return false;
+        // A kill hook can change the population without replacing the table. Recheck the actual
+        // survivors before skipping a count, including their binding in case the hook removed them.
+        if (witnesses is { Count: cap })
+        {
+            int i = 0;
+            while (i < cap && ReferenceEquals(witnesses[i].ActiveArea, player.Area) && MonsterLiving(witnesses[i])) i++;
+            if (i == cap) return true;
+        }
+        (witnesses ??= new(cap)).Clear();
+        foreach (var monster in player.Area.Monsters.Values)
+        {
+            if (!MonsterLiving(monster)) continue;
+            witnesses.Add(monster);
+            if (witnesses.Count == cap) return true;
+        }
+        return false;
+    }
+
     static async Task PublishMinionOutcomesFor(Player player,
         IModuleLifetime? rules)
     {
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules);
         if (Current()) await RunMinionDeathHits(player);
         var state = player.Minions;
+        List<SpawnedMonster>? survivors = null;
         while (true)
         {
             PlayerMinions.Output output;
@@ -556,7 +587,7 @@ public static partial class Game
                 await notification;
                 // A minion's kill is committed here, not through Game.MonsterKilled: the overlay's count (S→C 0x1a0) is one
                 // monster smaller too.
-                await SendRemainingMonsters(player);
+                if (!RemainingAlreadyCapped(player, ref survivors)) await SendRemainingMonsters(player);
                 continue;
             }
             if (output.Kind == PlayerMinions.OutputKind.GroundItem)
@@ -723,7 +754,10 @@ public static partial class Game
             await SendPlayerMana(player); await SendPlayerEnergyShield(player);
             if (Current() && !player.Closed && !player.LeavingArea) state.PresentedStatRevision = Math.Max(state.PresentedStatRevision, revision);
         }
-        await SendSentinelOwnership(player, Current);
+        // Links already shown still need a removal when the last summon dies.
+        if (player.Summons.PresentedOwnership.Count != 0 || player.Summons.Fighters.Count != 0
+            || player.Golems.All.Count != 0 || player.Reservations.Fighters.Count != 0 || state.All.Count != 0)
+            await SendSentinelOwnership(player, Current);
         if (!Current() || account == state.PresentedAccountRevision) return;
         if (!HardcoreProgressBlocked(player))
         {

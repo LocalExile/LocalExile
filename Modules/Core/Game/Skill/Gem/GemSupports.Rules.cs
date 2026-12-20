@@ -33,6 +33,7 @@ public static partial class Game
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
         internal DamagePacket? CapturedSpellBase { get; init; }
+        internal int? AppliedCruelty { get; init; }
         internal int? BladestormBaseBleedMore { get; init; }
     }
 
@@ -116,8 +117,21 @@ public static partial class Game
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
-            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)))));
+        ProjectSupportedSkill(player, skillId, BaseSupportedSkill(player, skillId));
+
+    static SupportedGem ProjectSupportedSkill(Player player, ushort skillId, SupportedGem gem)
+    {
+        if (gem.AppliedCruelty is int applied && CrueltyActivePct(player, skillId) is int pct && pct != applied)
+        {
+            var stats = new Dictionary<uint, int>(gem.Stats);
+            int value = stats.GetValueOrDefault(CrueltyDotStat) + pct - applied;
+            if (value == 0) stats.Remove(CrueltyDotStat);
+            else stats[CrueltyDotStat] = value;
+            gem = gem with { Stats = stats, AppliedCruelty = pct };
+        }
+        return ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, gem))));
+    }
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -133,6 +147,7 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         if (!scope.Building)
         {
+            scope.CheckGemInputs(ItemsOf(player), InactiveItems.GetValueOrDefault(CharacterName(player)));
             if (!scope.Supported.TryGetValue(skillId, out var kept))
                 scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
             return kept;
@@ -148,6 +163,9 @@ public static partial class Game
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
         ResolveSupportedSkill(player, skillId, requirements, null);
 
+    static bool IndependentGemSources => GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+        || GameEvents.GemLevelStats.Any;
+
     static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
         SkillBuildScope? build)
     {
@@ -155,8 +173,7 @@ public static partial class Game
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
-        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
-            || GameEvents.GemLevelStats.Any)) build = null;
+        if (build is not null && IndependentGemSources) build = null;
         rawSources.Build = build;
         var snapshot = SkillSourcesFor(player, requirements, build);
         var equipment = snapshot.Equipment;
@@ -246,10 +263,8 @@ public static partial class Game
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
             own[Stat.AlwaysDealDoubleDamage] = 1;
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, skillId) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, selected.Effect, own, supports);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         int? bladestormBaseBleedMore = IsBladestorm(SkillsFor(player).EffectId(selected.Effect))
@@ -270,6 +285,7 @@ public static partial class Game
             Host: selected.Place.ItemId, Group: group)
         {
             BladestormBaseBleedMore = bladestormBaseBleedMore,
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment,
                 requirements?.Inactive ?? inactive),
         };
@@ -466,10 +482,8 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, 0) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, grant.Effect, own, supports);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
@@ -478,6 +492,7 @@ public static partial class Game
         return new(grant.Effect, grant.Level, 0, supports, own,
             RequirementsMet: !requirements.Inactive.Contains(grant.Host), WornGrant: grant)
         {
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
     }
@@ -499,7 +514,7 @@ public static partial class Game
     {
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
-        return owner is null ? 0
+        return owner is null ? (player.Stance == StanceCatalog.SandSelection ? -1 : 0)
             : ((long)owner.SkillId << 33) | ((long)(uint)owner.Effect << 1)
               | (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 0L);
     }

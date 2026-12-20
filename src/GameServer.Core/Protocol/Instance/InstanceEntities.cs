@@ -464,7 +464,7 @@ public static class InstanceEntities
     /// <summary>S→C 0x2bc to an object's Transitionable (reader 0x1421c8c80): u8 target state; the client steps toward
     /// it one state at a time and runs each step's on_transition events (12-quests.md §6).</summary>
     public static byte[] TransitionableUpdate(uint entityId, byte componentIndex, byte state) =>
-        ComponentUpdate(entityId, componentIndex, [state]);
+        ComponentUpdate(entityId, componentIndex, [AreaTransitionObject.NormalizeTransitionState(state)]);
 
     /// <summary>S→C 0x2bc to a Shrine component (slot 20 reader <c>0x1415e49f0</c>): creation layout plus u32 LE taker
     /// object id. Claiming flips bit 7 (0 → 1) and plays Animated clip 0, ShrineSounds, and Shrines.Description.</summary>
@@ -1091,8 +1091,19 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// resolved by 0x1424fe990): a gate's "teleportN-&lt;key&gt;", e.g. BrutusAreaName "The Warden's Quarters".</summary>
     public uint? Label { get; init; }
 
-    /// <summary>For explicitly created exits whose object type ends in Transitionable.</summary>
+    /// <summary>For explicitly created exits whose object type ends in Transitionable. One-based (0 is invalid on the client).</summary>
     public byte? TransitionState { get; init; }
+
+    /// <summary>InteractionAction component's byte: 0 closed / 1 open (0x141e218a0). Only written for types that carry the
+    /// component.</summary>
+    public byte InteractionState { get; init; }
+
+    /// <summary>Object flags bit 0x02: wake the object on creation (0x00 closed / 0x02 open, FUN_141ec4a40.c:63).</summary>
+    public bool Wake { get; init; }
+
+    /// <summary>The exact wire component list for types whose order differs from <see cref="ComponentOrder"/> (a
+    /// Transitionable tail, or MalachaiDeathPortal's order). Null keeps the standard order.</summary>
+    public IReadOnlyList<string>? Components { get; init => field = value is null ? null : [.. value]; }
 
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
@@ -1103,16 +1114,40 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     public static readonly string[] ComponentOrder =
         ["Positioned", "Animated", "AreaTransition", "Stats", "ObjectMagicProperties", "MinimapIcon", "InteractionAction"];
 
-    /// <summary>Whether a type with these components (BaseEvents and ControlZone read nothing) can use this blob:
-    /// <see cref="ComponentOrder"/> or <see cref="ComponentOrder"/> followed by a trailing <c>StateMachine</c>. Types
-    /// that add other components (e.g. Transitionable) cannot: see AreaTransitionCatalog.Resolve in the Gateway.</summary>
-    public static bool CanSerialize(IEnumerable<string> components)
+    /// <summary>Whether a type with these components (BaseEvents and ControlZone read nothing) can use this blob.
+    /// The standard order is always accepted; <paramref name="allowTransitionable"/> accepts the same order followed by
+    /// the trailing <c>Transitionable</c> of the quest transition subtypes (AscentTransition, MineEntranceTransition,
+    /// RaptureTransition, CoreTransition, PortalDeviceTransition, SouthBeachTownEntrance, …). <paramref name="allowCustomOrder"/>
+    /// additionally accepts a known component set in the client's own order (MalachaiDeathPortal:
+    /// Positioned, InteractionAction, Animated, AreaTransition, Transitionable, MinimapIcon).</summary>
+    static readonly string[] DeathPortalComponentOrder =
+        ["Positioned", "InteractionAction", "Animated", "AreaTransition", "Transitionable", "MinimapIcon"];
+
+    /// <summary>Transitionable states are one-based; the high bit is not a state (0x82 normalizes to 2, 0x80 to 1).</summary>
+    public static byte NormalizeTransitionState(byte? state)
+    {
+        byte s = (byte)((state ?? 1) & 0x7f);
+        return s == 0 ? (byte)1 : s;
+    }
+
+    public static bool CanSerialize(IEnumerable<string> components) => CanSerialize(components, false, false, true);
+
+    public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable = false, bool allowCustomOrder = false) =>
+        CanSerialize(components, allowTransitionable, allowCustomOrder, true);
+
+    public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable, bool allowCustomOrder, bool haveStateMachine)
     {
         var list = components.Where(c => c is not ("BaseEvents" or "ControlZone")).ToArray();
-        return list.SequenceEqual(ComponentOrder)
-            || list.Length == ComponentOrder.Length + 1
-                && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
-                && list[^1] == "StateMachine";
+        if (list.Length != list.Distinct(StringComparer.Ordinal).Count()) return false;
+        if (list.SequenceEqual(ComponentOrder)) return true;
+        if (haveStateMachine && list.Length == ComponentOrder.Length + 1
+            && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
+            && list[^1] == "StateMachine") return true;
+        if (allowTransitionable && list.Length == ComponentOrder.Length + 1
+            && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
+            && list[^1] == "Transitionable") return true;
+        if (allowCustomOrder && list.SequenceEqual(DeathPortalComponentOrder)) return true;
+        return false;
     }
 
     public byte[] Blob() => Blob(default);
@@ -1121,12 +1156,19 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
     {
         var w = new BlobWriter();
-        w.U8(0);            // object flags
+        w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
         w.U8(0);            // base data entry count
-        foreach (string c in ComponentOrder)
+        bool explicitComponents = Components is { Count: > 0 };
+        if (explicitComponents && !CanSerialize(Components!, allowTransitionable: true, allowCustomOrder: true, haveStateMachine: StateMachine is not null))
+            throw new ArgumentException($"unsupported area transition components: {string.Join(", ", Components!)}");
+        IReadOnlyList<string> order = explicitComponents ? Components! : ComponentOrder;
+        foreach (string c in order)
         {
             switch (c)
             {
+                case "BaseEvents":
+                case "ControlZone":
+                    break;
                 // the float after x, y is stored at +0x29c: the object's rotation (radians), which turns its model.
                 // flags0 bit2: a fixed height, i32 +0x290 (−z / 7.8125, 0x7fffffff = none; world z points down) and the float
                 // world z +0x2b4, used instead of the terrain height (0x141e38b40). Tile objects need it: their .tmd
@@ -1156,11 +1198,19 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                     else w.Bytes(magicProperties);
                     break;
                 case "MinimapIcon": w.U8(0); break;
-                case "InteractionAction": w.U8(0); break;
+                case "InteractionAction": w.U8((byte)(InteractionState & ~0x04)); break;
+                case "StateMachine": StateMachine!.Write(w); break;
+                case "Transitionable":
+                    w.U8(NormalizeTransitionState(TransitionState));
+                    break;
             }
         }
-        if (TransitionState is byte state) w.U8((byte)(state & 0x7f));
-        StateMachine?.Write(w);
+        // Implicit Transitionable/StateMachine tails belong strictly to legacy callers without an explicit component list.
+        if (!explicitComponents)
+        {
+            if (TransitionState is byte state) w.U8(NormalizeTransitionState(state));
+            StateMachine?.Write(w);
+        }
         w.U8(0);            // tasks
         return w.ToArray();
     }
@@ -1421,7 +1471,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // Emerge monsters are created in 1, buried (Gateway MonsterEmerge).
                 // State 0 is invalid: the post-create slot 0x1421c9060 runs event [(state − 1) × 0x18] and crashed in the
                 // event interpreter (0x141df0e19).
-                case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
+                case "Transitionable": w.U8(AreaTransitionObject.NormalizeTransitionState(TransitionState)); break;
                 case "MinimapIcon":
                     if (HideMinimapIcon) w.U8(0x06);
                     else if (MinimapIcon > 0) w.U8(1).U16(MinimapIcon);
@@ -1766,7 +1816,7 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
         w.I32(StartGridX).I32(StartGridY).F32(0).U16(0).U8(0).U8(0);
         w.U8(0);                                                        // Animated: the Beam row's art
         WriteBeamComponent(w);
-        if (TransitionState is byte state) w.U8(state);
+        if (TransitionState is byte state) w.U8(AreaTransitionObject.NormalizeTransitionState(state));
         w.U8(0);                                                        // tasks
         return w.ToArray();
     }

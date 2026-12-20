@@ -1425,9 +1425,14 @@ public static partial class Game
 
     static readonly ConcurrentDictionary<uint, TemporarySummonTransfer> CarriedTemporarySummons = new();
 
+    /// <summary>Delve_Main embeds the old Delve_Hub encampment as its Hub sub-area; the Delve module grants
+    /// ThisIsMyHideout only there, so temporary minions keep the old Hub exclusion without excluding the mine.</summary>
+    static bool InDelveEmbeddedHub(Player player) =>
+        player.Layout.Id == "Delve_Main" && GameEvents.HasAreaQuestFlag(player, Quests.ThisIsMyHideout);
+
     /// <summary>Whether an area is a combat zone that allows temporary following minions to carry across transitions
-    /// (excludes towns, hideouts, and non-combat hubs such as Kingsmarch, Menagerie, Delve Hub, Rogue Harbour, Sanctum
-    /// Foyer, Monastery of the Keepers, and Aspirants' Plaza).</summary>
+    /// (excludes towns, hideouts, and non-combat hubs such as Kingsmarch, Menagerie, Delve Hub / Delve_Main's embedded
+    /// Hub, Rogue Harbour, Sanctum Foyer, Monastery of the Keepers, and Aspirants' Plaza).</summary>
     public static bool IsCombatAreaForTemporaryMinions(ushort areaHash, string? areaId = null)
     {
         if (WaypointCatalog.Areas.IsTown(areaHash) || HideoutCatalog.ByArea(areaHash) is not null)
@@ -1457,7 +1462,7 @@ public static partial class Game
         if (player.Closed || player.PlayerLife == 0) return;
         foreach (var (old, entry) in CarriedTemporarySummons)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedTemporarySummons.TryRemove(old, out _);
-        if (InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+        if (InTown(player) || InDelveEmbeddedHub(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
             return;
         if (player.TransferredTo is (ushort destinationArea, _)
             && !IsCombatAreaForTemporaryMinions(destinationArea))
@@ -1518,7 +1523,7 @@ public static partial class Game
         if (!CarriedTemporarySummons.TryRemove(new KeyValuePair<uint, TemporarySummonTransfer>(player.Ticket, entry)))
             return;
         if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)
-            || InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+            || InTown(player) || InDelveEmbeddedHub(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
             return;
         foreach (var carried in entry.Minions)
         {

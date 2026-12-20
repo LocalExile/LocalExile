@@ -174,7 +174,23 @@ public sealed partial class DelveModule
         if (player.Layout.Id != MineId || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
             || player.Paused || seconds <= 0) return;
         var modPlayer = PlayerOf(player);
-        if (!_states.TryGetValue(modPlayer, out var state) || state.CrawlerLight == 0) return;
+        if (!_states.TryGetValue(modPlayer, out var state)) return;
+
+        double now = AreaTime(player);
+        var playerAt = player.Walk.Position(now);
+        if (InDelveHubSubArea(player, playerAt))
+        {
+            if (state.DarknessStacks > 0)
+            {
+                player.Area.Buffs.Clear(player.Id, DelveDegenBuff, 0);
+                state.DarknessStacks = 0;
+                state.DarknessClock = 0;
+                state.DarknessCarry = 0;
+            }
+            SyncPlayerLightBuff(player, state, 0);
+            return;
+        }
+        if (state.CrawlerLight == 0) return;
 
         var (crawlerRadius, flareRadius, darkResist) = DelveLightStats(player, modPlayer, state);
         (uint Id, int X, int Y, int Radius)[] sources;
@@ -187,8 +203,6 @@ public sealed partial class DelveModule
             foreach (var (id, at) in state.FlareLights) sources[k++] = (id, at.X, at.Y, flareRadius);
         }
 
-        double now = AreaTime(player);
-        var playerAt = player.Walk.Position(now);
         uint litBy = FindLightSource(sources, playerAt, useMonsterRadius: false);
 
         if (player.PlayerLife == 0 || InGracePeriod(player) || litBy != 0)

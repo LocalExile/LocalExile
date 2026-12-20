@@ -65,11 +65,23 @@ public static partial class MapTorment
         bool marked;
         lock (area.Marks) marked = area.Marks.Count > 0;
         if (!rolls && !marked) return surround;
+        // Sleeping/hidden monsters can become touchable without a table change. Keep those
+        // candidates in id order and retire them only once they have actually been checked.
+        var pending = area.Unchecked;
+        if (area.SightArea != player.Area || area.SightVersion != player.Area.MonstersVersion)
+        {
+            pending.Clear();
+            foreach (var (id, monster) in player.Area.Monsters)
+                if (!area.Checked.Contains(id)) pending.Add((id, monster));
+            area.SightArea = player.Area;
+            area.SightVersion = player.Area.MonstersVersion;
+        }
+        if (pending.Count == 0) return surround;
         var pool = TormentCatalog.Pool(AreaLevel(player), AreaStat(player, Stat.MapTormentedSpiritsRareVarieties) > 0);
         rolls &= pool.Count > 0;
         // The map's boss: one of the area's WorldAreas bosses.
         var bosses = Packs.For(player.Layout.Id)?.Bosses ?? [];
-        foreach (var (id, m) in player.Area.Monsters)
+        foreach (var (id, m) in pending)
         {
             if (!Touchable(m) || !area.Checked.Add(id)) continue;
             // A kept monster that is already touched or possessed: its mark again, and nothing more.
@@ -117,6 +129,7 @@ public static partial class MapTorment
             }
             changed = true;
         }
+        pending.RemoveAll(entry => area.Checked.Contains(entry.Id));
         if (player.Instance.ContentState.ContainsKey(SeanceKey)) player.Instance.ContentState[SeanceKey] = seance.ToString();
         return surround;
     }
@@ -226,7 +239,7 @@ public static partial class MapTorment
                 {
                     var (row, left, touches, buff) = possession.Spirits[i];
                     if (touches <= 0 || TormentCatalog.ByRow(row) is not { } spirit) continue;
-                    foreach (var (id, m) in player.Area.Monsters)
+                    foreach (var (id, m) in player.Area.MonstersNear(at, ContactRange))
                     {
                         if (touches <= 0) break;
                         if (m.Rarity is not (MonsterRarity.Normal or MonsterRarity.Magic) || !Touchable(m)

@@ -28,6 +28,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public long Now { get; private set; }
     public Func<Action, Action>? WrapScheduled { get; set; }
     public IReadOnlyCollection<ProjectileEntity> Projectiles => projectiles.Values;
+    /// <summary>Changes on a new flight or scheduled operation, even at the same instant.</summary>
+    public (long Flight, long Command) Activity => (sequence, commandSequence);
     public bool InFlight(long id) => projectiles.ContainsKey(id);
     public static long Time(double seconds) => checked((long)Math.Round(seconds * QuantaPerSecond));
 

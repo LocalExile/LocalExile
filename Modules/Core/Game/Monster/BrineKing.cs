@@ -947,7 +947,7 @@ public static class BrineKing
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)))
                         GolemTakeHitLocked(player, g, id, boss, minionAttack, now, area: true);
                 if (player.PlayerLife == 0 || !Inside(player.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), centerPos, false, player.NextActionSequence());
+                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), centerPos, false, player.NextActionSequence(), areaHit: attack.Effect != MeleeEffect);
                 return outcome?.HitPacket;
             });
             if (outcome is not null)
