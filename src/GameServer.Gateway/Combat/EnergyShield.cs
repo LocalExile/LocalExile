@@ -143,11 +143,13 @@ public sealed class EnergyShield
         uint target = (uint)Math.Min(cap, (long)Current + amount);
         if (Quantities.HasOverrides)
             target = (uint)Math.Clamp(Quantities.Of("es_recovered_clamped", target, RecoveredInputs, [Current, amount, cap]), 0, maxAllowed);
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, Current, target, amount);
+        uint before = Current;
         Current = target;
         if (Current == Maximum) fraction = 0;
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
+        // Published once the pool is committed: a listener that spends from it changes the new value.
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, target, amount);
     }
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
@@ -161,9 +163,10 @@ public sealed class EnergyShield
             cap = (uint)Math.Clamp(Quantities.Of("es_gain_cap", cap, GainCapInputs, [Current, ceiling, Maximum]), 0, Math.Max(Current, Maximum));
         uint before = Current;
         Current = RecoveryPool.Advance(Current, cap, amount, ref fraction);
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, Current, amount);
+        uint after = Current;
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, after, amount);
     }
     /// <summary>Loss of a pool, independent of incoming damage and its recharge interruption.</summary>
     public void Lose(double amount, ref double carry)
@@ -313,16 +316,19 @@ public sealed class EnergyShield
         else StopRecharge();
         double rechargeSeconds = Math.Max(0, to - Math.Max(from, start));
         double regen = RegenPerMinute(Maximum, get), elapsed = to - from;
-        double change = fraction + regen * elapsed / 60 + recharge * rechargeSeconds / 60;
+        double regenPoints = regen * elapsed / 60, rechargePoints = recharge * rechargeSeconds / 60;
+        double change = fraction + regenPoints + rechargePoints;
         if (Quantities.HasOverrides)
             change = Math.Max(0, Quantities.OfDouble("energy_shield_advance_change", change, AdvanceInputs, [fraction, regen, elapsed, recharge, rechargeSeconds]));
         change = RecoveryPool.SnapWholePoint(change);
         uint whole = (uint)Math.Clamp(Math.Floor(change), 0, uint.MaxValue);
         uint before = Current;
         Current = (uint)Math.Min(ceiling, (long)Current + whole);
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", "esRecharge", before, Current, whole);
         fraction = Current >= ceiling ? 0 : Math.Max(0, change - whole);
         if (Current >= ceiling) StopRecharge();
         if (Full) RecoveryReachedFull?.Invoke();
+        // Regeneration and recharge are told apart: only the part that ran contributes, with the pool's own change shared out.
+        if (Owner is not null)
+            RecoveryReport.Split(Owner, "energyShield", before, Current, ceiling, 0, [("regen", regenPoints), ("esRecharge", rechargePoints)]);
     }
 }

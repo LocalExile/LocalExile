@@ -316,21 +316,33 @@ public static class PetrifiedBlood
     /// </summary>
     public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 0)
     {
-        uint maximum = player.PlayerUnreservedLife;
-        if (amount > 0)
-        {
-            int pct = ceilingPct > 0 ? ceilingPct : CeilingPctOf?.Invoke(player) ?? 100;
-            if (player.PetrifiedBlood.Active)
-            {
-                uint half = LowLifeMaximum(player);
-                maximum = Math.Min(maximum, current >= half ? current : half);
-            }
-            if (LifeCeiling(player, pct) is uint ceil)
-                maximum = Math.Min(maximum, current >= ceil ? current : ceil);
-        }
+        uint maximum = amount > 0 ? RecoveryMaximum(player, current, ceilingPct) : player.PlayerUnreservedLife;
         uint after = RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
-        if (amount > 0) RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount);
-        return after;
+        if (amount <= 0) return after;
+        // Commit before publishing (callers assign the same value right after), so a listener that spends Life changes the
+        // new value and the caller keeps it: the returned value is the pool as the listeners left it.
+        bool commit = after != current && player.PlayerLife == current && GameEvents.PlayerRecovered.Any
+            && RecoverySourceScope.Current != RecoverySourceScope.Suppressed;
+        if (commit) player.PlayerLife = after;
+        RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount);
+        return commit ? player.PlayerLife : after;
+    }
+
+    /// <summary>The highest Life a recovery of <paramref name="current"/> Life can reach: the unreserved maximum, held at Low Life
+    /// while Petrified Blood runs and at a "cannot recover above X%" ceiling (<paramref name="ceilingPct"/>, or the player's own
+    /// when 0 or less). A pool already above one of them keeps its value. This is the ceiling to report waste against.</summary>
+    public static uint RecoveryMaximum(Player player, uint current, int ceilingPct = 0)
+    {
+        uint maximum = player.PlayerUnreservedLife;
+        int pct = ceilingPct > 0 ? ceilingPct : CeilingPctOf?.Invoke(player) ?? 100;
+        if (player.PetrifiedBlood.Active)
+        {
+            uint half = LowLifeMaximum(player);
+            maximum = Math.Min(maximum, current >= half ? current : half);
+        }
+        if (LifeCeiling(player, pct) is uint ceil)
+            maximum = Math.Min(maximum, current >= ceil ? current : ceil);
+        return maximum;
     }
 
     /// <summary>The life cost a skill adds while the buff runs and the player is not on Low Life: the buff's share of
