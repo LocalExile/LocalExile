@@ -226,7 +226,9 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
     {
-        List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, VaalFlickerCuts.Wounds Wound)> hits = [];
+        List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, byte[]? Packet)> hits = [];
+        bool OutputCurrent() => session.Active && ReferenceEquals(player.ProjectileRuntime, session)
+            && ReferenceEquals(player.Area, cuts.Area);
         using (ProjectileMutation(player))
         {
             if (!current()) return;
@@ -311,19 +313,33 @@ public static partial class Game
                     var loot = KillLootSupport.Read(source.Stats);
                     loot.Record(target);
                 }
-                wound.Damage = impale.Damage;
-                hits.Add((wound.Id, target, applied, wound));
+                // Resolve recovery and freeze the hit while the victim still belongs to this area.
+                var packet = impale.Damage > 0 ? AreaHitFeedbackLocked(player, wound.Id, target, applied.Life,
+                    impale.Damage, sequence, wound.HitCode, wound.Stun, wound.Critical, log: true).Packet : null;
+                hits.Add((wound.Id, target, applied, packet));
             }
             // Finish the whole damage batch before death effects, still under the original area's gate.
             foreach (var (id, target, hit, _) in hits)
+            {
                 if (hit.Life == 0)
+                {
+                    EndDot(player, id, ref target.Poisons.Buff, target.Poisons.BuffSource);
                     CommitProjectileKill(session, id, target, ProjectileRuntime.Time(now), AreaRng(player),
                         playerKill: true, skillStats: source.Stats, meleeKill: true);
+                }
+                else if (target.ThresholdReached)
+                    session.Enqueue(() => OutputCurrent() ? QuestThreshold(player, id, target) : Task.CompletedTask);
+            }
         }
 
-        foreach (var (id, target, hit, wound) in hits)
-            await NotifyMonsterHitCore(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
-                melee: false, sequence: sequence, killCommitted: true, hitCode: wound.HitCode, critical: wound.Critical,
-                skillStats: source.Stats, stun: wound.Stun);
+        // A transfer can retire the session during any send. Never look up the old victim in the new area.
+        foreach (var (id, _, _, packet) in hits)
+        {
+            if (!OutputCurrent()) break;
+            if (packet is not null)
+                await SendFreshWorldRecord(player, player.Id, packet,
+                    GameServer.Core.Diagnostics.ServerTrace.Hits ? $"0x01af Vaal Flicker Strike wound on 0x{id:x}" : null,
+                    still: OutputCurrent);
+        }
     }
 }

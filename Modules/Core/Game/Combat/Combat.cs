@@ -5237,12 +5237,36 @@ public static partial class Game
         ClearAstralTouched(player, id, m);
     }
 
+    static (byte[] Packet, byte BaseAngle, (uint Key, ushort Hit, ushort Life) Order) AreaHitFeedbackLocked(
+        Player player, uint id, SpawnedMonster m, uint life, int damage, ushort sequence, byte hitCode,
+        StunHit effectiveStun, bool critical, bool log, SpawnedMonster.NativeKnockback? knockback = null,
+        byte actionByte = 0, byte skillIndex = 0, bool stunEventsPossible = true)
+    {
+        double now = AreaTime(player);
+        var (px, py) = player.Walk.Position(now);
+        var (mx, my) = m.Walk.Position(now);
+        var hitOrder = HitOrder(player, player.Id);
+        byte code = HitCodeWithVariation(hitCode, damage, m.MaxLife, critical || life == 0);
+        byte baseAngle = HitAngle(mx - px, my - py);
+        ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log, triggerStunEvents: stunEventsPossible);
+        ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
+            | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+            | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+        byte kind = 0x03, angle = baseAngle;
+        ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
+        // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+        ushort hitSeq = sequence == 0 ? (ushort)(stunMs > 0 ? 0xfffe : 0xffff) : sequence;
+        var packet = InstanceProtocol.ActionHit(player.Id, hitSeq, id,
+                actionByte: actionByte, skillIndex: skillIndex, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
+                u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit);
+        return (packet, baseAngle, hitOrder);
+    }
+
     static async Task NotifyMonsterHitCore(Player player, uint id, SpawnedMonster m,
         MonsterHit hit, int damage, string by, bool log = true, bool melee = false, ushort sequence = 0,
         List<(uint Id, SpawnedMonster M)>? deaths = null, byte hitCode = 0, StunHit? stun = null, bool critical = false, string? impactArt = null,
         SpawnedMonster.NativeKnockback? knockback = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        byte actionByte = 0, bool impaleReflected = false, bool stunEventsPossible = true, byte skillIndex = 0,
-        bool killCommitted = false)
+        byte actionByte = 0, bool impaleReflected = false, bool stunEventsPossible = true, byte skillIndex = 0)
     {
         var (life, stageStarts) = hit;
         if (life == 0)
@@ -5275,24 +5299,9 @@ public static partial class Game
         }
         else if (damage > 0)
         {
-            double now = AreaTime(player);
-            var (px, py) = player.Walk.Position(now);
-            var (mx, my) = m.Walk.Position(now);
-            var hitOrder = HitOrder(player, player.Id);
-            byte code = HitCodeWithVariation(hitCode, damage, m.MaxLife, critical || life == 0);
-            byte baseAngle = HitAngle(mx - px, my - py);
-            ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log, triggerStunEvents: stunEventsPossible);
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
-                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
-                | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
-            byte kind = 0x03, angle = baseAngle;
-            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
-            // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
-            ushort hitSeq = sequence == 0 ? (ushort)(stunMs > 0 ? 0xfffe : 0xffff) : sequence;
-            await SendFreshWorldRecord(player, player.Id,
-                InstanceProtocol.ActionHit(player.Id, hitSeq, id,
-                    actionByte: actionByte, skillIndex: skillIndex, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
-                    u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit),
+            var (packet, baseAngle, hitOrder) = AreaHitFeedbackLocked(player, id, m, life, damage, sequence,
+                hitCode, effectiveStun, critical, log, knockback, actionByte, skillIndex, stunEventsPossible);
+            await SendFreshWorldRecord(player, player.Id, packet,
                 !log || !GameServer.Core.Diagnostics.ServerTrace.Hits ? null : $"0x01af spell/area hit on monster 0x{id:x} (sequence 0x{sequence:x4})");
             if (impaleReflected)
                 await SendFreshWorldRecord(player, player.Id,
@@ -5307,7 +5316,7 @@ public static partial class Game
         if (life == 0 || (log && GameServer.Core.Diagnostics.ServerTrace.Hits))
             Note($"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {life}/{m.MaxLife}{(life == 0 ? " (dies)" : "")}");
         // One sweep's deaths (loot, experience, quests) wait until every monster of the sweep has its hit (AreaSkillHit).
-        if (life == 0 && !killCommitted)
+        if (life == 0)
         {
             if (deaths is not null) deaths.Add((id, m));
             else await MonsterKilled(player, id, m, skillStats: skillStats);
