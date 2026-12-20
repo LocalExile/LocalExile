@@ -52,9 +52,9 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     public IReadOnlyList<(uint Key, int Value)> Stats { get; init => field = Owned.List(value); } = [];
     /// <summary>Base-data script variables containing one entity reference (141dedf80 / 141dfe5a0, type 1).</summary>
     public IReadOnlyDictionary<uint, uint> EntityVariables { get; init; } = new Dictionary<uint, uint>();
-    /// <summary>Base-data script variables containing one i32 (type 8: 0x141806520 takes it as is), written after the entity ones.</summary>
+    /// <summary>Base-data script variables containing one i32 (wire tag 8, <see cref="EntityVariableTypes.WireTag"/>), written after the entity ones.</summary>
     public IReadOnlyDictionary<uint, int> IntVariables { get; init; } = new Dictionary<uint, int>();
-    /// <summary>Base-data script variables containing one f32 (type 9: 0x141806520 truncates it), written after the int ones.</summary>
+    /// <summary>Base-data script variables containing one f32 (wire tag 9), written after the int ones.</summary>
     public IReadOnlyDictionary<uint, float> FloatVariables { get; init; } = new Dictionary<uint, float>();
     /// <summary>Extended or multi-value base-data script variables (types 1, 7, 8, 9, 10, 11 or empty clears), written after the typed dictionaries.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
@@ -96,11 +96,11 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
         w.U8((byte)variables);
         // Each: u32 name hash, u8 flags 0, u8 value count, and when count > 0: u8 type + values.
         foreach (var (hash, entity) in EntityVariables.OrderBy(v => v.Key))
-            w.U32(hash).U8(0).U8(1).U8((byte)EntityVariableType.Entity).U32(entity);
+            w.U32(hash).U8(0).U8(1).U8(EntityVariableType.Entity.WireTag()).U32(entity);
         foreach (var (hash, value) in IntVariables.OrderBy(v => v.Key))
-            w.U32(hash).U8(0).U8(1).U8((byte)EntityVariableType.Int).I32(value);
+            w.U32(hash).U8(0).U8(1).U8(EntityVariableType.Int.WireTag()).I32(value);
         foreach (var (hash, value) in FloatVariables.OrderBy(v => v.Key))
-            w.U32(hash).U8(0).U8(1).U8((byte)EntityVariableType.Float).F32(value);
+            w.U32(hash).U8(0).U8(1).U8(EntityVariableType.Float.WireTag()).F32(value);
         foreach (var variable in Variables)
             variable.Write(w);
         bool hasBlockage = Components.Contains("TriggerableBlockage");
@@ -195,21 +195,40 @@ public sealed record PointerData(uint OwnerObjectId = 0, bool ClientDriven = tru
     }
 }
 
-/// <summary>Entity base-data KV value types read by 0x141dfe5a0 via dispatch table 0x1435a2110 (3.29.3c).</summary>
+/// <summary>
+/// Entity base-data KV value types read by 0x141dfe5a0 via dispatch table 0x1435a2110 (3.29.3c). The values are public
+/// API and stay as they are; the type byte on the wire is <see cref="EntityVariableTypes.WireTag"/>, which differs for
+/// <see cref="Int"/> and <see cref="Float"/>.
+/// </summary>
 public enum EntityVariableType : byte
 {
     Entity = 1,
     /// <summary>Two little-endian u32 values (0x141e00260 → 0x140df7350).</summary>
     IntPair = 7,
-    /// <summary>Little-endian i32 (0x141e00330). The number reader 0x141806520 takes a type 8 value as it is and
-    /// 0x1402bd900 (map_device_index for check_reward_icon_visibility) accepts type 8 only.</summary>
-    Int = 8,
-    /// <summary>IEEE-754 little-endian f32 (0x141e00430): 0x141806520 truncates a type 9 value (cvttss2si).</summary>
-    Float = 9,
+    /// <summary>IEEE-754 little-endian f32, wire tag 9 (0x141e00430).</summary>
+    Float = 8,
+    /// <summary>Little-endian i32, wire tag 8 (0x141e00330).</summary>
+    Int = 9,
     /// <summary>Single u8 / boolean byte (0x141e00530).</summary>
     Byte = 10,
     /// <summary>u32 LE char count + UTF-16LE wide string (0x141e00620 → 0x140e27600).</summary>
     String = 11,
+}
+
+/// <summary>Converts <see cref="EntityVariableType"/> to the type byte the client reads; the only place that does.</summary>
+public static class EntityVariableTypes
+{
+    /// <summary>
+    /// The wire tag of <paramref name="type"/>: an i32 is 8 and an f32 9, the reverse of the enum's stable values; the
+    /// others are their enum value. The number reader 0x141806520 copies a type 8 value and truncates a type 9 one
+    /// (cvttss2si), and 0x1402bd900 (map_device_index for check_reward_icon_visibility) accepts type 8 only.
+    /// </summary>
+    public static byte WireTag(this EntityVariableType type) => type switch
+    {
+        EntityVariableType.Int => 8,
+        EntityVariableType.Float => 9,
+        _ => (byte)type,
+    };
 }
 
 /// <summary>
@@ -294,7 +313,7 @@ public sealed class EntityVariable
     {
         w.U32(Hash).U8(Flags).U8(Count);
         if (Count == 0) return;
-        w.U8((byte)Type);
+        w.U8(Type.WireTag());
         _writeValues(w);
     }
 
