@@ -723,15 +723,16 @@ public sealed class MapOreEncounter
     async Task StartCrimsonIron(Player player, InstanceOres state, OreNodeState node)
     {
         node.Stage = NodeStage.Active;
-        var sm = MapOreTables.MakeStates(MapOreTables.CrimsonIronStates,
-            ("activated", 0), ("in_progress", 1), ("ore_empty", 0), ("interactable", 0), ("growths_alive", 1));
-        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
-        await ClearInteraction(player, node.PrimaryId);
-
+        // Commit the encounter shape before publishing anything: a failed client send must not leave an Active
+        // node whose wave counters are still zero, which the tick would immediately complete for free.
         int podCount = 3 + state.Stats.CrimsonAdditionalPods;
         node.TotalWaves = 2;
         node.WavesSpawned = 1;
         node.NextWaveAt = state.Now + 6.0;
+        var sm = MapOreTables.MakeStates(MapOreTables.CrimsonIronStates,
+            ("activated", 0), ("in_progress", 1), ("ore_empty", 0), ("interactable", 0), ("growths_alive", 1));
+        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearInteraction(player, node.PrimaryId);
 
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x101));
         string podPath = state.IsMap ? MapOreTables.CrimsonPodMap : MapOreTables.CrimsonPodCampaign;
@@ -1007,6 +1008,9 @@ public sealed class MapOreEncounter
         node.ChannelDuration = Math.Clamp(now - node.ChannelStartedAt, 0.25, node.MaxChannelSeconds);
         node.ChannelChargeRatio = Math.Clamp(node.ChannelDuration / BaseVerisiumChannelSeconds, 0.1,
             Math.Max(1.0, (100.0 + state.Stats.VerisiumMaximumChannelPlusPct) / 100.0));
+        // The release has committed an encounter. Set its counters before any send can fail, as for Crimson Iron.
+        node.TotalWaves = 1;
+        node.WavesSpawned = 1;
 
         // Remove Verisium channel shield.
         foreach (var member in InstanceMembers(player))
@@ -1025,8 +1029,6 @@ public sealed class MapOreEncounter
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x505));
         int packs = Math.Clamp((int)Math.Ceiling(1 + node.ChannelChargeRatio * 3.0), 1, 5);
         int perPack = Math.Clamp((int)Math.Round(3 + node.ChannelChargeRatio * 3.0), 3, 7);
-        node.TotalWaves = 1;
-        node.WavesSpawned = 1;
 
         for (int p = 0; p < packs; p++)
         {
@@ -1677,8 +1679,18 @@ public sealed class MapOreEncounter
 
     static async Task Shared(Player player, Func<Player, Task> send)
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in InstanceMembers(player)) await send(member);
+        if (Framed(player))
+        {
+            try { await send(player); return; }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            // The framed publish failed. Fall through to the other viewers instead of abandoning the encounter setup.
+        }
+        foreach (var member in InstanceMembers(player))
+        {
+            if (Framed(player) && ReferenceEquals(member, player)) continue;
+            try { await send(member); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+        }
     }
 
     static Task CreateSharedObject(Player player, uint id, string type, byte[] blob, string? log)
