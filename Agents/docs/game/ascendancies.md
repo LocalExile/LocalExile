@@ -200,10 +200,17 @@ A Bloodline altar opens for a character that was present when its encounter was 
 party then; latecomers are not added) and saves the unlock; switching Bloodline is free.
 Rules the code cannot tell:
 
+- Aul Legacy of the King (multiple choice): each choice raises two named auras' effect by 50% exactly while its charge
+  state holds -- Wrath at maximum Power and Discipline at minimum Power (The King's Contempt), Determination at minimum
+  Endurance and Anger at maximum Endurance (The King's Heritage), Grace at minimum Frenzy and Hatred at maximum Frenzy
+  (The King's Might) -- and the increase comes off when the charges leave that state.
 - Afarud Ritual (Necromantic): the clock of a damageable minion starts when it arrives in an area, so a new area or a
   revival restarts it and a replaced minion keeps it.
   Only whole seconds count, up to 150% increased damage and 50% increased damage taken.
   Minions that cannot be damaged are left out.
+- Bound Flesh (Necromantic): the client shows the stored Baryatic Tension as the number on its icon.
+  Only spells fill it. It ends at death, with the area, with a refund of the passive and with a right click on the icon;
+  a lower maximum life lowers it.
 - Prolonged Servitude (Catarina): the first lethal hit leaves the minion at 1 Life and it dies the stat's seconds later,
   even if healed.
   A held minion dies with its area and is not saved.
@@ -211,6 +218,7 @@ Rules the code cannot tell:
 - Mania (Delirious): each second while affected by Glorious Madness, every nearby enemy gets one stack from each such
   player (cap 15 per monster, 15 s each; the oldest goes first).
   The radius is Slayer's "nearby", as the client names none.
+- Insanity (Delirious, the three notables and Innsbury Edge): a harmless, ominous chat line sent to that player alone (its own outbox, never the area or the party). One of the six InsaneMessage texts (60%); the fake level-down ("<name> (<class>) is now level <level-1>", 15%, only at level 2 or more: at level 1 the player gets an InsaneMessage text instead); the fake first-to-enter ("<name> is the first character to enter <InsaneWorldArea n>[ in Ruthless]!", 15%); the fake death line through the same S→C 0x18 the real death uses ("<name> has been slain.", 10%). One effect every 5-15 minutes (uniform, the area's own seeded Random), one line per effect, re-armed 5-15 minutes after the last one; the timer retires on area change, on death, on disconnect and when the stat goes to 0 (refund or item removed). Not implemented: the body double, the level-up animation, the death scream and corpse copy, the crab arm of Tide Caller (grants_a_crab_arm, purely visual).
 - Priest of Yaomac (Chaos): the 30% less is a multiplier of its own, so with Shepherd of Souls a use asks for 14% of its souls.
 - Priest of Kopec (Chaos): the damage counts the souls that the very use asks for, after every modifier to that cost.
   A use that is paid with Rage or needs no souls gets none of it.

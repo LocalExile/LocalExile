@@ -445,6 +445,11 @@ public static partial class Game
         // and minions it reaches learn them (AuraCatalog.Aura's Commander* fields). The reconcile cache
         // compares Sources, so allocating or removing the node re-runs this loop.
         RestampOwnAurasLocked(player, inputs.Sources);
+        // Mark the Auras step on every reconcile that gets here, not only when the re-stamp in RestampOwnAurasLocked
+        // found a change: a charge move can flip the gated per-aura effect and RepriceOwnAuras may already have stamped
+        // the record, so the re-stamp sees no difference and raises no mark. Marking here makes the graph re-run the
+        // Auras rule and read the stamped record; WithOwnAuraRecords then publishes the changed number.
+        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
         if (inputs.Sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0)
         {
             var extraHeralds = player.Auras.Values.Where(a => a.IsHerald).OrderBy(a => a.SkillId).Skip(1).ToArray();

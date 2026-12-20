@@ -7,6 +7,7 @@ public sealed class PlayerUpdatesState(IModuleLifetime rules, IPlayerUpdateSched
     public readonly IPlayerUpdateSchedule Schedule = schedule;
     public readonly CancellationTokenSource Stop = new();
     public long Generation;
+    public double InsanityDue;
     public Task Completion = Task.CompletedTask;
     public (uint Id, SpawnedMonster Monster)[] PendingStages = [];
     public readonly HashSet<PlayerMinions.Attack> MinionAttacks = [];

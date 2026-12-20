@@ -67,6 +67,7 @@ public static partial class Game
             }
             if (CancelCorruptingFeverLocked(player, activeBuff)) return true;
             if (CancelPlagueBearerLocked(player, activeBuff)) return true;
+            if (CancelBloodPhylacteryLocked(player, activeBuff)) return true;
             if (activeBuff is { Row: HungerOfGhorrRow } && activeBuff.Source == player.Id)
             {
                 ClearGhorrHunger(player);
