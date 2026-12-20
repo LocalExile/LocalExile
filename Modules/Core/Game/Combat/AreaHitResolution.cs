@@ -1114,13 +1114,14 @@ public static partial class Game
                         (when, alive, elementalHit) =>
                         {
                             LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
-                            if (!alive) return;
+                            if (!alive && elementalHit is null) return;
                             bool cursed = m.HasCurses && m.Curses.HasActive(when);
                             AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
                                 ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
                                 sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
                                 meleeStrike: true, cursesAlreadyApplied: true,
                                 elementalHitOverride: elementalHit, skipElementalAilments: elementalHit is null);
+                            if (!alive) return;
                             bool physical = rolled[DamageType.Physical].Max > 0;
                             if ((physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
