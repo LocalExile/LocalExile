@@ -825,7 +825,7 @@ public static partial class Game
                 ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }
-        bool cursedGround = TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats);
+        bool cursedGround = TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats, out var placement);
         var doomBlast = cursedGround ? null : DoomBlastForCastLocked(player, gem);
         int radius = CurseRadius(player, skill, false, gem, playerStats);
         var cascadeAreas = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
@@ -847,7 +847,11 @@ public static partial class Game
             if (cursedGround)
             {
                 foreach (var centre in centres)
-                    TryPlaceCursedGroundLocked(player, skill, gem, centre, at, playerStats);
+                {
+                    // Advance only from this cast's last live zone, never from a newer cast of the same hex.
+                    if (!ProjectilesFor(player).CursedWaveCurrent(placement)) return;
+                    TryPlaceCursedGroundLocked(player, skill, gem, centre, at, playerStats, out placement);
+                }
                 return;
             }
             // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
