@@ -764,17 +764,26 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (next, true);
         }, persistNow: true);
 
-        await SendRunningFlagAsync(player, account, league, deviceIdx, flag, on: false);
-        await Send(player, InstanceVillage.ToastNotificationB(completionPct == 100 ? (byte)4 : (byte)5,
-            (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%");
-        if (OperationsSubsystem.IsVillageArea(player))
+        try
         {
-            await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
-                $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, completed {completionPct}%)");
-            // The icon check reads the completed count from the state, so the state goes first (the tick's publish
-            // afterwards sends nothing unchanged).
-            await host.SyncFullVillageStateAsync(player);
-            await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
+            await SendRunningFlagAsync(player, account, league, deviceIdx, flag, on: false);
+            await Send(player, InstanceVillage.ToastNotificationB(completionPct == 100 ? (byte)4 : (byte)5,
+                (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%");
+            if (OperationsSubsystem.IsVillageArea(player))
+            {
+                await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
+                    $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, completed {completionPct}%)");
+                // The icon check reads the completed count from the state, so the state goes first (the tick's publish
+                // afterwards sends nothing unchanged).
+                await host.SyncFullVillageStateAsync(player);
+                await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            // The completion is saved: a disconnect must not keep the device from starting its next map, which no later
+            // tick would do (it only advances running devices).
+            Console.WriteLine($"[settlers] map device {deviceIdx} completion not sent to {CharacterName(player)}: {ex.Message}");
         }
         order.Dispose(); // the next start takes it
 
