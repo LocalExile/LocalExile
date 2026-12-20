@@ -31,6 +31,17 @@ public sealed partial class MercenaryModule : IModule
     /// <summary>The duel outcome chosen in the encounter window before the countdown starts.</summary>
     public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire, Custom }
 
+    /// <summary>One durable victory grant, paid into the recipient's state at most once before any presentation send.</summary>
+    public sealed class DuelPayout
+    {
+        public string Recipient { get; set; } = "";
+        public bool IsGold { get; set; }
+        public uint Gold { get; set; }
+        public Item? Item { get; set; }
+        public string Log { get; set; } = "";
+        public bool Settled { get; set; }
+    }
+
     public sealed class Run
     {
         public bool Rolled { get; set; }
@@ -68,6 +79,11 @@ public sealed partial class MercenaryModule : IModule
         public string? DuelInitiator { get; set; }
         public uint WagerPaidByInitiator { get; set; }
         public List<string> OptedInPlayers { get; set; } = [];
+        /// <summary>Victory grants snapshotted at settlement, before any awaits. Settled entries are never paid again.</summary>
+        public bool DuelPayoutsPrepared { get; set; }
+        public int DuelRewardX { get; set; }
+        public int DuelRewardY { get; set; }
+        public List<DuelPayout> DuelPayouts { get; set; } = [];
 
         // Encounter gear (placed in manager-1 inventory 0x640) and optional rucksack (0x641)
         public List<MercenaryEquipment.Worn> Equipment { get; set; } = [];
