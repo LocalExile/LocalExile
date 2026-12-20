@@ -1191,13 +1191,25 @@ public sealed partial class AccountStash
                 && !_rules.TakesAnything(_tabs[tab].Saved.Type, x, y);
     }
 
-    // How many of an item one cell of the tab holds: a currency tab's slot more than the item's own stack (not its crafting
-    // slot, which holds any item at its own stack size). Items holding a socketed gem/jewel/fossil never stack.
-    int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y) =>
+    // How many of an item one cell of the tab holds: a normal grid tab uses the mod-adjusted inventory limit; a
+    // currency/special tab's slot uses StashStackLimit; crafting/map/trial cells and special storage keep the catalogue
+    // stack. Items holding a socketed gem/jewel/fossil never stack. gridLimit/slottedMax are resolved before the lock.
+    int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y, int gridLimit = 0, ushort? slottedMax = null) =>
         !item.Components.Contains("Stack") || PlayerInventories.HasSocketedGem(item) ? 1 :
-        _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
-            || _rules.AreaTypes(t.Saved.Type, x, y) is not null
-            ? shape.MaxStack : _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack;
+        StashRules.IsGrid(t.Saved.Type)
+            ? Math.Max(gridLimit > 0 ? gridLimit : (int)shape.MaxStack, 1)
+            : _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
+                || _rules.AreaTypes(t.Saved.Type, x, y) is not null
+                ? Math.Max((int)shape.MaxStack, 1)
+                : Math.Max((int)(slottedMax ?? _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack), 1);
+
+    /// <summary>The per-cell stack limit for <paramref name="item"/> in <paramref name="tab"/>: the hooked inventory limit
+    /// for a normal grid tab, otherwise the catalogue stack size. Must be called outside the stash lock when the item hook
+    /// may run.</summary>
+    public int StackLimit(int tab, Item item, PlayerInventories.Shape shape) =>
+        TabType(tab) is byte type && StashRules.IsGrid(type)
+            ? PlayerInventories.EffectiveMaxStack(item, shape)
+            : Math.Max((int)shape.MaxStack, 1);
 
     /// <summary>The item put into a tab at (x, y) (in a slotted tab, its own slot), and the one item it was dropped on
     /// (taken out, for the cursor), or null with the reason: the tab doesn't hold it, outside the grid or more than one
@@ -1246,13 +1258,17 @@ public sealed partial class AccountStash
     public (InventoryItem Stack, int Moved)? Merge(int tab, int x, int y, InventoryItem held, Func<Item, PlayerInventories.Shape?> shapeOf,
         int most = int.MaxValue)
     {
+        if (TabType(tab) is not byte tabType || shapeOf(held.Item) is not { } shape) return null;
+        int gridLimit = PlayerInventories.EffectiveMaxStack(held.Item, shape);
+        ushort? slottedMax = _rules.MaxStack(tabType, held.Item.TypeHash);
         (InventoryItem, int) result;
         lock (_lock)
         {
-            if (tab < 0 || tab >= _tabs.Count || shapeOf(held.Item) is not { } shape) return null;
+            if (tab < 0 || tab >= _tabs.Count) return null;
             var t = _tabs[tab];
+            if (t.Saved.Type != tabType) return null;
             if (CellIn(t, held.Item, x, y, out _) is not var (cx, cy)) return null;
-            int max = MaxStack(t, held.Item, shape, cx, cy);
+            int max = MaxStack(t, held.Item, shape, cx, cy, gridLimit, slottedMax);
             if (max <= 1 || held.Item.MercenaryContract is not null || held.Item.ContentData is { Count: > 0 }) return null;
             bool slotted = _rules.Slotted(t.Saved.Type);
             string? incomingNote = !t.Saved.Public && held.Item.Note is not null ? PrivateTabNote(held.Item.Note) : held.Item.Note;
@@ -1295,6 +1311,11 @@ public sealed partial class AccountStash
     /// </summary>
     public Stacking? AddStacked(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
     {
+        if (TabType(tab) is not byte prefetchType) { why = "no such tab"; return null; }
+        if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
+        // Resolve stack-limit subscribers before taking the stash lock: one may read the character's inventory.
+        int gridLimit = PlayerInventories.EffectiveMaxStack(item, shape);
+        ushort? slottedMax = _rules.MaxStack(prefetchType, item.TypeHash);
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         int left;
@@ -1303,7 +1324,7 @@ public sealed partial class AccountStash
             why = "";
             if (tab < 0 || tab >= _tabs.Count) { why = "no such tab"; return null; }
             var t = _tabs[tab];
-            if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
+            if (t.Saved.Type != prefetchType) { why = "the tab changed"; return null; }
             bool slotted = _rules.Slotted(t.Saved.Type);
             List<(int X, int Y)> spots;
             if (CellIn(t, item, 0, 0, out why) is var (slotX, slotY))
@@ -1315,7 +1336,7 @@ public sealed partial class AccountStash
             }
             else return null;
             if (!t.Saved.Public && item.Note is not null) item = item with { Note = PrivateTabNote(item.Note) };   // as in Place
-            int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy));
+            int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy, gridLimit, slottedMax));
             left = item.StackSize;
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null
                          && item.ContentData is not { Count: > 0 } && i.Item.ContentData is not { Count: > 0 }

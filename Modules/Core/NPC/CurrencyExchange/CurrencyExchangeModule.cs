@@ -496,7 +496,11 @@ public sealed class CurrencyExchangeModule : IModule
                 uint item = bought ? current.Want : current.Have;
                 uint available = bought ? current.ClaimWant : current.ClaimHave;
                 if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType) return false;
-                int maxStack = Math.Max(1, (int)catalogType.MaxStack);
+                var prototype = ItemCatalog.Create(catalogType);
+                var shape = global::Game.ShapeOf(prototype);
+                int maxStack = shape is { } cursorShape
+                    ? PlayerInventories.EffectiveMaxStack(prototype, cursorShape)
+                    : Math.Max(1, (int)catalogType.MaxStack);
                 var held = inv.Items(PlayerInventories.Cursor).FirstOrDefault();
                 if (held is not null && (held.Item.TypeHash != item || held.Item.StackSize >= maxStack)) return false;
                 int room = held is null ? maxStack : maxStack - held.Item.StackSize;
@@ -512,8 +516,6 @@ public sealed class CurrencyExchangeModule : IModule
                 });
                 if (!savedOk || taken == 0 || cursorOrder is null) return false;
 
-                var prototype = ItemCatalog.Create(catalogType);
-                var shape = global::Game.ShapeOf(prototype);
                 if (held is null)
                 {
                     var created = prototype with { StackSize = (ushort)taken };
@@ -554,9 +556,13 @@ public sealed class CurrencyExchangeModule : IModule
             if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType)
                 return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             receivedType = catalogType;
-            int maxStack = Math.Max(1, (int)catalogType.MaxStack);
+            var prototype = ItemCatalog.Create(catalogType);
+            var shape = global::Game.ShapeOf(prototype);
+            int maxStack = shape is { } claimShape
+                ? PlayerInventories.EffectiveMaxStack(prototype, claimShape)
+                : Math.Max(1, (int)catalogType.MaxStack);
             wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStack);
-            return ItemMoves.ReceiveCurrency(inv, ItemCatalog.Create(catalogType), (int)wanted, global::Game.ShapeOf, into =>
+            return ItemMoves.ReceiveCurrency(inv, prototype, (int)wanted, global::Game.ShapeOf, into =>
                 WorldOf(player).AccountData.Change(SaveKey, json =>
                 {
                     var book = ExchangeBook.Parse(json);

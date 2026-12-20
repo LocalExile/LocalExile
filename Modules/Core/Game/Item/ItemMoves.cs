@@ -43,7 +43,8 @@ public static class ItemMoves
             || shapeOf(inTab.Item) is not { } shape) return null;
         if (shape.MaxStack > 1 || inTab.Item.StackSize > 1)
         {
-            ushort requested = all ? inTab.Item.StackSize : Math.Min(inTab.Item.StackSize, shape.MaxStack);
+            int maxStack = PlayerInventories.EffectiveMaxStack(inTab.Item, shape);
+            ushort requested = all ? inTab.Item.StackSize : (ushort)Math.Min(inTab.Item.StackSize, maxStack);
             var stacked = items.AddStacked(Main, inTab.Item with { StackSize = requested }, shapeOf);
             int moved = requested - stacked.Left;
             if (moved == 0) return null;
@@ -769,7 +770,7 @@ public static class ItemMoves
             if (items.Items(Cursor).Count > 0 || tab < 0 || tab >= stash.Count || amount < 1
                 || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } source
                 || shapeOf(source.Item) is not { } shape) return null;
-            amount = Math.Min(amount, Math.Max((int)shape.MaxStack, 1));
+            amount = Math.Min(amount, stash.StackLimit(tab, source.Item, shape));
             // The whole stack: a plain click on a special tab's item sends it this way (a currency slot, live 2026-10-20). It
             // goes onto the cursor as it is, keeping its id; a bigger slot gives a full stack and keeps the rest.
             if (amount >= source.Item.StackSize)

@@ -493,11 +493,14 @@ public static partial class Game
         }
         var items = ItemsOf(player);
         if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is { } source
-            && ShapeOf(source.Item) is { } shape && source.Item.StackSize > Math.Max(1, (int)shape.MaxStack))
+            && ShapeOf(source.Item) is { } shape)
         {
-            await SplitStack(player,
-                new(stash.InventoryOf(tab), itemId, (uint)Math.Max(1, (int)shape.MaxStack), 0), "");
-            return;
+            int stackLimit = stash.StackLimit(tab, source.Item, shape);
+            if (source.Item.StackSize > stackLimit)
+            {
+                await SplitStack(player, new(stash.InventoryOf(tab), itemId, (uint)stackLimit, 0), "");
+                return;
+            }
         }
         if (ItemMoves.StashToCursor(stash, items, tab, itemId) is not { } held)
         {

@@ -703,7 +703,7 @@ public static class BlightAnointing
             if (items.RowOf(move.ItemId) != InputRow
                 || items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) is not { } oilItem
                 || ShapeOf(oilItem.Item) is not { } shape) return null;
-            ushort maxStack = Math.Max((ushort)1, shape.MaxStack);
+            int maxStack = PlayerInventories.EffectiveMaxStack(oilItem.Item, shape);
             if (maxStack > 1)
             {
                 var stack = items.Items(PlayerInventories.MainInventory).FirstOrDefault(i =>
