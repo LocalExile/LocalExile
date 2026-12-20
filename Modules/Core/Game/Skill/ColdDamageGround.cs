@@ -93,17 +93,22 @@ public static partial class Game
 
         internal static ColdSnapCredit[] CaptureColdSnapDeaths(Player host, (int X, int Y) at, double now)
         {
-            using var mutation = ProjectileMutation(host, advance: false);
+            using var mutation = ProjectileMutationFast(host, advance: false);
             var area = host.Area;
             if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return [];
             var point = Vector(at);
             long when = ProjectileRuntime.Time(now);
-            return state.Grounds.Where(ground => ground.ColdSnapKillChance > 0
-                && ground.Start <= when && when < ground.End && ActiveDamageGround(ground)
-                && GroundCoversPoint(ground, point, GroundRadiusAt(ground, when)))
-                .GroupBy(ground => ground.Source.Player)
-                .Select(group => new ColdSnapCredit(group.Key, area, group.Key.ProjectileEpoch,
-                    group.Max(ground => ground.ColdSnapKillChance))).ToArray();
+            Dictionary<Player, ColdSnapCredit>? credits = null;
+            foreach (var ground in state.Grounds)
+            {
+                if (ground.ColdSnapKillChance <= 0 || when < ground.Start || when >= ground.End
+                    || !ActiveDamageGround(ground) || !GroundCoversPoint(ground, point, GroundRadiusAt(ground, when))) continue;
+                var owner = ground.Source.Player;
+                credits ??= [];
+                if (!credits.TryGetValue(owner, out var prior) || ground.ColdSnapKillChance > prior.Chance)
+                    credits[owner] = new(owner, area, owner.ProjectileEpoch, ground.ColdSnapKillChance);
+            }
+            return credits is null ? [] : [.. credits.Values];
         }
 
         internal static void ColdSnapFrenzyOnGroundDeath(ColdSnapCredit[] credits)

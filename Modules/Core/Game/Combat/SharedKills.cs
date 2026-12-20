@@ -50,7 +50,7 @@ public static partial class Game
     static void SettleColdSnapDeath(Player host, SpawnedMonster monster, (int X, int Y) at, double now)
     {
         if (monster.ColdSnapDeathProcessed) return;
-        using (ProjectileMutation(host, advance: false))
+        using (ProjectileMutationFast(host, advance: false))
         {
             // Mark even an empty result. Presentation and projectile completion can revisit the same corpse.
             if (monster.ColdSnapDeathProcessed) return;
