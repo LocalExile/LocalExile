@@ -47,7 +47,10 @@ static partial class MavenEncounter
     internal const int PlatformRadius = 20;           // dev value: the two outer platforms' safe radius
     internal const int MemoryMarkerRadius = 34;       // dev value: how far from centre the sector markers sit
     internal const double BlastSeconds = 4.0;         // 11726 CastTime 4000
-    internal const double BlastLeadSeconds = 2.0;     // ~2 s buffer after the phase transition before the blast channel
+    internal const double NucleusResumeGraceSeconds = 2.5; // breather after the blast before the Nucleus attacks again
+    // No added lead-in: the Brain Blast channel (11726, 4 s) starts on the tick the Maven's bar empties, with the
+    // ring halting, the outer platforms opening/flashing golden and the Nucleus teleporting to the arena centre.
+    internal const double BlastLeadSeconds = 0.0;
     internal const double MemoryChargeSeconds = 22.0; // dev value: circle fills the arena in this many seconds (mistakes shorten it)
     internal const double MemoryCorrectRetreat = 0.08; // dev value: each correct step pulls the circle back by 8% of arena progress
     // A wrong step must not be farmable: each mistake multiplies the expansion speed hard (x2.5, capped at x6, so
@@ -111,8 +114,15 @@ static partial class MavenEncounter
         /// <summary>Frost volley projectiles that reached the arena edge; the next tick spawns the orb there.</summary>
         public readonly List<(int X, int Y)> PendingFrostOrbs = [];
         public double NextOrbAt, NextBallAt, NextDecelAt, NextIonAt, NextSummonAt;
-        /// <summary>Area time the arena rings started spinning (0 = not started yet); angle = RingAngularSpeed * (now - this).</summary>
+        /// <summary>Area time the arena rings (re)started spinning (0 = not started yet).</summary>
         public double RingSpinStart;
+        /// <summary>Angle the rings start from at RingSpinStart (latched when they halt for a Brain Blast).</summary>
+        public double RingBaseAngle;
+        /// <summary>Rings held still (Brain Blast transition): angle stays RingBaseAngle until StartRings.</summary>
+        public bool RingFrozen;
+        /// <summary>Area time the Nucleus resumes its attack rotation after a Brain Blast (players are still stepping
+        /// off the outer safe platforms they hid on; its first Ion Cannon / frost volley used to freeze them there).</summary>
+        public double NucleusAttackAt;
         /// <summary>The base angle of the current frost volley's 16 evenly spaced slots (orbs snap onto them).</summary>
         public double FrostVolleyBaseAngle;
     }
@@ -129,7 +139,7 @@ static partial class MavenEncounter
         int MavenBar, int NucleusBar, bool BlastRunning, double BlastStart, double BlastAt, bool BlastHit,
         bool NucleusActive, bool NucleusDone, bool Final, bool FinalBeamsOn, double FinalBeamsStart,
         bool Uber, bool UberClassified, bool PlatformsKnown, int Ax, int Ay, int Bx, int By,
-        double RingSpinStart, PersistedOrb[]? Orbs);
+        double RingSpinStart, double RingBaseAngle, bool RingFrozen, PersistedOrb[]? Orbs);
 
     internal static Sync Of(Player player) => States.GetValue(player.Instance, inst => Restore(inst));
 
@@ -157,6 +167,8 @@ static partial class MavenEncounter
             s.PlatformA = (p.Ax, p.Ay);
             s.PlatformB = (p.Bx, p.By);
             s.RingSpinStart = p.RingSpinStart;
+            s.RingBaseAngle = p.RingBaseAngle;
+            s.RingFrozen = p.RingFrozen;
             // The orbs are monsters that outlive a module reload or save: adopt them by id (TickOrbs drops any whose
             // entity is gone).
             foreach (var o in p.Orbs ?? [])
@@ -179,7 +191,7 @@ static partial class MavenEncounter
                 s.MavenBar, s.NucleusBar, s.BlastRunning, s.BlastStart, s.BlastAt, s.BlastHit,
                 s.NucleusActive, s.NucleusDone, s.Final, s.FinalBeamsOn, s.FinalBeamsStart,
                 s.Uber, s.UberClassified, s.PlatformsKnown, s.PlatformA.X, s.PlatformA.Y,
-                s.PlatformB.X, s.PlatformB.Y, s.RingSpinStart,
+                s.PlatformB.X, s.PlatformB.Y, s.RingSpinStart, s.RingBaseAngle, s.RingFrozen,
                 [.. s.Orbs.Values.Select(o => new PersistedOrb(o.Id, (int)o.Phase, o.DetonateAt,
                     o.BlastAt.X, o.BlastAt.Y, o.Angle, o.OuterTrack))]));
         }
@@ -329,7 +341,10 @@ static partial class MavenEncounter
         RingData(new BlobWriter().U8(0).U8(state).F32(angle).F32(speed).F32(acceleration).F32(elapsed).ToArray());
     /// <summary>State-1 (constant spin) snapshot: the client keeps integrating from this angle at RingAngularSpeed.</summary>
     internal static byte[] RingSpin(float angle) => RingState(1, angle, (float)RingAngularSpeed, 0f, 0f);
-    internal static float RingAngle(Sync s, double now) => (float)(RingAngularSpeed * (now - s.RingSpinStart));
+    /// <summary>Holds the rings at <paramref name="angle"/> (state 1 with zero speed: the client keeps the angle).</summary>
+    internal static byte[] RingHold(float angle) => RingState(1, angle, 0f, 0f, 0f);
+    internal static float RingAngle(Sync s, double now) =>
+        (float)(s.RingBaseAngle + (s.RingFrozen ? 0 : RingAngularSpeed * (now - s.RingSpinStart)));
 }
 
 /// <summary>
@@ -422,7 +437,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 bound.RingSpinStart = AreaTime(player);
                 MavenEncounter.Save(player);
             }
-            await Send(player, MavenEncounter.RingSpin(MavenEncounter.RingAngle(bound, AreaTime(player))),
+            float ringAngle = MavenEncounter.RingAngle(bound, AreaTime(player));
+            await Send(player, bound.RingFrozen ? MavenEncounter.RingHold(ringAngle) : MavenEncounter.RingSpin(ringAngle),
                 "0x02c9 MavenBossFightRules ring spin state");
             if (bound.BlastRunning && MavenArena.Of(player) is { } arena)
                 await arena.SetOuterPlatforms(player, true);
@@ -526,11 +542,39 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
             s.RingSpinStart = now;
             MavenEncounter.Save(player);
         }
-        if (now < nextRingTick) return;
+        if (s.RingFrozen || now < nextRingTick) return;
         nextRingTick = now + 0.5;
         var packet = MavenEncounter.RingSpin(MavenEncounter.RingAngle(s, now));
         foreach (var peer in Present())
             await Send(peer, packet, null);
+    }
+
+    /// <summary>Halts the outer platform ring for a Brain Blast. The frozen angle is snapped to the nearest half turn:
+    /// the whole 6-piece ring is point-symmetric under a half turn (each platform object carries two opposite pieces),
+    /// so the pose is visually identical while the two walled safe platforms stay at the fixed east/west wedges the
+    /// open TriggerableBlockage hulls and MavenEncounter.OnPlatform use.</summary>
+    async Task HaltRings(Player player, double now, MavenEncounter.Sync s)
+    {
+        if (s.RingFrozen) return;
+        double live = s.RingBaseAngle + MavenEncounter.RingAngularSpeed * (now - s.RingSpinStart);
+        s.RingBaseAngle = Math.Round(live / Math.PI) * Math.PI;
+        s.RingFrozen = true;
+        MavenEncounter.Save(player);
+        var packet = MavenEncounter.RingHold((float)s.RingBaseAngle);
+        foreach (var peer in Present())
+            await Send(peer, packet, "0x02c9 MavenBossFightRules ring hold");
+    }
+
+    /// <summary>Resumes the ring from the angle it stopped at once the Brain Blast is over.</summary>
+    async Task StartRings(Player player, double now, MavenEncounter.Sync s)
+    {
+        if (!s.RingFrozen) return;
+        s.RingSpinStart = now;
+        s.RingFrozen = false;
+        MavenEncounter.Save(player);
+        var packet = MavenEncounter.RingSpin((float)s.RingBaseAngle);
+        foreach (var peer in Present())
+            await Send(peer, packet, "0x02c9 MavenBossFightRules ring spin restart");
     }
 
     protected override async Task Ticks(Player player, double now)
@@ -538,6 +582,14 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         var s = Sync(player);
         var centre = Stage(player);
         await TickRingSpin(player, now, s);
+        // The Brain Blast transition: the outer ring halts where it is and the two safe platforms open; both are
+        // undone when ResolveBrainBlast lands. Idempotent, so every path that starts a blast (Intermission, the
+        // debug phase switch or a debug skill request) lands in the same state.
+        if (s.BlastRunning && !s.BlastHit && !s.RingFrozen)
+        {
+            await HaltRings(player, now, s);
+            if (MavenArena.Of(player) is { } openArena) await openArena.SetOuterPlatforms(player, true);
+        }
 
         // Dev-only test hook controlled by Config/maven-debug.json. It is inert unless autoPhase=true.
         var debug = MavenDebug.Read();
@@ -570,6 +622,12 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 case "maven":
                     s.BlastRunning = s.BlastHit = false;
                     s.NucleusActive = s.NucleusDone = false;
+                    await StartRings(player, now, s);
+                    if (MavenArena.Of(player) is { } mavenArena)
+                    {
+                        await mavenArena.SetOuterPlatforms(player, false);
+                        await mavenArena.SetForcefieldVisual(player, true);
+                    }
                     if (Phases is { Active: true }) EndIntermission();
                     boss.DamageImmune = false;
                     boss.Life = boss.MaxLife;
@@ -580,6 +638,12 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                     s.BlastRunning = false; s.BlastHit = true;
                     s.NucleusActive = true; s.NucleusDone = false;
                     s.NucleusBar = Math.Clamp(s.NucleusBar, 0, 2);
+                    await StartRings(player, now, s);
+                    if (MavenArena.Of(player) is { } nucleusArena)
+                    {
+                        await nucleusArena.SetOuterPlatforms(player, false);
+                        await nucleusArena.SetForcefieldVisual(player, false);
+                    }
                     if (Phases is { Active: true }) EndIntermission();
                     boss.DamageImmune = true;
                     uint nucleusId = FindBrain(player, out var nucleus);
@@ -610,6 +674,12 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                     s.BlastRunning = false; s.BlastHit = true;
                     s.NucleusActive = false; s.NucleusDone = false;
                     s.Final = true; s.MavenBar = 3;
+                    await StartRings(player, now, s);
+                    if (MavenArena.Of(player) is { } finalArena)
+                    {
+                        await finalArena.SetOuterPlatforms(player, false);
+                        await finalArena.SetForcefieldVisual(player, false);
+                    }
                     if (Phases is { Active: true }) EndIntermission();
                     boss.DamageImmune = false;
                     boss.Life = boss.MaxLife;
@@ -1381,17 +1451,17 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         {
             s.BlastRunning = true;
             s.BlastStart = now;
-            // ~2 s buffer after the phase transition: golden flashes mark the two safe outer platforms, then the
-            // 4 s blast channel (clip 3 + dome, started at BlastAt - BlastSeconds by MavenBrainFight.Act) runs and
-            // resolves at BlastAt.
-            s.BlastAt = now + MavenEncounter.BlastLeadSeconds + MavenEncounter.BlastSeconds;
+            // No added lead-in: the Nucleus teleports to the arena centre, the outer ring halts, the two safe
+            // platforms open and flash golden, and the 4 s blast channel (clip 3 + expanding dome) begins at once
+            // and resolves at BlastAt.
+            s.BlastAt = now + MavenEncounter.BlastSeconds;
             s.BlastHit = false;
             MavenEncounter.Save(player);
             await Announce(s.MavenBar switch { 0 => "Pain will be returned tenfold.", 1 => "Time contorts.", _ => "Reality bends." });
-            // Open the two outer safe platforms: the arena ring's east and west wedges are the gaps in
+            // Halt the ring and open the two outer safe platforms: the east and west wedges are the gaps in
             // MavenPlatform_1's walk hull, closed by MavenPlatform_2's hull. Toggling the rings' TriggerableBlockage
-            // is what makes them walkable (ruleset 112 only rotates the rings, so maven_boss_start_rings/sub-id 2
-            // must NOT be used here: it would spin them clockwise at +pi/16). Server-side safety remains OnPlatform.
+            // is what makes them walkable; the frozen ring keeps the walled safe platforms on those fixed wedges.
+            await HaltRings(player, now, s);
             if (MavenArena.Of(player) is { } arena) await arena.SetOuterPlatforms(player, true);
             await FlashSafePlatforms(player, s);
             busyUntil = now + 0.5;
@@ -1449,6 +1519,9 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         await RefillMaven(player);
         brain!.LifePhases?.Finish();
         brain.DamageImmune = true;
+        // The Maven is back: the arena ring returns to its corrupted state (the next Brain Blast's golden switch
+        // needs the corrupt state to be on again).
+        if (MavenArena.Of(player) is { } corruptArena) await corruptArena.SetForcefieldVisual(player, true);
         EndIntermission();
         nextMemory = Math.Max(nextMemory, now + 6.0);
         nextTriBeam = nextCascade = nextSuperFire = nextCircleSlam = now + 1.2;
@@ -1456,29 +1529,18 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         await Announce("The Maven returns!");
     }
 
-    /// <summary>Golden flash marking the two outer safe platforms during the ~2 s lead-in before the Brain Blast
-    /// channel: reveal_platform.ao clip 4 (1-based `flash_start`: flash_line plus the warm golden burst
-    /// flash_start.pet — sparks.mat + fire_flare_5x5.mat — at ~0.45 s). Three 120° wedges at ~1.4x PlatformRadius
-    /// scale (the mesh covers the 90-cell arena at scale 1.8, so base radius 50 cells) make a disc covering each
-    /// safe wedge; the clip is replayed once mid-lead so the markers visibly blink twice before the channel.</summary>
+    /// <summary>Golden glow marking the two outer safe platforms for the length of the Brain Blast channel: the
+    /// Maven's own golden sun effect (sun.ao, HDR gold pulses, 1 s loop) at a scale that bathes the whole platform
+    /// block in gold, so both safe platforms visibly flicker golden while they are open.</summary>
+    /// <summary>Golden platform flash for the Brain Blast: switching the ring's forcefield from corrupted (1) to
+    /// uncorrupted (0) swaps the platform effect packs (corrupt.epk → uncorrupt.epk) and washes the whole platform
+    /// block in gold. The corrupt state is re-asserted first so the transition fires even if the arena never reached
+    /// it, then the uncorrupt switch follows 0.6 s later (live: the golden wash appears on that switch).</summary>
     async Task FlashSafePlatforms(Player player, MavenEncounter.Sync s)
     {
-        MavenEncounter.EnsurePlatforms(player, s, Stage(player));
-        float scale = MavenEncounter.PlatformRadius / 50f * 1.4f;
-        uint[] created = [];
-        foreach (var platform in new[] { s.PlatformA, s.PlatformB })
-            for (int sector = 0; sector < 3; sector++)
-            {
-                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 1.3, scale,
-                    MemorySectorRotation(sector));
-                created = [.. created, fx];
-                await AnimateEffect(player, fx, MemoryClipFlashStart);
-            }
-        var pulse = created;
-        SendAfter(player, MavenEncounter.BlastLeadSeconds * 0.5, async () =>
-        {
-            foreach (uint fx in pulse) await AnimateEffect(player, fx, MemoryClipFlashStart);
-        });
+        if (MavenArena.Of(player) is not { } arena) return;
+        await arena.SetForcefieldVisual(player, true);
+        SendAfter(player, 0.6, async () => await arena.SetForcefieldVisual(player, false));
     }
 
     /// <summary>The Brain Blast's arena-wide explosion: it lands after the 4 s channel (11726), hits everyone who is
@@ -1508,12 +1570,15 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         }
         // The blast removes every remaining Volatile Orb (and any orb a volley had queued at the edge).
         await MavenEncounter.ClearOrbs(player, s);
-        // Close the two outer safe platforms again (the rings themselves keep spinning counter-clockwise; ruleset
-        // 112 stop_rings would decelerate them to a halt and is not used).
+        // Close the two outer safe platforms again and let the ring turn on from where it stopped.
         if (MavenArena.Of(player) is { } blastArena) await blastArena.SetOuterPlatforms(player, false);
+        await StartRings(player, now, s);
         s.NucleusActive = true;
         s.NucleusDone = false;
         s.NucleusBar = s.MavenBar;
+        // A short breather before the Nucleus' attack rotation resumes: the players who survived the blast are
+        // standing on the outer safe platforms and need a moment to step back inside.
+        s.NucleusAttackAt = now + MavenEncounter.NucleusResumeGraceSeconds;
         // The arena spawns the Nucleus behind EntranceGrace while Maven's own bars are being fought. This Brain Blast
         // is the hand-off: from here the Nucleus must be a real target. Without clearing grace, Invulnerable stays
         // true even after MavenBrainFight clears DamageImmune, so both player hits and /kill do zero damage.
@@ -1705,6 +1770,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
     }
 
     double nextAutoPhase;
+    double nucleusArmedAt;
     bool blastCast;
     double testRequestAt = double.NegativeInfinity;
     bool brainAtCentre;
@@ -1925,6 +1991,18 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
         if (s.NucleusActive && !s.NucleusDone)
         {
+            // After a Brain Blast the Nucleus holds its fire for a moment: players who dodged the blast are still
+            // standing on the outer safe platforms, and an immediate Ion Cannon / frost volley froze them in place.
+            if (now < s.NucleusAttackAt) return;
+            if (nucleusArmedAt < s.NucleusAttackAt)
+            {
+                nucleusArmedAt = s.NucleusAttackAt;
+                nextSummon = now + 1.0;
+                nextFrostVolley = now + 1.5;
+                nextBall = now + 2.0;
+                nextDecel = now + 3.0;
+                nextIon = now + 5.0;
+            }
             // Nucleus phase: summon map bosses, the frost volley (16 piercing cold projectiles -> orbiting orbs),
             // Ion Cannon in bars 2/3, Ball Lightning and Decelerating Projectiles.
             if (now >= nextSummon)
@@ -1978,6 +2056,13 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             if (!blastCast)
             {
                 blastCast = true;
+                // The explosion's centre is the Nucleus itself: make sure the blink to the arena centre has landed
+                // before the channel and the expanding dome start.
+                if (Distance(boss.Walk.Position(now), centre) > 2)
+                {
+                    brainAtCentre = true;
+                    await Teleport(player, centre, now);
+                }
                 CastBlip(player, AtlasBosses.BrainBeamBlastEffect, 3);
                 uint fx = await Effect(player, centre, CenterExplodeArt, MavenEncounter.BlastSeconds + 0.15, 1f);
                 await All(InstanceProtocol.AnimationUpdate(fx, 0, 1, 1));
@@ -2064,19 +2149,10 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 s.BlastRunning = true;
                 s.BlastHit = false;
                 s.BlastStart = now;
-                s.BlastAt = now + MavenEncounter.BlastLeadSeconds + MavenEncounter.BlastSeconds;
+                s.BlastAt = now + MavenEncounter.BlastSeconds;
                 brainAtCentre = false;
-                // Debug entry: same golden platform markers as the real Intermission.
-                MavenEncounter.EnsurePlatforms(player, s, centre);
-                for (int sector = 0; sector < 3; sector++)
-                    foreach (var platform in new[] { s.PlatformA, s.PlatformB })
-                    {
-                        float rot = (sector switch { 2 => -90f, 1 => 30f, _ => 150f }) * MathF.PI / 180f + MathF.PI / 2f;
-                        uint fx = await Effect(player, platform,
-                            "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/memory_game/arena_platform/reveal_platform.ao",
-                            MavenEncounter.BlastLeadSeconds + 1.3, MavenEncounter.PlatformRadius / 50f * 1.4f, rot);
-                        await All(InstanceProtocol.AnimationUpdate(fx, 0, (ushort)4, 1));
-                    }
+                // Debug entry: the ring halt, platform opening and golden markers land through MavenFight.Ticks and
+                // FlashSafePlatforms on the same state as the real Intermission.
                 break;
             case "beams": case "brain-beams":
                 s.NucleusActive = true;

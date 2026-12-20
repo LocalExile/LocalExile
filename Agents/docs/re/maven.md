@@ -350,14 +350,22 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 - 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
 - 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 106`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 86`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
 
-#### 竞技场环平台改为地形自带 + 外轨半径（2026-12-20 八轮，用户实机确认）
+#### 竞技场环平台与旋转机制（2026-12-20 八轮，十轮修正）
 
-- 客户端的 `maven_arena_active.tmd`（Boss 竞技场瓦片集 `maven_arena_active`）已经把 `MavenPlatform_1/2/3`、`OutsideRings`、`ShadowRings` 作为 tile doodad 画出来；藏身处所用的 `maven_arena.tmd` 则是合并的 `MavenPlatform.ao`（`idle_01` 96 s 循环）+ 同样两个 ring doodad（`animate` 41.6 s / 33.3 s）。之前服务端在 `MavenArena.Populate` 又 `CreateObject` 生成了一套 `MavenPlatform_1/2/3`，ruleset 112 的旋转把我们这套转走、地形那套留在原地 → 截图里环带甩到场外。现在 `Populate` 不再创建这三个平台实体（`rings[]` 留 0，`Platforms`/`SetOuterPlatforms` 对 0 跳过），环的显示与转动交给地形自带的三个环 + `TickRingSpin` 的 state-1 快照（与藏身处同一套客户端动画/旋转机制）。外平台阻塞改为依赖地形对象的 `.ot` 默认值（`_01` 默认阻塞环带、只在东西两块楔形开放）。
-- 绕场球轨道半径：`OrbOuterTrackRadius = 110`（竞技场最边缘，地形边缘约 113–114），`OrbInnerTrackRadius = 86`（内轨），方向/速度不变（外轨顺时针、内轨逆时针、π/16 rad/s）。
+- 藏身处（`hub`，瓦片集 `maven_arena`）的外平台会动，是因为它的 `maven_arena.tmd` 用**合并模型** `MavenPlatform.ao`，`idle_01` 是 96 s 循环（3 圈 × 32 s = π/16 rad/s），纯客户端动画。
+- Boss 竞技场（`hub_alt`，瓦片集 `maven_arena_active`）的 `tmd` 里 3 个 `MavenPlatform_1/2/3` 记录带 `server_only`（`MavenPlatform_Base.ot`），客户端地形阶段不会实例化它们，必须由服务端 `MavenArena.Populate` 创建 3 个对象（`rings[0..2]`）；删掉它们场地和阻挡会一起消失（此前试过，已回退）。
+- 旋转来自 ruleset 112 `MavenBossFightRules`：`0x02c9 row 112 sub-id 0` = `u8 state + 4×f32 (angle, speed, accel, elapsed)`，客户端每帧写 `globals.inner_ring/middle_ring/outer_ring` 三个平台对象的朝向（哈希已验证：`inner_ring/middle_ring/outer_ring` 的 Murmur2 UTF-16）。`MavenFight.TickRingSpin` 每 0.5 s 发 state 1 快照（角度由 `Sync.RingSpinStart/RingBaseAngle` 推算，逆时针 π/16）。发速度 0 时平台环静止（实机对照验证）。
+- 绕场球轨道半径：`OrbOuterTrackRadius = 110`（竞技场最边缘，地形边缘约 113–114），`OrbInnerTrackRadius = 86`（内轨），外轨顺时针、内轨逆时针、π/16 rad/s。
 
-#### 转阶段金色闪烁提示（2026-12-20 九轮）
+#### 转阶段流程与整块泛金（2026-12-20 九/十轮，实机确认）
 
-- `FlashSafePlatforms` 现覆盖全部发起路径：正常转阶段（`MavenFight.Intermission`）、调试 `forcePhase: "blast"`、调试技能请求 `blast`（`MavenBrainFight.RunBrainTestSkill`，此前这条路径没有 2 s 缓冲也没有闪烁）。三条路径都在 `BlastAt` 前留 `BlastLeadSeconds = 2 s`，并在两侧安全平台（PlatformA/B）各放 3 个 120° 扇形 `reveal_platform.ao`（scale = PlatformRadius/50×1.4 ≈ 0.56）播放 1-based clip 4 `flash_start`（flash_line + 0.45 s 的暖金色 `flash_start.pet`：sparks.mat + fire_flare_5x5.mat），并在缓冲中点（1 s 后）重播一次形成两次金色闪烁；对象寿命 `BlastLeadSeconds + 1.3`。
+- **不再加缓冲**：`BlastLeadSeconds = 0`。Maven 血条打空当帧开始 4 s Brain Blast 通道，`BlastAt = now + 4.0`；`MavenBrainFight.Act` 立即播 clip 3 并在中心（`Stage` = 竞技场中心）生成 `arena_explosion.ao`（clip 1，4 s 内从中心扩散到边缘，3.96–4.48 s 撞击）；`ResolveBrainBlast` 在 `BlastAt` 结算。
+- **核传送到中心并作为爆炸中心**：`BlastRunning` 第一帧 `MavenBrainFight.Ticks` 把 Nucleus `Teleport` 到中心；`Act` 开通道前若核不在中心（>2 格）会再 Teleport 一次，保证爆炸/罩子中心就是核。
+- **外平台停止转动**：转阶段开始 `HaltRings` 把当前角度吸附到最近的 180° 倍数并锁存到 `Sync.RingBaseAngle`、置 `RingFrozen`，发 state 1 速度 0（`RingHold`）让客户端停住。6 件环中心对称，180° 吸附视觉无跳变，同时让带墙的两个安全平台仍停在东西固定楔形，和服务端 `OnPlatform`、阻挡 hull 对齐。`ResolveBrainBlast` 关闭平台后 `StartRings` 从锁定角度继续转。
+- **外平台开放/关闭**：转阶段 `SetOuterPlatforms(true)`（`_1` 阻塞留楔形 + `_2` 开放），结算 `SetOuterPlatforms(false)`。`OnBound` 对回归玩家重发当前环状态（冻结/旋转）与开启状态。
+- **整块泛金（金色闪烁）**：不是额外特效，而是平台对象自身 forcefield StateMachine 的效果包切换：`MavenArena.SetForcefieldVisual(corrupt)` 给 3 个环发 `StateMachineUpdate(3, corrupt?1:0)`。`.ot` 客户端脚本在 `1→0` 时移除 `corrupt.epk` 并加 `uncorrupt.epk`（`brain_corrupted.fxgraph` 的暖金自发光），整块平台泛金；`FlashSafePlatforms` 先补发 `true` 再 0.6 s 后发 `false` 确保触发。核阶段结束、Maven 回归轨道时恢复 `true`（corrupt），下一次转阶段再触发泛金。
+- 记忆游戏的 `reveal_platform.ao`（`flash_start` 等）与贤主的 `sun/sun.ao`（天上巨大的金色太阳）都不是这个效果，已弃用；`sun.ao` 作为 `PermanentServerEffect` 时是悬在平台上空的大太阳。
+- **核阶段开局缓冲**：`ResolveBrainBlast` 记 `Sync.NucleusAttackAt = now + 2.5`，`MavenBrainFight.Act` 在核阶段开头等它到期并重置技能计时（召唤 +1 s、霜弹幕 +1.5 s、球 +2 s、减速 +3 s、Ion +5 s）。此前核阶段开局技能计时是旧值，玩家刚在平台上躲完爆炸就会被 Ion Cannon（`AlwaysAilments` 必冻结）或霜弹幕打中冻住。
 
 ### 8.1.7 客户端禁忌（read-in-build + 实机确认）
 

@@ -480,9 +480,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   damage card (469–704 physical plus 7665–11497 of each element at 84, +7% and 20% penetration at 85, 5% at 84, always
   ignite/shock/freeze, cannot be blocked/suppressed/evaded); the old implementation placed one unrotated
   `rectangle_beam` at the beam's far end and dealt only cold+lightning. Live verification is pending.
-  The Maven→Nucleus transition now waits ~2 s (`BlastLeadSeconds`) before the Brain Blast channel, marking the two
-  outer safe platforms with golden `reveal_platform.ao` `flash_start` flashes (3 wedges per platform) during the
-  lead; the blue dome ends 0.15 s after the blast so its impact particles do not linger into the Nucleus scene. The
+  The Maven→Nucleus transition has no added lead-in (`BlastLeadSeconds = 0`): on the tick the Maven's bar empties
+  the Nucleus teleports to the arena centre (and is re-blinked before the channel if it is not there), the outer
+  ring halts at the nearest half turn (`RingFrozen`, ruleset 112 speed 0) and resumes from that angle after the
+  blast, the two outer safe platforms open (`SetOuterPlatforms`) and switch the ring forcefield from corrupt to
+  uncorrupt (`SetForcefieldVisual`), whose effect-pack swap washes the whole platform block in gold until the
+  Maven returns; the blue dome ends 0.15 s after the blast so its impact particles do not linger into the Nucleus
+  scene. After the blast the Nucleus holds its rotation for 2.5 s (`NucleusAttackAt`) and resets its timers so the
+  players stepping off the platforms are not frozen by an immediate Ion Cannon or frost volley. The
   Nucleus now stays fixed at the arena centre firing two thin beams (`rotating_fbb/orb_beams.ao`, rotated through a
   Positioned 0x2bc mask 0x08 update) on one straight line, counter-clockwise at `OrbitAngularSpeed` (0.12 rad/s),
   with the reference card: 30 hits/s, 13-19 physical plus 207-310 of each element per hit, 5% elemental penetration

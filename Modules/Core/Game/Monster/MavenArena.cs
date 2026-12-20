@@ -311,6 +311,19 @@ sealed class MavenArena
     /// (PlatformA/B at ~98 cells out); MavenPlatform_2's hull (MavenPlatform_02.ao) covers the full ring. Blocked
     /// inner + open middle therefore leaves exactly those two wedges walkable; open inner + blocked middle closes the
     /// whole ring again (the state MavenArena.Step's <c>emerged</c> transition leaves it in).</summary>
+    /// <summary>Switches the three ring objects' forcefield state (component 3): 1 = corrupted (Maven phases),
+    /// 0 = uncorrupted. The .ot's client state machine swaps the platform effect packs on this transition
+    /// (corrupt.epk ↔ uncorrupt.epk); the corrupt → uncorrupt switch is the golden wash over the whole platform
+    /// block that marks the Brain Blast transition. Unlike <see cref="Platforms"/> this never touches the
+    /// TriggerableBlockage, so it can be combined freely with <see cref="SetOuterPlatforms"/>.</summary>
+    internal async Task SetForcefieldVisual(Player player, bool corrupt)
+    {
+        for (int i = 0; i < rings.Length; i++)
+            if (rings[i] != 0)
+                await SendWorldRecord(player, rings[i], InstanceEntities.StateMachineUpdate(rings[i], 3, new([corrupt ? 1 : 0], 0)), null);
+    }
+
+
     internal async Task SetOuterPlatforms(Player player, bool open)
     {
         if (rings[0] == 0 || rings[1] == 0) return;
