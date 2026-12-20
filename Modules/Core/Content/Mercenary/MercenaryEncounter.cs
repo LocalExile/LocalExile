@@ -835,6 +835,12 @@ public sealed partial class MercenaryModule
     async Task Tick(Player player, double seconds)
     {
         EnsureArmamentWeapons(player);
+        if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { Stage: Stage.Duel } fallen)
+        {
+            var fallenBody = EncounterActor(player, fallen.Body);
+            if (fallenBody is null || fallenBody.Dead || fallenBody.Life == 0)
+                await SettleDeadDuelAsync(player, fallen, fallenBody);
+        }
         if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { WildsPlanned: false } pending
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
@@ -1339,23 +1345,43 @@ public sealed partial class MercenaryModule
             || kill.VarietyId != kind.Path) return;
         uint bodyId;
         lock (run) bodyId = run.Body;
-        if (!ReferenceEquals(EncounterActor(kill.Player, bodyId), kill.Monster)) return;
+        // Use the entity id rather than the area lookup: DoT cleanup may already have removed the dead mercenary
+        // when the kill callback runs. Escorts have different ids, so the encounter can still only be won by its body.
+        if (kill.Monster.ObjectId != bodyId) return;
+        if (!BeginDuelWin(kill.Player, run, bodyId, kill.Monster, out var owner, out var outcome)) return;
+        kill.Later(() => CompleteDuelWin(owner, run, kill.At, outcome));
+    }
+
+    bool BeginDuelWin(Player player, Run run, uint bodyId, SpawnedMonster? deadBody,
+        out Player owner, out MercenaryDuelOutcome? outcome)
+    {
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
-        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? kill.Player;
-        MercenaryDuelOutcome? outcome;
+        owner = Members(player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? player;
         lock (run)
         {
-            if (run.Stage != Stage.Duel || run.Body != bodyId) return;
+            if (run.Stage != Stage.Duel || run.Body != bodyId) { outcome = null; return false; }
             run.Stage = Stage.Hired;
             foreach (var wild in run.Wilds)
                 if (wild is { Escort: true, Joined: true, Paid: false }
-                    && EncounterActor(kill.Player, wild.Body) is { Dead: false } escort)
+                    && EncounterActor(player, wild.Body) is { Dead: false } escort)
                     escort.CombatParticipants = null;
             outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
         }
-        ClearEncounterShrines(kill.Player, kill.Monster);
-        Save(kill.Player, run);
-        kill.Later(() => CompleteDuelWin(owner, run, kill.At, outcome));
+        if (deadBody is not null) ClearEncounterShrines(player, deadBody);
+        Save(player, run);
+        return true;
+    }
+
+    async Task SettleDeadDuelAsync(Player player, Run run, SpawnedMonster? deadBody)
+    {
+        uint bodyId;
+        lock (run) bodyId = run.Body;
+        if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build
+            || deadBody is not null && deadBody.ObjectId != bodyId) return;
+        if (!BeginDuelWin(player, run, bodyId, deadBody, out var owner, out var outcome)) return;
+        context.Log($"{player.Layout.Id}: mercenary 0x{bodyId:x} settled as won after its body left the encounter map");
+        await CompleteDuelWin(owner, run,
+            deadBody is null ? (run.X, run.Y) : deadBody.Walk.Position(AreaTime(player)), outcome);
     }
 
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at, MercenaryDuelOutcome? outcome = null)

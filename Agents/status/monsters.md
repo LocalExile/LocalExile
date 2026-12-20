@@ -350,6 +350,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   stages, and Conflagration arrows detonate nearby with spread scaling and rolled extra projectiles (not checked live).
   Effective hire level scales traps, accuracy and evasion; Noble Blood scales by level (temporary followers excluded);
   withdrawal guards a roster slot, wild-exile provenance filters Infamy companions, and escorts join or clear on kill.
+  Duel wins identify the main mercenary by entity id and reconcile a dead or removed duel body on the area tick, so
+  damage-over-time cleanup cannot skip the wager refund or chosen item drop (Righteous Fire case recovered live).
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
