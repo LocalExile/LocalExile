@@ -16,8 +16,11 @@ public static class RecoverySourceScope
     /// <see cref="RecoveryReport.Pool"/> skips it.</summary>
     public const string Suppressed = "\0suppressed";
 
+    /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Free (no AsyncLocal write, no
+    /// allocation) while no mod listens to <see cref="GameEvents.PlayerRecovered"/>.</summary>
     public static IDisposable Enter(string source)
     {
+        if (!GameEvents.PlayerRecovered.Any) return NoScope.Instance;
         var previous = current.Value;
         current.Value = source;
         return new Restore(previous);

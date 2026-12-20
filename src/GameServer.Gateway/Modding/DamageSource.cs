@@ -23,8 +23,15 @@ public static class DamageSourceScope
     /// <summary>The damage source in effect, or null outside any scope.</summary>
     public static DamageSource? Current => current.Value;
 
+    /// <summary>Whether any mod listens to an event that carries a <see cref="DamageSource"/>. When none does, <see cref="Enter"/>
+    /// sets nothing and callers should not build a source (name lookups) for it.</summary>
+    public static bool Observed => GameEvents.MonsterHitDealt.Any || GameEvents.MonsterDamageOverTime.Any;
+
+    /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Free (no AsyncLocal write, no
+    /// allocation) while nothing is <see cref="Observed"/>.</summary>
     public static IDisposable Enter(DamageSource source)
     {
+        if (!Observed) return NoScope.Instance;
         var previous = current.Value;
         current.Value = source;
         return new Restore(previous);
@@ -34,4 +41,11 @@ public static class DamageSourceScope
     {
         public void Dispose() => current.Value = previous;
     }
+}
+
+/// <summary>The scope handed out when nothing observes: disposing it does nothing, and it is never allocated twice.</summary>
+sealed class NoScope : IDisposable
+{
+    public static readonly NoScope Instance = new();
+    public void Dispose() { }
 }

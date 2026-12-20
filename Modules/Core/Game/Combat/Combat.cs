@@ -2177,8 +2177,10 @@ public static partial class Game
 
     // The damage source of a player's skill use, for the DPS breakdown: a base action's name (the default attack), else
     // the name of the gem (or transfigured gem) whose effect the skill plays, else its id.
+    // Unobserved (no mod listens to a damage event) it is the default source, without the name lookups.
     static DamageSource SkillDamageSource(Player player, ushort skillId, string kind = "hit") =>
-        new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player, skillId) ?? skillId.ToString("x4"));
+        !DamageSourceScope.Observed ? default
+            : new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player, skillId) ?? skillId.ToString("x4"));
 
     static Dictionary<int, string>? gemNamesByEffect;
 
