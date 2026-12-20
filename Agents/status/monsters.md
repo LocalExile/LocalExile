@@ -432,7 +432,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Drowning visual that crashed the client during submersion.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
-- Memory Incarnations use staged attacks. Moving under Mark of the Synthete draws turret fire in Augmented Memory.
 - Normal Sirus: entry, four phases and rewards; AI/drop tuning provisional ([14](../docs/protocol/14-monster-packs.md)).
 - Act 11 pinnacle boss arenas/spawns verified live in 3.29.3d; full AI/combat tuning remains pending. Exarch kit order
   and lantern contact follow client data; its duplicate lantern warning is removed. Eater Hunger Slam is restored and
@@ -450,13 +449,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   14-cell landing radius and the level-2 BuffDefinition 1786 10 s Punishment; its two-group three-lane sweep remains an
   explicitly labelled development approximation (MoveDaemon rows 78–83 path not decoded; see
   [maven](../docs/re/maven.md) §8.2); the memory-game arena explosion, the ring/platform gate, the platform opening on
-  Brain Blast and the Uber variant are still unverified. Follow-up code aligns Memory Game sequence generation with the disassembled client,
-  avoids free/duplicate co-op steps, targets projectile actions at the nearest watcher and carries Maven debug invulnerability
-  through the common hit commit. The Brain Charge Beam resource link now names its HASH16 constructor; static code shows its
-  action setup creates two SleepableBeamEffect objects, and the release/patched vtable slots 31/35 point at its setup/update
+  Brain Blast and the Uber variant are still unverified. Follow-up code aligns Memory Game sequence generation with
+  the disassembled client,
+  avoids free/duplicate co-op steps, targets projectile actions at the nearest watcher and carries Maven debug
+  invulnerability
+  through the common hit commit. The Brain Charge Beam resource link now names its HASH16 constructor; static code
+  shows its
+  action setup creates two SleepableBeamEffect objects, and the release/patched vtable slots 31/35 point at its
+  setup/update
   methods; ordinary-action dispatch timing, effect lifetime and overlap with the server's RectangleBeam art are not
-  established. Gravity Wells now originate from decelerating-projectile end positions; ordinary final-phase wells are retained,
-  Uber wells persist across bars, Uber shot counts and Tri-Beam Punishment follow the documented deltas, and Uber memory's
+  established. Gravity Wells now originate from decelerating-projectile end positions; ordinary final-phase wells are
+  retained,
+  Uber wells persist across bars, Uber shot counts and Tri-Beam Punishment follow the documented deltas, and Uber
+  memory's
   faster charge uses an explicitly labelled development estimate. The Memory Game now uses the client's 1-based
   AnimationUpdate indices: 1 `appear`, 2 pink `flash`, 3 red `flash_fail`, 5 green `flash_success` (previous 0-based
   constants were off by one). Showing plays index 2 only; after a 1.5 s take-off, correct steps play index 5 and wrong
@@ -493,7 +498,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The arena rings now spin counter-clockwise at π/16 rad/s (`RingAngularSpeed`, state-1 ruleset 112 snapshots every
   0.5 s; the old packets sent coordinates as floats and `maven_boss_start_rings` only accelerated them clockwise),
   `OrbitAngularSpeed` is raised to π/16 so the Nucleus orbit and its two thin beams match the ring, and the two outer
-  safe platforms are opened for each Brain Blast through the rings' `TriggerableBlockage` (`MavenArena.SetOuterPlatforms`;
+  safe platforms are opened for each Brain Blast through the rings' `TriggerableBlockage`
+  (`MavenArena.SetOuterPlatforms`;
   `MavenPlatform_01.ao`'s hull leaves the east/west wedges open, `_02` closes the full ring) instead of the ruleset
   events; `OnPlatform` mirrors those wedges. The Memory Game's pink circle keeps the 18,846/s tri-element DoT (no
   penetration) and a wrong step now multiplies the expansion speed by 2.5 (cap 6.0, `MemoryWrongSpeedup`) so green/red

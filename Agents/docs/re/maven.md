@@ -2,7 +2,7 @@
 
 这份记录说明贤主本体战的公开战斗机制、邀请与解锁流程，以及客户端表和资源中可核对的技能、动作类别、动画 clip、投射物和特效路径。这里的 **The Maven’s Crucible** 指邀请战场，**Absence of Mercy and Empathy** 才是使用 The Maven’s Writ 开启的贤主本体战场。
 
-本报告以 PoE Wiki《The Maven》当前条目为公开机制主来源，以客户端表和少量 GGPK 元数据核对对象与表现资源。来源直接陈述的规则标作 **Wiki 直接记载**。客户端表和 ACT/O​​T/AO 内容标作 **read-in-build**。按命名相似度关联、但没有表外键或资源边证明的内容标作 **候选关联**。Maxroll 仅补充阶段编号和阈值，标作 **二手资料**。
+本报告以 PoE Wiki《The Maven》当前条目为公开机制主来源，以客户端表和少量 GGPK 元数据核对对象与表现资源。来源直接陈述的规则标作 **Wiki 直接记载**。客户端表和 ACT/OT/AO 内容标作 **read-in-build**。按命名相似度关联、但没有表外键或资源边证明的内容标作 **候选关联**。Maxroll 仅补充阶段编号和阈值，标作 **二手资料**。
 
 静态调查的客户端可执行文件 `F:/LxClient/Game.exe` SHA-256 为 `cc8aa38345be2a837575215d2ce142ebecf7b007345843265b335ebb8ac5964c`，与 `ClientBuilds.cs` 中的 3.29.3c release build 327984 相同。当前表导出来自 `F:/LxClient`，`extract-stamps.json` 的 `tables` 记录为 version 6、2026-11-14；`extract-report.json` 记载 942 张表已解码且 schema mismatch 为 0。该 stamp 没有单独保存 GGPK build id，所以这里以可执行文件哈希确定客户端代码 build，以同目录导出表和本地 GGPK 资源作配套证据。
 

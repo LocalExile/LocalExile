@@ -468,13 +468,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         return 0;                    // Left
     }
 
-    static (int X, int Y) SectorMarker((int X, int Y) centre, int sector, double radius = MavenEncounter.MemoryMarkerRadius)
-    {
-        double deg = sector switch { 2 => -90, 1 => 30, _ => 150 };
-        double a = deg * Math.PI / 180.0;
-        return (centre.X + (int)Math.Round(Math.Cos(a) * radius), centre.Y + (int)Math.Round(Math.Sin(a) * radius));
-    }
-
     /// <summary>The arena rings spin counter-clockwise at OrbitAngularSpeed for the whole fight. The client
     /// integrates the ruleset 112 angle itself (FUN_141731710), so a state-1 snapshot every 0.5 s is enough to keep
     /// every viewer on the same angle (and to pick up players who joined late); the angle is derived from
@@ -1008,15 +1001,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
 
     /// <summary>The three floor sectors' reveal objects, so the flash of one sector can be re-coloured later.</summary>
     readonly Dictionary<int, uint> memSectorFx = [];
-
-    /// <summary>Creates an effect object and plays one of its clips right away (0x1b2). The client's own effect packs
-    /// (the green/red memory flashes) live on the object's animation events, so the server only picks the clip.</summary>
-    async Task<uint> EffectClip(Player player, (int X, int Y) at, string ao, ushort clip, double life, float scale = 1)
-    {
-        uint id = await Effect(player, at, ao, life, scale);
-        await AnimateEffect(player, id, clip);
-        return id;
-    }
 
     async Task AnimateEffect(Player player, uint id, ushort clip)
     {
@@ -2197,28 +2181,6 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         s.Orbs.Remove(oid);
         s.OrbExpiry.Remove(oid);
         s.OrbDetonateAt.Remove(oid);
-    }
-
-    async Task AddSummonedBoss(Player player, MavenEncounter.Sync s, (int X, int Y) centre)
-    {
-        if (s.Adds.Count >= 3) return;
-        string[] pool =
-        [
-            "Metadata/Monsters/Kaom/KaomMapBoss",
-            "Metadata/Monsters/Goatman/GoatmanLeapSlamMapBoss",
-            "Metadata/Monsters/GhostPirates/GhostPirateMapBoss1",
-            "Metadata/Monsters/DemonFourLegged/BossFourLeggedDemonUniqueMap",
-            "Metadata/Monsters/Bandits/FrostfireMageMapBoss",
-        ];
-        string variant = pool[AreaRng(player).Next(pool.Length)];
-        if (Monsters.Find(variant) is not { Supported: true } v) return;
-        double a = AreaRng(player).NextDouble() * Math.Tau;
-        var at = player.Layout.Near((centre.X + (int)(Math.Cos(a) * 34), centre.Y + (int)(Math.Sin(a) * 34)));
-        // Rare, not Unique: a Unique spawn raises a boss life bar of its own, and three summoned map bosses would
-        // stack three extra bars beside the Maven's (live 2026-12-15, the arena showed 3 bars).
-        uint aid = await SpawnMonster(player, v, boss.Level, MonsterRarity.Rare, at.X, at.Y, log: true,
-            owned: (_, m) => { m.NoRewards = true; m.Aggro = !MavenDebug.Read().PlayerGod; m.ExcludedFromRemaining = true; });
-        if (aid != 0) s.Adds.Add(aid);
     }
 
     protected override async Task Intermission(Player player, double now)
