@@ -7,14 +7,37 @@ public static partial class Game
     // The overlay counts enemies still in the area, including those waiting to emerge, never friendly summons.
     public static bool MonsterLiving(SpawnedMonster m) => m.Hostile && !m.ExcludedFromRemaining && !m.Dead && m.Life > 0;
 
-    public static int LivingMonstersLocked(Player player) =>
-        player.Area.Monsters.Values.Count(MonsterLiving) + player.Area.DormantMonsters.Values.Count(MonsterLiving)
-        + HeldBackLocked(player).Count(static s => !MapLabyrinthTotems.IsTotem(s.Variety));
+    public static int LivingMonstersLocked(Player player)
+    {
+        var area = player.Area;
+        var roster = Roster(area);
+        var held = HeldBackLocked(player);
+        if (roster.HeldCount != held.Count)
+        {
+            roster.HeldCount = held.Count;
+            roster.HeldLiving = held.Count(static s => !MapLabyrinthTotems.IsTotem(s.Variety));
+        }
+        if (ConvertedMonsters.TryGetValue(area, out var converted)) roster.Changed.UnionWith(converted);
+        foreach (uint id in roster.Changed)
+        {
+            if (area.Monsters.TryGetValue(id, out var m) && MonsterLiving(m)) roster.Counted.Add(id);
+            else roster.Counted.Remove(id);
+            if (area.DormantMonsters.Count > 0)
+            {
+                if (area.DormantMonsters.TryGetValue(id, out var dormant) && MonsterLiving(dormant)) roster.DormantLiving.Add(id);
+                else roster.DormantLiving.Remove(id);
+            }
+        }
+        roster.Changed.Clear();
+        return roster.Counted.Count + roster.DormantLiving.Count + roster.HeldLiving;
+    }
 
     sealed class RemainingDelivery
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public int Holds;
+        public long PublishedFrame = -1;
+        public int PublishedValue = -1;
     }
     static readonly RuleTable<object, RemainingDelivery> RemainingDeliveries = new();
     static RemainingDelivery RemainingOf(Player player) =>
@@ -52,7 +75,13 @@ public static partial class Game
                 || delivery.Holds > 0 || IsNonCombatHub(player)) return;
             totalLiving = LivingMonstersLocked(player);
             living = Math.Min(InstanceProtocol.MonstersRemainingMoreThan50, totalLiving);
-            recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
+            // The overlay saturates above fifty. Avoid constructing party snapshots repeatedly in
+            // a burst once the requesting player has the current value. Keep the exact Atlas total.
+            bool repeated = !force && delivery.PublishedFrame == player.Area.Frame
+                && player.SentMonstersRemaining == living && delivery.PublishedValue == living;
+            delivery.PublishedFrame = player.Area.Frame;
+            delivery.PublishedValue = living;
+            recipients = repeated ? [] : [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
                 .Where(p => !ReferenceEquals(p, player))];
             foreach (var recipient in recipients)
             {

@@ -109,13 +109,10 @@ public sealed class AnarchyModule : IModule
         int giants = S(Stat.MapContainsXRogueGiants);
         count = Math.Min(count + giants + exceptional, MostExiles);
         var taken = area.Taken.ToList();
-        var transitions = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
         List<string> used = [];
         for (int i = 0; i < count; i++)
         {
-            if (AreaPopulation.EncounterSpot(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY), transitions, taken, rng,
-                    featureAreas: layout.Level?.FeatureAreas)
-                is not { } at) break;
+            if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } at) break;
             taken.Add(at);
             // The exceptional ones come last, so a capped count keeps the ones the scarab promised first; the gigantic
             // ones before them.
@@ -218,13 +215,28 @@ public sealed class AnarchyModule : IModule
         return id;
     }
 
+    sealed record CachedMod(object Table, string ModId, (uint Id, int Value)[] Stats);
+    static CachedMod? _cachedModStats;
+
     /// <summary>A Mods row's stats at their lowest values, by stat name.</summary>
-    static IEnumerable<(uint Id, int Value)> ModStats(string modId)
+    static (uint Id, int Value)[] ModStats(string modId)
     {
-        if (ClientTables.TableOrNull("Mods")?.FirstOrDefault(r => r.Text("Id") == modId) is not { } mod) yield break;
-        for (int i = 1; i <= 6; i++)
-            if (mod.IntOrNull($"StatsKey{i}") is int row && row >= 0)
-                yield return ((uint)row + 1, mod.IntOrNull($"Stat{i}Min") ?? 0);
+        var table = ClientTables.TableOrNull("Mods");
+        if (table is null) return [];
+        if (_cachedModStats is { } cached && ReferenceEquals(cached.Table, table) && cached.ModId == modId)
+            return cached.Stats;
+        foreach (var mod in table)
+        {
+            if (mod.Text("Id") != modId) continue;
+            var stats = new List<(uint Id, int Value)>(6);
+            for (int i = 1; i <= 6; i++)
+                if (mod.IntOrNull($"StatsKey{i}") is int row && row >= 0)
+                    stats.Add(((uint)row + 1, mod.IntOrNull($"Stat{i}Min") ?? 0));
+            var result = stats.ToArray();
+            _cachedModStats = new(table, modId, result);
+            return result;
+        }
+        return [];
     }
 
     // ---- Drops -----------------------------------------------------------------------------------------------------------
@@ -232,21 +244,30 @@ public sealed class AnarchyModule : IModule
     static void Drops(DropRoll roll)
     {
         var player = roll.Player;
-        var stats = AreaLeagueStats(player);
+        var stats = player.Instance?.KeptAreaStats is { } kept && MapRunOf(player) is not null
+            ? kept : AreaLeagueStats(player);
         int S(uint name) => stats.GetValueOrDefault(name);
+        Exile? exile = null;
+        Placed? placed = null;
+        if (player.Instance is { } instance && PlacedExiles.TryGetValue(instance, out placed))
+            lock (placed)
+                if (placed.Exiles.TryGetValue(roll.Monster.ObjectId, out var found) && found.VarietyId == roll.Monster.VarietyId)
+                    exile = found;
+        bool scarabs = S(Stat.MapDisableScarabDrops) <= 0;
+        int chance = S(Stat.ChancePctToDropAdditionalScarabAnarchy);
+        int bossDrops = roll.Monster.Rarity == MonsterRarity.Unique ? S(Stat.MapBossDropsXAdditionalScarabsAnarchy) : 0;
+        if (exile is null && (!scarabs || chance <= 0 && bossDrops <= 0)) return;
+
         var rng = new Random(HashCode.Combine(roll.Monster.X, roll.Monster.Y, roll.Monster.VarietyId, player.Seed));
-        // Any monster: the altar's and the map's chance of an additional Anarchy scarab; a map boss its scarabs.
-        if (S(Stat.MapDisableScarabDrops) <= 0)
+        if (scarabs)
         {
-            if (rng.Next(100) < S(Stat.ChancePctToDropAdditionalScarabAnarchy)) roll.Items.Add(AnarchyScarab(rng));
-            if (roll.Monster.Rarity == MonsterRarity.Unique && Monsters.Find(roll.Monster.VarietyId) is { BossHealthBar: true } boss
+            // Even a zero chance consumes this draw before the seeded boss and exile rewards.
+            if (rng.Next(100) < chance) roll.Items.Add(AnarchyScarab(rng));
+            if (bossDrops > 0 && Monsters.Find(roll.Monster.VarietyId) is { BossHealthBar: true } boss
                 && !RogueExiles.Current.IsExile(boss.Id))
-                for (int i = S(Stat.MapBossDropsXAdditionalScarabsAnarchy); i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
+                for (int i = bossDrops; i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
         }
-        if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
-        Exile? exile;
-        lock (placed)
-            if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
+        if (exile is null || placed is null) return;
         roll.OnAward(() =>
         {
             lock (placed) placed.Exiles.Remove(exile.Id);

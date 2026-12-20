@@ -9,6 +9,7 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         PresentStats(player);
         RecoveryRatesChanged(player);
+        ReconcileInsanityEffects(player, stats);
         double now = AreaTime(player);
         double buffExpiryRate = RecipientEffectTime.Rate(1, Get);
         FortificationOf(player).SetExpiryRate(now, buffExpiryRate);
@@ -35,6 +36,7 @@ public static partial class Game
         EnsureFortificationPools(player);
         EnsureEverlastingSacrificePools(player, Get);
         ReconcileBloodBarrier(player, Get);
+        ReconcileBloodPhylactery(player, Get);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);

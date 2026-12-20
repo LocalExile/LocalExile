@@ -26,32 +26,49 @@ public static partial class Game
     public static async Task RunEmergeWatch(Player player)
     {
         var rules = CombatLifetime;
+        var area = player.Area;
+        var frames = player.Frames;
+        bool watching = true;
         try
         {
-            while (!player.Closed && rules is not { IsActive: false })
+            await Watch(due: false);
+
+            async Task Watch(bool due)
             {
-                double step = MonsterEmerge.HasScheduledEmerge(player) ? 0.15 : 0.25;
-                await (rules is null ? AreaDelay(player, step) : AreaDelay(player, step, rules.Stopping));
-                if (player.Paused) continue;
-                double now = AreaTime(player);
-                List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, double Seconds)> risen = [];
-                bool watching = true;
-                using (ProjectileMutation(player))
+                while (watching && !player.Closed && rules is not { IsActive: false } && ReferenceEquals(player.Area, area))
                 {
-                    now = ProjectileWorldTime(player);
-                    // Near any living player in the instance: whoever comes near wakes them (a dead host does not freeze party emerges).
-                    if (player.PlayerLife > 0)
-                        risen = Emerges.RiseLocked(player, player, player.Walk.Position(now), now, out watching);
-                    foreach (var other in InGame.Keys)
-                        if (!ReferenceEquals(other, player) && ReferenceEquals(other.Instance, player.Instance) && !other.Closed
-                            && !other.LeavingArea && other.PlayerLife > 0 && watching)
-                            risen.AddRange(Emerges.RiseLocked(player, other, other.Walk.Position(now), now, out watching));
+                    if (!due)
+                    {
+                        double step = MonsterEmerge.HasScheduledEmerge(player) ? 0.15 : 0.25;
+                        await (rules is null ? AreaDelay(player, step) : AreaDelay(player, step, rules.Stopping));
+                    }
+                    due = false;
+                    if (player.Closed || rules is { IsActive: false } || !ReferenceEquals(player.Area, area)) return;
+                    // Population can start this watch before the driver exists. Its first delay then
+                    // resumes on the thread pool. Hand the pending tick and all later ticks to the frame.
+                    if (area.Driven && !area.Owned)
+                    {
+                        await frames.Run(() => Watch(due: true));
+                        return;
+                    }
+                    if (player.Paused) continue;
+                    List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, double Seconds)> risen = [];
+                    using (ProjectileMutation(player))
+                    {
+                        double now = ProjectileWorldTime(player);
+                        // Near any living player in the instance: whoever comes near wakes them (a dead host does not freeze party emerges).
+                        if (player.PlayerLife > 0)
+                            risen = Emerges.RiseLocked(player, player, player.Walk.Position(now), now, out watching);
+                        foreach (var other in InGame.Keys)
+                            if (!ReferenceEquals(other, player) && ReferenceEquals(other.Instance, player.Instance) && !other.Closed
+                                && !other.LeavingArea && other.PlayerLife > 0 && watching)
+                                risen.AddRange(Emerges.RiseLocked(player, other, other.Walk.Position(now), now, out watching));
+                    }
+                    foreach (var (id, m, at, seconds) in risen)
+                        _ = Emerge(player, id, m, at, seconds);
+                    // Emerging moves a living enemy between rosters without changing the remaining count.
+                    if (risen.Count > 0) await SendRemainingMonsters(player);
                 }
-                foreach (var (id, m, at, seconds) in risen)
-                    _ = Emerge(player, id, m, at, seconds);
-                // Emerging moves a living enemy between rosters without changing the remaining count.
-                if (risen.Count > 0) await SendRemainingMonsters(player);
-                if (!watching) return;
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
@@ -65,7 +82,12 @@ public static partial class Game
         finally
         {
             // Whoever runs the instance next, or the next rules, watches the rest (SyncInstanceMonsters).
-            MonsterEmerge.StopWatch(player);
+            if (watching)
+            {
+                if (area.Driven && !area.Owned) area.Defer(a => a.EmergeGround.Watching = false);
+                else if (ReferenceEquals(player.Area, area)) MonsterEmerge.StopWatch(player);
+                else area.EmergeGround.Watching = false;
+            }
         }
     }
 

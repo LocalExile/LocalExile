@@ -541,13 +541,17 @@ public static partial class MapStrongboxes
             [Stat.AttackSpeedPlusPct] = 20, [Stat.CastSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20,
         }));
         var risen = new List<uint>();
-        foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
+        using (HoldMonstersRemaining(player))
         {
-            if (remove) await SendWorldRemoval(player, id, null);
-            // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
-            uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught);
-            if (again != 0) risen.Add(again);
+            foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
+            {
+                if (remove) await SendWorldRemoval(player, id, null);
+                // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
+                uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
+                if (again != 0) risen.Add(again);
+            }
         }
+        if (risen.Count > 0) await SendRemainingMonsters(player);
         await area.Gate.WaitAsync();
         try
         {

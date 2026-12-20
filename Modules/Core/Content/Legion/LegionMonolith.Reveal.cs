@@ -89,6 +89,7 @@ static partial class LegionMonolith
             if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead || !Holds.TryGetValue(monster, out var hold)) continue;
             bool broken;
             lock (hold) { if (hold.Revealed) continue; hold.Revealed = true; broken = hold.Broken; }
+            monster.ProjectileUntargetable = false;
             monster.NonBlocking = false;
             if (!broken) ArmFloor(module, player, hold, monster);
             var states = (monster.States ?? monster.Variety?.StateMachine)?.Set("present", 1);

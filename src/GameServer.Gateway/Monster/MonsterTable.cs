@@ -71,7 +71,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         // A transfer can attach the body to the next area before the old table lets go.
         if (!ReferenceEquals(monster.StatsMarked, marked)) return;
         monster.StatsMarked = null;
-        monster.binding = null;
+        monster.Bind(null);
         monster.LifeChanged = null;
         monster.LifeReservedChanged = null;
     }
@@ -83,7 +83,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
         else area.Grid.Remove(new(id));
         if (monster.Binding is not { } current || !ReferenceEquals(current.Area, area) || current.Id != id)
-            monster.binding = new(area, id);
+            monster.Bind(new(area, id));
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>
         {
@@ -102,4 +102,35 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
             if (marked.TryRemove(monster, out _)) taken.Add(monster);
         return taken;
     }
+}
+
+/// <summary>Buried monsters can change without a life event or an active roster change.</summary>
+public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
+{
+    public int Version { get; private set; }
+
+    public new SpawnedMonster this[uint id]
+    {
+        get => base[id];
+        set { base[id] = value; Version++; }
+    }
+
+    public new void Add(uint id, SpawnedMonster monster) { base.Add(id, monster); Version++; }
+    public bool TryAdd(uint id, SpawnedMonster monster)
+    {
+        if (ContainsKey(id)) return false;
+        Add(id, monster);
+        return true;
+    }
+
+    public new bool Remove(uint id)
+    {
+        if (!base.Remove(id)) return false;
+        Version++;
+        return true;
+    }
+
+    public bool Remove(uint id, out SpawnedMonster monster) => TryGetValue(id, out monster!) && Remove(id);
+
+    public new void Clear() { base.Clear(); Version++; }
 }

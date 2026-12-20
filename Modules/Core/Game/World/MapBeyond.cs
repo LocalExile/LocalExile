@@ -70,6 +70,9 @@ public static partial class MapBeyond
         public int PacksSpawned { get; set; }
         public bool BossSpawned { get; set; }
         public List<Portal> Portals { get; set; } = [];
+        // Only idle orbs participate. Preserve insertion order for eviction and equal-distance ties.
+        internal List<Portal>? Idle;
+        internal readonly Portal[] Nearest = new Portal[MergeThreshold];
     }
 
     sealed record KillEvent(Player Killer, MonsterRarity Rarity, (int X, int Y) At, int ChanceFinal);
@@ -383,6 +386,38 @@ public static partial class MapBeyond
         return changed;
     }
 
+    static void Consume(Portal p)
+    {
+        p.Consumed = true;
+        p.Stage = 4;
+        p.Age = 0;
+    }
+
+    // At most 60 idle orbs, regardless of the number of queued kills or animating portals.
+    // Stable insertion keeps only the nearest four without materialising or sorting all matches.
+    static bool Cluster(List<Portal> idle, Portal orb, double radius, Portal[] nearest)
+    {
+        if (idle.Count < MergeThreshold) return false;
+        Span<double> distances = stackalloc double[MergeThreshold];
+        int count = 0;
+        foreach (var p in idle)
+        {
+            double dx = p.X - orb.X, dy = p.Y - orb.Y, d = dx * dx + dy * dy;
+            if (d > radius * radius || count == MergeThreshold && d >= distances[^1]) continue;
+            int i = Math.Min(count, MergeThreshold - 1);
+            while (i > 0 && d < distances[i - 1])
+            {
+                distances[i] = distances[i - 1];
+                nearest[i] = nearest[i - 1];
+                i--;
+            }
+            distances[i] = d;
+            nearest[i] = p;
+            if (count < MergeThreshold) count++;
+        }
+        return count == MergeThreshold;
+    }
+
     static void AddOrbAndMerge(Player player, State state, (int X, int Y) at, double radius, Random rng)
     {
         var cell = player.Layout.Near(at);
@@ -394,38 +429,25 @@ public static partial class MapBeyond
             Y = cell.Y,
             Stage = 2, // mini_idle blood orb on ground
         };
+        var idle = state.Idle ??= state.Portals.Where(p => p.Kind == PortalKind.Small && !p.Consumed).ToList();
         state.Portals.Add(orb);
-
-        // Trim oldest idle orbs if the area accumulates too many without merging.
-        int idleCount = state.Portals.Count(p => p.Kind == PortalKind.Small && !p.Consumed);
-        if (idleCount > MaxActiveOrbs)
+        idle.Add(orb);
+        if (idle.Count > MaxActiveOrbs)
         {
-            var oldest = state.Portals.First(p => p.Kind == PortalKind.Small && !p.Consumed && !ReferenceEquals(p, orb));
-            oldest.Consumed = true;
-            oldest.Stage = 4;
-            oldest.Age = 0;
+            Consume(idle[0]);
+            idle.RemoveAt(0);
         }
 
-        // Check for a cluster of 4 unconsumed small orbs within merge radius of the new orb.
-        double radiusSq = radius * radius;
-        var near = state.Portals
-            .Where(p => p.Kind == PortalKind.Small && !p.Consumed)
-            .Select(p => (Portal: p, DistSq: (double)(p.X - orb.X) * (p.X - orb.X) + (double)(p.Y - orb.Y) * (p.Y - orb.Y)))
-            .Where(e => e.DistSq <= radiusSq)
-            .OrderBy(e => e.DistSq)
-            .Take(MergeThreshold)
-            .ToArray();
-        if (near.Length < MergeThreshold) return;
-
-        int cx = (int)Math.Round(near.Average(e => (double)e.Portal.X));
-        int cy = (int)Math.Round(near.Average(e => (double)e.Portal.Y));
-        var center = player.Layout.Near((cx, cy));
-        foreach (var (p, _) in near)
+        if (!Cluster(idle, orb, radius, state.Nearest)) return;
+        int x = 0, y = 0;
+        foreach (var p in state.Nearest)
         {
-            p.Consumed = true;
-            p.Stage = 4; // exit collapse
-            p.Age = 0;
+            x += p.X;
+            y += p.Y;
+            Consume(p);
         }
+        idle.RemoveAll(static p => p.Consumed);
+        var center = player.Layout.Near(((int)Math.Round((double)x / MergeThreshold), (int)Math.Round((double)y / MergeThreshold)));
 
         bool canSpawnBoss = !state.BossSpawned
             && AreaStat(player, Stat.MapBeyondBossesCannotSpawn) <= 0
@@ -437,13 +459,8 @@ public static partial class MapBeyond
         {
             state.BossSpawned = true;
             // Shut down all remaining unmerged orbs in the area (3.29 rule).
-            foreach (var p in state.Portals)
-                if (p.Kind == PortalKind.Small && !p.Consumed)
-                {
-                    p.Consumed = true;
-                    p.Stage = 4;
-                    p.Age = 0;
-                }
+            foreach (var p in idle) Consume(p);
+            idle.Clear();
             var portal = new Portal
             {
                 Id = player.Instance.World.NewMonsterId(),
