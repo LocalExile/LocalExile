@@ -3,6 +3,14 @@
 /// <paramref name="Skill"/> is the granting skill's display name or id when known.</summary>
 public readonly record struct DamageSource(string Kind, string? Skill = null)
 {
+    readonly string? kind = Kind;
+
+    /// <summary>The source's kind; "unknown" for a <c>default</c> value or a null kind.</summary>
+    public string Kind { get => kind ?? "unknown"; init => kind = value; }
+
+    public bool Equals(DamageSource other) => Kind == other.Kind && Skill == other.Skill;
+    public override int GetHashCode() => HashCode.Combine(Kind, Skill);
+
     public static DamageSource Unknown => new("unknown");
 }
 

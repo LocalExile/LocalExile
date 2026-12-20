@@ -2198,14 +2198,9 @@ public static partial class Game
         return names.TryGetValue(SupportedSkill(player, skillId).Effect, out var name) ? name : null;
     }
 
-    // Each player's most recent skill use: the damage source of hits no scope covers (deferred from the cast's flow).
-    static readonly RuleTable<Player, string> LastSkillName = new();
-
     static IDisposable EnterSkillDamageSource(Player player, ushort skillId)
     {
-        var source = SkillDamageSource(player, skillId);
-        LastSkillName.AddOrUpdate(player, source.Skill!);
-        return DamageSourceScope.Enter(source);
+        return DamageSourceScope.Enter(SkillDamageSource(player, skillId));
     }
 
     static Task<bool> CastGemSkillWithAdmission(Player player, Action<Action>? onShieldChargeReady,
@@ -4942,18 +4937,23 @@ public static partial class Game
         GameEvents.RunMonsterHitDealt(new MonsterHitDealt(
             player, targetId, m, damage, lifeLost, shieldLost,
             phys, fire, cold, lightning, chaos,
-            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now,
-            ResolveDamageSource(player, source ?? (directPlayerHit || reflected ? null : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
-                reflected ? "reflect" : null)));
+            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now)
+        {
+            // A hit the player didn't deal directly comes from a device or a minion: the ambient scope's kind when it names
+            // one (a trap, mine or totem detonating or firing), else a minion.
+            Source = ResolveDamageSource(source ?? (directPlayerHit || reflected ? null
+                    : DamageSourceScope.Current is { Kind: "trap" or "mine" or "totem" or "minion" } device ? device
+                    : new DamageSource("minion", DamageSourceScope.Current?.Skill)),
+                reflected ? "reflect" : null),
+        });
     }
 
-    // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown.
-    // Without an ambient scope the player's last used skill names the hit.
-    static DamageSource ResolveDamageSource(Player player, DamageSource? source, string? kind = null)
+    // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown. Work no scope covers
+    // (an aura's tick, a deferred callback) is not guessed from the player's last cast.
+    static DamageSource ResolveDamageSource(DamageSource? source, string? kind = null)
     {
         if (source is { } given) return given;
-        var ambient = DamageSourceScope.Current
-            ?? (LastSkillName.TryGetValue(player, out var last) ? new DamageSource("hit", last) : null);
+        var ambient = DamageSourceScope.Current;
         if (kind is not null) return new DamageSource(kind, ambient?.Skill);
         return ambient ?? DamageSource.Unknown;
     }
@@ -4969,8 +4969,47 @@ public static partial class Game
             : 0;
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
-            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now,
-            ResolveDamageSource(player, source, "dot")));
+            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now)
+        {
+            Source = ResolveDamageSource(source, "dot"),
+        });
+    }
+
+    // One tick dealt by several skills' applications (strongest ignite, every poison stack): one report per skill, the
+    // tick's life and shield loss shared out in proportion to each part's damage so the reports sum to the actual change.
+    static void ReportMonsterDotPartsLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
+        int damage, uint lifeBefore, uint shieldBefore, double now, string kind, List<(string? Skill, int Damage)> parts)
+    {
+        StoreBrineRotLocked(m, damage);
+        if (!GameEvents.MonsterDamageOverTime.Any) return;
+        int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
+        int shieldLost = shieldBefore > 0
+            ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
+            : 0;
+        if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
+        bool killed = lifeBefore > 0 && m.Life == 0;
+        long sum = 0;
+        foreach (var part in parts) sum += part.Damage;
+        if (parts.Count == 0 || sum <= 0)
+        {
+            GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(player, targetId, m, type, damage, lifeLost, shieldLost, killed, now)
+            { Source = new DamageSource(kind) });
+            return;
+        }
+        long acc = 0;
+        int prevLife = 0, prevShield = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            acc += parts[i].Damage;
+            bool last = i == parts.Count - 1;
+            int nextLife = last ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
+            int nextShield = last ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
+            GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(player, targetId, m, type, parts[i].Damage,
+                nextLife - prevLife, nextShield - prevShield, killed && last, now)
+            { Source = new DamageSource(kind, parts[i].Skill) });
+            prevLife = nextLife;
+            prevShield = nextShield;
+        }
     }
 
     static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();

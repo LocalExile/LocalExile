@@ -48,8 +48,11 @@ public readonly record struct MonsterHitDealt(
     bool DirectPlayerHit,
     bool KillingBlow,
     bool Reflected,
-    double Now,
-    DamageSource Source = default);
+    double Now)
+{
+    /// <summary>Where the hit came from; unknown when the publisher gave none.</summary>
+    public DamageSource Source { get; init; }
+}
 
 /// <summary>A typed damage-over-time tick applied to a monster (<see cref="GameEvents.MonsterDamageOverTime"/>), after
 /// mitigation and resource absorption. <paramref name="Damage"/> is the mitigated tick before clamping to remaining
@@ -64,8 +67,11 @@ public readonly record struct MonsterDamageOverTime(
     int LifeLost,
     int ShieldLost,
     bool KillingBlow,
-    double Now,
-    DamageSource Source = default);
+    double Now)
+{
+    /// <summary>Where the tick came from; unknown when the publisher gave none.</summary>
+    public DamageSource Source { get; init; }
+}
 
 /// <summary>A monster the player killed, after its kill was committed (<see cref="GameEvents.MonsterKilled"/>).</summary>
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)

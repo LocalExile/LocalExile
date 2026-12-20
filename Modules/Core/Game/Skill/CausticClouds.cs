@@ -140,6 +140,8 @@ public static partial class Game
             public GroundMovement? Movement { get; init; }
             public SpawnedMonster? MotionAnchor { get; init; }
             public bool Desecrated { get; init; }
+            /// <summary>The skill that placed it (the ambient damage source's when it was placed), for damage reports.</summary>
+            public string? Skill { get; init; } = DamageSourceScope.Current?.Skill;
             public int TarSlow { get; set; }
             public int OilSlow { get; set; }
             public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Dps > 0 ? [] : null;
@@ -749,6 +751,16 @@ public static partial class Game
             }
         }
 
+        // The skill of the ground that dealt this type: the plain ground first, then a wall, siphoning or desecrated one.
+        static string? GroundSkill(GroundExposure exposure, DamageType type) => type switch
+        {
+            DamageType.Fire => (exposure.Fire ?? exposure.WallPrimary ?? exposure.WallSecondary)?.Skill,
+            DamageType.Cold => (exposure.Cold ?? exposure.Siphoning)?.Skill,
+            DamageType.Chaos => (exposure.Chaos ?? exposure.Desecrated)?.Skill,
+            DamageType.Physical => exposure.Physical?.Skill,
+            _ => null,
+        };
+
         static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
             int physical, int fire, int cold, int chaos, int wallPrimary, int wallSecondary, int siphoning,
             uint lifeBefore, uint shieldBefore, double at)
@@ -791,7 +803,7 @@ public static partial class Game
                 GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
                     player, id, monster, (DamageType)i, amt,
                     nextLife - prevLife, nextShield - prevShield,
-                    killed && i == lastPositive, at, new DamageSource("dot", "Caustic Cloud")));
+                    killed && i == lastPositive, at) { Source = new DamageSource("dot", GroundSkill(exposure, (DamageType)i)) });
                 prevLife = nextLife;
                 prevShield = nextShield;
             }
