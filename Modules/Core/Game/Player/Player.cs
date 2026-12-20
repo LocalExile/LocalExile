@@ -2313,16 +2313,6 @@ public static partial class Game
                     uint afterNonFlask;
                     using (RecoverySourceScope.Suppress())
                         afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
-                    if (nonFlaskLife > 0)
-                    {
-                        // Parts that the rules above zeroed are left out, so they cannot be reported as recovered or wasted.
-                        bool cannotRecover = RecoveryStat(Stat.CannotRecoverLife) != 0;
-                        double lifeRegen = vaalPact || cannotRecover ? 0 : regeneration;
-                        double lifeRecoupPart = vaalPact || cannotRecover ? 0 : recoupLife;
-                        double lifeLeech = cannotRecover ? 0 : leeched.Life;
-                        RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask, player.PlayerUnreservedLife, 0,
-                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)]);
-                    }
                     double oneShotLife = fortificationExpiryLife + corpseRecovery + masteryRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
                     bool recoveryCoversDot = !dissolutionActive && !HardcoreProgressBlocked(player)
@@ -2338,6 +2328,18 @@ public static partial class Game
                         ? Math.Min(lifeCap, Math.Max(afterBurn, (uint)((long)player.PlayerMaxLife * recoveryCeilingPct / 100)))
                         : lifeCap;
                     player.PlayerLife = lifeAfter = RecoveryPool.Advance(afterBurn, flaskCap, life, ref flaskCarry);
+                    // Reported once Life is committed above (a listener sees the new value), up to the ceiling recovery really had:
+                    // Petrified Blood's Low Life and a "cannot recover above X%" ceiling can hold it below the unreserved maximum.
+                    if (nonFlaskLife > 0 && GameEvents.PlayerRecovered.Any)
+                    {
+                        // Parts that the rules above zeroed are left out, so they cannot be reported as recovered or wasted.
+                        bool cannotRecover = RecoveryStat(Stat.CannotRecoverLife) != 0;
+                        double lifeRegen = vaalPact || cannotRecover ? 0 : regeneration;
+                        double lifeRecoupPart = vaalPact || cannotRecover ? 0 : recoupLife;
+                        double lifeLeech = cannotRecover ? 0 : leeched.Life;
+                        RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask, PetrifiedBlood.RecoveryMaximum(player, lifeBefore, recoveryCeilingPct), 0,
+                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)]);
+                    }
                     RecoveryReport.Pool(player, "life", "flask", afterBurn, lifeAfter, life);
                     uint bladefallPayment = 0;
                     if (player.BladefallTrarthus is { PaysLife: true, Ended: false, OutOfLife: false } blades)

@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+
 /// <summary>The ambient source of the recovery work running now, for <see cref="GameEvents.PlayerRecovered"/>. <see cref="Enter"/>
 /// sets it until the returned scope is disposed (restoring the previous one); <see cref="AsyncLocal{T}"/> carries it into awaits
 /// and tasks started inside. Outside any scope it reads "other".</summary>
@@ -5,8 +8,8 @@ public static class RecoverySourceScope
 {
     static readonly AsyncLocal<string?> current = new();
 
-    /// <summary>The recovery source in effect: "regen", "leech", "recoup", "onHit", "onKill", "onBlock", "flask", "esRecharge",
-    /// "skill", or "other" outside any scope.</summary>
+    /// <summary>The recovery source in effect: "regen", "leech", "recoup", "onHit" (life, mana or energy shield gained on hit: not leech),
+    /// "onKill", "onBlock", "flask", "esRecharge" (energy shield recharge, apart from its regeneration), "skill", or "other" outside any scope.</summary>
     public static string Current => current.Value ?? "other";
 
     /// <summary>Source of a pool change whose recovery its caller reports with <see cref="RecoveryReport.Split"/>;
@@ -30,25 +33,44 @@ public static class RecoverySourceScope
 }
 
 /// <summary>Reports a pool's recovery to mods. Callers pass the pool's value before and after the change and the amount the
-/// recovery attempted to add; the report is skipped entirely when no mod subscribes to <see cref="GameEvents.PlayerRecovered"/>.</summary>
+/// recovery attempted to add; the report is skipped entirely when no mod subscribes to <see cref="GameEvents.PlayerRecovered"/>.
+/// Callers publish after the pool change is committed, so a listener sees (and may change) the new value.</summary>
 public static class RecoveryReport
 {
+    /// <summary>Whole points are reported, so the fraction a report cannot carry stays here, per player and pool, and joins the
+    /// next report: the amounts reported over time add up to the pool's actual change.</summary>
+    sealed class Carries
+    {
+        public readonly double[] Gained = new double[3], Wasted = new double[3];
+    }
+
+    static readonly ConditionalWeakTable<Player, Carries> carries = new();
+
+    static int PoolIndex(string pool) => pool switch { "life" => 0, "mana" => 1, "energyShield" => 2, _ => -1 };
+
+    /// <summary>The most parts <see cref="Split"/> shares on the stack; a longer list uses a pooled buffer.</summary>
+    const int StackParts = 16;
+
     /// <summary>Reports a recovery of <paramref name="pool"/> ("life", "mana", "energyShield") from <paramref name="before"/> to
     /// <paramref name="after"/>. <paramref name="attempted"/> is the recovery asked for; the part past the maximum is wasted.</summary>
     public static void Pool(Player player, string pool, string source, uint before, uint after, double attempted)
     {
         if (GameEvents.PlayerRecovered.Snapshot.IsEmpty || source == RecoverySourceScope.Suppressed) return;
         int amount = after > before ? (int)Math.Min(int.MaxValue, after - before) : 0;
-        int wasted = attempted > 0 ? (int)Math.Clamp(Math.Floor(before + attempted) - after, 0, int.MaxValue) : 0;
+        int wasted = double.IsFinite(attempted) && attempted > 0
+            ? (int)Math.Clamp(Math.Floor(before + Math.Min(attempted, uint.MaxValue)) - after, 0, int.MaxValue) : 0;
         if (amount == 0 && wasted == 0) return;
         GameEvents.RunPlayerRecovered(player, pool, source, amount, wasted, player.Frames.Now(player));
     }
 
     /// <summary>Reports one pool change made of several recovery sources (regeneration, leech, recoup, ...) that a tick applies
     /// together. The gain is the pool's rise plus <paramref name="spent"/> (what the same tick subtracted for costs and drains, so
-    /// spending does not hide recovery), capped at the total asked. When the pool ends at <paramref name="cap"/>, the rest of the
-    /// asked is wasted. Gain and waste are shared out by each part's amount (largest part takes the rounding remainder), and one
-    /// <see cref="GameEvents.PlayerRecovered"/> is raised per part with anything gained or wasted. Parts with no amount are ignored.</summary>
+    /// spending does not hide recovery), never more than a point past the total asked (the pool's own carried fraction). The pool
+    /// changes by whole points, so the sub-point remainder of the gain is carried to the next report instead of being rounded away.
+    /// <paramref name="cap"/> is the highest value the pool could reach this tick (its maximum, or a lower recovery ceiling): when the
+    /// pool ends there, the rest of the asked is wasted. Gain and waste are shared out by each part's amount (largest part takes the
+    /// remainder), and one <see cref="GameEvents.PlayerRecovered"/> is raised per part with anything gained or wasted. Parts with
+    /// no finite positive amount are ignored, and a total that is not finite is rejected.</summary>
     public static void Split(Player player, string pool, uint before, uint after, uint cap, double spent,
         ReadOnlySpan<(string Source, double Amount)> parts)
     {
@@ -57,32 +79,89 @@ public static class RecoveryReport
         int largest = -1;
         for (int i = 0; i < parts.Length; i++)
         {
-            if (parts[i].Amount <= 0) continue;
-            asked += parts[i].Amount;
-            if (largest < 0 || parts[i].Amount > parts[largest].Amount) largest = i;
+            double amount = parts[i].Amount;
+            if (!double.IsFinite(amount) || amount <= 0) continue;
+            asked += amount;
+            if (largest < 0 || amount > parts[largest].Amount) largest = i;
         }
-        if (largest < 0) return;
-        double gain = Math.Clamp(after - (double)before + spent, 0, asked);
-        double wasted = after >= cap ? asked - gain : 0;
-        Span<int> gained = stackalloc int[parts.Length];
-        Span<int> lost = stackalloc int[parts.Length];
-        Share(parts, asked, (int)Math.Round(gain), largest, gained);
-        Share(parts, asked, (int)Math.Round(wasted), largest, lost);
-        double now = player.Frames.Now(player);
-        for (int i = 0; i < parts.Length; i++)
-            if (gained[i] != 0 || lost[i] != 0)
-                GameEvents.RunPlayerRecovered(player, pool, parts[i].Source, gained[i], lost[i], now);
+        if (largest < 0 || !double.IsFinite(asked) || asked > int.MaxValue) return;
+        if (!double.IsFinite(spent)) spent = 0;
+        double change = Math.Clamp(after - (double)before + spent, 0, asked + 1);
+        double lost = after >= cap ? Math.Max(0, asked - change) : 0;
+        int gain, waste;
+        int index = PoolIndex(pool);
+        if (index < 0) (gain, waste) = ((int)Math.Round(change), (int)Math.Round(lost));
+        else
+        {
+            var own = carries.GetValue(player, _ => new Carries());
+            lock (own)
+            {
+                gain = Take(ref own.Gained[index], change);
+                waste = Take(ref own.Wasted[index], lost);
+                if (after < cap) own.Wasted[index] = 0;
+            }
+        }
+        if (gain == 0 && waste == 0) return;
+        int[]? rented = null;
+        Span<int> shares = parts.Length <= StackParts ? stackalloc int[2 * StackParts] : (rented = ArrayPool<int>.Shared.Rent(2 * parts.Length));
+        try
+        {
+            var gained = shares.Slice(0, parts.Length);
+            var wasted = shares.Slice(parts.Length, parts.Length);
+            Share(parts, asked, gain, largest, gained);
+            Share(parts, asked, waste, largest, wasted);
+            double now = player.Frames.Now(player);
+            for (int i = 0; i < parts.Length; i++)
+                if (gained[i] != 0 || wasted[i] != 0)
+                    GameEvents.RunPlayerRecovered(player, pool, parts[i].Source, gained[i], wasted[i], now);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<int>.Shared.Return(rented);
+        }
     }
 
-    /// <summary>Shares <paramref name="total"/> by each part's amount, rounding each share; the largest part takes the remainder.</summary>
+    /// <summary>Adds <paramref name="amount"/> to the carried fraction and takes the whole points out of it.</summary>
+    static int Take(ref double carry, double amount)
+    {
+        double total = carry + amount;
+        double whole = Math.Min(Math.Floor(total), int.MaxValue);
+        carry = total - whole;
+        return (int)whole;
+    }
+
+    /// <summary>Shares <paramref name="total"/> by each part's amount in whole points. Each part gets its share rounded down and
+    /// the points left over go to the parts with the largest fractions (the largest part takes them all in a list too long to
+    /// rank), so the shares always add up to the total.</summary>
     static void Share(ReadOnlySpan<(string Source, double Amount)> parts, double asked, int total, int largest, Span<int> shares)
     {
-        int given = 0;
+        long given = 0;
         for (int i = 0; i < parts.Length; i++)
         {
-            shares[i] = parts[i].Amount > 0 && asked > 0 ? (int)Math.Round(total * parts[i].Amount / asked) : 0;
+            double amount = parts[i].Amount;
+            shares[i] = double.IsFinite(amount) && amount > 0 ? (int)Math.Clamp(Math.Floor(total * (amount / asked)), 0, total) : 0;
             given += shares[i];
         }
-        shares[largest] = Math.Max(0, shares[largest] + total - given);
+        long left = total - given;
+        if (parts.Length <= StackParts)
+        {
+            Span<bool> bumped = stackalloc bool[StackParts];
+            for (; left > 0 && left < parts.Length; left--)
+            {
+                int best = -1;
+                double bestFraction = -1;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    double amount = parts[i].Amount;
+                    if (bumped[i] || !double.IsFinite(amount) || amount <= 0) continue;
+                    double fraction = total * (amount / asked) - shares[i];
+                    if (fraction > bestFraction) (best, bestFraction) = (i, fraction);
+                }
+                if (best < 0) break;
+                bumped[best] = true;
+                shares[best]++;
+            }
+        }
+        shares[largest] = (int)Math.Clamp(shares[largest] + left, 0, int.MaxValue);
     }
 }
