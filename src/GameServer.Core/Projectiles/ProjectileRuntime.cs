@@ -257,6 +257,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
             p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
+            p.LegHitWindow = previous.LegHitWindow;
             p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
             p.InitialProjectileId = previous.InitialProjectileId;
             p.TurnaroundTarget = previous.TurnaroundTarget;
