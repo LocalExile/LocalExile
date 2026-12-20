@@ -5,6 +5,8 @@ public sealed record FlaskIgniteLeech(SpawnedMonster Target, double ExpectedDama
 public readonly record struct FlaskAutomationEvent(FlaskEnchantments.Trigger Trigger, uint Item, byte Slot, long Activation = 0)
 {
     public FlaskIgniteLeech? IgniteLeech { get; init; }
+    // Pending membership uses trigger identity. The queue keeps the first accepted payload intact.
+    internal FlaskAutomationEvent Identity => this with { IgniteLeech = null };
 }
 public sealed class FlaskAutomationChain
 {
@@ -46,9 +48,9 @@ public sealed class FlaskAutomationState
         lock (gate)
         {
             bool root = chain is null;
-            if (root && !roots.Add(signal)) return false;
+            if (root && !roots.Add(signal.Identity)) return false;
             chain ??= new();
-            if (chain.Finished || !chain.Pending.Add(signal)) return false;
+            if (chain.Finished || !chain.Pending.Add(signal.Identity)) return false;
             Events.Enqueue(new(signal, chain, root));
             return true;
         }
@@ -70,8 +72,8 @@ public sealed class FlaskAutomationState
         lock (gate)
         {
             if (!Events.TryPeek(out var head) || head != step || !Events.TryDequeue(out _)) return false;
-            if (step.Root) roots.Remove(step.Signal);
-            step.Chain.Pending.Remove(step.Signal);
+            if (step.Root) roots.Remove(step.Signal.Identity);
+            step.Chain.Pending.Remove(step.Signal.Identity);
             if (step.Chain.Pending.Count == 0)
             { step.Chain.Finished = true; step.Chain.Accepted.Clear(); }
             return true;
