@@ -302,7 +302,12 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool CannotDieDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    /// <summary>Elemental penetration percentage applied to this attack's fire/cold/lightning damage
+    /// (a boss skill whose card carries a fixed penetration, such as 5% below level 85 and 20% at 85).</summary>
+    public int ElementalPenetrationPct { get; init; }
     public bool CannotBeEvaded { get; init; }
+    /// <summary>A test/debug action still presents its clip and projectile but does not commit damage to a player.</summary>
+    public bool NoPlayerDamage { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
     public DamageType? WildStrikeElement { get; init; }
@@ -358,6 +363,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Extra projectiles added to a shaped non-projectile area skill (a rain/arrow-area skill without a
     /// MonsterProjectileInfo): its contact handler adds these to the action's own projectile count.</summary>
     public int AdditionalProjectiles { get; init; }
+    /// <summary>Encounter-specific number of sequential projectiles for a scripted barrage; null uses its shared profile.</summary>
+    public int? BarrageCountOverride { get; init; }
     /// <summary>A summoning skill (SkillCatalog.MonsterSummon, the Labyrinth's Immolator): its action brings monsters
     /// ahead of the summoner instead of a hit (Program.MonsterSwing). Null for an attack.</summary>
     public SkillCatalog.MonsterSummonInfo? Summon { get; init; }

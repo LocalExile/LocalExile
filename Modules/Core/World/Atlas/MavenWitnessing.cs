@@ -1236,7 +1236,14 @@ public static class MavenWitnessing
     {
         if (!ClientHasQuestFlag(player, "SeenMavenBoss"))
             await SetQuestFlags(player, ["SeenMavenBoss"]);
-        await Send(player, Motion(player).Snapshot(player.Area.Frame), "0x02c9 MavenBossFightRules ring motion");
+        if (!player.Character.LeagueQuestFlags.Contains(LqfMavenWritUnlocked))
+            await SetLeagueQuestFlags(player, [LqfMavenWritUnlocked]);
+        // Sub-id 0 (u8 state + angle, speed, acceleration, elapsedSeconds): the arena rings start at rest. The four
+        // floats are radians and seconds, NOT coordinates — the fight controller (MavenEncounter.TickRingSpin) then
+        // sends state-1 snapshots spinning the rings counter-clockwise at pi/16, and opens the two outer safe
+        // platforms for each Brain Blast through the rings' TriggerableBlockage (ruleset 112 only rotates them).
+        await Send(player, MavenBossRingStatePacket(0, 0f, 0f, 0f, 0f),
+            "0x02c9 MavenBossFightRules (112) sub-id 0 initial ring state: at rest");
         if (fightEnvironment is ushort row)
         {
             AreaEnvironments.EnsureState(player, MavenBossAreaId, (row, 2f));
@@ -1255,25 +1262,14 @@ public static class MavenWitnessing
 
         if (player.Layout.Id == MavenBossAreaId)
         {
-            if (monster.VarietyId == MavenBossVariety && Motion(player).Turn(player.Area.Frame, true))
+            // Ring/platform control (Ruleset 112: 0x001e named events and 0x02c9 sub-ids 1/2) belongs to the fight
+            // controller now: it opens the two outer platforms for each Brain Blast and closes them after. The boss
+            // deaths no longer send ring packets here (the old sends fired on the wrong entity deaths).
+            // The Ceremonial Voidstone is awarded on the Maven's own final death, not on the Nucleus' earlier one.
+            if (monster.VarietyId == MavenBossVariety)
             {
                 foreach (var peer in InstancePeers(player))
                 {
-                    await Send(peer, RulesetEventPacket(0, "maven_boss_start_rings"),
-                        "0x001e MavenBossFightRules maven_boss_start_rings");
-                    await Send(peer, MavenBossStartRingsPacket(),
-                        "0x02c9 MavenBossFightRules (112) sub-id 2 start rings");
-                }
-            }
-            else if (monster.VarietyId == MavenBrainBossVariety)
-            {
-                Motion(player).Turn(player.Area.Frame, false);
-                foreach (var peer in InstancePeers(player))
-                {
-                    await Send(peer, RulesetEventPacket(0, "maven_boss_stop_rings"),
-                        "0x001e MavenBossFightRules maven_boss_stop_rings");
-                    await Send(peer, MavenBossStopRingsPacket(),
-                        "0x02c9 MavenBossFightRules (112) sub-id 1 stop rings");
                     if (!peer.Character.LeagueQuestFlags.Contains(LqfMavenVoidstoneUnlocked))
                         await SetLeagueQuestFlags(peer, [LqfMavenVoidstoneUnlocked]);
                 }

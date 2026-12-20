@@ -158,12 +158,16 @@ static class AtlasBosses
     internal const int MavenSuperFireEffect = 11750;
     internal const int MavenSuperFireImpactEffect = 11751;
     internal const int MavenCollapseVolatilesEffect = 11761;
+    /// <summary>MavenLaserBeamImpacts: the six Tri-Beam target varieties 9030-9035 carry this effect
+    /// (Fire 2270-3405 at Req 84, Fire 4827-7241 at Req 85 with maven_cutter_beam_debuff, GeometryAttack Id 590/948).</summary>
+    internal const int MavenLaserBeamImpactsEffect = 1872;
 
     internal const int BrainChargeBeamEffect = 11723;
     internal const int BrainIonCannonEffect = 11724;
     internal const int BrainBeamBlastEffect = 11726;
     internal const int BrainProjBlastCastEffect = 11727;
     internal const int BrainLargeBarrageCastEffect = 11728;
+    internal const int BrainSmallBarrageCastEffect = 11729;
     internal const int BrainProjBlastEffect = 11730;
     internal const int BrainLargeBarrageEffect = 11731;
     internal const int BrainSmallBarrageEffect = 11732;
@@ -364,19 +368,22 @@ static class AtlasBosses
     internal static SkillCatalog.MonsterProjectileInfo ExarchFireWallShot { get; } =
         new("Metadata/Projectiles/CleansingFireWall", 400, false, 4) { Count = 5, SpreadRadians = 0.7 };
     internal static SkillCatalog.MonsterProjectileInfo MavenBasicShot { get; } =
-        new("Metadata/Projectiles/MavenProjectile", 2250, false, 3) { Count = 3, SpreadRadians = 0.35 };
+        new("Metadata/Projectiles/MavenProjectile", 2250, false, 3) { AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo MavenColdShot { get; } =
-        new("Metadata/Projectiles/MavenCannonColdProjectile", 1500, false, 4);
+        new("Metadata/Projectiles/MavenCannonColdProjectile", 1500, false, 4)
+        { Pierce = -1, AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo MavenSuperFireShot { get; } =
-        new("Metadata/Projectiles/MavenSuperFireProjectile", 750, false, 4);
+        new("Metadata/Projectiles/MavenSuperFireProjectile", 750, false, 4) { AnimationKey = "SpellProjectileFire" };
+    // The sequential counts come from BossMoves.Barrages (Cascade 5, Ball Lightning 5, Decelerating 3): each release
+    // carries one projectile and the server re-aims the following ones, so Count stays 1 here.
     internal static SkillCatalog.MonsterProjectileInfo BrainBlastShot { get; } =
-        new("Metadata/Projectiles/MavenBrainProjectileBlast", 750, false, 2) { Count = 5, SpreadRadians = 0.7 };
+        new("Metadata/Projectiles/MavenBrainProjectileBlast", 750, false, 2) { AnimationKey = "SpellProjectileCold" };
     internal static SkillCatalog.MonsterProjectileInfo BrainLargeShot { get; } =
-        new("Metadata/Projectiles/MavenBrainLargeProjectileBarrage", 300, false, 3) { Count = 8, SpreadRadians = Math.Tau };
+        new("Metadata/Projectiles/MavenBrainLargeProjectileBarrage", 300, false, 3) { AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo BrainSmallShot { get; } =
-        new("Metadata/Projectiles/MavenBrainSmallProjectileBarrage", 750, false, 3) { Count = 6, SpreadRadians = 1.1 };
+        new("Metadata/Projectiles/MavenBrainSmallProjectileBarrage", 750, false, 3) { AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo BrainDecelShot { get; } =
-        new("Metadata/Projectiles/MavenBrainDeceleratingProjectile", 750, false, 3) { Count = 4, SpreadRadians = 0.8 };
+        new("Metadata/Projectiles/MavenBrainDeceleratingProjectile", 750, false, 3) { AnimationKey = "SpellProjectileCold" };
     internal static SkillCatalog.MonsterProjectileInfo NeglectReflectedShot { get; } =
         new("Metadata/Projectiles/IgnoranceUberReflectedLaserProjectileCold", 2000, false, 2) { Count = 5, SpreadRadians = 0.65 };
     internal static SkillCatalog.MonsterProjectileInfo FearSpearShot { get; } =
@@ -455,9 +462,12 @@ static class AtlasBosses
         : ElderFight.UsesShaperEscort(areaId, variety) ? new([25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
-        : areaId == MavenNucleus.Area && variety.Id == Maven ? null
-        : areaId == MavenNucleus.Area && variety.Id == MavenBrain ? new([66, 33])
-        : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
+        // The Maven's three bars are full bars (75/50/25 would be four segments): the gate stops each bar at 1 %,
+        // the controller refills the bar and finishes the phase after the Nucleus bar. The Nucleus' three bars end at
+        // 66 % and 33 % (wiki: 100→66, 66→33, 33→0).
+        : IsMaven(variety) ? new([1, 1, 1])
+        : IsMavenBrain(variety) ? new([66, 33])
+        : IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
         : new([75, 50, 25]);
 
     internal static int BasicEffect(MonsterCatalog.Variety variety) =>
@@ -506,8 +516,8 @@ static class AtlasBosses
         MavenCannonCastEffect, MavenCircleSlamCastEffect, MavenCircleSlamEffect, MavenColdCannonEffect,
         MavenSuperFireEffect, MavenSuperFireImpactEffect, MavenCollapseVolatilesEffect];
     internal static readonly int[] MavenBrainEffects = [BrainChargeBeamEffect, BrainIonCannonEffect, BrainBeamBlastEffect,
-        BrainProjBlastCastEffect, BrainLargeBarrageCastEffect, BrainProjBlastEffect, BrainLargeBarrageEffect,
-        BrainSmallBarrageEffect, BrainDecelProjEffect];
+        BrainProjBlastCastEffect, BrainLargeBarrageCastEffect, BrainSmallBarrageCastEffect, BrainProjBlastEffect,
+        BrainLargeBarrageEffect, BrainSmallBarrageEffect, BrainDecelProjEffect];
     internal static readonly int[] NeglectEffects = [BossMeleeEffect, NeglectSpawnLasersEffect, NeglectAccelProjEffect,
         NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect,
         NeglectSkyFallEffect, NeglectSkyFallHitEffect, NeglectDodgeForward, NeglectDodgeBackward,
@@ -639,6 +649,46 @@ static class AtlasBosses
         }).OfType<GrantedSkill>()];
     }
 
+    /// <summary>The skill record the server's own action uses: the attack's stats (its behaviour variation
+    /// included), the effect row's stats it does not carry, and the effect durations the client reads.</summary>
+    internal static IReadOnlyList<(uint, int)> SkillStatsFor(Player player, MonsterCatalog.Variety variety, int level,
+        int effect, MonsterAttack use)
+    {
+        var catalog = Game.SkillsFor(player);
+        var own = WithBehaviourVariation(player, effect, use.SkillStats()).ToList();
+        var raw = catalog.EffectStats(effect, level);
+        int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
+        if (Get(Stat.BaseSkillEffectDuration) is > 0 and int dur && own.All(s => s.Item1 != Stat.SkillEffectDuration))
+            own.Add((Stat.SkillEffectDuration, dur));
+        if (Get(Stat.BaseSecondarySkillEffectDuration) is > 0 and int secDur
+            && own.All(s => s.Item1 != Stat.SecondarySkillEffectDuration))
+            own.Add((Stat.SecondarySkillEffectDuration, secDur));
+        var taken = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+        foreach (var s in raw)
+            if (!taken.Contains(s.Item1)) own.Add(s);
+        return own;
+    }
+
+    /// <summary>The Maven's and the Nucleus' resolved skill damage at level 84 (poedb). Cast-only rows return Empty:/n    /// the controller lands their hits on its own clock (NoContact casts), so a contact never deals a stray or double hit.</summary>
+    internal static DamagePacket MavenBaseDamage(int effect) => effect switch
+    {
+        MavenProjectileEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(1938, 5815)),
+        MavenColdCannonEffect => DamagePacket.Of(DamageType.Cold, new DamageRange(3722, 5583)),
+        MavenSuperFireEffect or MavenSuperFireImpactEffect => DamagePacket.Of(DamageType.Fire, new DamageRange(6203, 9304)),
+        MavenCircleSlamEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(2185, 3278)),
+        11736 or 11737 or 11738 => DamagePacket.Of(DamageType.Physical, new DamageRange(10643, 15964)),
+        BrainIonCannonEffect => DamagePacket.Of(DamageType.Cold, new DamageRange(42571, 63857))
+            .Add(DamageType.Lightning, new DamageRange(42571, 63857)),
+        BrainChargeBeamEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(94, 140)),
+        BrainBeamBlastEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(3450, 5176)),
+        BrainProjBlastCastEffect or BrainProjBlastEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(3722, 5583)),
+        BrainLargeBarrageCastEffect or BrainLargeBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(2326, 6978)),
+        BrainSmallBarrageCastEffect or BrainSmallBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(4652, 6978)),
+        BrainDecelProjEffect or 11753 or 11754 => DamagePacket.Of(DamageType.Cold, new DamageRange(3722, 5583)),
+        11755 or 11756 => DamagePacket.Of(DamageType.Cold, new DamageRange(2527, 3791)),
+        _ => DamagePacket.Empty,
+    };
+
     static readonly Dictionary<int, (double Min, double Max)> SirusFractions = new()
     {
         [SirusBeamBlastEffect] = (0.8, 1.2),
@@ -712,7 +762,8 @@ static class AtlasBosses
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
         int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
         var damage = catalog.HitDamage(effect, rank);
-        if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
+        if (IsMaven(variety) || IsMavenBrain(variety)) damage = MavenBaseDamage(effect);
+        else if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
         // Dread's spells interpolate their base damage at the monster's level (StatInterpolations 3), and a skill with
@@ -743,11 +794,15 @@ static class AtlasBosses
             && SkillCatalog.EffectAnimationName(effect) is { Length: > 0 } animation
             && catalog.MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool)
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
+        // The skill's own and the base physical→element conversions (Maven's slam/memory/blast rows carry 100% to
+        // fire, cold and lightning: the conversion pipeline scales the sum to 100%, one third each element).
         var conversion = new DamageConversion();
-        if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
-            conversion.AddSkill(DamageType.Physical, DamageType.Fire, toFire);
-        if (Get(Stat.BasePhysicalDamagePctToConvertToCold) is > 0 and var toCold)
-            conversion.AddSkill(DamageType.Physical, DamageType.Cold, toCold);
+        int toFire = Get(Stat.SkillPhysicalDamagePctToConvertToFire) + Get(Stat.BasePhysicalDamagePctToConvertToFire);
+        int toCold = Get(Stat.SkillPhysicalDamagePctToConvertToCold) + Get(Stat.BasePhysicalDamagePctToConvertToCold);
+        int toLightning = Get(Stat.SkillPhysicalDamagePctToConvertToLightning) + Get(Stat.BasePhysicalDamagePctToConvertToLightning);
+        if (toFire > 0) conversion.AddSkill(DamageType.Physical, DamageType.Fire, toFire);
+        if (toCold > 0) conversion.AddSkill(DamageType.Physical, DamageType.Cold, toCold);
+        if (toLightning > 0) conversion.AddSkill(DamageType.Physical, DamageType.Lightning, toLightning);
         if (Get(Stat.SkillFireDamagePctToConvertToChaos) is > 0 and var toChaos)
             conversion.AddSkill(DamageType.Fire, DamageType.Chaos, toChaos);
         if (!conversion.IsEmpty) damage = damage.Convert(conversion);
@@ -755,9 +810,13 @@ static class AtlasBosses
             projectile = projectile with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)
             projectile = BulletHellShot with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
+        bool mavenKit = IsMaven(variety) || IsMavenBrain(variety);
         return new MonsterAttack(Skill(variety, effect), seconds, reach, damage)
         {
-            Effect = effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect ? effect : null,
+            // The stored granted effect / rig-contact release effect: the Maven controller drives its projectiles and
+            // barrages through these; the other bosses keep the upstream minimal shape.
+            Effect = mavenKit || effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect ? effect : null,
+            ReleaseEffect = mavenKit && projectile is not null ? effect : null,
             Spell = catalog.IsSpell(effect),
             Scripted = true,
             Ranged = projectile is not null,
@@ -804,9 +863,9 @@ static class AtlasBosses
         MavenProjectileEffect => MavenBasicShot,
         MavenColdCannonEffect => MavenColdShot,
         MavenSuperFireEffect => MavenSuperFireShot,
-        BrainProjBlastEffect => BrainBlastShot,
-        BrainLargeBarrageEffect => BrainLargeShot,
-        BrainSmallBarrageEffect => BrainSmallShot,
+        BrainProjBlastEffect or BrainProjBlastCastEffect => BrainBlastShot,
+        BrainLargeBarrageEffect or BrainLargeBarrageCastEffect => BrainLargeShot,
+        BrainSmallBarrageEffect or BrainSmallBarrageCastEffect => BrainSmallShot,
         BrainDecelProjEffect => BrainDecelShot,
         NeglectAccelProjEffect => NeglectReflectedShot,
         FearFissureProjEffect => FearSpearShot,
@@ -861,6 +920,10 @@ static class AtlasBosses
         public int AstralAvalancheStacks;
         public bool MavenNoRegenActive;
         public double MavenNoRegenUntil;
+        /// <summary>Maven's Game (BuffDefinitions 1784): fire/cold/lightning DOT and 50% less Movement Speed.</summary>
+        public double MavenGameUntil;
+        /// <summary>Gravity Well (Nucleus phase 2/3, final): 50% less Action Speed while standing in the pool.</summary>
+        public double GravityWellUntil;
         public bool OnSearingRune;
         public double SearingRuneUntil;
         public bool EaterDrowning;
@@ -891,12 +954,19 @@ static class AtlasBosses
             sources[Stat.BaseColdDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseColdDamageResistancePct) - Math.Min(state.AstralAvalancheStacks, 15) * 3;
         if (state.MavenNoRegenUntil > now)
         {
+            // Maven's Punishment (BuffDefinitions 1785/1786 = [949 additional_maximum_all_elemental_resistances_%,
+            // 1936 cannot_recover_life, 7958 no_energy_shield_recovery]): the Tri-Beam level-2 GeometryAttack (Id 948)
+            // carries BuffDefinition 1786 with values [-10,1,1] for base_skill_effect_duration 10000 ms. CannotRecoverLife
+            // stops leech/flask as well as regeneration.
+            sources[Stat.AdditionalMaximumAllElementalResistancesPct] = sources.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct) - 10;
             sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
             sources[Stat.NoEnergyShieldRecovery] = sources.GetValueOrDefault(Stat.NoEnergyShieldRecovery) + 1;
             sources[Stat.CannotRecoverEnergyShield] = sources.GetValueOrDefault(Stat.CannotRecoverEnergyShield) + 1;
-            sources[Stat.AdditionalMaximumAllElementalResistancesPct] =
-                sources.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct) - 10;
         }
+        if (state.MavenGameUntil > now)
+            sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 50;
+        if (state.GravityWellUntil > now)
+            sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) + 50;
         if (state.OnSearingRune)
         {
             sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
@@ -1018,6 +1088,8 @@ static class AtlasBosses
         state.AstralAvalancheStacks = 0;
         state.MavenNoRegenActive = false;
         state.MavenNoRegenUntil = 0;
+        state.MavenGameUntil = 0;
+        state.GravityWellUntil = 0;
         state.OnSearingRune = false;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;

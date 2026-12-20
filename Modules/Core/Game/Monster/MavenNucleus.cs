@@ -12,6 +12,10 @@ public static partial class Game
         public const string Area = "MavenBoss";
         public const string Maven = "Metadata/Monsters/MavenBoss/TheMaven";
         public const string Nucleus = "Metadata/Monsters/MavenBoss/MavenBrainBoss";
+        /// <summary>The Nucleus' Volatile Orb entity for the boss fight (variety 9023, display name "Volatile Core",
+        /// ACT TheCollectorBrainOrbitDaemon.act, GrantedEffects 406/11757/11758/11759/11760). The TheMavenMap*Orb
+        /// varieties (9036-9039) are the map-witnessing orb kit and are not used in the Maven arena.</summary>
+        public const string OrbVariety = "Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon";
         public const int HitCapPct = 8;
         public const int Phase1Radius = 22;
         public const int Phase2Radius = 12;

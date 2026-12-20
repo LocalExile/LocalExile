@@ -1591,6 +1591,9 @@ public sealed class SkillCatalog
         /// <summary>The skill's <c>projectile_minimum_range</c> in grid cells (0x141b6c630; the Spitter's 50).</summary>
         public int MinimumRange { get; init; }
         public int SpreadRadius { get; init; }
+        /// <summary>How many targets the shot passes through (-1: all of them), from the skill's own
+        /// <c>always_pierce</c> stat.</summary>
+        public int Pierce { get; init; }
         /// <summary>The spread of a multi-projectile release: a fan by default, a full turn for a ring.</summary>
         public double SpreadRadians { get; init; } = Math.PI / 6;
         /// <summary>Optional separate animation played at a server-owned mortar's landing.</summary>
@@ -1897,6 +1900,8 @@ public sealed class SkillCatalog
         {
             MinimumRange = Get(Stat.ProjectileMinimumRange), SpreadRadius = Get(Stat.ProjectileSpreadRadius),
             Count = Math.Max(1, count),
+            // A skill whose stat set says the shot pierces passes through every target it meets.
+            Pierce = Get(Stat.AlwaysPierce) != 0 ? -1 : 0,
             SpiralTimeMs = Get(Stat.ProjectileSpiralNovaTimeMs),
             SpiralAngle = Get(Stat.ProjectileSpiralNovaAngle),
             SpiralStartAngle = Get(Stat.ProjectileSpiralNovaStartingAngleOffset),

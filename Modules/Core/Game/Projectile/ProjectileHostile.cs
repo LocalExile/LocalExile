@@ -885,6 +885,8 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Effect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754
+                                ? at => MavenEncounter.QueueGravityWell(player, at)
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {

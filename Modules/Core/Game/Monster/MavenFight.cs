@@ -1,54 +1,300 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
 
-/// <summary>The instance retains effects and actor states. Shift the outstanding deadlines once when the last
-/// living viewer returns, so a telegraphed hit, memory step or shield resumes without a second cast.</summary>
-abstract class MavenActorFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+/// <summary>
+/// The Maven encounter's shared state. The Maven and the Nucleus are two area bosses and therefore two
+/// <see cref="AtlasBossFight"/> instances; this object is the single state machine both read, so the fight alternates
+/// Maven → Brain Blast → Nucleus → Maven once per bar (client data: TheMaven + MavenBrainBoss are both
+/// <c>Bosses_MonsterVarietiesKeys</c> of MavenBoss; the server's Rulesets row 112 MavenBossFightRules owns the sequence).
+/// </summary>
+static partial class MavenEncounter
 {
-    protected readonly MavenArena? Arena = MavenArena.Of(player);
-    protected override bool ShowBarOnBind => Arena is null || !boss.EntranceGrace;
-    double? lastStep;
-    bool suspended;
+    internal const string Area = "MavenBoss";
+    // Geometry, from the arena's own placements (live log: centre (229,229), the two platform centres (131,230) and
+    // (327,228)): the circular arena is about 90 cells in radius and the two outer platforms sit opposite each other
+    // on its rim (~98 cells out).
+    internal const int ArenaRadius = 90;              // dev value: main circular arena radius (cells)
+    internal const int OrbitRadius = 102;             // dev value: where the Nucleus circles outside the arena
+    // The client's ring spin (ruleset 112, FUN_141731710) settles at speed 0x3e490fdb = pi/16 rad/s (~32 s per
+    // lap) and the Nucleus' two thin beams rotate at the same rate ("same speed as the outer ring"). Both turn
+    // counter-clockwise on the +Y-down screen; see RingAngularSpeed for the sign.
+    internal const double OrbitAngularSpeed = Math.PI / 16;
+    // The client applies the ruleset 112 angle straight to the rings' Positioned rotation (+0x29c), and that
+    // rotation grows clockwise on screen (0 faces north/-Y, +pi/2 faces east/+X). A negative rate therefore spins
+    // the arena rings counter-clockwise.
+    internal const double RingAngularSpeed = -OrbitAngularSpeed;
+    internal const int OrbOrbitRadius = 55;           // dev value: where the Volatile Orbs circle the arena
+    internal const int OrbMaxCount = 8;                // dev value: cap prevents arena clutter
+    internal const double OrbLifetimeSeconds = 45.0;   // dev value: retire untriggered orbs after 45 seconds
+    internal const double OrbDetonationDelay = 0.45;   // dev value: short contact-to-explosion delay
+    internal const int PlatformRadius = 20;           // dev value: the two outer platforms' safe radius
+    internal const int MemoryMarkerRadius = 34;       // dev value: how far from centre the sector markers sit
+    internal const double BlastSeconds = 4.0;         // 11726 CastTime 4000
+    internal const double BlastLeadSeconds = 2.0;     // ~2 s buffer after the phase transition before the blast channel
+    internal const double MemoryChargeSeconds = 22.0; // dev value: circle fills the arena in this many seconds (mistakes shorten it)
+    internal const double MemoryCorrectRetreat = 0.08; // dev value: each correct step pulls the circle back by 8% of arena progress
+    // A wrong step must not be farmable: each mistake multiplies the expansion speed hard (x2.5, capped at x6, so
+    // one mistake costs four or more correct steps to undo at x0.8 each) instead of the old x1.5 that let a player
+    // bounce between the green and red sectors.
+    internal const double MemoryWrongSpeedup = 2.5;
+    internal const double MemoryMaxSpeed = 6.0;
+    internal const double MemoryMinSpeed = 0.25;
+    internal const double GravityWellLifetimeSeconds = 20.0; // dev value: wiki specifies phase cleanup, not a per-well duration.
+    internal const double FinalBeamSpeed = 16.0 * Math.PI / 180.0; // maven_rotating_beams_speed = 16 (deg/s assumed)
+    internal const int FinalBeamCount = 5;            // wiki: five rotating beams
+    internal const int FinalBeamHalfWidth = 3;        // dev value (cells)
+    internal const double FinalGapHalfWidth = 6.5;    // dev value (cells)
 
-    protected override void OnUnbound(Player player)
+    internal sealed class Well
     {
-        if (Arena is not null && players.Count == 0) suspended = true;
+        public int X, Y, Radius;
+        public double Until;
+        public uint FxId;
     }
 
-    protected override bool SuspendActions(double now)
+    internal sealed class Sync
     {
-        if (Arena is null) return false;
-        lock (players)
-            if (!players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
-            {
-                suspended = true;
-                return true;
-            }
-        if (suspended && lastStep is double previous)
+        /// <summary>0..2 = the Maven's three normal bars; 3 = the final bar.</summary>
+        public int MavenBar;
+        /// <summary>0..2 = the Nucleus' three bars (100→66, 66→33, 33→0).</summary>
+        public int NucleusBar;
+        public bool BlastRunning;
+        public double BlastStart, BlastAt;
+        public bool BlastHit;
+        public bool NucleusActive;
+        public bool NucleusDone;
+        public bool Final;
+        public bool FinalBeamsOn;
+        public double FinalBeamsStart;
+        public bool Uber;
+        public bool UberClassified;
+        public bool PlatformsKnown;
+        public (int X, int Y) PlatformA, PlatformB;
+        public bool CollapseChasing;
+        public readonly List<Well> Wells = [];
+        public readonly List<uint> Orbs = [];
+        public readonly Dictionary<uint, double> OrbExpiry = [];
+        public readonly Dictionary<uint, double> OrbDetonateAt = [];
+        public readonly List<uint> Adds = [];
+        public readonly Dictionary<uint, double> GameUntil = [];
+        public readonly List<(int X, int Y, double At)> PendingWells = [];
+        public double NextOrbAt, NextBallAt, NextDecelAt, NextIonAt, NextSummonAt, NextOrbitMoveAt;
+        /// <summary>Area time the arena rings started spinning (0 = not started yet); angle = RingAngularSpeed * (now - this).</summary>
+        public double RingSpinStart;
+    }
+
+    static readonly Store<InstanceState, Sync> States = new();
+    const string StateKey = "MavenEncounter.state";
+
+    // The module hot-reloads while the servers run; the static States table above is lost on reload, which used to
+    // reset the shared phase machine (NucleusActive/NucleusDone/MavenBar) and leave the Nucleus stranded immune to
+    // every hit including /kill. Persist the phase fields on the instance (it survives module reloads and saves).
+    sealed record Persisted(
+        int MavenBar, int NucleusBar, bool BlastRunning, double BlastStart, double BlastAt, bool BlastHit,
+        bool NucleusActive, bool NucleusDone, bool Final, bool FinalBeamsOn, double FinalBeamsStart,
+        bool Uber, bool UberClassified, bool PlatformsKnown, int Ax, int Ay, int Bx, int By, bool CollapseChasing,
+        double RingSpinStart);
+
+    internal static Sync Of(Player player) => States.GetValue(player.Instance, inst => Restore(inst));
+
+    static Sync Restore(InstanceState inst)
+    {
+        var s = new Sync();
+        if (!inst.ContentState.TryGetValue(StateKey, out var raw)) return s;
+        try
         {
-            double gap = Math.Max(0, now - previous);
-            busyUntil += gap;
-            for (int i = 0; i < effects.Count; i++) effects[i] = (effects[i].Id, effects[i].Ends + gap);
-            Resume(gap);
+            if (JsonSerializer.Deserialize<Persisted>(raw) is not { } p) return s;
+            s.MavenBar = Math.Clamp(p.MavenBar, 0, 3);
+            s.NucleusBar = Math.Clamp(p.NucleusBar, 0, 2);
+            s.BlastRunning = p.BlastRunning;
+            s.BlastStart = p.BlastStart;
+            s.BlastAt = p.BlastAt;
+            s.BlastHit = p.BlastHit;
+            s.NucleusActive = p.NucleusActive;
+            s.NucleusDone = p.NucleusDone;
+            s.Final = p.Final;
+            s.FinalBeamsOn = p.FinalBeamsOn;
+            s.FinalBeamsStart = p.FinalBeamsStart;
+            s.Uber = p.Uber;
+            s.UberClassified = p.UberClassified;
+            s.PlatformsKnown = p.PlatformsKnown;
+            s.PlatformA = (p.Ax, p.Ay);
+            s.PlatformB = (p.Bx, p.By);
+            s.CollapseChasing = p.CollapseChasing;
+            s.RingSpinStart = p.RingSpinStart;
         }
-        lastStep = now;
-        suspended = false;
-        return false;
+        catch (JsonException) { }
+        return s;
     }
 
-    protected abstract void Resume(double gap);
-    protected override (int X, int Y) Stage(Player player) => Arena?.Centre ?? (stage ??= ArenaCentre(player, boss));
-    (int X, int Y)? stage;
+    internal static void Save(Player player)
+    {
+        if (!States.TryGetValue(player.Instance, out var s)) return;
+        try
+        {
+            player.Instance.ContentState[StateKey] = JsonSerializer.Serialize(new Persisted(
+                s.MavenBar, s.NucleusBar, s.BlastRunning, s.BlastStart, s.BlastAt, s.BlastHit,
+                s.NucleusActive, s.NucleusDone, s.Final, s.FinalBeamsOn, s.FinalBeamsStart,
+                s.Uber, s.UberClassified, s.PlatformsKnown, s.PlatformA.X, s.PlatformA.Y,
+                s.PlatformB.X, s.PlatformB.Y, s.CollapseChasing, s.RingSpinStart));
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
+    }
+
+    internal static Sync? For(Player player) => States.TryGetValue(player.Instance, out var s) ? s : null;
+    internal static void Drop(Player player)
+    {
+        States.Remove(player.Instance);
+        player.Instance.ContentState.TryRemove(StateKey, out _);
+    }
+    internal static bool IsUber(Player player) => player.Area.Monsters.Values.Any(m => m.Variety?.Id is
+        AtlasBosses.MavenEnraged or AtlasBosses.MavenEnragedGauntlet or AtlasBosses.MavenBrainGauntlet);
+
+    /// <summary>The Nucleus' decelerating shot creates its ground pool where the flight actually ends, not at a
+    /// separately randomized aim cell. ProjectileHostile reports hit/terrain/range/lifetime endpoints here.</summary>
+    internal static Task QueueGravityWell(Player player, (int X, int Y) at)
+    {
+        var s = Of(player);
+        s.PendingWells.Add((at.X, at.Y, AreaTime(player)));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The two outer platforms are opposite each other across the arena. The area's entry spawn is one of
+    /// them (the player enters through the portal on a platform); the other is its mirror across the arena centre.
+    /// When the spawn turns out to be inside the arena (deviation), fall back to a fixed diagonal.</summary>
+    internal static void EnsurePlatforms(Player player, Sync s, (int X, int Y) centre)
+    {
+        if (s.PlatformsKnown) return;
+        s.PlatformsKnown = true;
+        (int X, int Y) a = (player.Layout.SpawnX, player.Layout.SpawnY);
+        if (Dist(a, centre) < ArenaRadius * 0.7)
+            a = (centre.X + 34, centre.Y + 34);
+        s.PlatformA = a;
+        s.PlatformB = (2 * centre.X - a.X, 2 * centre.Y - a.Y);
+        Console.WriteLine($"[Maven] platforms: A=({a.X},{a.Y}) B=({s.PlatformB.X},{s.PlatformB.Y}) centre=({centre.X},{centre.Y})");
+    }
+
+    /// <summary>Whether the player stands on an open outer safe platform. The two platforms are the east and west
+    /// wedges of the arena ring (MavenPlatform_01.ao's walk hull leaves 161°..200° and 341°..21° open at r≈81..124,
+    /// MavenPlatform_02.ao closes them); the test mirrors that wedge: radius 84..122 cells and within 18° of the
+    /// platform's direction from the arena centre (the midpoint of PlatformA/PlatformB).</summary>
+    internal static bool OnPlatform(Player player, Sync s, double now)
+    {
+        var pos = player.Walk.Position(now);
+        var centre = ((s.PlatformA.X + s.PlatformB.X) / 2, (s.PlatformA.Y + s.PlatformB.Y) / 2);
+        return InSafeWedge(pos, s.PlatformA, centre) || InSafeWedge(pos, s.PlatformB, centre);
+    }
+
+    static readonly double SafeWedgeCos = Math.Cos(18 * Math.PI / 180);
+
+    static bool InSafeWedge((int X, int Y) pos, (int X, int Y) platform, (int X, int Y) centre)
+    {
+        double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+        double r = Math.Sqrt(dx * dx + dy * dy);
+        if (r < 84 || r > 122) return false;
+        double px = platform.X - centre.X, py = platform.Y - centre.Y;
+        double p = Math.Sqrt(px * px + py * py);
+        if (p <= 0 || r <= 0) return false;
+        return (dx * px + dy * py) / (r * p) >= SafeWedgeCos;
+    }
+
+    internal static double Dist((int X, int Y) a, (int X, int Y) b) =>
+        Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    internal static double PointSegmentDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        double lenSq = dx * dx + dy * dy;
+        if (lenSq <= 0.0001) return Dist(p, a);
+        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+        double px = a.X + t * dx, py = a.Y + t * dy;
+        return Math.Sqrt(Math.Pow(p.X - px, 2) + Math.Pow(p.Y - py, 2));
+    }
+
+    /// <summary>Physical damage converted 100% to each of fire, cold and lightning (the game's conversion caps the
+    /// total at 100%, so each element receives one third).</summary>
+    internal static DamagePacket PhysToThreeElements(int min, int max)
+    {
+        var packet = DamagePacket.Of(DamageType.Physical, new DamageRange(min, max));
+        var conversion = new DamageConversion()
+            .AddSkill(DamageType.Physical, DamageType.Fire, 100)
+            .AddSkill(DamageType.Physical, DamageType.Cold, 100)
+            .AddSkill(DamageType.Physical, DamageType.Lightning, 100);
+        return packet.Convert(conversion);
+    }
+
+    internal static string DamageTrace(DamagePacket damage) => string.Join("/", new[]
+    {
+        damage[DamageType.Physical], damage[DamageType.Fire], damage[DamageType.Cold], damage[DamageType.Lightning],
+    }.Select(x => $"{x.Min:0}-{x.Max:0}"));
+
+    internal static string SkillLabel(int effect) => effect switch
+    {
+        11748 => "basic", 11740 => "cascade", 11739 => "tri-beam", 11750 => "super-fire",
+        11741 => "circle-slam", 11761 => "collapse", 11736 or 11737 or 11738 => "memory",
+        11727 => "ball", 11728 => "large-barrage", 11729 => "small-barrage", 11752 or 11753 or 11754 => "decel",
+        11724 => "ion", 11726 => "blast", _ => $"effect-{effect}",
+    };
+
+    /// <summary>The always-ignite/shock/freeze hit settings the Maven's slam/blast skills carry (GrantedEffect stat sets).</summary>
+    internal static readonly PlayerElementalAilments.HitSettings AlwaysAilments =
+        IncomingAilmentSettings(stat => stat is var s && (s == Stat.AlwaysIgnite || s == Stat.AlwaysFreeze || s == Stat.AlwaysShock) ? 1 : 0);
+
+    /// <summary>Brain Blast reference damage card: level 84 is 72,371-108,098 lightning plus 72,371-108,098 cold with
+    /// 5% elemental penetration; level 85 is about 7% higher with 20% penetration. 100% shock and freeze (no ignite),
+    /// cannot be blocked, spell-suppressed or evaded.</summary>
+    internal static DamagePacket BrainBlastDamage(bool higher)
+    {
+        double scale = higher ? 1.07 : 1.0;
+        DamageRange R(int min, int max) => new((int)Math.Round(min * scale), (int)Math.Round(max * scale));
+        return DamagePacket.Of(DamageType.Lightning, R(72371, 108098))
+            .Add(DamageType.Cold, R(72371, 108098));
+    }
+
+    internal static readonly PlayerElementalAilments.HitSettings BlastAilments =
+        IncomingAilmentSettings(stat => stat is var s && (s == Stat.AlwaysFreeze || s == Stat.AlwaysShock) ? 1 : 0);
+
+    // Ruleset 112 (MavenBossFightRules) wire packets. FUN_141731a60 reads sub-id 0 as u8 state + four f32
+    // (angle, speed, acceleration, elapsedSeconds) and FUN_141731710 integrates
+    // angle + t*speed + 0.5*t^2*acceleration onto every arena ring (globals.rings) every frame. Sub-id 1
+    // ("stop rings", also the maven_boss_stop_rings event) decelerates to rest over 5 s and sub-id 2
+    // ("start rings", also maven_boss_start_rings) accelerates over 5 s to +pi/16 — both clockwise, so the server
+    // never sends them; it sends state-1 snapshots with RingAngularSpeed (negative = counter-clockwise).
+    internal static byte[] RingData(ReadOnlySpan<byte> payload) => InstanceRulesets.Data(112, payload);
+    internal static byte[] RingState(byte state, float angle, float speed, float acceleration, float elapsed) =>
+        RingData(new BlobWriter().U8(0).U8(state).F32(angle).F32(speed).F32(acceleration).F32(elapsed).ToArray());
+    /// <summary>State-1 (constant spin) snapshot: the client keeps integrating from this angle at RingAngularSpeed.</summary>
+    internal static byte[] RingSpin(float angle) => RingState(1, angle, (float)RingAngularSpeed, 0f, 0f);
+    internal static float RingAngle(Sync s, double now) => (float)(RingAngularSpeed * (now - s.RingSpinStart));
+
+    /// <summary>Walks a non-boss monster (a Volatile Orb) towards a cell, the way AtlasBossFight.Move walks the boss.</summary>
+    internal static async Task<bool> MoveExtra(Player player, uint id, SpawnedMonster m, (int X, int Y) to, string label)
+    {
+        int generation = ++m.ActionGeneration;
+        return await SendMonsterAction(player, id, m, generation, () =>
+        {
+            double at = AreaTime(player);
+            var here = m.Walk.Position(at);
+            if (player.Connection.LockstepClient && !LockstepTakesMove(here, to)) return null;
+            m.Walk.Order(to.X, to.Y, at);
+            ushort sequence = player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence();
+            return InstanceProtocol.ActionStarted(id, here.X, here.Y, to.X, to.Y, AtlasBosses.MoveSkill, sequence, player.MonsterOrderFlags);
+        }, label);
+    }
 }
 
-sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActorFight(id, boss, player)
+/// <summary>
+/// The Maven (<c>TheMaven</c> in <c>MavenBoss</c>). One controller for the whole encounter: three Maven bars, each
+/// followed by a Brain Blast and a Nucleus bar (100→66, 66→33, 33→0); then the final bar with five rotating Brain
+/// Beams. The Nucleus is driven by <see cref="MavenBrainFight"/> through <see cref="MavenEncounter.Sync"/>.
+/// </summary>
+sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/";
-    const int PunishmentSeconds = 10;
     const string StasisPodArt = Art + "stasis_pod/stasis_pod.ao";
     const string StartFightArt = Art + "start_fight_01/rig.ao";
-    const string EyeLaserArt = Art + "carpet_bomb_01/eyelaser.ao";
     const string EyeLaserAoeArt = Art + "carpet_bomb_01/eyelaser_aoe.ao";
     const string ExplosionArt = Art + "explosion/explosion.ao";
     const string VoidZoneArt = Art + "brain/void_zone/rig.ao";
@@ -63,481 +309,1969 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActo
     protected override ushort ImmunityRow => AtlasBosses.MavenStasisBuffRow;
     protected override string ShieldArt => StasisPodArt;
     protected override string ShieldOffArt => StartFightArt;
+    protected override bool SuppressPlayerDamage => MavenDebug.Read().PlayerGod;
+    bool UberEncounter => Variety.Id is AtlasBosses.MavenEnraged or AtlasBosses.MavenEnragedGauntlet;
 
-    double nextCascade, nextLaser, nextCannon, nextCircleSlam, nextOrb, nextChase;
+    MavenEncounter.Sync? sync;
+    (int X, int Y)? stage;
+    protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
+
+    // Skill rotation (normal Maven phase).
+    double nextBasic, nextCascade, nextTriBeam, nextSuperFire, nextCircleSlam, nextTeleport, nextCollapse, nextMemory;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
-    readonly List<((int X, int Y) Where, double Radius, double Until)> voidZones = [];
-    double nextVoidTick;
 
-    // Memory Game state (3 sectors: 0 = NE, 1 = NW, 2 = South).
-    enum MemoryStage { None, Showing, Solving }
-    MemoryStage memoryStage;
+    // Memory Game: three sectors (Left, Right, Top), sequence 3/5/6.
+    enum Memory { None, Showing, Launching, Solving }
+    Memory mem;
     int[] sequence = [];
-    int showIndex, solveIndex;
-    double nextFlashAt, solveDeadline, lastStepAt;
-    int lastSector = -1;
-    uint memoryRingFx;
+    int showIndex;
+    double memNextFlashAt, memChargeStart, memChargeSeconds = MavenEncounter.MemoryChargeSeconds, memNextCircleFxAt, memNextDamageTick;
+    double memChargeProgress, memChargeSpeed = 1, memChargeLastAt;
+    uint memRingFx, memCircleFx;
+    bool memAngryPlayed;
+    readonly Dictionary<uint, int> memProgress = [];
+    readonly Dictionary<uint, int> memLastSector = [];
+    readonly Dictionary<uint, double> memLastStepAt = [];
+    readonly HashSet<uint> memSolved = [];
+    readonly HashSet<uint> memDetonated = [];
+    readonly Dictionary<Player, ArenaHazards.Exposure> memExposure = [];
+    // After the Memory Game explosion: the tri-element Maven's Game DoT lingers briefly (dev 2 s; the exact
+    // duration is not in the client tables).
+    const double MemoryGameAfterDotSeconds = 2.0;
+    double memoryBurnUntil, nextMemoryBurnTick;
+    bool memoryBurnHigher;
+    readonly Dictionary<Player, ArenaHazards.Exposure> memoryBurnExposure = [];
 
-    // Final-phase rotating no-regen beams (<25% life / after 3rd intermission).
-    bool rotatingBeamsActive;
-    double beamsStartAt, nextBeamTick;
-    uint beamOrbFx, beamSpokesFx, beamRingFx;
+    // Final phase: five rotating beams with moving gaps.
+    uint finalOrbFx, finalSpokesFx, finalRingFx;
+    double nextFinalBeamTick;
+    double nextAutoPhase;
+    string? appliedForcePhase;
+    int? appliedMavenBar, appliedNucleusBar;
+    double testRequestAt = double.NegativeInfinity;
+
+    // Ground DOT exposures.
+    readonly Dictionary<Player, ArenaHazards.Exposure> wellExposure = [];
+    double nextWellTick;
+    double nextRingTick;
+
+    MavenEncounter.Sync Sync(Player p)
+    {
+        sync ??= MavenEncounter.Of(p);
+        if (MavenEncounter.IsUber(p)) sync.Uber = true;
+        return sync;
+    }
+
+    protected override async Task OnBound(Player player)
+    {
+        // Re-sync a returning player: the ring's current spin angle (ruleset 112 state 1) and, while a Brain Blast is
+        // running, the two open outer safe platforms. The phase clock and damage state remain owned by
+        // MavenEncounter.Sync.
+        var bound = MavenEncounter.For(player);
+        if (bound is not null)
+        {
+            if (bound.RingSpinStart <= 0)
+            {
+                bound.RingSpinStart = AreaTime(player);
+                MavenEncounter.Save(player);
+            }
+            await Send(player, MavenEncounter.RingSpin(MavenEncounter.RingAngle(bound, AreaTime(player))),
+                "0x02c9 MavenBossFightRules ring spin state");
+            if (bound.BlastRunning && MavenArena.Of(player) is { } arena)
+                await arena.SetOuterPlatforms(player, true);
+        }
+
+        // The memory sequence belongs to this controller, so restore its visible progress without starting a second
+        // memory game or resetting the shared sequence.
+        if (mem != Memory.None && showIndex > 0)
+        {
+            string shown = string.Join(", ", sequence.Take(showIndex).Select(s => s switch
+            {
+                0 => "Left", 1 => "Right", _ => "Top",
+            }));
+            await Send(player, InstanceChat.ChatLine($"Memory Game — {shown}. Repeat the shown sectors."), null);
+        }
+    }
+
+    internal static bool IsPinned(string pinned, string actor)
+    {
+        int colon = pinned.IndexOf(':');
+        if (colon >= 0) return pinned[..colon] == actor;
+        return actor == "maven"
+            ? pinned is "basic" or "cascade" or "tri-beam" or "super-fire" or "circle-slam" or "collapse" or "memory" or "final-beams" or "teleport"
+            : pinned is "ball" or "large-barrage" or "small-barrage" or "decel" or "ion" or "blast" or "beams" or "volatiles";
+    }
+
+    internal static string PinnedName(string pinned) => pinned.Contains(':') ? pinned[(pinned.IndexOf(':') + 1)..] : pinned;
+
+    /// <summary>A cast whose clip only telegraphs: no contact hit at the clip's keyframe (the controller lands the hit
+    /// on its own clock).</summary>
+    void CastOnly(Player p, int effect) =>
+        SwingWith(p, Attack(p, effect) with { NoContact = true, Damage = DamagePacket.Empty, Projectile = null }, effect);
+
+    /// <summary>Play an explicit clip on the Maven's actor (0x1b2 AnimationUpdate). Needed where the skill's
+    /// GrantedEffects.Animation is null or the client would not pick the ACT category on its own. Clip indexes are the
+    /// actor's own (monster_contact_clips profile 1942 for TheMaven): 1 cannon_01, 2 cannon_super_01, 3 carpet_bomb_01,
+    /// 6 detonate_01, 17 landed_teleport_01, 18 memory_channel_angry_01, 19 memory_channel_chill_01,
+    /// 20 memory_chill_to_angry_01, 21 memory_finish_01, 22 memory_start_01, 24 spellcast_aoe_01,
+    /// 25 spellcast_projectile_01, 29 teleport_01.</summary>
+    async Task PlayMavenClip(ushort clip, float speed = 1f)
+    {
+        await All(InstanceProtocol.AnimationUpdate(id, 0, clip, speed));
+    }
+
+    /// <summary>Start an action and play its clip right after the 0x1ab went out (the action's own clip selection
+    /// would otherwise override an AnimationUpdate sent before the order).</summary>
+    void SwingClip(Player p, MonsterAttack attack, int effect, ushort clip) =>
+        SwingWith(p, attack, effect, actionStarted: (_, _, _, _) =>
+            SendAfter(p, 0.01, async () => { await PlayMavenClip(clip); }));
+
+    void CastClip(Player p, int effect, ushort clip)
+    {
+        if (MavenDebug.Read().Trace) Console.WriteLine($"[Maven] skill={MavenEncounter.SkillLabel(effect)} effect={effect} clip={clip} t={AreaTime(p):0.000}");
+        SwingClip(p, Attack(p, effect) with { NoContact = true, Damage = DamagePacket.Empty, Projectile = null }, effect, clip);
+    }
+
+    void ShootClip(Player p, int effect, ushort clip)
+    {
+        var debug = MavenDebug.Read();
+        if (debug.Trace) Console.WriteLine($"[Maven] skill={MavenEncounter.SkillLabel(effect)} effect={effect} clip={clip} t={AreaTime(p):0.000}");
+        var attack = Attack(p, effect);
+        if (UberEncounter && effect == AtlasBosses.MavenSuperFireEffect && attack.Projectile is { } sun)
+            attack = attack with { Projectile = sun with { Count = 5 } }; // Uber Sun: 4 additional projectiles.
+        if (debug.PlayerGod) attack = attack with { NoPlayerDamage = true };
+        SwingClip(p, attack, effect, clip);
+    }
+
+    async Task HitTraced(Player p, MonsterAttack attack, (int X, int Y) from)
+    {
+        if (MavenDebug.Read().Trace) Console.WriteLine($"[Maven] hit {SkillName(attack)} dmg={MavenEncounter.DamageTrace(attack.Damage)}");
+        await Hit(p, attack, from);
+    }
+
+    /// <summary>The traced skill's name. The attack carries the actor's wire skill id (0x4000 + the effect's index in the
+    /// variety's kit), not the GrantedEffects row, so the name comes from the actor's own skill list.</summary>
+    string SkillName(MonsterAttack attack)
+    {
+        foreach (var (effect, id) in boss.SkillIds)
+            if (id == attack.SkillId) return MavenEncounter.SkillLabel(effect);
+        return $"skill-0x{attack.SkillId:x4}";
+    }
 
     static int SectorOf((int X, int Y) pos, (int X, int Y) centre)
     {
-        double angle = Math.Atan2(pos.Y - centre.Y, pos.X - centre.X);
-        // Normalize [-pi, pi] -> [0, 2pi), split into 3 equal 120-degree slices.
-        if (angle < 0) angle += Math.Tau;
-        return Math.Clamp((int)(angle / (Math.Tau / 3.0)), 0, 2);
+        // Screen-space convention: +y down. Top = -y, Right = +x, Left = -x. Each sector spans 120°.
+        double angle = Math.Atan2(pos.Y - centre.Y, pos.X - centre.X) * 180.0 / Math.PI;
+        if (angle < -150) angle += 360;
+        if (angle < -30) return 2;   // Top
+        if (angle < 90) return 1;    // Right
+        return 0;                    // Left
     }
 
-    static (int X, int Y) SectorMarker((int X, int Y) centre, int sector, int radius = 18)
+    static (int X, int Y) SectorMarker((int X, int Y) centre, int sector, double radius = MavenEncounter.MemoryMarkerRadius)
     {
-        double midAngle = (sector + 0.5) * (Math.Tau / 3.0);
-        return (centre.X + (int)Math.Round(Math.Cos(midAngle) * radius),
-            centre.Y + (int)Math.Round(Math.Sin(midAngle) * radius));
+        double deg = sector switch { 2 => -90, 1 => 30, _ => 150 };
+        double a = deg * Math.PI / 180.0;
+        return (centre.X + (int)Math.Round(Math.Cos(a) * radius), centre.Y + (int)Math.Round(Math.Sin(a) * radius));
     }
 
-    static string SectorLabel(int sector) => sector switch
+    /// <summary>The arena rings spin counter-clockwise at OrbitAngularSpeed for the whole fight. The client
+    /// integrates the ruleset 112 angle itself (FUN_141731710), so a state-1 snapshot every 0.5 s is enough to keep
+    /// every viewer on the same angle (and to pick up players who joined late); the angle is derived from
+    /// Sync.RingSpinStart so a resend never makes the rings jump.</summary>
+    async Task TickRingSpin(Player player, double now, MavenEncounter.Sync s)
     {
-        0 => "South-East",
-        1 => "South-West",
-        _ => "North",
-    };
-
-    protected override void Resume(double gap)
-    {
-        nextCascade += gap;
-        nextLaser += gap;
-        nextCannon += gap;
-        nextCircleSlam += gap;
-        nextOrb += gap;
-        nextChase += gap;
-        nextVoidTick += gap;
-        nextFlashAt += gap;
-        solveDeadline += gap;
-        lastStepAt += gap;
-        beamsStartAt += gap;
-        nextBeamTick += gap;
-        for (int i = 0; i < pending.Count; i++) pending[i] = pending[i] with { At = pending[i].At + gap };
-        for (int i = 0; i < voidZones.Count; i++) voidZones[i] = voidZones[i] with { Until = voidZones[i].Until + gap };
-    }
-
-    protected override Task OnBound(Player player)
-    {
-        if (memoryStage == MemoryStage.None || showIndex == 0) return Task.CompletedTask;
-        string shown = string.Join(", ", sequence.Take(showIndex).Select(SectorLabel));
-        return Send(player, InstanceChat.ChatLine($"Memory Game — {shown}. You have solved {solveIndex} of {sequence.Length} steps."), null);
-    }
-
-    protected override async Task<bool> HoldIntro(Player player, double now)
-    {
-        if (Arena?.Memory != true) return false;
-        await Intermission(player, now);
-        return true;
+        if (s.RingSpinStart <= 0)
+        {
+            s.RingSpinStart = now;
+            MavenEncounter.Save(player);
+        }
+        if (now < nextRingTick) return;
+        nextRingTick = now + 0.5;
+        var packet = MavenEncounter.RingSpin(MavenEncounter.RingAngle(s, now));
+        foreach (var peer in Present())
+            await Send(peer, packet, null);
     }
 
     protected override async Task Ticks(Player player, double now)
     {
+        var s = Sync(player);
+        var centre = Stage(player);
+        await TickRingSpin(player, now, s);
+
+        // Dev-only test hook controlled by Config/maven-debug.json. It is inert unless autoPhase=true.
+        var debug = MavenDebug.Read();
+        if (debug.ForcePhase is null) appliedForcePhase = null;
+        if (debug.ForceMavenBar is null) appliedMavenBar = null;
+        if (debug.ForceNucleusBar is null) appliedNucleusBar = null;
+        if (debug.ForceMavenBar is { } forcedMavenBar && forcedMavenBar != appliedMavenBar)
+        {
+            s.MavenBar = forcedMavenBar - 1;
+            appliedMavenBar = forcedMavenBar;
+            await RefreshFightBars(player);
+        }
+        if (debug.ForceNucleusBar is { } forcedNucleusBar && forcedNucleusBar != appliedNucleusBar)
+        {
+            s.NucleusBar = forcedNucleusBar - 1;
+            appliedNucleusBar = forcedNucleusBar;
+            uint brainId = FindBrain(player, out var forcedBrain);
+            if (forcedBrain is not null)
+            {
+                uint pct = forcedNucleusBar switch { 1 => 100, 2 => 66, _ => 33 };
+                forcedBrain.Life = (uint)Math.Max(1, (ulong)forcedBrain.MaxLife * pct / 100);
+                await SendWorldRecord(player, brainId, InstanceProtocol.LifeUpdate(brainId, forcedBrain.Life), "[MavenBrain] forced bar");
+            }
+        }
+        if (debug.ForcePhase is { } forcedPhase && forcedPhase != appliedForcePhase)
+        {
+            appliedForcePhase = forcedPhase;
+            switch (forcedPhase)
+            {
+                case "maven":
+                    s.BlastRunning = s.BlastHit = false;
+                    s.NucleusActive = s.NucleusDone = false;
+                    if (Phases is { Active: true }) EndIntermission();
+                    boss.DamageImmune = false;
+                    boss.Life = boss.MaxLife;
+                    await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, boss.Life), "[Maven] forced Maven phase");
+                    await RefreshFightBars(player);
+                    break;
+                case "nucleus":
+                    s.BlastRunning = false; s.BlastHit = true;
+                    s.NucleusActive = true; s.NucleusDone = false;
+                    s.NucleusBar = Math.Clamp(s.NucleusBar, 0, 2);
+                    if (Phases is { Active: true }) EndIntermission();
+                    boss.DamageImmune = true;
+                    uint nucleusId = FindBrain(player, out var nucleus);
+                    if (nucleus is not null)
+                    {
+                        CampaignBossHelpers.SetInvulnerable(player, nucleusId, nucleus, false, AtlasBosses.MavenStasisBuffRow);
+                        nucleus.EntranceGrace = false;
+                        nucleus.StageRunning = false;
+                        uint pct = s.NucleusBar switch { 0 => 100, 1 => 66, _ => 33 };
+                        nucleus.Life = Math.Min(nucleus.Life, (uint)Math.Max(1, (ulong)nucleus.MaxLife * pct / 100));
+                        await SendWorldRecord(player, nucleusId, InstanceProtocol.LifeUpdate(nucleusId, nucleus.Life), "[MavenBrain] forced nucleus phase");
+                    }
+                    break;
+                case "blast":
+                    s.NucleusActive = false; s.NucleusDone = false;
+                    s.BlastRunning = true; s.BlastHit = false;
+                    s.BlastStart = now; s.BlastAt = now + MavenEncounter.BlastSeconds;
+                    if (Phases is { Active: false })
+                    {
+                        boss.Life = Math.Min(boss.Life, (uint)Math.Max(1, (ulong)boss.MaxLife * (uint)Math.Max(1, Phases.NextPercent) / 100));
+                        Phases.Begin(boss.Life, boss.MaxLife);
+                    }
+                    boss.DamageImmune = true;
+                    break;
+                case "final":
+                    s.BlastRunning = false; s.BlastHit = true;
+                    s.NucleusActive = false; s.NucleusDone = false;
+                    s.Final = true; s.MavenBar = 3;
+                    if (Phases is { Active: true }) EndIntermission();
+                    boss.DamageImmune = false;
+                    boss.Life = boss.MaxLife;
+                    FindBrain(player, out var finalBrain);
+                    if (finalBrain is not null) await CampaignBossHelpers.RetireMonsters(player, [finalBrain.ObjectId]);
+                    await RefreshFightBars(player);
+                    s.FinalBeamsStart = now;
+                    await StartFinalBeams(player, centre);
+                    break;
+            }
+        }
+        if (MavenDebug.Consume("maven") is { } request)
+        {
+            testRequestAt = now;
+            await RunTestSkill(player, now, centre, s, request);
+        }
+        if (debug.AutoPhase && now >= nextAutoPhase && !s.BlastRunning && !s.NucleusActive && !boss.Dead && boss.LifePhases is { Active: false })
+        {
+            nextAutoPhase = now + 4.0;
+            uint floor = (uint)Math.Max(1, (ulong)boss.MaxLife * 1 / 100);
+            if (boss.Life > floor)
+            {
+                boss.Life = floor;
+                await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, boss.Life), "[Maven] autophase: bar to 1%");
+            }
+        }
+
+        // The Brain Blast resolves here, not only in the intermission: a debug request (or the phase gate) can start it
+        // while the Maven is not in an intermission, and the blast's own clock must still land.
+        if (s.BlastRunning && !s.BlastHit && now >= s.BlastAt)
+        {
+            await ResolveBrainBlast(player, now, centre, s);
+            return;
+        }
+
+        // Delayed detonations (Circle Slam, Tri-Beam follow-ups).
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
             await Effect(player, hit.Where, hit.ImpactArt, 1.5, 1.3f);
             foreach (var peer in Watchers())
                 if (Distance(peer.Walk.Position(now), hit.Where) <= hit.Radius)
-                    await Hit(peer, hit.Attack, hit.Where);
+                    await HitTraced(peer, hit.Attack, hit.Where);
         }
+        await TickBeams(player, now);
 
-        voidZones.RemoveAll(v => v.Until <= now);
-        if (voidZones.Count > 0 && now >= nextVoidTick)
+        // Memory Game state machine (runs whether or not the rotation is busy).
+        if (mem != Memory.None)
+            await TickMemory(player, now, centre);
+
+        // The Memory Game explosion leaves its tri-element Maven's Game DoT on everyone briefly.
+        if (memoryBurnUntil > 0)
         {
-            nextVoidTick = now + 0.6;
-            var dot = Attack(player, AtlasBosses.MavenCircleSlamEffect);
-            var tick = dot with { Damage = dot.Damage.Scale(0.25) };
-            foreach (var peer in Watchers())
+            if (now >= memoryBurnUntil)
             {
-                var pos = peer.Walk.Position(now);
-                if (voidZones.Any(v => Distance(pos, v.Where) <= v.Radius))
-                    await Hit(peer, tick, pos);
+                memoryBurnUntil = 0;
+                memoryBurnExposure.Clear();
+            }
+            else if (now >= nextMemoryBurnTick)
+            {
+                nextMemoryBurnTick = now + 0.5;
+                var burnDot = MemoryGameDot(memoryBurnHigher);
+                foreach (var peer in Watchers())
+                {
+                    if (peer.PlayerLife == 0) continue;
+                    if (!memoryBurnExposure.TryGetValue(peer, out var exposure)) memoryBurnExposure[peer] = exposure = new();
+                    await DamageOverTime(peer, exposure, burnDot, now, _ => true);
+                    var st = AtlasBosses.EffectsOf(peer);
+                    st.MavenGameUntil = Math.Max(st.MavenGameUntil, memoryBurnUntil);
+                    await RefreshPlayerStats(peer);
+                }
             }
         }
 
-        // Refresh stats once Maven's Punishment (no-regen) expires so pools do not stay stuck at -100% recovery.
+        // Expire Gravity Wells independently (20 s is a development lifetime; wiki only specifies phase cleanup).
+        // Wiki: ordinary wells survive into the final Maven phase; Uber wells persist through every phase. The
+        // per-well 20 s deadline remains a development bound only during ordinary pre-final phases.
+        foreach (var well in s.Wells.Where(w => !s.Final && !s.Uber && !UberEncounter && now >= w.Until).ToArray())
+        {
+            await RemoveEffect(well.FxId);
+            s.Wells.Remove(well);
+        }
+
+        // Gravity Wells: cold DOT (dev value ~1/2 of the 2527-3791 cold explosion per second) plus the 50% action
+        // speed slow in AtlasBosses.PlayerStats.
+        if (!MavenDebug.Read().PlayerGod && s.Wells.Count > 0 && now >= nextWellTick)
+        {
+            nextWellTick = now + 0.5;
+            var wellDot = DamagePacket.Of(DamageType.Cold, new DamageRange(1053, 1580));
+            foreach (var peer in Watchers())
+            {
+                if (!InsideWell(s, peer.Walk.Position(now))) continue;
+                if (!wellExposure.TryGetValue(peer, out var exposure)) wellExposure[peer] = exposure = new();
+                await DamageOverTime(peer, exposure, wellDot, now, at => InsideWell(s, at));
+                var st = AtlasBosses.EffectsOf(peer);
+                st.GravityWellUntil = Math.Max(st.GravityWellUntil, now + 1.5);
+                await RefreshPlayerStats(peer);
+            }
+        }
+
+        // Debuff expiry refresh (Punishment -10% max res / no recovery; Maven's Game slow; Gravity Well slow).
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);
+            bool changed = false;
             if (st.MavenNoRegenActive && now >= st.MavenNoRegenUntil)
             {
                 st.MavenNoRegenActive = false;
                 st.MavenNoRegenUntil = 0;
                 peer.Area.Buffs.Clear(peer.Id, AtlasBosses.MavenPunishmentRow);
-                await RefreshPlayerStats(peer);
+                changed = true;
             }
+            if (st.MavenGameUntil > 0 && now >= st.MavenGameUntil)
+            {
+                st.MavenGameUntil = 0;
+                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.MavenMemoryGameDegenRow);
+                changed = true;
+            }
+            if (st.GravityWellUntil > 0 && now >= st.GravityWellUntil)
+            {
+                st.GravityWellUntil = 0;
+                changed = true;
+            }
+            if (changed) await RefreshPlayerStats(peer);
         }
 
-        // Final-phase rotating no-regen beams (3 spokes rotating at 0.35 rad/s around arena centre).
-        if (rotatingBeamsActive && now >= nextBeamTick)
+        // Final phase: five rotating Brain Beams with moving safe gaps (off during the Memory Game).
+        if (s.Final && s.FinalBeamsOn && mem == Memory.None && now >= nextFinalBeamTick)
         {
-            nextBeamTick = now + 0.35;
-            var centre = Stage(player);
-            double baseAngle = (now - beamsStartAt) * 0.35;
-            var beamHit = Attack(player, AtlasBosses.MavenCircleSlamEffect);
-            var tick = beamHit with { Damage = beamHit.Damage.Scale(0.35) };
+            nextFinalBeamTick = now + 0.25;
+            double t = now - s.FinalBeamsStart;
+            var beamHit = MavenEncounter.PhysToThreeElements(93, 140);
+            var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.BrainChargeBeamEffect), 1.0, 45, beamHit)
+                { Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true, Ailments = NeverAilments };
             foreach (var peer in Watchers())
             {
                 var pos = peer.Walk.Position(now);
-                bool touched = false;
-                for (int s = 0; s < 3; s++)
-                {
-                    double a = baseAngle + s * (Math.Tau / 3.0);
-                    var tip = (centre.X + (int)(Math.Cos(a) * 45), centre.Y + (int)(Math.Sin(a) * 45));
-                    if (LineDistance(pos, centre, tip) <= 3.5) { touched = true; break; }
-                }
-                if (touched)
-                {
-                    var st = AtlasBosses.EffectsOf(peer);
-                    st.MavenNoRegenActive = true;
-                    st.MavenNoRegenUntil = now + PunishmentSeconds;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenPunishmentRow, id, U68: Buff.Seconds(PunishmentSeconds)));
-                    await RefreshPlayerStats(peer);
-                    await Hit(peer, tick, centre);
-                }
+                if (!InFinalBeam(pos, centre, t)) continue;
+                var st = AtlasBosses.EffectsOf(peer);
+                st.MavenNoRegenActive = true;
+                st.MavenNoRegenUntil = now + 10.0;
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenPunishmentRow, id, U68: Buff.Seconds(10)));
+                await RefreshPlayerStats(peer);
+                await HitTraced(peer, attack, centre);
             }
         }
+    }
+
+    static readonly PlayerElementalAilments.HitSettings NeverAilments = IncomingAilmentSettings(_ => 0);
+
+    static bool InsideWell(MavenEncounter.Sync s, (int X, int Y) at) =>
+        s.Wells.Any(w => MavenEncounter.Dist(at, (w.X, w.Y)) <= w.Radius);
+
+    /// <summary>Five rotating beams: beam i sits at i*72°, rotating at FinalBeamSpeed. Each beam has a safe radial gap
+    /// that slides in and out along it.</summary>
+    static bool InFinalBeam((int X, int Y) pos, (int X, int Y) centre, double t)
+    {
+        double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+        double r = Math.Sqrt(dx * dx + dy * dy);
+        if (r < 4 || r > MavenEncounter.ArenaRadius + 4) return false;
+        double angle = Math.Atan2(dy, dx);
+        for (int i = 0; i < MavenEncounter.FinalBeamCount; i++)
+        {
+            double beam = t * MavenEncounter.FinalBeamSpeed + i * Math.Tau / MavenEncounter.FinalBeamCount;
+            double diff = angle - beam;
+            if (Math.Cos(diff) <= 0) continue;
+            double perp = Math.Abs(r * Math.Sin(diff));
+            if (perp > MavenEncounter.FinalBeamHalfWidth) continue;
+            double gapCentre = 24 + 14 * Math.Sin(t * 0.7 + i * 1.3);
+            if (Math.Abs(r - gapCentre) <= MavenEncounter.FinalGapHalfWidth) return false;
+            return true;
+        }
+        return false;
     }
 
     protected override async Task Act(Player player, double now)
     {
+        var s = Sync(player);
+        var centre = Stage(player);
+        MavenEncounter.EnsurePlatforms(player, s, centre);
+        var debug = MavenDebug.Read();
+        if (testRequestAt == now) return;
+        if (debug.PinnedSkill is { } pinned && IsPinned(pinned, "maven"))
+        {
+            await RunTestSkill(player, now, centre, s, new MavenDebug.SkillRequest { Actor = "maven", Skill = PinnedName(pinned) });
+            return;
+        }
+        if (debug.PauseRotation) return;
+        if (mem != Memory.None) return;
+
+        if (s.Final && !s.FinalBeamsOn)
+        {
+            s.FinalBeamsStart = now;
+            await StartFinalBeams(player, centre);
+        }
         var watchers = Watchers();
         if (watchers.Length == 0) return;
         var pos = boss.Walk.Position(now);
+        // The simulation runner may not be the nearest co-op watcher; direct casts use the selected watcher below.
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
 
-        // Writ bodies are replaced between rounds. Only the last gets beams after memory.
-        if (Arena is null && !rotatingBeamsActive && boss.Life * 4UL <= boss.MaxLife)
-            await StartRotatingBeams(player, now);
+        // Memory Game (phases 2, 3 and the final phase; 60 s cooldown).
+        if (s.MavenBar >= 1 && now >= nextMemory)
+        {
+            await StartMemoryGame(player, now, centre, s);
+            return;
+        }
 
-        if (now >= nextLaser && distance <= 60)
+        // Collapse Volatiles: all living Volatile Orbs turn purple and chase, then explode.
+        if (s.Orbs.Count > 0 && now >= nextCollapse)
         {
-            nextLaser = now + 13;
-            Swing(player, AtlasBosses.MavenLaserBarrageEffect);
-            await Effect(player, pos, EyeLaserArt, 2.0, 1.4f);
-            await Effect(player, playerAt, EyeLaserAoeArt, 2.0, 1.4f);
-            var blast = Attack(player, AtlasBosses.MavenCircleSlamEffect);
-            pending.Add((now + 1.0, playerAt, 10, blast with { Damage = blast.Damage.Scale(1.3) }, EyeLaserAoeArt));
+            nextCollapse = now + 30;
+            CastClip(player, AtlasBosses.MavenCollapseVolatilesEffect, 6);
+            s.CollapseChasing = true;
+            s.NextOrbitMoveAt = now + 1.6; // the clip's contact (≈1.48 s into 2.5 s)
+            await Announce("Mine!");
             return;
         }
-        if (now >= nextCircleSlam && distance <= 40)
+
+        // Tri-Beam Claws: "Stand still!" — two sets of three ground lasers sweeping in opposite directions.
+        if (now >= nextTriBeam)
         {
-            nextCircleSlam = now + 15;
-            Swing(player, AtlasBosses.MavenCircleSlamCastEffect);
-            var slam = Attack(player, AtlasBosses.MavenCircleSlamEffect);
-            await Effect(player, playerAt, ExplosionArt, 2.0, 1.5f);
-            pending.Add((now + 1.25, playerAt, 12, slam with { Damage = slam.Damage.Scale(1.5) }, ExplosionArt));
+            nextTriBeam = now + 12;
+            BeginTriBeam(target);
+            await Announce("Stand still!");
             return;
         }
-        if (now >= nextCannon)
-        {
-            nextCannon = now + 9;
-            bool fire = AreaRng(player).Next(2) == 0;
-            Swing(player, fire ? AtlasBosses.MavenSuperFireEffect : AtlasBosses.MavenColdCannonEffect);
-            return;
-        }
-        if (now >= nextOrb && voidZones.Count < 4)
-        {
-            nextOrb = now + 14;
-            var at = player.Layout.Near((playerAt.X + AreaRng(player).Next(-8, 9), playerAt.Y + AreaRng(player).Next(-8, 9)));
-            await Effect(player, at, VoidZoneArt, 14, 1.3f);
-            voidZones.Add((at, 7, now + 14));
-            if (Monsters.Find(MavenNucleus.Phase1Orbs[AreaRng(player).Next(MavenNucleus.Phase1Orbs.Length)]) is { Supported: true } orbV)
-            {
-                uint orbId = await SpawnMonster(player, orbV, boss.Level, MonsterRarity.Normal, at.X, at.Y,
-                    owned: (_, m) => { m.SummonerId = boss.ObjectId; m.NoRewards = true; m.Aggro = true; });
-                if (orbId != 0) Arena?.TrackAdd(orbId);
-            }
-            return;
-        }
+
+        // Cascade of Pain: five sequential piercing cold projectiles from the cannon cast (clip cannon_01).
         if (now >= nextCascade)
         {
-            nextCascade = now + 4.5;
-            Swing(player, AtlasBosses.MavenProjectileEffect);
-            return;
-        }
-        if (distance > 28 && now >= nextChase)
-        {
-            nextChase = now + 0.9;
-            double fraction = Math.Clamp((distance - 22) / distance, 0, 1);
-            var chase = ((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction),
-                (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction));
-            await Move(player, player.Layout.Near(chase), now);
-        }
-    }
-
-    async Task StartRotatingBeams(Player player, double now)
-    {
-        rotatingBeamsActive = true;
-        beamsStartAt = now;
-        var centre = Stage(player);
-        beamOrbFx = await Effect(player, centre, RotatingOrbArt, 600, 1.4f);
-        beamSpokesFx = await Effect(player, centre, RotatingBeamsArt, 600, 1.8f);
-        beamRingFx = await Effect(player, centre, RotatingRingArt, 600, 1.8f);
-        await Announce("The Maven's rotating beams activate — touching them disables all Life and Energy Shield recovery!");
-    }
-
-    protected override async Task Intermission(Player player, double now)
-    {
-        var centre = Stage(player);
-        if (memoryStage == MemoryStage.None)
-        {
-            memoryStage = MemoryStage.Showing;
-            int completed = Arena is null ? Phases?.Completed ?? 0 : Arena.Round - 1;
-            int length = Math.Clamp(3 + completed, 3, 5);
-            sequence = new int[length];
-            int prev = -1;
-            for (int i = 0; i < length; i++)
-            {
-                int pick = AreaRng(player).Next(3);
-                if (pick == prev) pick = (pick + 1 + AreaRng(player).Next(2)) % 3;
-                sequence[i] = prev = pick;
-            }
-            showIndex = 0;
-            solveIndex = 0;
-            lastSector = -1;
-            await Shield(player, true);
-            await Teleport(player, centre, now);
-            // Keep the sequence and contacts server-side. JoinArea restores the live effect objects.
-            memoryRingFx = await Effect(player, centre, MemoryDmgCircleArt, 30, 1.8f);
-            await Announce($"MEMORY GAME ({length} steps)! Watch the glowing floor sectors and repeat the order!");
-            nextFlashAt = now + 1.0;
-            busyUntil = now + 2.0;
+            nextCascade = now + 9;
+            await CascadeCast(target);
+            await Announce("A cascade of pain!");
             return;
         }
 
-        if (memoryStage == MemoryStage.Showing)
+        // Super Fire Projectile ("Take this!"), phases 2+.
+        if (s.MavenBar >= 1 && now >= nextSuperFire)
         {
-            if (now < nextFlashAt) return;
+            nextSuperFire = now + 16;
+            ShootClip(target, AtlasBosses.MavenSuperFireEffect, 2);
+            SunFx = await Effect(player, pos, Art + "sun/sun.ao", 3.0, 1.4f);
+            await Announce("Take this!");
+            return;
+        }
+
+        // Circle Slam ("Do what I say!"), phases 2+.
+        if (s.MavenBar >= 1 && now >= nextCircleSlam && distance <= 65)
+        {
+            nextCircleSlam = now + 16;
+            CastClip(target, AtlasBosses.MavenCircleSlamCastEffect, 24);
+            await Announce("Do what I say!");
+            var slam = MavenEncounter.PhysToThreeElements(2185, 3278);
+            var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.MavenCircleSlamEffect), 1.0, 45, slam)
+                { Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true, Ailments = MavenEncounter.AlwaysAilments };
+            var hitAt = player.Layout.Near(playerAt);
+            await Effect(player, hitAt, Art + "spellcast_aoe_01/aoe.ao", 3.0, 1.2f);
+            pending.Add((now + 3.0, hitAt, 12, attack, ExplosionArt));
+            return;
+        }
+
+        // Teleport around the arena when the player is far.
+        if (now >= nextTeleport && distance > 28)
+        {
+            nextTeleport = now + 6;
+            double a = AreaRng(player).NextDouble() * Math.Tau;
+            double r = 18 + AreaRng(player).NextDouble() * 18;
+            var to = player.Layout.Near((centre.X + (int)(Math.Cos(a) * r), centre.Y + (int)(Math.Sin(a) * r)));
+            await PlayMavenClip(29);
+            await Teleport(player, to, now);
+            await PlayMavenClip(17);
+            return;
+        }
+
+        // Default autoattack: one lightning projectile (MavenProjectile).
+        if (now >= nextBasic)
+        {
+            nextBasic = now + 1.8;
+            ShootClip(target, AtlasBosses.MavenProjectileEffect, 25);
+        }
+    }
+
+    uint SunFx;
+
+    async Task CascadeCast(Player player)
+    {
+        // MavenEASCannon (11740, Animation 34 → cannon_01, 3.5 s, contact 999 ms) is the visible cast; the five cold
+        // balls are the MavenCannonColdProjectile hits launched from it (BossMoves Barrages "MavenEASCannon").
+        var attack = Attack(player, AtlasBosses.MavenCannonCastEffect) with
+        {
+            Seconds = 3.5,
+            Damage = AtlasBosses.MavenBaseDamage(AtlasBosses.MavenColdCannonEffect),
+            Projectile = AtlasBosses.MavenColdShot with { AnimationKey = "SpellAreaOfEffectLightning" },
+            ReleaseEffect = AtlasBosses.MavenCannonCastEffect,
+            Effect = AtlasBosses.MavenCannonCastEffect,
+            NoContact = false,
+        };
+        var debug = MavenDebug.Read();
+        if (debug.Trace) Console.WriteLine($"[Maven] skill=cascade effect={AtlasBosses.MavenCannonCastEffect} clip=1 t={AreaTime(player):0.000}");
+        attack = attack with
+        {
+            NoPlayerDamage = debug.PlayerGod,
+            // The verified Uber rule adds two sequential Cascade projectiles (5 → 7); keep the normal shared profile
+            // for ordinary Maven fights and vary only this cast's barrage count.
+            BarrageCountOverride = UberEncounter ? 7 : null,
+        };
+        SwingClip(player, attack, AtlasBosses.MavenCannonCastEffect, 1);
+    }
+
+    async Task RunTestSkill(Player player, double now, (int X, int Y) centre, MavenEncounter.Sync s, MavenDebug.SkillRequest request)
+    {
+        string skill = MavenDebug.Normalize(request.Skill) ?? "";
+        Console.WriteLine($"[MavenDebug] request {request.Id}: maven/{skill}");
+        switch (skill)
+        {
+            case "basic":
+                ShootClip(player, AtlasBosses.MavenProjectileEffect, 25);
+                break;
+            case "cascade":
+                await CascadeCast(player);
+                break;
+            case "tri-beam":
+                BeginTriBeam(Watchers().MinBy(p => Distance(boss.Walk.Position(now), p.Walk.Position(now))) ?? player);
+                await Announce("Stand still!");
+                break;
+            case "super-fire": case "sun":
+                ShootClip(player, AtlasBosses.MavenSuperFireEffect, 2);
+                SunFx = await Effect(player, boss.Walk.Position(now), Art + "sun/sun.ao", 3.0, 1.4f);
+                break;
+            case "circle-slam": case "slam":
+                CastClip(player, AtlasBosses.MavenCircleSlamCastEffect, 24);
+                var slam = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.MavenCircleSlamEffect), 1.0, 45,
+                    MavenEncounter.PhysToThreeElements(2185, 3278))
+                { Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true, Ailments = MavenEncounter.AlwaysAilments };
+                var slamTarget = Watchers().FirstOrDefault();
+                var hitAt = player.Layout.Near(slamTarget is null ? centre : slamTarget.Walk.Position(now));
+                await Effect(player, hitAt, Art + "spellcast_aoe_01/aoe.ao", 3.0, 1.2f);
+                pending.Add((now + 3, hitAt, 12, slam, ExplosionArt));
+                break;
+            case "collapse": case "collapse-volatiles":
+                if (s.Orbs.Count == 0)
+                {
+                    await Announce("MavenDebug: no Volatile Orbs are active; test Nucleus/volatiles first.");
+                    break;
+                }
+                CastClip(player, AtlasBosses.MavenCollapseVolatilesEffect, 6);
+                s.CollapseChasing = true;
+                s.NextOrbitMoveAt = now + 1.6;
+                break;
+            case "memory": case "memory-game":
+                if (mem == Memory.None) await StartMemoryGame(player, now, centre, s);
+                break;
+            case "final-beams":
+                s.Final = true;
+                s.FinalBeamsStart = now;
+                await StartFinalBeams(player, centre);
+                break;
+            case "teleport":
+                await PlayMavenClip(29);
+                var to = player.Layout.Near((centre.X + 30, centre.Y));
+                await Teleport(player, to, now);
+                await PlayMavenClip(17);
+                break;
+            default:
+                await Announce($"MavenDebug: unknown maven skill '{skill}'. See scripts/dev/maven_iterate.ps1.");
+                Console.WriteLine($"[MavenDebug] unknown maven skill '{skill}'");
+                break;
+        }
+    }
+
+    async Task StartFinalBeams(Player player, (int X, int Y) centre)
+    {
+        var s = Sync(player);
+        s.FinalBeamsOn = true;
+        MavenEncounter.Save(player);
+        finalOrbFx = await Effect(player, centre, RotatingOrbArt, 600, 1.4f);
+        finalSpokesFx = await Effect(player, centre, RotatingBeamsArt, 600, 1.8f);
+        finalRingFx = await Effect(player, centre, RotatingRingArt, 600, 1.8f);
+        nextFinalBeamTick = 0;
+    }
+
+    async Task StopFinalBeams(Player player)
+    {
+        var s = Sync(player);
+        s.FinalBeamsOn = false;
+        MavenEncounter.Save(player);
+        await RemoveEffect(finalOrbFx); finalOrbFx = 0;
+        await RemoveEffect(finalSpokesFx); finalSpokesFx = 0;
+        await RemoveEffect(finalRingFx); finalRingFx = 0;
+    }
+
+    bool MemoryGameHigherLevel => UberEncounter || boss.Level >= 85;
+
+    // Level 84 / 85 figures from the reference damage card: the pink circle deals 18,846/s tri-element mixed DoT
+    // (6,282 per element; about 7% more at 85), and the full-circle explosion is 1,447-2,171 physical plus
+    // 23,641-35,462 of each element (about 7% more at 85). DoTs cannot be penetrated.
+    static DamagePacket MemoryGameDot(bool higher)
+    {
+        int per = (int)Math.Round(18846 / 3.0 * (higher ? 1.07 : 1.0));
+        return DamagePacket.Of(DamageType.Fire, new DamageRange(per, per))
+            .Add(DamageType.Cold, new DamageRange(per, per))
+            .Add(DamageType.Lightning, new DamageRange(per, per));
+    }
+
+    static DamagePacket MemoryGameExplosion(bool higher)
+    {
+        double scale = higher ? 1.07 : 1.0;
+        DamageRange R(int min, int max) => new((int)Math.Round(min * scale), (int)Math.Round(max * scale));
+        return DamagePacket.Of(DamageType.Physical, R(1447, 2171))
+            .Add(DamageType.Fire, R(23641, 35462))
+            .Add(DamageType.Cold, R(23641, 35462))
+            .Add(DamageType.Lightning, R(23641, 35462));
+    }
+
+    // ---- Memory Game -------------------------------------------------------------------------------------------
+
+    /// <summary>The reveal_platform.ao effect object's clips (read from the client's AO,
+    /// `.../maven/memory_game/arena_platform/reveal_platform.ao`, its ParticleEffects section, in order):
+    /// AO order is appear, flash, flash_fail, flash_start, flash_success. The client's AnimationUpdate indices are
+    /// 1-based, not 0-based: index 1 = appear, 2 = flash (pink/purple flash.epk), 3 = flash_fail (red),
+    /// 4 = flash_start (unused warm flare), 5 = flash_success (green). The earlier 0-based constants were off by one
+    /// and explain every live symptom: Showing sent `appear`, success sent `flash_start`, and red only appeared when
+    /// index 3 was used. Do not shift these back. `disappear` is only a client event, not a clip of this object.</summary>
+    const ushort MemoryClipAppear = 1, MemoryClipFlash = 2, MemoryClipFail = 3, MemoryClipSuccess = 5;
+    /// <summary>Clip 4 `flash_start` plays flash_start.pet (sparks + fire_flare, warm golden) — used to mark the two
+    /// outer safe platforms during the ~2 s lead-in before the Brain Blast channel.</summary>
+    const ushort MemoryClipFlashStart = 4;
+    /// <summary>wideexplosion.ao has one ParticleEffects animation, `once`; 1-based client index 1. Its boom
+    /// particles and screen shake fire at t=4.0 s, which is also the EffectDrivenEvent impact time.</summary>
+    const ushort ArenaExplosionClipOnce = 1;
+    /// <summary>dmg_circle.ao's ParticleEffects clips are explode, loop; client indices are 1-based: 1 = explode,
+    /// 2 = loop. The ring itself is authored with a forward socket 900 units (90 cells) from the centre, so
+    /// scale == current radius / arena radius.</summary>
+    const ushort MemoryDmgCircleClipExplode = 1, MemoryDmgCircleClipLoop = 2;
+
+    /// <summary>The three floor sectors' reveal objects, so the flash of one sector can be re-coloured later.</summary>
+    readonly Dictionary<int, uint> memSectorFx = [];
+
+    /// <summary>Creates an effect object and plays one of its clips right away (0x1b2). The client's own effect packs
+    /// (the green/red memory flashes) live on the object's animation events, so the server only picks the clip.</summary>
+    async Task<uint> EffectClip(Player player, (int X, int Y) at, string ao, ushort clip, double life, float scale = 1)
+    {
+        uint id = await Effect(player, at, ao, life, scale);
+        await AnimateEffect(player, id, clip);
+        return id;
+    }
+
+    async Task AnimateEffect(Player player, uint id, ushort clip)
+    {
+        foreach (var peer in Watchers())
+            await Send(peer, InstanceProtocol.AnimationUpdate(id, 0, clip, 1), $"0x1b2 effect {id:x} clip {clip}");
+    }
+
+    /// <summary>0x2bc Positioned component 0 update (reader 0x141e33c50): mask 0x20 reads three LE floats and writes
+    /// uniform scale, stretch X and stretch Y. This grows the one persistent dmg_circle instead of spawning objects.</summary>
+    static byte[] EffectScale(uint id, float scale) =>
+        InstanceEntities.ComponentUpdate(id, 0,
+            new BlobWriter().U16(0x20).F32(scale).F32(1).F32(1).ToArray());
+
+    // The three sectors are 120-degree wedges centred at the arena middle: Left (150 deg), Right (30 deg), Top (-90 deg).
+    // EffectObject.Rotation uses the native Positioned convention (0 faces north/-Y, +pi/2 faces east/+X), i.e.
+    // screen math angle (atan2(y, x), +Y down) + pi/2.
+    static float MemorySectorRotation(int sector) =>
+        (sector switch { 2 => -90f, 1 => 30f, _ => 150f }) * MathF.PI / 180f + MathF.PI / 2f;
+
+    async Task<uint> CreateMemorySector(Player player, (int X, int Y) centre, int sector)
+    {
+        uint fx = await Effect(player, centre, MemoryRevealArt, 900, 1.8f, MemorySectorRotation(sector));
+        memSectorFx[sector] = fx;
+        await AnimateEffect(player, fx, MemoryClipAppear);
+        return fx;
+    }
+
+    async Task StartMemoryGame(Player player, double now, (int X, int Y) centre, MavenEncounter.Sync s)
+    {
+        mem = Memory.Showing;
+        showIndex = 0;
+        memProgress.Clear(); memLastSector.Clear(); memLastStepAt.Clear(); memSolved.Clear(); memDetonated.Clear();
+        memoryBurnUntil = 0; memoryBurnExposure.Clear();
+        nextMemory = now + 60;
+        // MavenBar 1/2/3 are Maven phases P3/P5/P7: rows 11736/11737/11738 carry
+        // upheaval_number_of_spikes = 3/5/6 respectively (client table + wiki-summary.md §Memory Game).
+        int length = s.MavenBar switch { 1 => 3, 2 => 5, 3 => 6, _ => 3 };
+        sequence = new int[length];
+        int prev = -1;
+        for (int i = 0; i < length; i++)
+        {
+            // Native MavenMemoryGame sequence generation: first value is 0..2; later values are 0..1, then
+            // incremented when they repeat the previous value (FUN_141bc1820 in the 3.29.3c client).
+            int pick = i == 0 ? AreaRng(player).Next(3) : AreaRng(player).Next(2);
+            if (i > 0 && pick == prev) pick++;
+            sequence[i] = prev = pick;
+        }
+        memNextFlashAt = now + 2.4;
+        memChargeSeconds = s.Uber ? MavenEncounter.MemoryChargeSeconds * 0.5 : MavenEncounter.MemoryChargeSeconds; // dev value: Uber memory accelerates.
+        memNextCircleFxAt = 0;
+        // The AO is authored as a large 3D sphere; keeping a 40-second instance at scale 0.2 wrapped the whole
+        // arena in a bubble in the live client. Use only short, small rings below so the telegraph does not obscure
+        // Maven/Nucleus or the three floor sectors.
+        memRingFx = 0;
+        memCircleFx = 0;
+        await Teleport(player, centre, now);
+        await PlayMavenClip(17);
+        await PlayMavenClip(22); // memory_start_01 (7.5 s)
+        boss.DamageImmune = true;
+        if (s.Final && s.FinalBeamsOn) await StopFinalBeams(player);
+        await Announce("Death will not be an escape.");
+        foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
+        memSectorFx.Clear();
+        for (int sector = 0; sector < 3; sector++)
+            await CreateMemorySector(player, centre, sector);
+        busyUntil = now + 2.0;
+    }
+
+    async Task TickMemory(Player player, double now, (int X, int Y) centre)
+    {
+        if (mem == Memory.Showing)
+        {
+            if (now < memNextFlashAt) return;
             if (showIndex < sequence.Length)
             {
                 int sector = sequence[showIndex++];
-                var spot = player.Layout.Near(SectorMarker(centre, sector));
-                await Effect(player, spot, MemoryRevealArt, 1.15, 1.8f);
-                await Announce($"Memory Game step {showIndex}/{sequence.Length}: {SectorLabel(sector)}");
-                nextFlashAt = now + 1.35;
+                // One pink flash per sequence item: `flash` carries flash.epk (pink/purple line + wisp). Do not
+                // precede it with `flash_start`, whose fire-flare pack lingers 2 s and produced a second flash
+                // overlapping the answer phase.
+                if (!memSectorFx.TryGetValue(sector, out var fx) || fx == 0)
+                    fx = await CreateMemorySector(player, centre, sector);
+                await AnimateEffect(player, fx, MemoryClipFlash);
+                memNextFlashAt = now + 1.0;
                 return;
             }
-            memoryStage = MemoryStage.Solving;
-            solveDeadline = now + 12.0;
-            lastStepAt = now;
-            await Announce("Now step through the sectors in order before the explosion!");
+            // Keep the answer clips gated behind Maven's take-off: wait for the last pink pack to fade and let
+            // memory_chill_to_angry_01 play before the stepping judgement starts.
+            mem = Memory.Launching;
+            memNextFlashAt = now + 1.5;
+            await PlayMavenClip(20); // memory_chill_to_angry_01
             return;
         }
 
-        // Solving phase: track player moving into each sector in sequence.
-        foreach (var peer in Watchers())
+        if (mem == Memory.Launching)
         {
-            var pos = peer.Walk.Position(now);
-            if (Distance(pos, centre) < 5) continue; // Ignore dead-center ambiguity.
-            int current = SectorOf(pos, centre);
-            if (current != lastSector && now - lastStepAt >= 0.35)
+            if (now < memNextFlashAt) return;
+            mem = Memory.Solving;
+            memChargeStart = now;
+            memChargeProgress = 0;
+            memChargeSpeed = 1;
+            memChargeLastAt = now;
+            memNextCircleFxAt = 0;
+            memNextDamageTick = 0;
+            memAngryPlayed = false;
+            // Start neutral: wherever the player happened to stand when Solving begins is the baseline, not a
+            // step. Any later sector transition is judged, including a wrong first step, which must flash red.
+            foreach (var peer in Watchers())
             {
-                lastSector = current;
-                lastStepAt = now;
-                if (current == sequence[solveIndex])
-                {
-                    solveIndex++;
-                    var spot = player.Layout.Near(SectorMarker(centre, current));
-                    await Effect(player, spot, MemoryRevealArt, 0.8, 1.4f);
-                    if (solveIndex >= sequence.Length)
-                    {
-                        await FinishMemoryGame(player, now, succeeded: true);
-                        return;
-                    }
-                }
-                else
-                {
-                    solveIndex = 0;
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenMemoryGameDegenRow, id, U68: Buff.Seconds(2)));
-                }
+                var pos = peer.Walk.Position(now);
+                memLastSector[peer.Id] = Distance(pos, centre) < 4 ? -1 : SectorOf(pos, centre);
+                memLastStepAt[peer.Id] = now;
+            }
+            await Announce("Scurry, scurry!");
+            return;
+        }
+
+        // Solving: the blast circle expands from the centre; repeat the sequence before it fills the arena.
+        // Correct steps slow the expansion (x0.8 each) and pull it back 8%; wrong steps multiply its speed by 2.5
+        // (cap x6), so the player must fix the order quickly instead of farming green/red sectors. Anyone standing
+        // inside the pink circle takes the Maven's Game tri-element DoT (18,846/s, no penetration) plus the slow.
+        double dt = Math.Max(0, now - memChargeLastAt);
+        memChargeLastAt = now;
+        memChargeProgress = Math.Clamp(memChargeProgress + dt / Math.Max(4.0, memChargeSeconds) * memChargeSpeed, 0, 1);
+        double progress = memChargeProgress;
+        double radius = MavenEncounter.ArenaRadius * progress;
+        if (!memAngryPlayed && now >= memChargeStart + 2.0)
+        {
+            memAngryPlayed = true;
+            await PlayMavenClip(18); // memory_channel_angry_01
+        }
+
+        // One persistent ring, grown by 0x2bc Positioned updates (mask 0x20) every 100 ms. The authored art's
+        // forward socket is 900 units (90 cells) from the centre, so scale == progress matches the damage radius.
+        // Do not recreate the object per step: 0.15 s object churn stalled/crashed the client in the 09:54 run.
+        if (memCircleFx == 0)
+        {
+            memCircleFx = await Effect(player, centre, MemoryDmgCircleArt, 600, 0.02f);
+            await AnimateEffect(player, memCircleFx, MemoryDmgCircleClipLoop);
+            memNextCircleFxAt = 0;
+        }
+        if (now >= memNextCircleFxAt)
+        {
+            memNextCircleFxAt = now + 0.1;
+            float circleScale = (float)Math.Clamp(progress, 0.02, 1);
+            var scalePacket = EffectScale(memCircleFx, circleScale);
+            foreach (var peer in Watchers())
+                await Send(peer, scalePacket, null);
+            if (MavenDebug.Read().Trace)
+                Console.WriteLine($"[MavenMemory] progress={progress:0.000} radius={radius:0.0} scale={circleScale:0.000}");
+        }
+
+        if (!MavenDebug.Read().PlayerGod && now >= memNextDamageTick)
+        {
+            memNextDamageTick = now + 0.5;
+            // Maven's Game (BuffDefinitions 1784): 18,846/s tri-element DoT (6,282/s each type) and 50% less
+            // Movement Speed; level 85 is about 7% more. DoTs cannot be penetrated.
+            var gameDot = MemoryGameDot(MemoryGameHigherLevel);
+            double nowRadius = radius;
+            foreach (var peer in Watchers())
+            {
+                var pos = peer.Walk.Position(now);
+                if (Distance(pos, centre) > nowRadius) continue;
+                var st = AtlasBosses.EffectsOf(peer);
+                st.MavenGameUntil = now + 2.0;
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenMemoryGameDegenRow, id, U68: Buff.Seconds(2)));
+                await RefreshPlayerStats(peer);
+                if (!memExposure.TryGetValue(peer, out var exposure)) memExposure[peer] = exposure = new();
+                await DamageOverTime(peer, exposure, gameDot, now, at => Distance(at, centre) <= nowRadius);
             }
         }
 
-        if (now >= solveDeadline)
-            await FinishMemoryGame(player, now, succeeded: false);
+        // Per-player sector stepping.
+        foreach (var peer in Watchers())
+        {
+            // A solved player no longer changes the shared charge speed or another player's sequence state.
+            if (memSolved.Contains(peer.Id)) continue;
+            var pos = peer.Walk.Position(now);
+            if (Distance(pos, centre) < 4)
+            {
+                memLastSector[peer.Id] = -1;
+                memLastStepAt[peer.Id] = now;
+                continue;
+            }
+            int current = SectorOf(pos, centre);
+            if (!memLastSector.TryGetValue(peer.Id, out int last))
+            {
+                // Late joiners / revived watchers must establish an origin before a sector transition can count.
+                memLastSector[peer.Id] = current;
+                memLastStepAt[peer.Id] = now;
+                continue;
+            }
+            double lastAt = memLastStepAt.GetValueOrDefault(peer.Id, double.MinValue);
+            if (current == last || now - lastAt < 0.25) continue;
+            memLastSector[peer.Id] = current;
+            memLastStepAt[peer.Id] = now;
+            int cursor = memProgress.GetValueOrDefault(peer.Id, 0);
+            if (current == sequence[Math.Min(cursor, sequence.Length - 1)])
+            {
+                cursor++;
+                memProgress[peer.Id] = cursor;
+                // A correct sector flashes green, slows the pink circle's expansion and pulls it back a little.
+                memChargeSpeed = Math.Max(MavenEncounter.MemoryMinSpeed, memChargeSpeed * 0.8);
+                memChargeProgress = Math.Max(0, memChargeProgress - MavenEncounter.MemoryCorrectRetreat);
+                memNextCircleFxAt = 0; // apply the retreat to the ring scale on the next tick
+                if (MavenDebug.Read().Trace)
+                    Console.WriteLine($"[MavenMemory] correct step sector={current}, progress retreated to {memChargeProgress:0.000}");
+                await MemoryFeedback(player, centre, current, success: true);
+                if (cursor >= sequence.Length)
+                {
+                    memSolved.Add(peer.Id);
+                    // Co-op progress is independent: one player's completed sequence cannot reset another player's run.
+                    if (Watchers().All(w => memSolved.Contains(w.Id)))
+                    {
+                        await FinishMemory(player, now, centre, succeeded: true);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                // Wrong step (including the first step): the section flashes red, the sequence resets and the
+                // pink circle accelerates hard (x2.5 per mistake, capped at x6 — one mistake takes four or more
+                // correct steps to undo, so bouncing between the green and red sectors is no longer viable). It
+                // must never be silently swallowed at cursor == 0.
+                memProgress[peer.Id] = 0;
+                memChargeSpeed = Math.Min(MavenEncounter.MemoryMaxSpeed, memChargeSpeed * MavenEncounter.MemoryWrongSpeedup);
+                memNextCircleFxAt = 0; // apply the speed change to the ring on the next tick
+                var st = AtlasBosses.EffectsOf(peer);
+                st.MavenGameUntil = now + 2.0;
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenMemoryGameDegenRow, id, U68: Buff.Seconds(2)));
+                await RefreshPlayerStats(peer);
+                if (MavenDebug.Read().Trace)
+                    Console.WriteLine($"[MavenMemory] wrong step sector={current}, speed x{memChargeSpeed:0.00}, progress {memChargeProgress:0.000}");
+                await MemoryFeedback(player, centre, current, success: false);
+            }
+        }
+
+        // Inside the expanding pink circle only the Maven's Game DoT/slow above applies; the blast itself fires
+        // when the circle fills the whole arena (or the sequence is failed by its clock).
+        if (memChargeProgress >= 1)
+            await FinishMemory(player, now, centre, succeeded: false);
     }
 
-    async Task FinishMemoryGame(Player player, double now, bool succeeded)
+    /// <summary>The green/red feedback of the memory game. The client owns it: 1-based index 5 is `flash_success`
+    /// (green) and index 3 is `flash_fail` (red). The sector's object is created here when it does not exist yet.</summary>
+    async Task MemoryFeedback(Player player, (int X, int Y) centre, int sector, bool success)
     {
-        memoryStage = MemoryStage.None;
-        await RemoveEffect(memoryRingFx);
-        memoryRingFx = 0;
-        var centre = Stage(player);
+        // Hard guard: red/green answer flashes belong only to the Solving phase. Nothing from a delayed callback,
+        // a stale phase tick, or a hot-reload recovery may paint them over the pink reveal.
+        if (mem != Memory.Solving) return;
+        if (!memSectorFx.TryGetValue(sector, out var fx) || fx == 0)
+            fx = await CreateMemorySector(player, centre, sector);
+        await AnimateEffect(player, fx, success ? MemoryClipSuccess : MemoryClipFail);
+    }
+
+    async Task FinishMemory(Player player, double now, (int X, int Y) centre, bool succeeded)
+    {
+        mem = Memory.None;
+        await RemoveEffect(memRingFx);
+        memRingFx = 0;
+        foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
+        memSectorFx.Clear();
+        memExposure.Clear();
         if (succeeded)
         {
-            await Announce("Memory Game solved! The Maven's shield drops!");
+            await RemoveEffect(memCircleFx);
+            memCircleFx = 0;
+            memoryBurnUntil = 0;
+            memoryBurnExposure.Clear();
+            boss.DamageImmune = false;
+            await PlayMavenClip(21); // memory_finish_01
+            await Announce("Memory Game solved!");
+            busyUntil = now + 1.0;
+            // nextMemory was set at StartMemoryGame (60 s from the cast start); keep that cooldown rather than
+            // adding the resolution time on top.
+            var s = Sync(player);
+            if (s.Final)
+            {
+                s.FinalBeamsStart = now;
+                await StartFinalBeams(player, centre);
+            }
+            return;
         }
-        else
+
+        // Failure: keep the full ring visible while wideexplosion.ao's authored `once` clip plays. Its boom
+        // particles and screen shake are at t=4.0 s, and PermanentServerEffect does not start the default clip on
+        // its own, so play `once` (1-based index 1) explicitly and land damage exactly at that 4.0 s impact.
+        await PlayMavenClip(21); // memory_finish_01
+        await Announce("Memory Game failed!");
+        busyUntil = now + 4.6;
+        var explosionFx = await Effect(player, centre, ArenaExplosionArt, 4.8, 2.4f);
+        await AnimateEffect(player, explosionFx, ArenaExplosionClipOnce);
+        try { await AreaDelay(player, 4.0); }
+        catch (OperationCanceledException) { return; }
+        if (player.Closed || player.LeavingArea) return;
+
+        double impactNow = AreaTime(player);
+        if (memCircleFx != 0)
         {
-            await Announce("Memory Game failed! The Maven unleashes a lethal detonation!");
-            await Effect(player, centre, ArenaExplosionArt, 2.8, 2.4f);
-            var nuke = Attack(player, AtlasBosses.MavenCircleSlamEffect);
-            var lethal = nuke with { Damage = nuke.Damage.Scale(3.5) };
-            foreach (var peer in Watchers()) await Hit(peer, lethal, centre);
+            var fullRing = memCircleFx;
+            memCircleFx = 0;
+            await AnimateEffect(player, fullRing, MemoryDmgCircleClipExplode);
+            SendAfter(player, 0.8, async () => await RemoveEffect(fullRing));
         }
-        await Shield(player, false);
-        EndIntermission();
-        if (Arena is not null) await Arena.FinishMemory(player, boss);
-        if (!rotatingBeamsActive && (Arena?.Round ?? Phases?.Completed ?? 0) >= 2)
-            await StartRotatingBeams(player, now);
-        nextCascade = now + 2.0;
-        busyUntil = now + 1.5;
+        boss.DamageImmune = false;
+        bool higher = MemoryGameHigherLevel;
+        var blast = MemoryGameExplosion(higher);
+        // 5% elemental penetration at level 84, 20% at level 85; always ignite/shock/freeze; cannot be blocked,
+        // dodged or suppressed.
+        var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.MavenCircleSlamEffect), 1.0, 45, blast)
+        {
+            Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true,
+            Ailments = MavenEncounter.AlwaysAilments,
+            ElementalPenetrationPct = higher ? 20 : 5,
+        };
+        memoryBurnUntil = impactNow + MemoryGameAfterDotSeconds;
+        memoryBurnHigher = higher;
+        nextMemoryBurnTick = 0;
+        memoryBurnExposure.Clear();
+        foreach (var peer in Watchers())
+        {
+            await HitTraced(peer, attack, centre);
+            var st = AtlasBosses.EffectsOf(peer);
+            st.MavenGameUntil = Math.Max(st.MavenGameUntil, memoryBurnUntil);
+            peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenMemoryGameDegenRow, id, U68: Buff.Seconds(MemoryGameAfterDotSeconds)));
+            await RefreshPlayerStats(peer);
+        }
+        busyUntil = Math.Max(busyUntil, impactNow + 0.6);
+        var state = Sync(player);
+        if (state.Final)
+        {
+            state.FinalBeamsStart = impactNow;
+            await StartFinalBeams(player, centre);
+        }
     }
 
-    protected override async Task OnIntermissionAborted(Player player)
+    // ---- Intermission: Maven bar depleted → Brain Blast → Nucleus bar ---------------------------------------------
+
+    protected override async Task Intermission(Player player, double now)
     {
-        memoryStage = MemoryStage.None;
-        showIndex = 0;
-        solveIndex = 0;
-        lastSector = -1;
-        await RemoveEffect(memoryRingFx);
-        memoryRingFx = 0;
+        var s = Sync(player);
+        var centre = Stage(player);
+        MavenEncounter.EnsurePlatforms(player, s, centre);
+
+        if (!s.BlastRunning && !s.BlastHit)
+        {
+            s.BlastRunning = true;
+            s.BlastStart = now;
+            // ~2 s buffer after the phase transition: golden flashes mark the two safe outer platforms, then the
+            // 4 s blast channel (clip 3 + dome, started at BlastAt - BlastSeconds by MavenBrainFight.Act) runs and
+            // resolves at BlastAt.
+            s.BlastAt = now + MavenEncounter.BlastLeadSeconds + MavenEncounter.BlastSeconds;
+            s.BlastHit = false;
+            MavenEncounter.Save(player);
+            await Announce(s.MavenBar switch { 0 => "Pain will be returned tenfold.", 1 => "Time contorts.", _ => "Reality bends." });
+            // Open the two outer safe platforms: the arena ring's east and west wedges are the gaps in
+            // MavenPlatform_1's walk hull, closed by MavenPlatform_2's hull. Toggling the rings' TriggerableBlockage
+            // is what makes them walkable (ruleset 112 only rotates the rings, so maven_boss_start_rings/sub-id 2
+            // must NOT be used here: it would spin them clockwise at +pi/16). Server-side safety remains OnPlatform.
+            if (MavenArena.Of(player) is { } arena) await arena.SetOuterPlatforms(player, true);
+            await FlashSafePlatforms(player, s);
+            busyUntil = now + 0.5;
+            return;
+        }
+
+        if (s.BlastRunning && !s.BlastHit && now >= s.BlastAt)
+        {
+            await ResolveBrainBlast(player, now, centre, s);
+            return;
+        }
+
+        if (!s.NucleusActive) return;
+
+        // The Nucleus finished its bar (NucleusDone) or died in its final bar (its third bar has no gate: it runs from
+        // 33 % straight to 0, so the death is what ends the phase).
+        FindBrain(player, out var brain);
+        bool brainDead = brain is null || brain.Dead || brain.Life == 0;
+        if (!brainDead && !s.NucleusDone) return;
+
+        if (brainDead)
+        {
+            // Nucleus collapsed: final phase with five rotating Brain Beams.
+            s.NucleusActive = false;
+            s.NucleusDone = false;
+            s.Final = true;
+            s.MavenBar = 3;
+            s.FinalBeamsOn = false;
+            MavenEncounter.Save(player);
+            // Wiki: Gravity Wells persist when the Nucleus falls into the final Maven phase.
+            await RefillMaven(player);
+            EndIntermission();
+            nextMemory = now + 4.0;
+            nextTriBeam = nextCascade = nextSuperFire = nextCircleSlam = now + 1.0;
+            await Announce("Arrogant toy!");
+            busyUntil = now + 1.0;
+            return;
+        }
+
+        // Nucleus returned to orbit: next Maven phase (life refilled), clear Gravity Wells.
+        s.NucleusActive = false;
+        s.NucleusDone = false;
+        s.BlastRunning = false;
+        s.BlastHit = false;
+        s.MavenBar++;
+        s.NucleusBar++;
+        MavenEncounter.Save(player);
+        if (!s.Uber && !UberEncounter)
+        {
+            foreach (var well in s.Wells) await RemoveEffect(well.FxId);
+            s.Wells.Clear();
+            s.PendingWells.Clear();
+            wellExposure.Clear();
+        }
+        await RefillMaven(player);
+        brain!.LifePhases?.Finish();
+        brain.DamageImmune = true;
+        EndIntermission();
+        nextMemory = Math.Max(nextMemory, now + 6.0);
+        nextTriBeam = nextCascade = nextSuperFire = nextCircleSlam = now + 1.2;
+        busyUntil = now + 1.0;
+        await Announce("The Maven returns!");
     }
+
+    /// <summary>Golden flash marking the two outer safe platforms during the ~2 s lead-in before the Brain Blast
+    /// channel: reveal_platform.ao clip 4 (1-based `flash_start`) is the warm flare (sparks + fire_flare). Three
+    /// 120° wedges at PlatformRadius scale (the mesh covers the 90-cell arena at scale 1.8, so base radius 50 cells)
+    /// make a full disc around each platform.</summary>
+    async Task FlashSafePlatforms(Player player, MavenEncounter.Sync s)
+    {
+        float scale = MavenEncounter.PlatformRadius / 50f;
+        foreach (var platform in new[] { s.PlatformA, s.PlatformB })
+            for (int sector = 0; sector < 3; sector++)
+            {
+                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 0.6, scale,
+                    MemorySectorRotation(sector));
+                await AnimateEffect(player, fx, MemoryClipFlashStart);
+            }
+    }
+
+    /// <summary>The Brain Blast's arena-wide explosion: it lands after the 4 s channel (11726), hits everyone who is
+    /// not on one of the two outer platforms, removes every remaining Volatile Orb, and closes the platforms again.
+    /// Shared by the life-gate path and the debug request path.</summary>
+    async Task ResolveBrainBlast(Player player, double now, (int X, int Y) centre, MavenEncounter.Sync s)
+    {
+        s.BlastHit = true;
+        s.BlastRunning = false;
+        await Announce("Space aligns.");
+        // Brain Blast ("脑袋爆炸"): reference damage card level 84 = 72,371-108,098 lightning PLUS 72,371-108,098
+        // cold, 5% elemental penetration (85: about +7% and 20% penetration), 100% shock + freeze, cannot be blocked,
+        // spell-suppressed or evaded. The 4 s dome (center_explosion/arena_explosion.ao) is spawned at the channel
+        // start in MavenBrainFight.Act, so its own ~4.0 s impact lines up with this resolve.
+        bool higher = UberEncounter || s.Uber || boss.Level >= 85;
+        var blast = MavenEncounter.BrainBlastDamage(higher);
+        var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.MavenCircleSlamEffect), 1.0, 45, blast)
+        {
+            Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true,
+            CannotBeEvaded = true, Ailments = MavenEncounter.BlastAilments,
+            ElementalPenetrationPct = higher ? 20 : 5,
+        };
+        foreach (var peer in Watchers())
+        {
+            if (MavenEncounter.OnPlatform(peer, s, now)) continue;
+            await HitTraced(peer, attack, centre);
+        }
+        // The blast removes every remaining Volatile Orb.
+        if (s.Orbs.Count > 0)
+        {
+            await CampaignBossHelpers.RetireMonsters(player, s.Orbs.ToArray());
+            s.Orbs.Clear();
+            s.OrbExpiry.Clear();
+            s.OrbDetonateAt.Clear();
+            s.CollapseChasing = false;
+        }
+        // Close the two outer safe platforms again (the rings themselves keep spinning counter-clockwise; ruleset
+        // 112 stop_rings would decelerate them to a halt and is not used).
+        if (MavenArena.Of(player) is { } blastArena) await blastArena.SetOuterPlatforms(player, false);
+        s.NucleusActive = true;
+        s.NucleusDone = false;
+        s.NucleusBar = s.MavenBar;
+        // The arena spawns the Nucleus behind EntranceGrace while Maven's own bars are being fought. This Brain Blast
+        // is the hand-off: from here the Nucleus must be a real target. Without clearing grace, Invulnerable stays
+        // true even after MavenBrainFight clears DamageImmune, so both player hits and /kill do zero damage.
+        uint brainId = FindBrain(player, out var nucleus);
+        if (nucleus is not null)
+        {
+            // Clear every server-side damage gate at the hand-off. DamageImmune alone is not enough: a stale
+            // BaseCannotBeDamaged temporary stat makes ApplyMonsterHitCoreLocked return null before /kill can log a hit.
+            CampaignBossHelpers.SetInvulnerable(player, brainId, nucleus, false, AtlasBosses.MavenStasisBuffRow);
+            nucleus.EntranceGrace = false;
+            nucleus.StageRunning = false;
+            if (MavenDebug.Read().Trace)
+                Console.WriteLine($"[MavenBrain] 0x{brainId:x} hand-off grace cleared, life={nucleus.Life}/{nucleus.MaxLife}");
+        }
+        MavenEncounter.Save(player);
+        await Announce("Nucleus of the Maven!");
+    }
+
+    async Task RefillMaven(Player player)
+    {
+        boss.Life = boss.MaxLife;
+        await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, boss.Life), "[Maven] life bar refilled");
+        await RefreshFightBars(player);
+    }
+
+    /// <summary>Re-publish the boss bar so a refilled life total is drawn on every viewer (bars are per-observer records).</summary>
+    async Task RefreshFightBars(Player player)
+    {
+        foreach (var peer in Watchers())
+        {
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = peer;
+            try { await ShowBossLifeBar(id, boss, peer); }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+    }
+
+    static uint FindBrain(Player player, out SpawnedMonster? brain)
+    {
+        foreach (var (mid, m) in player.Area.Monsters)
+            if (m.Variety?.Id is AtlasBosses.MavenBrain or AtlasBosses.MavenBrainGauntlet)
+            {
+                brain = m;
+                return mid;
+            }
+        brain = null;
+        return 0;
+    }
+
+    protected override bool HoldsIntermissionWithoutWatchers => true;
 
     protected override async Task OnCleanup(Player player)
     {
-        await RemoveEffect(memoryRingFx);
-        await RemoveEffect(beamOrbFx);
-        await RemoveEffect(beamSpokesFx);
-        await RemoveEffect(beamRingFx);
+        await ClearTriBeam();
+        var s = MavenEncounter.For(player);
+        if (s is not null)
+        {
+            s.FinalBeamsOn = false;
+            if (s.Orbs.Count > 0) await CampaignBossHelpers.RetireMonsters(player, s.Orbs.ToArray());
+            s.Orbs.Clear(); s.OrbExpiry.Clear(); s.OrbDetonateAt.Clear();
+            if (s.Adds.Count > 0) { await CampaignBossHelpers.RetireMonsters(player, s.Adds.ToArray()); s.Adds.Clear(); }
+            foreach (var well in s.Wells) await RemoveEffect(well.FxId);
+            s.Wells.Clear();
+            s.PendingWells.Clear();
+        }
+        await RemoveEffect(memRingFx); memRingFx = 0;
+        await RemoveEffect(memCircleFx); memCircleFx = 0;
+        foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
+        memSectorFx.Clear();
+        boss.DamageImmune = false;
+        memoryBurnUntil = 0; memoryBurnExposure.Clear();
+        await RemoveEffect(finalOrbFx); finalOrbFx = 0;
+        await RemoveEffect(finalSpokesFx); finalSpokesFx = 0;
+        await RemoveEffect(finalRingFx); finalRingFx = 0;
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);
             st.MavenNoRegenActive = false;
             st.MavenNoRegenUntil = 0;
+            st.MavenGameUntil = 0;
+            st.GravityWellUntil = 0;
             peer.Area.Buffs.Clear(peer.Id, AtlasBosses.MavenPunishmentRow);
             peer.Area.Buffs.Clear(peer.Id, AtlasBosses.MavenMemoryGameDegenRow);
             await RefreshPlayerStats(peer);
         }
+        MavenEncounter.Drop(player);
+    }
+
+    protected override async Task OnIntermissionAborted(Player player)
+    {
+        mem = Memory.None;
+        showIndex = 0;
+        memProgress.Clear(); memLastSector.Clear(); memLastStepAt.Clear();
+        await RemoveEffect(memCircleFx); memCircleFx = 0;
+        foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
+        memSectorFx.Clear();
+        boss.DamageImmune = false;
+        memoryBurnUntil = 0; memoryBurnExposure.Clear();
     }
 }
 
-sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : MavenActorFight(id, boss, player)
+/// <summary>
+/// Nucleus of the Maven (<c>MavenBrainBoss</c>): orb skills during the Maven phases; after a Brain Blast it becomes the
+/// target of its own bar (100→66, 66→33, 33→0), using two rotating Brain Beams and summoning map bosses. Its third
+/// bar's death opens the final Maven phase.
+/// </summary>
+sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/";
     const string ShieldBeamArt = Art + "beam_shield/brainbeamshield.ao";
     const string RectBeamArt = Art + "rectangle_beam/rectbeam.ao";
+    // rectbeam2.ao: the ion cannon's own beam. Its mesh spans 2600 units (260 cells) one way — across the whole
+    // arena — and its `once` clip fires its full-length fire burst and ScreenShake at t=1.7 (EffectDrivenEvent at
+    // the same time, width 37 units). The old code placed the small centred rectangle_beam at the beam's far end.
+    const string IonBeamArt = Art + "rectangle_beam2/rectbeam.ao";
     const string CenterExplodeArt = Art + "center_explosion/arena_explosion.ao";
     const string VoidZoneArt = Art + "void_zone/rig.ao";
+    // Thin rotating beams of the Nucleus phase (orb_beams.ao: one beam from the root out to 900 units = 90 cells =
+    // the arena radius; two objects rotated 180° apart make one straight line through the centre).
+    const string ThinBeamArt = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/rotating_fbb/orb_beams.ao";
 
     protected override string Name => "[MavenBrain]";
     protected override ushort ImmunityRow => AtlasBosses.MavenStasisBuffRow;
     protected override string ShieldArt => ShieldBeamArt;
     protected override string ShieldOffArt => CenterExplodeArt;
+    protected override bool SuppressPlayerDamage => MavenDebug.Read().PlayerGod;
 
-    double nextBlast, nextLargeBarrage, nextBeam, nextDecel;
-    readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
-    bool intermission;
-    double intermissionEnds;
+    MavenEncounter.Sync? sync;
+    (int X, int Y)? stage;
+    protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    protected override void Resume(double gap)
+    // Ion-only dev rotation: nextBall/nextDecel/nextOrb/nextSummon/nextFiller are suspended with the other skills
+    // (restore together with the Act() rotation block from git history).
+    double nextIon, nextBeamTick, nextBeamFx, beamStartAt;
+    uint beamFxA, beamFxB;
+    readonly List<uint> ionBeams = [];
+    (int X, int Y) ionOrigin;
+    double ionHitAt, ionBeamFxAt, ionBeamUntil, ionAngle;
+    bool ionActive, ionBeamAlive;
+
+        MavenEncounter.Sync Sync(Player p)
+        {
+            sync ??= MavenEncounter.Of(p);
+            if (MavenEncounter.IsUber(p)) sync.Uber = true;
+            return sync;
+        }
+
+    void CastOnly(Player p, int effect) =>
+        SwingWith(p, Attack(p, effect) with { NoContact = true, Damage = DamagePacket.Empty, Projectile = null }, effect);
+
+    /// <summary>Explicit clip on the Nucleus' actor (clip indexes are the brain's own, profile 1943): 1 epic_barrage_01,
+    /// 3 epic_beam_01, 4 epic_projectile_01, 11 ion_cannon_01, 12 land_01, 13 land_dying_01, 14 landed_death_01,
+    /// 15 landed_idle_01, 16 run_01, 17 take_off_01.</summary>
+    async Task PlayBrainClip(ushort clip, float speed = 1f)
     {
-        nextBlast += gap;
-        nextLargeBarrage += gap;
-        nextBeam += gap;
-        nextDecel += gap;
-        for (int i = 0; i < pending.Count; i++) pending[i] = pending[i] with { At = pending[i].At + gap };
+        await All(InstanceProtocol.AnimationUpdate(id, 0, clip, speed));
     }
 
-    protected override Task<bool> HoldIntro(Player player, double now) => Task.FromResult(Arena is { Exposed: false });
+    void BrainSwingClip(Player p, MonsterAttack attack, int effect, ushort clip) =>
+        SwingWith(p, attack, effect, actionStarted: (_, _, _, _) =>
+            SendAfter(p, 0.01, async () => { await PlayBrainClip(clip); }));
+
+    void CastBlip(Player p, int effect, ushort clip)
+    {
+        if (MavenDebug.Read().Trace) Console.WriteLine($"[MavenBrain] skill={MavenEncounter.SkillLabel(effect)} effect={effect} clip={clip} t={AreaTime(p):0.000}");
+        BrainSwingClip(p, Attack(p, effect) with { NoContact = true, Damage = DamagePacket.Empty, Projectile = null }, effect, clip);
+    }
+
+    void ShootBlip(Player p, int effect, ushort clip)
+    {
+        var debug = MavenDebug.Read();
+        if (debug.Trace) Console.WriteLine($"[MavenBrain] skill={MavenEncounter.SkillLabel(effect)} effect={effect} clip={clip} t={AreaTime(p):0.000}");
+        var attack = Attack(p, effect);
+        if (debug.PlayerGod) attack = attack with { NoPlayerDamage = true };
+        BrainSwingClip(p, attack, effect, clip);
+    }
+
+    async Task HitTraced(Player p, MonsterAttack attack, (int X, int Y) from)
+    {
+        if (MavenDebug.Read().Trace) Console.WriteLine($"[MavenBrain] hit {SkillName(attack)} dmg={MavenEncounter.DamageTrace(attack.Damage)}");
+        await Hit(p, attack, from);
+    }
+
+    /// <summary>The traced skill's name from the Nucleus' own skill list (the attack carries the wire skill id).</summary>
+    string SkillName(MonsterAttack attack)
+    {
+        foreach (var (effect, id) in boss.SkillIds)
+            if (id == attack.SkillId) return MavenEncounter.SkillLabel(effect);
+        return $"skill-0x{attack.SkillId:x4}";
+    }
+
+    double nextAutoPhase;
+    bool blastCast;
+    double testRequestAt = double.NegativeInfinity;
+    bool brainAtCentre;
+    bool damageEnabled;
+    double orbitAngle, nextOrbit;
 
     protected override async Task Ticks(Player player, double now)
     {
-        foreach (var hit in pending.Where(p => p.At <= now).ToArray())
+        var s = Sync(player);
+        var centre = Stage(player);
+        bool fightable = s.NucleusActive && !s.NucleusDone;
+        // The Nucleus is untouchable except while its own bar is being fought. MavenArena.Step used to clear the
+        // spawn grace, but the Maven body stays alive at its life-gate floor, so that path never runs. Clear all
+        // server-side damage gates here: a stale BaseCannotBeDamaged temporary stat also makes /kill return no hit
+        // at all, while grace/stage flags simply zero the damage.
+        boss.DamageImmune = !fightable;
+        if (fightable)
         {
-            pending.Remove(hit);
-            await Effect(player, hit.Where, hit.ImpactArt, 1.8, 1.5f);
-            foreach (var peer in Watchers())
-                if (Distance(peer.Walk.Position(now), hit.Where) <= hit.Radius)
-                    await Hit(peer, hit.Attack, hit.Where);
+            if (!damageEnabled || boss.Effects[Stat.BaseCannotBeDamaged] != 0)
+            {
+                CampaignBossHelpers.SetInvulnerable(player, id, boss, false, AtlasBosses.MavenStasisBuffRow);
+                damageEnabled = true;
+            }
+            if (boss.EntranceGrace || boss.StageRunning)
+            {
+                boss.EntranceGrace = false;
+                boss.StageRunning = false;
+            }
+        }
+        else
+        {
+            damageEnabled = false;
+        }
+        if (!s.NucleusActive) beamStartAt = 0;
+
+        var debug = MavenDebug.Read();
+        if (debug.Trace && fightable && boss.Invulnerable)
+            Console.WriteLine($"[MavenBrain] 0x{id:x} fightable but invulnerable: grace={boss.EntranceGrace} " +
+                $"phases={boss.LifePhases?.Active} stage={boss.StageRunning} " +
+                $"cannotBeDamaged={boss.Effects[Stat.BaseCannotBeDamaged]} life={boss.Life}/{boss.MaxLife}");
+        if (MavenDebug.Consume("brain") is { } request && Watchers().FirstOrDefault() is { } requestTarget)
+        {
+            testRequestAt = now;
+            await RunBrainTestSkill(player, now, centre, requestTarget.Walk.Position(now), s, request);
+        }
+        if (debug.AutoPhase && s.NucleusActive && !s.NucleusDone && now >= nextAutoPhase)
+        {
+            nextAutoPhase = now + 4.0;
+            if (s.NucleusBar >= 2)
+            {
+                await CampaignBossHelpers.RetireMonsters(player, [id]);
+            }
+            else
+            {
+                int pct = s.NucleusBar == 0 ? 66 : 33;
+                uint floor = (uint)Math.Max(1, (ulong)boss.MaxLife * (uint)pct / 100);
+                if (boss.Life > floor)
+                {
+                    boss.Life = floor;
+                    await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, boss.Life), "[MavenBrain] autophase: bar to floor");
+                }
+            }
+        }
+
+        // The Nucleus moves to the centre for Brain Blast and its own phases, and circles outside the arena during
+        // the Maven phases (Bilibili frames: it hovers at the rim while the Maven is fought).
+        if ((s.NucleusActive || s.BlastRunning) && !s.NucleusDone)
+        {
+            if (!brainAtCentre)
+            {
+                brainAtCentre = true;
+                nextOrbit = 0;
+                await Teleport(player, centre, now);
+            }
+        }
+        else if (!s.NucleusDone && !s.Final)
+        {
+            if (brainAtCentre)
+            {
+                brainAtCentre = false;
+                nextOrbit = now;
+            }
+            if (now >= nextOrbit)
+            {
+                var from = boss.Walk.Position(now);
+                double fromCentre = Distance(from, centre);
+                bool enteringOrbit = Math.Abs(fromCentre - MavenEncounter.OrbitRadius) > 8;
+                if (enteringOrbit && fromCentre > 2)
+                    orbitAngle = Math.Atan2(from.Y - centre.Y, from.X - centre.X);
+                // Entering from the centre uses a longer first glide; on the rim use short 0.25 s chord
+                // segments. Server Walk and client MoveTo share the same duration, so the old 0.6 s 0x1d4
+                // teleports become a continuous slow slide around the arena.
+                double seconds = enteringOrbit ? 1.5 : 0.25;
+                nextOrbit = now + seconds;
+                orbitAngle -= MavenEncounter.OrbitAngularSpeed * seconds; // same counter-clockwise direction as the beams/ring
+                (int X, int Y) to = (centre.X + (int)Math.Round(Math.Cos(orbitAngle) * MavenEncounter.OrbitRadius),
+                    centre.Y + (int)Math.Round(Math.Sin(orbitAngle) * MavenEncounter.OrbitRadius));
+                boss.Walk.SlideToRoundedCell(from, to, seconds, now);
+                await SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, to.X, to.Y, (float)seconds,
+                    InstanceProtocol.FollowTerrain), $"[MavenBrain] orbit glide to {to} over {seconds:0.00}s");
+            }
+        }
+
+        // Nucleus phase Brain Charge Beam (11723): the Nucleus stays fixed at the arena centre and fires two thin
+        // beams on one straight line, rotating counter-clockwise at the outer orbit's angular speed
+        // (OrbitAngularSpeed). Reference card (level 84): 30 hits/s, each 13-19 physical plus 207-310 of each
+        // element, 5% elemental penetration (85: about +7% and 20%), no ailments, cannot be blocked, spell-suppressed
+        // or evaded; every hit applies Maven's Punishment (10 s: -10 max elemental resistances, no life/ES recovery).
+        if (s.NucleusActive && !s.NucleusDone)
+        {
+            if (beamStartAt <= 0) beamStartAt = now;
+            // Counter-clockwise on the +Y-down screen: the screen math angle decreases over time.
+            double beamAngle = -(now - beamStartAt) * MavenEncounter.OrbitAngularSpeed;
+            // Visual: two persistent thin beams (orb_beams.ao, 900 units = 90 cells = arena radius one way) on the
+            // same line through the centre. Rotated smoothly through Positioned 0x2bc mask 0x08 (rotation f32).
+            if (beamFxA == 0)
+            {
+                beamFxA = await Effect(player, centre, ThinBeamArt, 600, 1f, (float)(beamAngle + Math.PI / 2));
+                beamFxB = await Effect(player, centre, ThinBeamArt, 600, 1f, (float)(beamAngle + Math.PI * 1.5));
+                nextBeamFx = 0;
+            }
+            if (now >= nextBeamFx)
+            {
+                nextBeamFx = now + 0.1;
+                await All(EffectRotation(beamFxA, (float)(beamAngle + Math.PI / 2)));
+                await All(EffectRotation(beamFxB, (float)(beamAngle + Math.PI * 1.5)));
+            }
+            if (now >= nextBeamTick)
+            {
+                nextBeamTick = now + 1.0 / 30.0; // 30 damage applications per second
+                bool higher = sync?.Uber == true || boss.Level >= 85;
+                var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.BrainChargeBeamEffect), 1.0, 45,
+                    BrainBeamDamage(higher))
+                {
+                    Spell = true, Scripted = true, NoContact = true,
+                    CannotBeBlockedDodgedOrSuppressed = true, CannotBeEvaded = true,
+                    Ailments = NeverAilments, ElementalPenetrationPct = higher ? 20 : 5,
+                };
+                foreach (var peer in Watchers())
+                {
+                    var pos = peer.Walk.Position(now);
+                    double angle = Math.Atan2(pos.Y - centre.Y, pos.X - centre.X);
+                    bool touched = false;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        double beam = beamAngle + i * Math.PI;
+                        double diff = angle - beam;
+                        double perp = Distance(pos, centre) * Math.Abs(Math.Sin(diff));
+                        if (Math.Cos(diff) > 0 && perp <= 3.0) { touched = true; break; }
+                    }
+                    if (!touched) continue;
+                    var st = AtlasBosses.EffectsOf(peer);
+                    bool refresh = !st.MavenNoRegenActive || st.MavenNoRegenUntil < now + 9.0;
+                    st.MavenNoRegenActive = true;
+                    st.MavenNoRegenUntil = now + 10.0;
+                    if (refresh)
+                    {
+                        peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.MavenPunishmentRow, id, U68: Buff.Seconds(10)));
+                        await RefreshPlayerStats(peer);
+                    }
+                    await HitTraced(peer, attack, centre);
+                }
+            }
+        }
+        else if (beamFxA != 0)
+        {
+            await RemoveEffect(beamFxA); beamFxA = 0;
+            await RemoveEffect(beamFxB); beamFxB = 0;
+            beamStartAt = 0;
+        }
+
+        // Ion Cannon: spawn the full-arena beams 4.3 s into the charge, resolve the damage at the 6 s cast end.
+        await TickIonCannon(player, now);
+
+        // Reconcile the tracked set every tick; orbs can die or be removed outside this controller's orbit loop.
+        foreach (uint oid in s.Orbs.ToArray())
+        {
+            if (!player.Area.Monsters.TryGetValue(oid, out var orb) || orb.Dead || orb.Life == 0)
+            {
+                ForgetOrb(s, oid);
+                continue;
+            }
+            if (s.OrbExpiry.TryGetValue(oid, out double expires) && now >= expires)
+            {
+                await CampaignBossHelpers.RetireMonsters(player, [oid]);
+                ForgetOrb(s, oid);
+                continue;
+            }
+
+            var at = orb.Walk.Position(now);
+            if (s.OrbDetonateAt.TryGetValue(oid, out double detonateAt))
+            {
+                if (now < detonateAt) continue;
+                if (!MavenDebug.Read().PlayerGod)
+                {
+                    // Damage values are development values; 11757/11759 stat sets do not expose resolved values.
+                    var boom = DamagePacket.Of(DamageType.Lightning, new DamageRange(2600, 3900));
+                    var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.BrainProjBlastCastEffect), 1.0, 45, boom)
+                        { Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true };
+                    foreach (var peer in Watchers())
+                        if (Distance(at, peer.Walk.Position(now)) <= 7)
+                            await HitTraced(peer, attack, at);
+                }
+                await Effect(player, at, Art + "projectiles/volatile_explode.ao", 1.2, 1.4f);
+                await CampaignBossHelpers.RetireMonsters(player, [oid]);
+                ForgetOrb(s, oid);
+                continue;
+            }
+
+            var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
+            if (target is not null && Distance(at, target.Walk.Position(now)) <= 6)
+            {
+                s.OrbDetonateAt[oid] = now + MavenEncounter.OrbDetonationDelay;
+                continue;
+            }
+            if (now < s.NextOrbitMoveAt) continue;
+            if (s.CollapseChasing && target is not null)
+            {
+                if (Distance(at, target.Walk.Position(now)) > 6)
+                    await MavenEncounter.MoveExtra(player, oid, orb, target.Walk.Position(now), "[Maven] volatile orb chase");
+            }
+            else
+            {
+                double ang = Math.Atan2(at.Y - centre.Y, at.X - centre.X) + 0.35;
+                var to = (centre.X + (int)Math.Round(Math.Cos(ang) * MavenEncounter.OrbOrbitRadius),
+                    centre.Y + (int)Math.Round(Math.Sin(ang) * MavenEncounter.OrbOrbitRadius));
+                await MavenEncounter.MoveExtra(player, oid, orb, to, "[Maven] volatile orb orbit");
+            }
+        }
+        if (s.Orbs.Count == 0) s.CollapseChasing = false;
+        if (now >= s.NextOrbitMoveAt) s.NextOrbitMoveAt = now + 0.6;
+
+        foreach (uint addId in s.Adds.ToArray())
+            if (player.Area.Monsters.TryGetValue(addId, out var add)) add.Aggro = !MavenDebug.Read().PlayerGod;
+
+        // Gravity Well placements scheduled by decelerating projectile hits.
+        foreach (var (x, y, at) in s.PendingWells.Where(w => w.At <= now).ToArray())
+        {
+            s.PendingWells.Remove((x, y, at));
+            uint fxId = await Effect(player, (x, y), VoidZoneArt, MavenEncounter.GravityWellLifetimeSeconds, 1.3f);
+            s.Wells.Add(new MavenEncounter.Well
+            {
+                X = x, Y = y, Radius = 8, Until = now + MavenEncounter.GravityWellLifetimeSeconds, FxId = fxId,
+            });
         }
     }
 
+    static readonly PlayerElementalAilments.HitSettings NeverAilments = IncomingAilmentSettings(_ => 0);
+    static readonly PlayerElementalAilments.HitSettings AlwaysAilments = MavenEncounter.AlwaysAilments;
+
     protected override async Task Act(Player player, double now)
     {
+        var s = Sync(player);
         var watchers = Watchers();
         if (watchers.Length == 0) return;
+        var centre = Stage(player);
         var pos = boss.Walk.Position(now);
+        // The simulation runner may not be the nearest co-op watcher; direct casts use the selected watcher below.
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
+        var debug = MavenDebug.Read();
+        if (testRequestAt == now) return;
+        if (debug.PinnedSkill is { } pinned && MavenFight.IsPinned(pinned, "brain"))
+        {
+            await RunBrainTestSkill(player, now, centre, playerAt, s, new MavenDebug.SkillRequest { Actor = "brain", Skill = MavenFight.PinnedName(pinned) });
+            return;
+        }
+        if (debug.PauseRotation) return;
 
-        if (now >= nextBeam)
+        if (s.NucleusActive && !s.NucleusDone)
         {
-            nextBeam = now + 11;
-            var cannon = Attack(player, AtlasBosses.BrainIonCannonEffect);
-            Swing(player, AtlasBosses.BrainChargeBeamEffect);
-            await Effect(player, playerAt, RectBeamArt, 2.2, 1.5f);
-            pending.Add((now + 1.3, playerAt, 11, cannon with { Damage = cannon.Damage.Scale(1.4) }, CenterExplodeArt));
+            // Dev/test request: the Nucleus casts nothing but the Ion Cannon (every 15 s, first cast immediately).
+            // The other rotation entries (summon, ball lightning, decelerating projectiles, orbs, small barrage) are
+            // suspended until the Ion Cannon presentation is approved; restore them by uncommenting the block in git
+            // history (this file before the 2026-12-20 ion-only change).
+            if (now >= nextIon)
+            {
+                nextIon = now + 15;
+                await StartIonCannon(target, centre, playerAt, now);
+            }
             return;
         }
-        if (now >= nextLargeBarrage)
+
+        // Maven phase: the Nucleus is untouchable and uses orb skills from orbit.
+        beamStartAt = 0;
+        await CancelIonCannon();
+        if (s.BlastRunning)
         {
-            nextLargeBarrage = now + 9;
-            Swing(player, AtlasBosses.BrainLargeBarrageEffect);
+            // Brain Blast: the ~2 s lead-in after the phase transition (golden platform flashes in
+            // MavenFight.Intermission) runs until BlastAt - BlastSeconds; then the Nucleus' 4 s channel (11726,
+            // brain clip epic_beam_01) telegraphs the arena-wide explosion. The blue dome
+            // (center_explosion/arena_explosion.ao, default `animate`, 1-based clip 1) starts with the channel:
+            // beam_down + sphere_web at t=0, the shockwave ring (beam_down_shock) from 0.17 s expanding to the arena
+            // rim, impact circles at ~3.96-4.48 s and ScreenShake at 3.97 s — so its 4.0 s event lines up with
+            // BlastAt and ResolveBrainBlast's damage. Its lifetime ends 0.15 s after the impact so the blue impact
+            // particles do not linger into the Nucleus fight scene.
+            if (now < s.BlastAt - MavenEncounter.BlastSeconds) return;
+            if (!blastCast)
+            {
+                blastCast = true;
+                CastBlip(player, AtlasBosses.BrainBeamBlastEffect, 3);
+                uint fx = await Effect(player, centre, CenterExplodeArt, MavenEncounter.BlastSeconds + 0.15, 1f);
+                await All(InstanceProtocol.AnimationUpdate(fx, 0, 1, 1));
+            }
             return;
         }
-        if (now >= nextDecel)
+        blastCast = false;
+        if (s.NucleusDone) return;
+
+        // Dev/test request: while the Nucleus rides the orbit during the Maven bars, it also casts only the Ion
+        // Cannon (16 s cadence, no bar gate); the ball/dec/orb/filler entries are suspended alongside the
+        // Nucleus-phase ones.
+        if (now >= nextIon)
         {
-            nextDecel = now + 13;
-            Swing(player, AtlasBosses.BrainDecelProjEffect);
-            await Effect(player, playerAt, VoidZoneArt, 4.0, 1.2f);
-            return;
+            nextIon = now + 16;
+            await StartIonCannon(target, centre, playerAt, now);
         }
-        if (now >= nextBlast)
+    }
+
+    async Task RunBrainTestSkill(Player player, double now, (int X, int Y) centre, (int X, int Y) playerAt,
+        MavenEncounter.Sync s, MavenDebug.SkillRequest request)
+    {
+        string skill = MavenDebug.Normalize(request.Skill) ?? "";
+        Console.WriteLine($"[MavenDebug] request {request.Id}: brain/{skill}");
+        switch (skill)
         {
-            nextBlast = now + 4.0;
-            Swing(player, AtlasBosses.BrainProjBlastEffect);
+            case "ball": case "ball-lightning":
+                ShootBlip(player, AtlasBosses.BrainProjBlastCastEffect, 4);
+                break;
+            case "large-barrage":
+                ShootBlip(player, AtlasBosses.BrainLargeBarrageCastEffect, 1);
+                break;
+            case "small-barrage":
+                ShootBlip(player, AtlasBosses.BrainSmallBarrageCastEffect, 1);
+                break;
+            case "decel": case "decelerating-projectiles":
+                ShootBlip(player, AtlasBosses.BrainDecelProjEffect, 4);
+                break;
+            case "ion": case "ion-cannon":
+                await StartIonCannon(player, centre, playerAt, now);
+                break;
+            case "blast": case "brain-blast":
+                s.BlastRunning = true;
+                s.BlastHit = false;
+                s.BlastAt = now + MavenEncounter.BlastSeconds;
+                brainAtCentre = false;
+                break;
+            case "beams": case "brain-beams":
+                s.NucleusActive = true;
+                s.NucleusDone = false;
+                s.NucleusBar = Math.Clamp(s.NucleusBar, 0, 2);
+                brainAtCentre = false;
+                break;
+            case "volatiles": case "volatile-orbs":
+                await SpawnOrbs(player, s, centre, 3);
+                break;
+            default:
+                await Announce($"MavenDebug: unknown brain skill '{skill}'. See scripts/dev/maven_iterate.ps1.");
+                Console.WriteLine($"[MavenDebug] unknown brain skill '{skill}'");
+                break;
         }
+    }
+
+    // Ion Cannon ("Death made real.", 11724): the live reference shows several parallel pink wide beams radiating
+    // from the Nucleus across the whole arena, a huge blue fire burst at the far side, then a purple storm afterglow.
+    // Damage card (level 84): 469-704 physical plus 7665-11497 of each element, 5% elemental penetration (20% at 85,
+    // about +7% damage), always ignite/shock/freeze, cannot be blocked/suppressed/evaded. GE 11724 CastTime 6000.
+    // The beam AO (rectangle_beam2) fires its full-length burst at t=1.7, so spawning it 4.3 s into the 6 s cast puts
+    // the visual fire exactly on the cast end where the damage lands.
+    const double IonCastSeconds = 6.0, IonBeamLeadSeconds = 4.3, IonBeamBurstSeconds = 1.7;
+    static DamagePacket IonDamage(bool higher)
+    {
+        double scale = higher ? 1.07 : 1.0;
+        DamageRange R(int min, int max) => new((int)Math.Round(min * scale), (int)Math.Round(max * scale));
+        return DamagePacket.Of(DamageType.Physical, R(469, 704))
+            .Add(DamageType.Fire, R(7665, 11497))
+            .Add(DamageType.Cold, R(7665, 11497))
+            .Add(DamageType.Lightning, R(7665, 11497));
+    }
+
+    // Brain Charge Beam ("Maven's Punishment" rotating beams, 11723): reference card (level 84) 30 hits/s, each hit
+    // 13-19 physical plus 207-310 of each element, 5% elemental penetration; 85: about +7% and 20% penetration.
+    static DamagePacket BrainBeamDamage(bool higher)
+    {
+        double scale = higher ? 1.07 : 1.0;
+        DamageRange R(int min, int max) => new((int)Math.Round(min * scale), (int)Math.Round(max * scale));
+        return DamagePacket.Of(DamageType.Physical, R(13, 19))
+            .Add(DamageType.Fire, R(207, 310))
+            .Add(DamageType.Cold, R(207, 310))
+            .Add(DamageType.Lightning, R(207, 310));
+    }
+
+    /// <summary>0x2bc Positioned component 0 update (reader 0x141e33c50): mask 0x08 reads one LE float and writes the
+    /// object's rotation (+0x29c). Used to spin the two persistent thin beams of the Nucleus phase smoothly.</summary>
+    static byte[] EffectRotation(uint id, float rotation) =>
+        InstanceEntities.ComponentUpdate(id, 0, new BlobWriter().U16(0x08).F32(rotation).ToArray());
+
+    async Task StartIonCannon(Player player, (int X, int Y) centre, (int X, int Y) playerAt, double now)
+    {
+        CastBlip(player, AtlasBosses.BrainIonCannonEffect, 11); // ion_cannon_01 (6 s charge on the brain)
+        // The beams radiate from the Nucleus itself (live frames: parallel wide bands leaving the brain), aimed so the
+        // selected target stays inside the swept band. The rectbeam2 mesh spans 2600 units along the aimed
+        // direction, so no endpoint cell is tracked.
+        ionOrigin = boss.Walk.Position(now);
+        ionAngle = Math.Atan2(playerAt.Y - ionOrigin.Y, playerAt.X - ionOrigin.X);
+        ionBeamAlive = false;
+        ionBeamFxAt = now + IonCastSeconds - IonBeamLeadSeconds; // beam burst lands on the cast end (1.7 s clip)
+        ionBeamUntil = now + IonCastSeconds + 1.2;               // aftermath stays 1.2 s past the burst
+        ionActive = true;
+        ionHitAt = now + IonCastSeconds;
+        await Announce("Death made real.");
+    }
+
+    /// <summary>Spawns one full-arena rectbeam2 parallel to <paramref name="angle"/>. Every beam shares the same
+    /// rotation — angular offsets made a cone, while the reference shows a rectangular group — and is instead
+    /// translated perpendicular to the beam direction by <paramref name="lateralCells"/>, so the lines stay parallel
+    /// for their whole length (video-measured: ~2.4 cell gaps between beams, ~8.6 cell core width).</summary>
+    async Task SpawnIonBeam(Player player, double now, double angle, float lateralCells, float scale = 1)
+    {
+        // The beam mesh spans 2600 units one way from its origin (rectbeam2 sockets), so place the object near the
+        // Nucleus and let the mesh cross the arena; rotation uses the native Positioned convention.
+        float rotation = (float)(angle + Math.PI / 2);
+        var at = ((int)Math.Round(ionOrigin.X - Math.Sin(angle) * lateralCells),
+            (int)Math.Round(ionOrigin.Y + Math.Cos(angle) * lateralCells));
+        uint fx = await Effect(player, at, IonBeamArt, IonBeamBurstSeconds + 1.5, scale, rotation);
+        ionBeams.Add(fx);
+        await All(InstanceProtocol.AnimationUpdate(fx, 0, 1, 1)); // `once`
+    }
+
+    async Task TickIonCannon(Player player, double now)
+    {
+        if (!ionActive) return;
+        if (!ionBeamAlive && now >= ionBeamFxAt)
+        {
+            ionBeamAlive = true;
+            // One full-width central beam plus two narrower parallels at ±2.5 cells: same rotation, perpendicular
+            // offsets only — a rectangular band, not a fan.
+            await SpawnIonBeam(player, now, ionAngle, 0, 1.0f);
+            await SpawnIonBeam(player, now, ionAngle, 2.5f, 0.8f);
+            await SpawnIonBeam(player, now, ionAngle, -2.5f, 0.8f);
+        }
+        if (ionBeamAlive && now >= ionBeamUntil)
+        {
+            ionBeamAlive = false;
+            foreach (var beam in ionBeams) await RemoveEffect(beam);
+            ionBeams.Clear();
+        }
+        if (now < ionHitAt) return;
+        ionActive = false;
+        var higher = sync?.Uber == true || boss.Level >= 85;
+        var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.BrainIonCannonEffect), 1.0, 45, IonDamage(higher))
+        {
+            Spell = true, Scripted = true, NoContact = true, CannotBeBlockedDodgedOrSuppressed = true,
+            CannotBeEvaded = true, Ailments = AlwaysAilments,
+            ElementalPenetrationPct = higher ? 20 : 5,
+        };
+        // Rectangular band, matching the three-beam visual group: ±2.5 cell offsets plus the beam's own ~3.7 cell
+        // width leaves a ±5 cell half-width that stays constant along the whole beam (no cone).
+        const double HalfWidth = 5.0;
+        foreach (var peer in Watchers())
+        {
+            var pos = peer.Walk.Position(now);
+            double dx = pos.X - ionOrigin.X, dy = pos.Y - ionOrigin.Y;
+            double along = dx * Math.Cos(ionAngle) + dy * Math.Sin(ionAngle);
+            double perp = Math.Abs(-dx * Math.Sin(ionAngle) + dy * Math.Cos(ionAngle));
+            if (along > 0 && perp <= HalfWidth)
+                await HitTraced(peer, attack, ionOrigin);
+        }
+    }
+
+    async Task CancelIonCannon()
+    {
+        if (!ionActive && !ionBeamAlive) return;
+        ionActive = false;
+        if (ionBeamAlive)
+        {
+            ionBeamAlive = false;
+            foreach (var beam in ionBeams) await RemoveEffect(beam);
+            ionBeams.Clear();
+        }
+    }
+
+    async Task SpawnOrbs(Player player, MavenEncounter.Sync s, (int X, int Y) centre, int count)
+    {
+        // Bilibili frames describe 3 tracking orbs about every 20 s; the wiki confirms their orbit and blast cleanup.
+        // The 18 s cadence, 8-orb cap, and 45 s lifetime are development values for a bounded test encounter.
+        count = Math.Min(count, Math.Max(0, MavenEncounter.OrbMaxCount - s.Orbs.Count));
+        for (int i = 0; i < count; i++)
+        {
+            double a = Math.Tau * (s.Orbs.Count + i) / 8.0 + AreaRng(player).NextDouble() * 0.4;
+            var at = player.Layout.Near((centre.X + (int)(Math.Cos(a) * MavenEncounter.OrbOrbitRadius),
+                centre.Y + (int)(Math.Sin(a) * MavenEncounter.OrbOrbitRadius)));
+            if (Monsters.Find(MavenNucleus.OrbVariety) is not { Supported: true } v) continue;
+            uint oid = 0;
+            await SpawnMonster(player, v, boss.Level, MonsterRarity.Normal, at.X, at.Y, log: true,
+                owned: (_, m) => { m.NoRewards = true; m.Aggro = true; m.ExcludedFromRemaining = true; oid = m.ObjectId; });
+            if (oid != 0)
+            {
+                s.Orbs.Add(oid);
+                s.OrbExpiry[oid] = AreaTime(player) + MavenEncounter.OrbLifetimeSeconds;
+            }
+        }
+    }
+
+    static void ForgetOrb(MavenEncounter.Sync s, uint oid)
+    {
+        s.Orbs.Remove(oid);
+        s.OrbExpiry.Remove(oid);
+        s.OrbDetonateAt.Remove(oid);
+    }
+
+    async Task AddSummonedBoss(Player player, MavenEncounter.Sync s, (int X, int Y) centre)
+    {
+        if (s.Adds.Count >= 3) return;
+        string[] pool =
+        [
+            "Metadata/Monsters/Kaom/KaomMapBoss",
+            "Metadata/Monsters/Goatman/GoatmanLeapSlamMapBoss",
+            "Metadata/Monsters/GhostPirates/GhostPirateMapBoss1",
+            "Metadata/Monsters/DemonFourLegged/BossFourLeggedDemonUniqueMap",
+            "Metadata/Monsters/Bandits/FrostfireMageMapBoss",
+        ];
+        string variant = pool[AreaRng(player).Next(pool.Length)];
+        if (Monsters.Find(variant) is not { Supported: true } v) return;
+        double a = AreaRng(player).NextDouble() * Math.Tau;
+        var at = player.Layout.Near((centre.X + (int)(Math.Cos(a) * 34), centre.Y + (int)(Math.Sin(a) * 34)));
+        // Rare, not Unique: a Unique spawn raises a boss life bar of its own, and three summoned map bosses would
+        // stack three extra bars beside the Maven's (live 2026-12-15, the arena showed 3 bars).
+        uint aid = await SpawnMonster(player, v, boss.Level, MonsterRarity.Rare, at.X, at.Y, log: true,
+            owned: (_, m) => { m.NoRewards = true; m.Aggro = !MavenDebug.Read().PlayerGod; m.ExcludedFromRemaining = true; });
+        if (aid != 0) s.Adds.Add(aid);
     }
 
     protected override async Task Intermission(Player player, double now)
     {
-        if (Arena is not null)
+        var s = Sync(player);
+        boss.DamageImmune = true;
+        if (s.NucleusActive && !s.NucleusDone)
         {
-            pending.Clear();
-            await Arena.Recreate(player, boss);
-            return;
-        }
-        if (!intermission)
-        {
-            intermission = true;
-            await Shield(player, true);
-            var centre = Stage(player);
-            await Announce("Nucleus of the Maven surges with Volatile Cores!");
-            foreach (var (orbId, ox, oy) in MavenNucleus.Around(MavenNucleus.Phase2Cores, centre, MavenNucleus.Phase2Radius))
+            // Reached the bar's end (66%/33%): ask the Maven controller to end the phase.
+            s.NucleusDone = true;
+            if (s.Orbs.Count > 0)
             {
-                if (Monsters.Find(orbId) is { Supported: true } v)
-                    await SpawnMonster(player, v, boss.Level, MonsterRarity.Normal, ox, oy,
-                        owned: (_, m) => { m.NoRewards = true; m.Aggro = true; });
+                await CampaignBossHelpers.RetireMonsters(player, s.Orbs.ToArray());
+                s.Orbs.Clear();
+                s.OrbExpiry.Clear();
+                s.OrbDetonateAt.Clear();
+                s.CollapseChasing = false;
             }
-            Swing(player, AtlasBosses.BrainSmallBarrageEffect);
-            intermissionEnds = now + 5.0;
-            busyUntil = now + 2.0;
-            return;
-        }
-        if (now >= intermissionEnds)
-        {
-            intermission = false;
-            await Shield(player, false);
-            EndIntermission();
-            nextBeam = now + 2.5;
-            busyUntil = now + 1.0;
+            if (s.Adds.Count > 0)
+            {
+                await CampaignBossHelpers.RetireMonsters(player, s.Adds.ToArray());
+                s.Adds.Clear();
+            }
+            s.PendingWells.Clear();
+            MavenEncounter.Save(player);
         }
     }
 
     protected override Task OnIntermissionAborted(Player player)
     {
-        intermission = false;
+        if (sync is not null) { sync.NucleusDone = true; MavenEncounter.Save(player); }
         return Task.CompletedTask;
+    }
+
+    protected override bool HoldsIntermissionWithoutWatchers => true;
+
+    protected override async Task OnCleanup(Player player)
+    {
+        await CancelIonCannon();
+        if (beamFxA != 0) { await RemoveEffect(beamFxA); beamFxA = 0; }
+        if (beamFxB != 0) { await RemoveEffect(beamFxB); beamFxB = 0; }
+        var s = MavenEncounter.For(player);
+        if (s is not null)
+        {
+            if (s.Adds.Count > 0)
+            {
+                await CampaignBossHelpers.RetireMonsters(player, s.Adds.ToArray());
+                s.Adds.Clear();
+            }
+            if (s.Orbs.Count > 0) await CampaignBossHelpers.RetireMonsters(player, s.Orbs.ToArray());
+            s.Orbs.Clear(); s.OrbExpiry.Clear(); s.OrbDetonateAt.Clear();
+            s.CollapseChasing = false;
+            s.PendingWells.Clear();
+        }
     }
 }

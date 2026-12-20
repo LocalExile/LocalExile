@@ -303,4 +303,18 @@ sealed class MavenArena
             if (i < 2) await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, i == 0 ? outer : !outer && field), null);
         }
     }
+
+    /// <summary>Opens or closes the two outer safe platforms for a Brain Blast (only the TriggerableBlockage, never
+    /// the forcefield StateMachine, which drives the platform's fadein/fadeout visual). The blockages are the whole
+    /// mechanism: MavenPlatform_1's walk hull (MavenPlatform_01.ao, walk_tri) covers the arena ring r≈81..134
+    /// except two ~40° wedges centred on east (0°) and west (180°), where the two outer platforms sit
+    /// (PlatformA/B at ~98 cells out); MavenPlatform_2's hull (MavenPlatform_02.ao) covers the full ring. Blocked
+    /// inner + open middle therefore leaves exactly those two wedges walkable; open inner + blocked middle closes the
+    /// whole ring again (the state MavenArena.Step's <c>emerged</c> transition leaves it in).</summary>
+    internal async Task SetOuterPlatforms(Player player, bool open)
+    {
+        if (rings[0] == 0 || rings[1] == 0) return;
+        await SendWorldRecord(player, rings[0], InstanceEntities.BlockageUpdate(rings[0], open), null);
+        await SendWorldRecord(player, rings[1], InstanceEntities.BlockageUpdate(rings[1], !open), null);
+    }
 }
