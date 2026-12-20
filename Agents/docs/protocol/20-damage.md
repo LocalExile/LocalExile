@@ -1701,7 +1701,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   strongest one (of equal freezes, the longest) whose own radius (cells) reaches it from the monster it is on, a
   corpse included: each spreading ailment is an aura of its own (wiki Elemental proliferation), so a weaker one with
   a wider radius still reaches the monsters beyond a stronger one's. The copy does not spread again, does not count
-  as inflicting, and goes as soon as the monster is out of range or the source ends. The receiving monster's immunity
+  as inflicting, and goes as soon as the monster is out of range or the source ends. A monster whose chill, freeze,
+  shock or ignite spreads gets that buff as an aura source (0x1c1 flags bit0, radius in cells), which makes the client
+  draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (not checked in a live client). The receiving monster's immunity
   to the kind counts; its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
   copy (not verified). A spread chill keeps Glacial Wave's effects, as the wiki says effects built into an ailment
   spread with it (not verified for Glacial Wave). A reflected ailment spreading from the player is not modelled.

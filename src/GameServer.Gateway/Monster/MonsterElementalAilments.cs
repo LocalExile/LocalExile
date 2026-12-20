@@ -147,8 +147,9 @@ public sealed class MonsterElementalAilments
     Dictionary<Kind, double>? preventionUntil;
     readonly Dictionary<Kind, Effect> spread = [];
     Effect? coldTakenSpread;
-    // What the client was last sent: each kind's magnitude, the action speed stat and the factor its walk speed carries.
-    readonly Dictionary<Kind, int> shown = [];
+    // What the client was last sent: each kind's magnitude and proliferation radius (its buff's aura art), the action
+    // speed stat and the factor its walk speed carries.
+    readonly Dictionary<Kind, (int Magnitude, int Spread)> shown = [];
     public int SentActionSpeed;
     public double WalkFactor = 1;
 
@@ -1507,22 +1508,35 @@ public sealed class MonsterElementalAilments
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
         [.. PresentWithSource(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
 
-    /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect.</summary>
-    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now)
+    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread (0: none
+    /// does). The client draws a spreading ailment's buff with its BuffVisuals aura art (EPKFiles2,
+    /// <c>Effects/Spells/supports/aurafy</c>) when the buff is sent as an aura source with this radius.</summary>
+    public int SpreadRadius(Kind kind, double now)
+    {
+        int radius = 0;
+        foreach (var e in Spreading(now))
+            if (e.Kind == kind) radius = Math.Max(radius, e.Spread);
+        return radius;
+    }
+
+    /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect and
+    /// the kind's proliferation radius (<see cref="SpreadRadius"/>): a kind is sent again when either changes.</summary>
+    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread)> PresentWithSource(double now)
     {
         ExpireEffects(now);
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             if (spread.TryGetValue(kind, out var copy) && Expired(copy, now)) spread.Remove(kind);
-        var changes = new List<(Kind, ushort?, ushort?, int, uint)>();
+        var changes = new List<(Kind, ushort?, ushort?, int, uint, int)>();
         foreach (var kind in Enum.GetValues<Kind>())
         {
             int magnitude = (int)Magnitude(kind, now);
-            bool had = shown.TryGetValue(kind, out int old);
-            if (had ? old == magnitude : magnitude == 0) continue;
-            if (magnitude > 0) shown[kind] = magnitude;
+            int radius = magnitude > 0 ? SpreadRadius(kind, now) : 0;
+            bool had = shown.TryGetValue(kind, out var old);
+            if (had ? old == (magnitude, radius) : magnitude == 0) continue;
+            if (magnitude > 0) shown[kind] = (magnitude, radius);
             else shown.Remove(kind);
             uint source = magnitude > 0 ? Active(kind, now).MaxBy(e => e.Magnitude)?.Source ?? 0 : 0;
-            changes.Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source));
+            changes.Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source, radius));
         }
         return changes;
     }

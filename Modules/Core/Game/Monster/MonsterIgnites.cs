@@ -100,12 +100,29 @@ public static partial class Game
 
     // The ignited (or bleeding) buff's timer runs to the monster's last ignite's (bleed's) end: every new one sends it
     // again (the old instance off first). In the area's frame.
+    // A proliferating ignite's buff goes as an aura source with its radius (AddBuff flags bit0): the client then draws
+    // the row's BuffVisuals EPKFiles2, the Elemental Proliferation flames (supports/aurafy/fire, large_fire), in place of
+    // EPKFiles1. The aura and the plain buff are two keys, so the other one is taken off.
     static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now)
     {
-        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new(row, player.Id, U68: Buff.Seconds(set.RemainingBase(now)),
+        int aura = row == IgnitedBuffRow ? set.AuraRadius(now) : 0;
+        bool wasAura = set.BuffAura > 0;
+        if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != player.Id)))
+            player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
+        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, player.Id, U68: Buff.Seconds(set.RemainingBase(now)),
             Visual: row == IgnitedBuffRow
                 ? AilmentArtVisual(player, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
-                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(player, "bleed") : null));
+                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(player, "bleed") : null,
+            AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura) });
+        set.BuffAura = aura;
+    }
+
+    /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
+    /// started or ran out under a longer one), so the aura art follows it. Once per AI tick.</summary>
+    static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
+    {
+        if (m.Ignites.Buff != IgnitedBuffRow || m.Dead || !m.Ignites.BurningAt(now)) return;
+        if (m.Ignites.AuraRadius(now) != m.Ignites.BuffAura) ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
     }
 
     // A damage-over-time set's buff on an entity: one row from one source (the set keeps its key), set when it starts or

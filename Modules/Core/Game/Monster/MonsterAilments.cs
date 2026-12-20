@@ -1135,7 +1135,11 @@ public static partial class Game
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)
                 ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
-            if (!started || showing) continue;
+            if (!started || showing)
+            {
+                RefreshIgniteAuraLocked(player, id, m, now);
+                continue;
+            }
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
@@ -2175,11 +2179,11 @@ public static partial class Game
 
     static void PresentMonsterElementalAilmentsLocked(Player player, uint id, MonsterElementalAilments ailments, double now)
     {
-        foreach (var (kind, removed, added, magnitude, source) in ailments.PresentWithSource(now))
+        foreach (var (kind, removed, added, magnitude, source, spread) in ailments.PresentWithSource(now))
         {
             if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
             if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now),
-                AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
+                AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }), spread);
         }
     }
 
@@ -2223,13 +2227,20 @@ public static partial class Game
     /// </summary>
     // Freeze carries no value, so it is the one sent with its duration (u68): without one the client draws no icon under
     // the monster's life bar (live 2026-10-30). Chill and shock still end only by 0x1c2.
-    // An elemental ailment's buff (its row is the kind's + 1): one per object, whoever caused it.
-    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds = 0, ushort? visual = null)
+    // An elemental ailment's buff (its row is the kind's + 1): one per object, whoever caused it. A proliferating one
+    // (spread: its radius in cells) goes as an aura source (AddBuff flags bit0), which makes the client draw the row's
+    // BuffVisuals EPKFiles2, the Elemental Proliferation art (supports/aurafy/chilled, ice, light), in place of EPKFiles1.
+    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds = 0,
+        ushort? visual = null, int spread = 0)
     {
         player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
-        player.Area.Buffs.Set(id, new((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
-            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: visual));
+        player.Area.Buffs.Set(id, new Buff((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
+            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: visual, AuraSource: spread > 0)
+            { AuraRadius = AuraRadiusByte(spread) });
     }
+
+    /// <summary>A proliferation radius in cells as AddBuff's aura radius byte (1..255).</summary>
+    internal static byte AuraRadiusByte(int cells) => (byte)Math.Clamp(cells, 1, byte.MaxValue);
     public static void AilmentsOnHitLocked(Player player, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, List<MonsterElementalAilments.Effect>? reflected = null,

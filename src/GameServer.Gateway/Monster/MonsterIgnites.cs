@@ -469,6 +469,9 @@ public sealed class MonsterIgnites
     /// <summary>The attacking object shown as the buff source (0 for generic self-created ailments).</summary>
     public uint BuffSource;
 
+    /// <summary>The proliferation radius the shown buff went with (0: an ordinary buff, not an aura source).</summary>
+    public int BuffAura;
+
     /// <summary>Moves the active instances and integration state to a fresh owner without restarting either.</summary>
     public void MoveTo(MonsterIgnites target)
     {
@@ -491,6 +494,7 @@ public sealed class MonsterIgnites
         target.DiedBurning = DiedBurning;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        target.BuffAura = 0;
 
         active.Clear();
         last = 0;
@@ -509,6 +513,7 @@ public sealed class MonsterIgnites
         DiedBurning = false;
         BuffSource = 0;
         Buff = null;
+        BuffAura = 0;
     }
 
     public bool Burning => active.Count > 0;
@@ -947,6 +952,16 @@ public sealed class MonsterIgnites
     /// <summary>Its own live ignites that spread (a corpse's included): each an aura of its own radius in cells.</summary>
     public IEnumerable<(double DamagePerSecond, double Until, int Radius)> Spreads(double now) =>
         LootSpreads(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius));
+
+    /// <summary>The widest radius in cells of its live ignites that spread now (0: none does; a corpse's not counted):
+    /// the ignited buff's aura radius, which draws the Elemental Proliferation art.</summary>
+    public int AuraRadius(double now)
+    {
+        int radius = 0;
+        foreach (var i in active)
+            if (CanSpread(i, now)) radius = Math.Max(radius, i.Spread);
+        return radius;
+    }
 
     /// <summary>The widest radius of its own ignites (0: none spreads), for the log.</summary>
     public int SpreadRadius => active.Where(i => !i.Proliferated).Select(i => i.Spread).DefaultIfEmpty().Max();
