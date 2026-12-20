@@ -219,8 +219,10 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
-        // The imbued supports of the skill gem and of the usable skill gems linked to it.
-        foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId && GemSupports.LinkGroup(host, p.Socket) == group
+        // The item's imbued support: of the skill gem itself, or of the usable skill gem linked to it.
+        int donor = ImbuedDonorSocket(host);
+        foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId && p.Socket == donor
+            && GemSupports.LinkGroup(host, p.Socket) == group
             && (p.Socket == selected.Place.Socket || LendsImbuedSupport(player, p.Gem, requirements))))
             AddImbuedSupport(player, p.Gem, p.Socket, candidates);
         AddAscendancyItemSupports(player, selected.Place.Row, host, candidates);
@@ -441,6 +443,7 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         AddAscendancyItemSupports(player, hostRow, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
+        int donor = ImbuedDonorSocket(host);
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
@@ -456,8 +459,8 @@ public static partial class Game
                     && LeagueFor(player).Rules.AllowsGemEffect(ArcanistBrandSupportEffect))
                     candidates.Add(new(variant.Effect2, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
-                // A skill gem socketed in the host supports its granted skill with its imbued support too.
-                if (LeagueFor(player).Rules.AllowsGemBase(type.Id))
+                // The host's imbued skill gem supports its granted skill with its imbued support too.
+                if (place.Socket == donor && LeagueFor(player).Rules.AllowsGemBase(type.Id))
                     AddImbuedSupport(player, place.Gem, place.Socket, candidates);
             }
         var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
@@ -673,16 +676,29 @@ public static partial class Game
     /// item, and a skill the item grants, at <see cref="ImbuedSupportLevel"/> (the callers pick the gems). Imbuing ended with
     /// its league, but an imbued gem keeps its support. A row can name
     /// two support effects (Hextouch, the Cast on/while triggers, Guardian's Blessing); both apply. Only an active skill gem
-    /// is supported, and only by effects its league allows.</summary>
+    /// is supported, and only by effects its league allows. A support that grants a skill (Impending Doom's Doom Blast,
+    /// Predator, Shockwave, Flamewood, Windburst...) supports nothing: 3.28 never imbued one (poewiki Imbued gem: "Imbued
+    /// gems cannot roll hybrid support gems"), and its companion skill would have no gem to come from.</summary>
     static void AddImbuedSupport(Player player, Item gem, int socket, List<GemSupports.Candidate> candidates)
     {
         if (gem.SupportGemIndex == 0 || ItemsFor(player).ByHash(gem.TypeHash) is not { } type
             || ItemsFor(player).Gem(type) is not { IsSupport: false }) return;
-        foreach (int effect in Supports.RandomSupportEffects(gem.SupportGemIndex))
-            if (Supports.Of(effect) is { Support: true }
-                && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+        var effects = Supports.RandomSupportEffects(gem.SupportGemIndex);
+        if (effects.Any(effect => Supports.Of(effect) is not { Support: true })) return;
+        foreach (int effect in effects)
+            if (LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
                 candidates.Add(new(effect, ImbuedSupportLevel, 0, ImbuedSocketBase + socket));
     }
+    /// <summary>The socket whose gem lends the item its imbued support: the first holding an imbued gem, or -1. An item takes
+    /// one such gem (ClientStrings SocketErrorAlreadyContainsGemWithBuiltInSupport, enforced when socketing), but a save
+    /// restores its sockets one by one; a host restored with more keeps them all, and only this one supports.</summary>
+    static int ImbuedDonorSocket(Item host)
+    {
+        for (int i = 0; i < host.Sockets.Count; i++)
+            if (host.Sockets[i].Gem is { SupportGemIndex: > 0 }) return i;
+        return -1;
+    }
+
     /// <summary>Whether a skill gem linked to another skill lends it its imbued support: the gem's requirements are met and
     /// its variant and base are usable in the league, as for a linked support gem.</summary>
     static bool LendsImbuedSupport(Player player, Item gem, GemRequirementSnapshot? requirements) =>
