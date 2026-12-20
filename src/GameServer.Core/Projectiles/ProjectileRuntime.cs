@@ -906,7 +906,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             && Split(p, actors, split, profile.SplitWithoutTargets || splitBonus > 0, victim: victim, allowHistory: splitBonus > 0, centre: target.Position(Now))) return true;
         if (p.Phase == 0 && p.Legs is { TurnsOnEnemy: true } legs && legs.NextTurn(p.Position, blocked: false) is { } turn)
         {
-            ApplyLegTurn(p, turn);
+            // Clearing the triggering contact here can turn again at the same simulation time.
+            ApplyLegTurn(p, turn with { ResetDirectHits = false });
             return true;
         }
         bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn || targetPierces;
