@@ -314,14 +314,16 @@ public static partial class Game
                 wound.Damage = impale.Damage;
                 hits.Add((wound.Id, target, applied, wound));
             }
+            // Finish the whole damage batch before death effects, still under the original area's gate.
+            foreach (var (id, target, hit, _) in hits)
+                if (hit.Life == 0)
+                    CommitProjectileKill(session, id, target, ProjectileRuntime.Time(now), AreaRng(player),
+                        playerKill: true, skillStats: source.Stats, meleeKill: true);
         }
 
-        List<(uint Id, SpawnedMonster M)> deaths = [];
         foreach (var (id, target, hit, wound) in hits)
-            await NotifyMonsterHit(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
-                melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
+            await NotifyMonsterHitCore(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
+                melee: false, sequence: sequence, killCommitted: true, hitCode: wound.HitCode, critical: wound.Critical,
                 skillStats: source.Stats, stun: wound.Stun);
-        foreach (var (id, target) in deaths)
-            await MonsterKilled(player, id, target);
     }
 }

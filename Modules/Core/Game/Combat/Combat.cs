@@ -5241,7 +5241,8 @@ public static partial class Game
         MonsterHit hit, int damage, string by, bool log = true, bool melee = false, ushort sequence = 0,
         List<(uint Id, SpawnedMonster M)>? deaths = null, byte hitCode = 0, StunHit? stun = null, bool critical = false, string? impactArt = null,
         SpawnedMonster.NativeKnockback? knockback = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        byte actionByte = 0, bool impaleReflected = false, bool stunEventsPossible = true, byte skillIndex = 0)
+        byte actionByte = 0, bool impaleReflected = false, bool stunEventsPossible = true, byte skillIndex = 0,
+        bool killCommitted = false)
     {
         var (life, stageStarts) = hit;
         if (life == 0)
@@ -5306,7 +5307,11 @@ public static partial class Game
         if (life == 0 || (log && GameServer.Core.Diagnostics.ServerTrace.Hits))
             Note($"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {life}/{m.MaxLife}{(life == 0 ? " (dies)" : "")}");
         // One sweep's deaths (loot, experience, quests) wait until every monster of the sweep has its hit (AreaSkillHit).
-        if (life == 0) { if (deaths is not null) deaths.Add((id, m)); else await MonsterKilled(player, id, m, skillStats: skillStats); }
+        if (life == 0 && !killCommitted)
+        {
+            if (deaths is not null) deaths.Add((id, m));
+            else await MonsterKilled(player, id, m, skillStats: skillStats);
+        }
         if (stageStarts) _ = RunBossStage(player, id, m);
         if (m.ThresholdReached) await QuestThreshold(player, id, m);
     }
