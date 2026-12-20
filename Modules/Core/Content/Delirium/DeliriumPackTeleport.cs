@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -61,6 +62,33 @@ static class DeliriumPackTeleport
         await DeliriumApparitions.End(Kind, player, apparition, start + attack.Seconds, run);
     }
 
+    // Packmates may be arbitrarily far apart. PackId is fixed on admission.
+    static readonly ConditionalWeakTable<GameArea, PackIndex> Packs = new();
+    sealed class PackIndex
+    {
+        int version = -1;
+        readonly Dictionary<int, List<(uint Id, SpawnedMonster Monster)>> groups = [];
+
+        public List<(uint Id, SpawnedMonster Monster)> Members(GameArea area, SpawnedMonster carrier)
+        {
+            if (carrier.PackId == 0)
+                return area.Monsters.TryGetValue(carrier.ObjectId, out var current) && ReferenceEquals(current, carrier)
+                    ? [(carrier.ObjectId, carrier)] : [];
+            if (version != area.MonstersVersion)
+            {
+                groups.Clear();
+                foreach (var (id, m) in area.Monsters)
+                {
+                    if (m.PackId == 0) continue;
+                    if (!groups.TryGetValue(m.PackId, out var group)) groups[m.PackId] = group = [];
+                    group.Add((id, m));
+                }
+                version = area.MonstersVersion;
+            }
+            return groups.GetValueOrDefault(carrier.PackId) ?? [];
+        }
+    }
+
     // The living of the pack go to the place, each as far from the carrier as it was, and choose anew what they do.
     static async Task Bring(Player player, SpawnedMonster carrier, (int X, int Y) to)
     {
@@ -70,9 +98,9 @@ static class DeliriumPackTeleport
         {
             double now = AreaTime(player);
             var from = carrier.Walk.Position(now);
-            foreach (var (id, monster) in area.Monsters)
+            foreach (var (id, monster) in Packs.GetOrCreateValue(area).Members(area, carrier))
             {
-                if (!ReferenceEquals(monster, carrier) && (carrier.PackId == 0 || monster.PackId != carrier.PackId) || !DeliriumApparitions.Awake(player, id, monster)) continue;
+                if (!DeliriumApparitions.Awake(player, id, monster)) continue;
                 var was = monster.Walk.Position(now);
                 var at = CampaignBossHelpers.WalkableNear(player, (to.X + was.X - from.X, to.Y + was.Y - from.Y));
                 bool ended = monster.StageRunning

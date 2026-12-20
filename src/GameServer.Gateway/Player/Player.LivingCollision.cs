@@ -154,14 +154,197 @@ public sealed partial class Player
         return keptFrame.For(self);
     }
 
-    /// <summary>The existing new-spawn clearance policy, separate from native runtime body discovery.
-    /// Established saved positions never use this proposal search.</summary>
-    public IReadOnlyList<ClientPathfinder.Blocker> MonsterPlacementBlockers(uint self)
+    // The caller supplies a new token whenever the ordered membership or any resting
+    // blocker changes. Only the changing bodies have to be positioned on a stable pass.
+    object? planningRevision;
+    MonsterBlockerFrame? lastPlan;
+    readonly List<(uint Id, int Slot)> planningSlots = [];
+
+    public MonsterBlockerFrame BeginPlanningBlockers(double now, object? revision = null,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)>? changing = null)
     {
+        Area.AssertOwner();
+        if (monsterFrame is not null || revision is null || changing is null || HasCorpses
+            || Area.DormantMonsters.Count != 0 || Totems.All.Count != 0 || Instance?.PlayersExcept(Id).Any() == true)
         {
-            // Do not reuse a runtime frame: it contains dormant bodies which this policy never considered.
-            using var snapshot = new MonsterBlockerFrame(this, Clock.Elapsed.TotalSeconds, monsterFrame, placement: true);
-            return snapshot.For(self);
+            planningRevision = null;
+            return BeginMonsterBlockerFrame(now);
+        }
+        if (planningRevision == revision && pooledFrame is { } cached && ReferenceEquals(lastPlan, cached)
+            && RefreshPlan(cached, changing, now))
+        {
+            pooledFrame = null;
+            return monsterFrame = cached;
+        }
+        var frame = BeginMonsterBlockerFrame(now);
+        planningSlots.Clear();
+        int slot = 0;
+        foreach (var (id, _) in changing)
+        {
+            while (slot < frame.Bodies.Count && frame.Bodies[slot].Id < id) slot++;
+            planningSlots.Add((id, slot < frame.Bodies.Count && frame.Bodies[slot].Id == id ? slot : -1));
+        }
+        lastPlan = frame;
+        planningRevision = revision;
+        return frame;
+    }
+
+    bool RefreshPlan(MonsterBlockerFrame frame, IReadOnlyList<(uint Id, SpawnedMonster Monster)> changing, double now)
+    {
+        var old = frame.Read;
+        var stationary = StationaryBlockers;
+        var playerFixed = PlayerStationaryBlockers;
+        if (planningSlots.Count != changing.Count || old.Phasing != IsPhasing
+            || old.Player.HasValue != (Connection.PlayerSent && PlayerLife > 0 && !IsPhasing)
+            || old.HasSeparatePlayerFixed != !ReferenceEquals(stationary, playerFixed)
+            || !old.Fixed.SequenceEqual(stationary) || old.HasSeparatePlayerFixed && !old.PlayerFixed.SequenceEqual(playerFixed))
+            return false;
+        for (int i = 0; i < changing.Count; i++)
+        {
+            var (id, m) = changing[i];
+            var slot = planningSlots[i];
+            if (slot.Id != id || LivingCollision.Blocks(m) != (slot.Slot >= 0)) return false;
+            if (slot.Slot < 0) continue;
+            if (slot.Slot >= frame.Bodies.Count || slot.Slot >= old.Monsters.Count) return false;
+            var before = frame.Bodies[slot.Slot];
+            if (id != before.Id || LivingCollision.Size(m) != before.Size
+                || LivingCollision.PlayerPassesThrough(m) == old.Monsters[slot.Slot].BlocksPlayer) return false;
+            var at = m.Walk.Position(now);
+            if (at.X != before.X || at.Y != before.Y) frame.Move(id, at.X, at.Y);
+        }
+        if (old.Player.HasValue)
+        {
+            var at = Walk.Position(now);
+            frame.MovePlayer(at.X, at.Y);
+        }
+        return true;
+    }
+
+    // The table resets LifeChanged on every join (including assignment of the same body).
+    // Keep the area index in the gateway so a module reload can replace the destination
+    // without retaining module code or adding another listener.
+    sealed class LifeObserver(uint id, SpawnedMonster monster, HashSet<uint> changed)
+    {
+        public uint Id = id;
+        public HashSet<uint> Changed = changed;
+        bool alive = monster.Life > 0;
+
+        public void Mark()
+        {
+            if (alive == (monster.Life > 0)) return;
+            alive = monster.Life > 0;
+            Changed.Add(Id);
+        }
+    }
+
+    public static void TrackMonsterLife(uint id, SpawnedMonster monster, HashSet<uint> changed)
+    {
+        if (monster.LifeChanged?.Target is LifeObserver existing)
+        {
+            existing.Id = id;
+            existing.Changed = changed;
+        }
+        else monster.LifeChanged += new LifeObserver(id, monster, changed).Mark;
+    }
+
+    // Proposed spawns use StepsWithBodies (even for a phasing or nonblocking actor), never dormant
+    // actors or retained corpses. A view is borrowed for the synchronous placement search only.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, PlacementGrid> PlacementGrids = new();
+
+    public IReadOnlyList<ClientPathfinder.Blocker> MonsterPlacementBlockers(uint self) =>
+        PlacementGrids.GetOrCreateValue(Area).Read(this, self, Clock.Elapsed.TotalSeconds);
+
+    /// <summary>Extend the current placement view after an admission. Unknown roster mutations, including
+    /// replacements and a wake from dormancy, invalidate the roster even if its count stays the same.</summary>
+    public void MonsterAdmitted(uint id, SpawnedMonster monster)
+    {
+        if (PlacementGrids.TryGetValue(Area, out var grid)) grid.Admit(Area, id, monster);
+    }
+
+    sealed class PlacementGrid
+    {
+        readonly BlockerSet bodies = new(), fixedSet = new();
+        readonly List<(uint Id, SpawnedMonster Monster)> roster = [];
+        IReadOnlyList<ClientPathfinder.Blocker>? stationary;
+        int version = -1, next;
+
+        public void Admit(GameArea area, uint id, SpawnedMonster monster)
+        {
+            if (version + 1 != area.MonstersVersion || roster.Count + 1 != area.Monsters.Count
+                || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)) return;
+            roster.Add((id, monster));
+            version++;
+        }
+
+        void Put(ClientPathfinder.Blocker body)
+        {
+            if (next == bodies.Count) bodies.Add(body);
+            else if (bodies[next] != body) bodies.Replace(next, body);
+            next++;
+        }
+
+        public IReadOnlyList<ClientPathfinder.Blocker> Read(Player owner, uint self, double now)
+        {
+            var area = owner.Area;
+            if (version != area.MonstersVersion || roster.Count != area.Monsters.Count)
+            {
+                roster.Clear();
+                foreach (var (id, m) in area.Monsters) roster.Add((id, m));
+                version = area.MonstersVersion;
+            }
+            var fixedBodies = owner.StationaryBlockers;
+            if (!ReferenceEquals(stationary, fixedBodies))
+            {
+                stationary = fixedBodies;
+                bodies.Reset(fixedBodies);
+            }
+            next = fixedBodies.Count;
+            int exclude = -1;
+            bool phasing = area.Monsters.TryGetValue(self, out var mover) && LivingCollision.Phases(mover);
+            if (phasing) fixedSet.Reset(fixedBodies);
+            var others = owner.Instance?.PlayersExcept(owner.Id);
+            if (others is not null)
+                foreach (var peer in others)
+                    if (peer.PlayerLife > 0)
+                    {
+                        var at = peer.Walk.Position(now);
+                        ClientPathfinder.Blocker body = new(at.X, at.Y, LivingCollision.PlayerSize);
+                        if (phasing) fixedSet.Add(body);
+                        else Put(body);
+                    }
+            if (phasing) return fixedSet;
+            if (owner.Connection.PlayerSent && owner.PlayerLife > 0 && !owner.IsPhasing)
+            {
+                var at = owner.Walk.Position(now);
+                Put(new(at.X, at.Y, LivingCollision.PlayerSize));
+            }
+            AddTotems(owner);
+            if (others is not null)
+                foreach (var peer in others)
+                    if (peer.PlayerLife > 0) AddTotems(peer);
+            // A send gate may have yielded between proposals. Sample current positions and visibility,
+            // but leave unchanged slots and buckets alone. Admissions append in constant time.
+            for (int i = 0; i < roster.Count; i++)
+            {
+                var (id, m) = roster[i];
+                if (!LivingCollision.StepsWithBodies(m)) continue;
+                if (id == self) exclude = next;
+                var at = m.Walk.Position(now);
+                Put(new(at.X, at.Y, LivingCollision.Size(m)));
+            }
+            for (int i = next; i < bodies.Count; i++) bodies.Remove(i);
+            return exclude < 0 ? bodies : bodies.Without(exclude);
+
+            void AddTotems(Player player)
+            {
+                foreach (var totem in player.Totems.All)
+                {
+                    if (totem.Movement is not { } movement || !totem.Alive(now)) continue;
+                    if (totem.Id == self) exclude = next;
+                    var at = movement.Path.Position(now);
+                    Put(new(at.X, at.Y, totem.BodySize));
+                }
+            }
         }
     }
 

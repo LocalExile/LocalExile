@@ -36,6 +36,10 @@ public static class ShrineManager
         // The shrines the area's clients were shown (each one the area's object, created once), spent, and guard-spawned.
         public readonly HashSet<uint> Shown = [], Spent = [], GuardsSpawned = [];
         public readonly Dictionary<uint, Action<double>> LesserActiveUntil = [];
+        // Scratch belongs to the area driver, under Gate even across effect callbacks.
+        public readonly List<EntityId> Candidates = [];
+        public readonly HashSet<uint> Inside = [];
+        public readonly List<uint> Entered = [], Left = [];
         public bool Spawned;
     }
 
@@ -523,6 +527,33 @@ public static class ShrineManager
 
     // ---- Per-tick, stats and cleanup ------------------------------------------------------------------------------
 
+    static (List<uint> Entered, List<uint> Left) Proximity(GameArea area, SharedArea shared, ShrineInstance shrine, double now)
+    {
+        var inside = shared.Inside;
+        var entered = shared.Entered;
+        var left = shared.Left;
+        inside.Clear();
+        entered.Clear();
+        left.Clear();
+        shared.Candidates.Clear();
+        area.Grid.Near(shrine.At, NearbyRadius + GameArea.WalkSlack, shared.Candidates);
+        foreach (var entity in shared.Candidates)
+        {
+            uint id = entity.Value;
+            if (area.Monsters.TryGetValue(id, out var m) && m is { Hostile: true, Dead: false, Life: > 0 }
+                && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
+                entered.Add(id);
+        }
+        foreach (uint id in shrine.Nearby)
+            if (!inside.Contains(id)) left.Add(id);
+        // The old proximity query was in object-id order. Only transitions need sorting.
+        entered.Sort();
+        left.Sort();
+        foreach (uint id in left) shrine.Nearby.Remove(id);
+        foreach (uint id in entered) shrine.Nearby.Add(id);
+        return (entered, left);
+    }
+
     /// <summary>One player tick: the unclaimed shrines' neighbourhood steps (monsters coming near and leaving) and the
     /// active effects. Leaving the area drops everything first.</summary>
     public static async Task Tick(Player player)
@@ -546,12 +577,7 @@ public static class ShrineManager
             if (ReferenceEquals(Members(player).Where(c => c.Connection.PlayerSent).MinBy(c => c.Id), player))
                 foreach (var shrine in state.Instances.Values.Where(s => s.State == ShrineState.Inactive))
                 {
-                    uint[] entered, left;
-                    var inside = player.Area.MonstersNear(shrine.At, NearbyRadius).Where(p => p.Value is { Hostile: true, Dead: false, Life: > 0 }
-                        && Dist(p.Value.Walk.Position(now), shrine.At) <= NearbyRadius).Select(p => p.Key).ToHashSet();
-                    entered = inside.Except(shrine.Nearby).ToArray();
-                    left = shrine.Nearby.Except(inside).ToArray();
-                    shrine.Nearby.Clear(); shrine.Nearby.UnionWith(inside);
+                    var (entered, left) = Proximity(player.Area, state.Area, shrine, now);
                     foreach (var effect in shrine.Before)
                     {
                         foreach (uint id in entered) await effect.OnNearbyMonsterEnter(ctx, shrine, id);
