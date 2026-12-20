@@ -103,6 +103,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- **Ctrl + left-click stash withdrawal.** Withdrawals fill the main inventory completely first (matching stacks, then
+  free cells); only the remainder goes to the granted expanded backpack (row 0x54) in the same transaction. At most the
+  item's normal inventory stack size moves per Ctrl + left click, and Ctrl + right click moves the whole clicked stack
+  as fits. A stack can span both rows, each changed row receives its own 0xbf update, and occupied recovery-only
+  expanded backpacks receive no new items. Live client (3.29.3d): withdrawals through `0x00e3` from the Currency,
+  Flask and Gem tabs succeeded into the main inventory. Offline checks cover expanded-backpack fallback, cross-row
+  splits, caps and stash remainder; expanded-backpack fallback is not yet checked in the live client.
 - Stash affinity results (`0x00d5` ordered before `0x00bf`, omitted on `0xffff` League Lockers), personal tab ids
   (`0x00d6`), and quick-moves (`0x00e2`, `0x002b`, `0x0114`).
 - Async-trade stash (`0x7b` `0x63`, mode 2, `0x01a1`, `0x01a2`, `0x02ac`–`0x02b0`, `0x008e`): offline verified.

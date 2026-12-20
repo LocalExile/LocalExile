@@ -837,8 +837,9 @@ public static partial class Game
     static Item? ItemOf(PlayerInventories items, uint itemId) =>
         items.RowOf(itemId) is byte row ? items.Items(row).FirstOrDefault(i => i.Id == itemId)?.Item : null;
 
-    // An item out of a stash tab into the main inventory (C→S 0xe3 / 0xf5 / 0xf9), a stack onto the inventory's stacks first
-    // (ItemMoves.StashToInventory), one transaction.
+    // An item out of a stash tab into the main inventory, then the granted expanded backpack when the main one has no
+    // room (C→S 0xe3 / 0xf5 / 0xf9): a stack fills the main inventory completely before using the expanded row, one
+    // transaction (ItemMoves.StashToInventory).
     public static async Task TakeFromStash(Player player, int tab, uint itemId, bool all, byte? kind = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
@@ -849,9 +850,9 @@ public static partial class Game
             return;
         }
         var items = ItemsOf(player);
-        if (ItemMoves.StashToInventory(stash, items, tab, itemId, ShapeOf, all) is not { } moved)
+        if (ItemMoves.StashToInventory(stash, items, tab, itemId, ShapeOf, all, ExpandedInventoryGranted(player)) is not { } moved)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} stash tab {tab} item {itemId}: refused (not there, unknown type or no room in the inventory)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} stash tab {tab} item {itemId}: refused (not there, unknown type or no room in the main or expanded inventory)");
             return;
         }
         await SendTransfer(player, items, stash, moved, tabFirst: true);
@@ -879,20 +880,33 @@ public static partial class Game
         await TakeFromStash(player, tab, itemId, all: false, kind);
     }
 
-    // What a Ctrl + click moved (ItemMoves.Transfer), to the client: one 0xbf for the inventory row, one for the tab
+    // What a Ctrl + click moved (ItemMoves.Transfer), to the client: one 0xbf per changed inventory row, one for the tab
     // (SendTabChange).
     public static async Task SendTransfer(Player player, PlayerInventories items,
         AccountStash stash, ItemMoves.Transfer t, bool tabFirst)
     {
-        List<uint> invGone = [.. t.InventoryGone, .. t.InventoryChanged.Select(i => i.Id)], tabGone = [.. t.TabChanged.Select(i => i.Id)];
-        List<InventoryItem> invNow = [.. t.InventoryChanged, .. t.InventoryAdded], tabNow = [.. t.TabChanged, .. t.TabAdded];
-        if (t.InventoryItemId != 0) { invGone.Add(t.InventoryItemId); if (t.LeftInInventory is { } l) invNow.Add(l); }
+        List<uint> tabGone = [.. t.TabChanged.Select(i => i.Id)];
+        List<InventoryItem> tabNow = [.. t.TabChanged, .. t.TabAdded];
         if (t.TabItemId != 0) { tabGone.Add(t.TabItemId); if (t.LeftInTab is { } l) tabNow.Add(l); }
+        async Task SendInventoryRow(byte row, IReadOnlyList<uint> gone, IReadOnlyList<InventoryItem> now)
+        {
+            if (gone.Count + now.Count == 0) return;
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), gone, now),
+                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: remove [{string.Join(", ", gone)}], add [{string.Join(", ", now.Select(i => $"{i.Id} at ({i.X}, {i.Y}) x{i.Item.StackSize}"))}]");
+        }
         async Task Inventory()
         {
-            if (invGone.Count + invNow.Count == 0) return;
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(t.Row), items.NextRevision(t.Row), invGone, invNow),
-                $"0x00bf inventory {PlayerInventories.InventoryId(t.Row)}: remove [{string.Join(", ", invGone)}], add [{string.Join(", ", invNow.Select(i => $"{i.Id} at ({i.X}, {i.Y}) x{i.Item.StackSize}"))}]");
+            if (t.InventoryStacking is { } stacking)
+            {
+                await SendInventoryRow(t.Row, stacking.RemovedIds, stacking.AddedItems);
+                foreach (var extra in t.ExtraInventory)
+                    await SendInventoryRow(extra.Row, extra.Stacking.RemovedIds, extra.Stacking.AddedItems);
+                return;
+            }
+            List<uint> gone = [.. t.InventoryGone, .. t.InventoryChanged.Select(i => i.Id)];
+            List<InventoryItem> now = [.. t.InventoryChanged, .. t.InventoryAdded];
+            if (t.InventoryItemId != 0) { gone.Add(t.InventoryItemId); if (t.LeftInInventory is { } l) now.Add(l); }
+            await SendInventoryRow(t.Row, gone, now);
         }
         async Task Tab()
         {
