@@ -293,6 +293,11 @@ public static class ItemCrafter
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    // Where the item level changes how many rows are drawn: Waypoint shows it by the item level control.
+                    var levelRows = UniqueCatalog.RowsByItemLevel(resolved);
+                    if (levelRows.Count > 0)
+                        uniqueLine["rowsByItemLevel"] = new JsonArray([.. levelRows.Select(r =>
+                            (JsonNode)new JsonObject { ["itemLevel"] = r.Level, ["rows"] = r.Rows })]);
                     var uniqueEnchanting = Enchanting(template, type);
                     if (uniqueEnchanting.ToJsonString() != enchantingByBase.GetValueOrDefault(type.Id, "[]")) uniqueLine["enchanting"] = uniqueEnchanting;
                     int maximumQuality = CurrencyEffects.MaximumQualityOf(template, items.Mods);
@@ -627,8 +632,7 @@ public static class ItemCrafter
             }
             if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
             { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
-            // A "Name (N mods)" entry is created at its alias level at least: a lower item level in the spec would drop its rows.
-            int uniqueLevel = Math.Clamp(Math.Max(spec.ItemLevel ?? definition.ItemLevel, (int)(definition.AliasItemLevel ?? 0)), 1, 100);
+            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
             int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);
             var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
             if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)

@@ -29,9 +29,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
   flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
-  A unique whose roll groups draw more rows from a higher item level also lists a `Name (N mods)` entry per level, N
-  counting every random row drawn there (Watcher's Eye: `(3 mods)`, from item level 86); a named variant keeps its name
-  over such a label, and a custom definition with an invalid roll-group count is rejected.
+  A unique that draws more random rows from a higher item level (Watcher's Eye: three aura modifiers from item level 86)
+  stays one entry, the item level decides; its line exports `rowsByItemLevel` so Waypoint can show the rule, and a
+  custom definition with an invalid roll-group count is rejected.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
