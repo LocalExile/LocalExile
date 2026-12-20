@@ -307,7 +307,7 @@ public static partial class Game
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
-        extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
+        long requested = 1L + extra + Math.Max(0, additionalAlways);
         if (poisonSkill.StackLimit > 0)
         {
             int remaining = poisonSkill.StackLimit - target.Stacks(now);
@@ -316,7 +316,14 @@ public static partial class Game
                 appliedDps = appliedCount = 0;
                 return false;
             }
-            extra = Math.Min(extra, remaining - 1);
+            requested = Math.Min(requested, remaining);
+        }
+        // Modified stats can request billions of individual rolls. Reject oversized hits after applying available slots.
+        const int maxPoisonsPerHit = 1024;
+        if (requested > maxPoisonsPerHit)
+        {
+            appliedDps = appliedCount = 0;
+            return false;
         }
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
         double totalDps = 0;
@@ -334,7 +341,7 @@ public static partial class Game
             return true;
         }
         bool applied = AddPoison();
-        for (int i = 0; i < extra; i++) applied |= AddPoison();
+        for (int i = 1; i < requested; i++) applied |= AddPoison();
         appliedDps = totalDps;
         appliedCount = count;
         return applied;
