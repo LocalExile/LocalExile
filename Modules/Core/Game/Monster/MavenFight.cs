@@ -391,8 +391,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
 
     // Final phase: five rotating beams with moving gaps.
     uint finalOrbFx, finalSpokesFx, finalRingFx;
-    // The arena's outer ring tracks (OutsideRings.ao / ShadowRings.ao, the hideout's animated rings).
-    uint outerRingsFx, shadowRingsFx;
     double nextFinalBeamTick;
     double nextAutoPhase;
     string? appliedForcePhase;
@@ -540,15 +538,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         var s = Sync(player);
         var centre = Stage(player);
         await TickRingSpin(player, now, s);
-        // The arena's outer ring tracks: the hideout's arena rings are OutsideRings.ao / ShadowRings.ao playing their
-        // own `animate` loop (41.6 s / 33.3 s). Spawn the same two animated models so the outer edge turns there too.
-        if (outerRingsFx == 0)
-        {
-            outerRingsFx = await Effect(player, centre, "Metadata/Terrain/Doodads/EndGame/Maven/OutsideRings.ao", 3600, 1f);
-            await All(InstanceProtocol.AnimationUpdate(outerRingsFx, 0, 1, 1));
-            shadowRingsFx = await Effect(player, centre, "Metadata/Terrain/Doodads/EndGame/Maven/ShadowRings.ao", 3600, 1f);
-            await All(InstanceProtocol.AnimationUpdate(shadowRingsFx, 0, 1, 1));
-        }
 
         // Dev-only test hook controlled by Config/maven-debug.json. It is inert unless autoPhase=true.
         var debug = MavenDebug.Read();
@@ -1480,20 +1469,13 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         foreach (var platform in new[] { s.PlatformA, s.PlatformB })
             for (int sector = 0; sector < 3; sector++)
             {
-                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 2.0, scale,
+                uint fx = await Effect(player, platform, MemoryRevealArt, MavenEncounter.BlastLeadSeconds + 1.3, scale,
                     MemorySectorRotation(sector));
                 created = [.. created, fx];
-                // `appear` first (the memory-game sector's own entry clip): without it the wedge's bones stay in the
-                // pre-appear state and the flash particles have nothing to ride on. Then flash_start, then a second
-                // flash_start pulse mid-lead so the safe spots blink twice.
-                await AnimateEffect(player, fx, MemoryClipAppear);
+                await AnimateEffect(player, fx, MemoryClipFlashStart);
             }
         var pulse = created;
-        SendAfter(player, 0.35, async () =>
-        {
-            foreach (uint fx in pulse) await AnimateEffect(player, fx, MemoryClipFlashStart);
-        });
-        SendAfter(player, MavenEncounter.BlastLeadSeconds * 0.5 + 0.35, async () =>
+        SendAfter(player, MavenEncounter.BlastLeadSeconds * 0.5, async () =>
         {
             foreach (uint fx in pulse) await AnimateEffect(player, fx, MemoryClipFlashStart);
         });
@@ -1586,8 +1568,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
     protected override async Task OnCleanup(Player player)
     {
         await ClearTriBeam();
-        await RemoveEffect(outerRingsFx); outerRingsFx = 0;
-        await RemoveEffect(shadowRingsFx); shadowRingsFx = 0;
         var s = MavenEncounter.For(player);
         if (s is not null)
         {
@@ -2094,10 +2074,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                         float rot = (sector switch { 2 => -90f, 1 => 30f, _ => 150f }) * MathF.PI / 180f + MathF.PI / 2f;
                         uint fx = await Effect(player, platform,
                             "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/memory_game/arena_platform/reveal_platform.ao",
-                            MavenEncounter.BlastLeadSeconds + 2.0, MavenEncounter.PlatformRadius / 50f * 1.4f, rot);
-                        await All(InstanceProtocol.AnimationUpdate(fx, 0, (ushort)1, 1)); // appear
-                        uint pulseFx = fx;
-                        SendAfter(player, 0.35, async () => await All(InstanceProtocol.AnimationUpdate(pulseFx, 0, (ushort)4, 1)));
+                            MavenEncounter.BlastLeadSeconds + 1.3, MavenEncounter.PlatformRadius / 50f * 1.4f, rot);
+                        await All(InstanceProtocol.AnimationUpdate(fx, 0, (ushort)4, 1));
                     }
                 break;
             case "beams": case "brain-beams":
