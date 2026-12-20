@@ -28,8 +28,11 @@ public sealed partial class UniqueCatalog
 
         /// <summary>From this item level the pool draws <see cref="HighLevelCount"/> rows instead of the base count;
         /// set only when that is more (Watcher's Eye: 3 from item level 86). <see cref="Count"/> is the count at the
-        /// definition's own item level.</summary>
+        /// definition's own item level; the export gives <see cref="BaseCount"/> instead.</summary>
         public int? HighLevel { get; init; }
+
+        /// <summary>The group's own count, below <see cref="HighLevel"/>, whatever the definition's item level; set with it.</summary>
+        public int? BaseCount { get; init; }
         public int? HighLevelCount { get; init; }
     }
 
@@ -138,6 +141,7 @@ public sealed partial class UniqueCatalog
                     Source = RollSource.RollGroup, ExcludeExisting = !repeats, Repeats = repeats,
                     HighLevel = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.HighLevel : null,
                     HighLevelCount = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.HighLevelCount : null,
+                    BaseCount = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.Count : null,
                 };
         }
     }

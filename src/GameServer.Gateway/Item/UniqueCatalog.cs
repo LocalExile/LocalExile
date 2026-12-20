@@ -100,6 +100,9 @@ public sealed partial class UniqueCatalog
                 throw new ArgumentException($"Unique definition roll group counts must be 0 to {MaxRollCount}.", nameof(definition));
             if (group.HighLevel is < 1 or > 100)
                 throw new ArgumentException("Unique definition roll group HighLevel must be an item level from 1 to 100.", nameof(definition));
+            // A group draws without replacement (Precursor's Emblem's repeats), so it needs that many options to draw from.
+            if (definition.Name != "Precursor's Emblem" && Math.Max(group.Count, group.HighLevelCount ?? 0) > group.Options.Length)
+                throw new ArgumentException("Unique definition roll group counts must not exceed its number of Options.", nameof(definition));
         }
         // One item draws from the groups of no variant and of its own variant: the total at every level stays bounded.
         var all = definition.RollGroups ?? [];
