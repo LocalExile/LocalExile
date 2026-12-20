@@ -257,24 +257,42 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
 /// <summary>Buried monsters can change without a life event or an active roster change. Writes through this type advance
 /// <see cref="Version"/> directly. Legacy code can still write the base <see cref="SortedDictionary{TKey, TValue}"/>
 /// methods through <see cref="GameArea.DormantMonsters"/> (their non-virtual dispatch cannot be intercepted); those
-/// changes are observed before <see cref="Version"/> is returned, including a same-key replacement.</summary>
+/// changes are observed before <see cref="Version"/> is returned, including a same-key replacement.
+///
+/// The version stays an O(1) read in the steady state. Comparisons made by the dictionary during reads and writes name
+/// the keys that may have changed; only those keys are checked against the snapshot. A changed count covers mutations
+/// that do no comparison, such as clearing the table. An overflow of the small comparison buffer falls back to checking
+/// the whole table.</summary>
 public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
 {
+    sealed class KeyComparer : IComparer<uint>
+    {
+        public DormantMonsterTable? Owner;
+        public int Compare(uint x, uint y)
+        {
+            Owner?.Remember(x, y);
+            return x.CompareTo(y);
+        }
+    }
+
+    readonly Dictionary<uint, SpawnedMonster> observed = [];
+    readonly uint[] touched = new uint[256];
+    int touchedCount;
+    int touchedOverflow;
+    bool tracking = true;
     int version;
-    bool snapshotCurrent = true;
-    uint[] observedKeys = [];
-    SpawnedMonster[] observedMonsters = [];
+
+    public DormantMonsterTable() : this(new KeyComparer()) { }
+    DormantMonsterTable(KeyComparer comparer) : base(comparer)
+    {
+        comparer.Owner = this;
+    }
 
     public int Version
     {
         get
         {
-            if (!snapshotCurrent) Capture();
-            else if (!MatchesSnapshot())
-            {
-                version++;
-                Capture();
-            }
+            ObserveLegacyChanges();
             return version;
         }
     }
@@ -282,62 +300,169 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     public new SpawnedMonster this[uint id]
     {
         get => base[id];
-        set { base[id] = value; Changed(); }
+        set
+        {
+            ObserveLegacyChanges();
+            base[id] = value;
+            version++;
+            observed[id] = value;
+            ClearTouches();
+        }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { base.Add(id, monster); Changed(); }
+    public new void Add(uint id, SpawnedMonster monster)
+    {
+        ObserveLegacyChanges();
+        base.Add(id, monster);
+        RecordOwnAddition(id, monster);
+    }
+
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
-        if (ContainsKey(id)) return false;
-        Add(id, monster);
+        ObserveLegacyChanges();
+        if (base.ContainsKey(id))
+        {
+            ClearTouches();
+            return false;
+        }
+        base.Add(id, monster);
+        RecordOwnAddition(id, monster);
         return true;
     }
 
-    public new bool Remove(uint id)
+    public new bool Remove(uint id) => Remove(id, out _);
+
+    public bool Remove(uint id, out SpawnedMonster monster)
     {
-        if (!base.Remove(id)) return false;
-        Changed();
+        ObserveLegacyChanges();
+        if (!base.TryGetValue(id, out monster!))
+        {
+            ClearTouches();
+            return false;
+        }
+        if (!base.Remove(id))
+        {
+            ClearTouches();
+            return false;
+        }
+        version++;
+        observed.Remove(id);
+        ClearTouches();
         return true;
     }
 
-    public bool Remove(uint id, out SpawnedMonster monster) => TryGetValue(id, out monster!) && Remove(id);
+    public new void Clear()
+    {
+        ObserveLegacyChanges();
+        base.Clear();
+        version++;
+        observed.Clear();
+        ClearTouches();
+    }
 
-    public new void Clear() { base.Clear(); Changed(); }
-
-    void Changed()
+    void RecordOwnAddition(uint id, SpawnedMonster monster)
     {
         version++;
-        snapshotCurrent = false;
+        observed.Add(id, monster);
+        ClearTouches();
     }
 
-    bool MatchesSnapshot()
+    void Remember(uint x, uint y)
     {
-        if (Count != observedKeys.Length) return false;
-        int i = 0;
-        foreach (var (id, monster) in this)
-        {
-            if (i >= observedKeys.Length || id != observedKeys[i] || !ReferenceEquals(monster, observedMonsters[i]))
-                return false;
-            i++;
-        }
-        return i == observedKeys.Length;
+        if (!tracking) return;
+        Remember(x);
+        Remember(y);
     }
 
-    // Called after a counted write (no second increment) or after observing an uncounted legacy write.
+    void Remember(uint id)
+    {
+        if (Volatile.Read(ref touchedCount) >= touched.Length)
+        {
+            Volatile.Write(ref touchedOverflow, 1);
+            return;
+        }
+        int at = Interlocked.Increment(ref touchedCount) - 1;
+        if (at < touched.Length) Volatile.Write(ref touched[at], id);
+        else Volatile.Write(ref touchedOverflow, 1);
+    }
+
+    void ClearTouches()
+    {
+        Volatile.Write(ref touchedCount, 0);
+        Volatile.Write(ref touchedOverflow, 0);
+    }
+
+    void ObserveLegacyChanges()
+    {
+        if (observed.Count != Count)
+        {
+            version++;
+            Capture();
+            return;
+        }
+        if (Volatile.Read(ref touchedOverflow) != 0)
+        {
+            if (!MatchesObserved())
+            {
+                version++;
+                Capture();
+                return;
+            }
+            ClearTouches();
+            return;
+        }
+        int count = Volatile.Read(ref touchedCount);
+        for (int i = 0; i < count; i++)
+        {
+            uint id = Volatile.Read(ref touched[i]);
+            bool duplicate = false;
+            for (int j = 0; j < i; j++)
+                if (Volatile.Read(ref touched[j]) == id) { duplicate = true; break; }
+            if (!duplicate && !MatchesObserved(id))
+            {
+                version++;
+                Capture();
+                return;
+            }
+        }
+        ClearTouches();
+    }
+
+    bool MatchesObserved(uint id)
+    {
+        bool had = observed.TryGetValue(id, out var was);
+        bool trackingBefore = tracking;
+        tracking = false;
+        try
+        {
+            bool has = base.TryGetValue(id, out var now);
+            return had == has && (!had || ReferenceEquals(was, now));
+        }
+        finally { tracking = trackingBefore; }
+    }
+
+    bool MatchesObserved()
+    {
+        if (observed.Count != Count) return false;
+        using var enumerator = GetEnumerator();
+        while (enumerator.MoveNext())
+        {
+            var entry = enumerator.Current;
+            if (!observed.TryGetValue(entry.Key, out var was) || !ReferenceEquals(was, entry.Value)) return false;
+        }
+        return true;
+    }
+
+    // Called after a real change: the snapshot is rebuilt, and the caller has already accounted for the change.
     void Capture()
     {
-        if (observedKeys.Length != Count)
-        {
-            observedKeys = new uint[Count];
-            observedMonsters = new SpawnedMonster[Count];
-        }
-        int i = 0;
-        foreach (var (id, monster) in this)
-        {
-            observedKeys[i] = id;
-            observedMonsters[i] = monster;
-            i++;
-        }
-        snapshotCurrent = true;
+        observed.Clear();
+        using (var enumerator = GetEnumerator())
+            while (enumerator.MoveNext())
+            {
+                var entry = enumerator.Current;
+                observed.Add(entry.Key, entry.Value);
+            }
+        ClearTouches();
     }
 }
