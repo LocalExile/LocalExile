@@ -107,7 +107,7 @@ public static partial class Game
                 baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                 out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
                 continue;
-            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts
+            if (damage > 0 && !accepted.StageStarts
                 && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
                     gem.Stats, poison, now, rng, out _, out _))
             {

@@ -1189,17 +1189,15 @@ public static partial class Game
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 var hitIgnite = StunningMeleeIgnite(prehit.Ignite, stun);
-                if (life == 0 && hitIgnite.CanIgnite(ownRolled))
-                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerStats: playerStats,
-                        skillStats: ownPenetration, cursedBeforeHit: preCursed);
-                if (life > 0 && hitIgnite.CanIgnite(ownRolled)
+                // A killing hit ignites and cuts the corpse too, unless it shattered.
+                if (!m.Ailments.Shattered && hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
                 bool physicalBleedHit = ownRolled[DamageType.Physical].Max > 0;
-                if (life > 0 && (physicalBleedHit || CanAggravateBleed(prehit.Bleed, m, at)
+                if (!m.Ailments.Shattered && (physicalBleedHit || CanAggravateBleed(prehit.Bleed, m, at)
                         || (defaultTotalWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, ownPenetration) > 0))
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,

@@ -642,14 +642,12 @@ public static partial class Game
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 hitIgnite = StunningMeleeIgnite(hitIgnite, stun);
                 int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
-                if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
-                    KillIgnitedLocked(player, m, hitIgnite, critical, now, playerStats: playerStats, skillStats: skillStats);
-                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
+                if (!m.Ailments.Shattered && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
                 var targetBleed = unholyMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0)
                     ? bleed.ScaleDamage(unholyMultiplier) : bleed;
-                if (m.Life > 0 && (physicalHit || CanAggravateBleed(targetBleed, m, now)
+                if (!m.Ailments.Shattered && (physicalHit || CanAggravateBleed(targetBleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, targetBleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,

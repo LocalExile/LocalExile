@@ -1362,10 +1362,7 @@ public static partial class Game
                     ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
                         flameSurgeGroundDps, skillStats, playerStats);
                 var hitIgnite = StunningMeleeIgnite(profile.Ignite, stun);
-                if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
-                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerIgnite: state.OwnerContact,
-                        playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed);
-                if (m.Life > 0 && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                if (!m.Ailments.Shattered && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
                         out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
@@ -1377,7 +1374,7 @@ public static partial class Game
                             igniteDps * state.FlameSurgeNewIgnite / 100d, skillStats, playerStats);
                 }
                 bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && !state.Spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, at)
+                if (!m.Ailments.Shattered && !state.Spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, at)
                         || (snap.TotalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0))
                     && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,

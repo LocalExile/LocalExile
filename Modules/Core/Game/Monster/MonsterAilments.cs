@@ -1678,6 +1678,10 @@ public static partial class Game
                     ReservationShockLocked(player, now, sourceEffect);
             }
         }
+        // A killing hit still inflicts its ailments: chill, freeze, shock and the alternates above, its poison below
+        // (KillingHitPoison), and the callers' ignite and bleed. The corpse keeps them, so they spread and count for
+        // "enemies you kill while ignited/poisoned/bleeding".
+        bool killingHit = false;
         if (m.Dead || m.Life == 0)
         {
             CountKillingHitAilmentsLocked(m, now);
@@ -1724,7 +1728,9 @@ public static partial class Game
                     CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             }
             else ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
-            return froze;
+            if (m.Ailments.Shattered) return froze;
+            killingHit = true;
+            goto KillingHitPoison;
         }
         if (context?.SkillDecayPossible != false)
             ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
@@ -1822,6 +1828,7 @@ public static partial class Game
                 if (RandomRolls.Chance(chance, 100, random)) GrantTimedUnholyMightLocked(player, now, 4);
             }
         }
+    KillingHitPoison:
         bool poisonPossible = poison.Seconds > 0 || poison.RecentDuration is not null;
         int poisonStacksBefore = poisonPossible ? m.Poisons.Stacks(now) : 0;
         if (poisonPossible)
@@ -1912,12 +1919,14 @@ public static partial class Game
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
                 elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
-                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
+                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null, killingHit: killingHit))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
                 ReservationPoisonLocked(player, now, thunderPoison: true);
             player.Area.ActivePoisonMonsters.Add(targetId);
+            // The death was captured before this hit's poison landed (CaptureLethalStateLocked): count it in.
+            if (killingHit) m.Poisons.RememberDeath(now);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
@@ -1936,6 +1945,7 @@ public static partial class Game
             }
         }
         }
+        if (killingHit) return froze;
         if (context?.FleePossible != false)
         {
             int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);

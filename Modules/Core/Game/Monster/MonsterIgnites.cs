@@ -391,20 +391,22 @@ public static partial class Game
     static bool CannotBeIgnited(MonsterModEffects e) =>
         PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => e[key]);
 
-    // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
-    // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.
+    // A lethal hit still ignites the monster, as any hit does: the corpse keeps the ignite (the next burn tick moves it to
+    // MonsterIgnites' corpse list and marks DiedBurning), so it proliferates from the corpse, the kill counts as an ignited
+    // enemy's ("Ignited Enemies you Kill Explode") and the on-ignite effects run.
     static void KillIgnitedLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool critical, double now,
         bool playerIgnite = true, IReadOnlyDictionary<uint, int>? playerStats = null,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool? cursedBeforeHit = null)
     {
-        if (target.Invulnerable || target.Ignites.DiedBurning) return;
-        settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
-        var e = target.Effects;
-        bool igniteCrit = critical && !settings.NeverFromCrit;
-        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
-            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite],
-                now + settings.Seconds / target.Ignites.ExpiryRate);
+        if (target.Invulnerable || target.Ignites.DiedBurning || target.Ailments.Shattered) return;
+        IgniteOnHitLocked(player, MonsterIdOf(player, target), target, settings, critical, now, default, out _,
+            playerIgnite, ownIgnite: playerIgnite, playerStats, skillStats, cursedBeforeHit);
     }
+
+    // The area object id of a monster the caller holds without its id.
+    static uint MonsterIdOf(Player player, SpawnedMonster m) =>
+        m.ObjectId != 0 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(m.ObjectId), m) ? m.ObjectId
+            : player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,

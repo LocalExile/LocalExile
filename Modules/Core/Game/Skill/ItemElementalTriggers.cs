@@ -680,7 +680,7 @@ public static partial class Game
                             baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                             out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
                             continue;
-                        if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
+                        if (damage > 0 && !accepted.StageStarts)
                             PoisonOnHitLocked(player, bestMonster, resisted, false, critical, playerStats, gem.Stats, poison, now, rng);
                         if (accepted.StageStarts)
                         {

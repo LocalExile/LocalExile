@@ -146,11 +146,13 @@ public static partial class Game
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
-        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false)
+        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false,
+        bool killingHit = false)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
-        if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
+        // killingHit: the hit that killed it still poisons the corpse (AilmentsOnHitLocked).
+        if (!killingHit && (target.Dead || target.Life == 0) || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         double duration = playerOwned && settings.RecentDuration is { } recent

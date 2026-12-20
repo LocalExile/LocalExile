@@ -1577,7 +1577,7 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
-            if (!m.Dead && damage > 0)
+            if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
@@ -1590,7 +1590,7 @@ public static partial class Game
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
                 if (incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
-                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0 && !m.Ailments.Shattered
                     && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
                         ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
                         crit, now, default, out double igniteDps, playerIgnite: false) is { } ignitePackets)
@@ -1600,7 +1600,7 @@ public static partial class Game
                         session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
-                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
+                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
