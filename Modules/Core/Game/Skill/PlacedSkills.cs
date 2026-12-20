@@ -2215,6 +2215,7 @@ public static partial class Game
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: extraBaseCrit),
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: extraBaseCrit));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
+        Dictionary<(long Increased, int BaseCrit), (int Chance, int? VsBlinded, GroundCritical? VsGround)>? projectedCriticalCache = null;
         int multiplier = currentSkill ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, placed.Skill) + extraCriticalMultiplier) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
@@ -2228,7 +2229,12 @@ public static partial class Game
                 melee: attack && skills.IsMelee(placed.Effect), secondary: secondary,
                 projectChance: (targetIncreased, targetBaseCrit) =>
                 {
-                    var projected = CriticalChances(extraCriticalIncrease + targetIncreased, targetBaseCrit);
+                    var key = (targetIncreased, targetBaseCrit);
+                    if (projectedCriticalCache is null || !projectedCriticalCache.TryGetValue(key, out var projected))
+                    {
+                        projected = CriticalChances(extraCriticalIncrease + targetIncreased, targetBaseCrit);
+                        (projectedCriticalCache ??= new())[key] = projected;
+                    }
                     return CriticalChanceOn(player, id, projected.Chance, projected.VsBlinded, projected.VsGround,
                         applyTargetStateFactors: false);
                 });
@@ -2368,7 +2374,7 @@ public static partial class Game
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: true,
                     overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(owner, placed.Own, offenseSnapshot?.WeaponLocal, attack),
                     cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, owner, placed.Own),
-                    spell: fireTrap ? spell : null);
+                    spell: spell);
             }
             else
             {
@@ -2444,7 +2450,7 @@ public static partial class Game
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
-                who: placed.Mine ? CombatActors.Mine : CombatActors.Trap);
+                who: placed.Mine ? CombatActors.Mine : CombatActors.Trap, secondaryHit: secondary);
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);

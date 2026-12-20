@@ -309,7 +309,7 @@ public static partial class Game
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
         int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
-        var weapons = hitOwned ? (capturedWeapons ?? WeaponProfileFor(player, activeSet: true)) : default;
+        var weapons = capturedWeapons ?? WeaponProfileFor(player, activeSet: true);
         int baseCritMultiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
             + GlobalCriticalMultiplierBonus(weapons, Get), ownerStats, source?.Skill);
         MonsterPoisons.Settings? poisonBase = null;
@@ -323,7 +323,7 @@ public static partial class Game
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
-                baseCriticalChance, now, includeWeaponConditions: hitOwned, capturedWeapons: weapons);
+                baseCriticalChance, now, includeWeaponConditions: true, capturedWeapons: weapons);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);

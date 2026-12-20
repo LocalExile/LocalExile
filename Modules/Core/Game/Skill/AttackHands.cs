@@ -388,6 +388,7 @@ public static partial class Game
 
     public static long GlobalCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
+        + Slayer.CritMultiplierFromNearby(get)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
 

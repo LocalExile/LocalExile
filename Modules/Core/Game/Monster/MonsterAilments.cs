@@ -31,7 +31,7 @@ public static partial class Game
         public SpawnedMonster Monster = null!;
         public uint TargetId;
         public double Now;
-        public bool Spell, Owned, Critical, TinctureWeapon, WeaponAllDamageChills, Prismatic,
+        public bool Spell, SecondaryHit, Owned, Critical, TinctureWeapon, WeaponAllDamageChills, Prismatic,
             TargetLowLifeBeforeHit, AllColdSkillDamageCanSap, PreCursed, PlayerAilmentOwned;
         public int ProjectileFreezeChance, FrozenShock, ExtraShockChance, GalvanicChance, GalvanicDuration,
             WeaponWitherChance, CinderflameExposure;
@@ -161,7 +161,7 @@ public static partial class Game
             if ((name == Stat.ChaosDamageCanChill || name == Stat.ChaosDamageCanShock)
                 && (PlayerStat(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || SkillStat(Stat.ChaosDamageCanIgniteChillAndShock) != 0))
                 value |= 1;
-            if (!Spell && name is Stat.ChanceToShockPct or Stat.ChanceToFreezePct
+            if (!Spell && !SecondaryHit && name is Stat.ChanceToShockPct or Stat.ChanceToFreezePct
                 && SkillStat(Stat.LocalHitsAlwaysInflictElementalAilments) != 0)
                 value = Math.Max(100, value);
             if (!TinctureWeapon) return value;
@@ -181,12 +181,12 @@ public static partial class Game
 
         int WitherStat(uint name) => ActorScale.Saturate((long)PlayerStat(name) + SkillStat(name)
             + (PreCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? WitherAgainstCursed : 0)
-            + (!Spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? WeaponWitherChance : 0));
+            + (!Spell && !SecondaryHit && name == Stat.WitheredOnHitFor2SecondsPctChance ? WeaponWitherChance : 0));
 
         int ContactStat(uint name)
         {
             int value = PlayerStat(name) + SkillStat(name);
-            if (!Spell && name == Stat.MaimOnHitPct)
+            if (!Spell && !SecondaryHit && name == Stat.MaimOnHitPct)
             {
                 const uint againstBlind = Stat.AttackChanceToMaimOnHitPctVsBlindedEnemies;
                 long bonus = (long)PlayerStat(againstBlind) + SkillStat(againstBlind);
@@ -1284,7 +1284,7 @@ public static partial class Game
         Func<uint, int> playerGet = playerLookup is not null ? playerLookup : calc.PlayerGet;
         Func<uint, int> skillGet = skillLookup is not null ? skillLookup : calc.SkillGet;
         calc.Owner = player; calc.Monster = m; calc.TargetId = targetId; calc.Now = now;
-        calc.Spell = spell; calc.Owned = owned; calc.Critical = critical;
+        calc.Spell = spell; calc.SecondaryHit = secondaryHit; calc.Owned = owned; calc.Critical = critical;
         calc.WeaponAllDamageChills = weaponAllDamageChills;
         calc.TargetLowLifeBeforeHit = targetLowLifeBeforeHit;
         calc.ProjectileFreezeChance = projectileFreezeChance;
@@ -1582,7 +1582,7 @@ public static partial class Game
                 ailmentArea, coldTakenFromChill: coldTakenFromChill,
                 freezeDamageMultiplier: freezeDamageMultiplier, rules: context?.HitRules ?? MonsterHitAilmentRules(attacker), maceChillDamage: maceChillDamage,
                 chillSpread: context?.ChillSpread, freezeSpread: context?.FreezeSpread, shockSpread: context?.ShockSpread);
-        if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
+        if (!spell && !secondaryHit && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", attacker)
             && m.Ailments.WithoutDamage(Kind.Chill, chillMs / 1000d, now, attacker, targetGet,
@@ -1591,7 +1591,7 @@ public static partial class Game
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = context?.AlternateAilmentsPossible == false && !m.Effects.AlternateWhenHitPossible
             ? NoAlternateAilments
-            : AlternateAilmentsOnHitLocked(m, taken, critical, now, attacker, random, attack: !spell,
+            : AlternateAilmentsOnHitLocked(m, taken, critical, now, attacker, random, attack: !spell && !secondaryHit,
                 source: playerAilmentOwned ? player.Id : 0, targetLookup: targetGet);
         if (owned && sharedSuffering)
         {
@@ -1866,7 +1866,7 @@ public static partial class Game
                     + Player(Stat.ChaosDamagePlusPct) + Skill(Stat.ChaosDamagePlusPct)
                     + Player(Stat.ChaosDamageOverTimePlusPct) + Skill(Stat.ChaosDamageOverTimePlusPct)
                     + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
-                    + (!spell ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
+                    + (!spell && !secondaryHit ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
                 if (baseIncreased > 0)
                     poisonScale *= Math.Max(0, (baseIncreased + conditionalIncrease) / (double)baseIncreased);
             }

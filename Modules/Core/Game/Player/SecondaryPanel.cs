@@ -7,7 +7,8 @@ public static partial class Game
     /// but deals secondary damage (<c>display_skill_deals_secondary_damage</c>: Bear Trap, Herald of Ice's shatter):
     /// its own <c>secondary_*_base_*_damage</c> hit through conversion with the generic, area and projectile buckets
     /// only (<see cref="PlayerHitDamage"/>, no added attack or spell damage), the twelve <c>secondary_*_damage</c>
-    /// ranges, the critical chance (the skill's base with the generic increases) and multiplier, the critical-weighted
+    /// ranges, the critical chance (the skill's base with generic, weapon-conditional global, Herald added base, and
+    /// skill-type crit increases) and multiplier, the critical-weighted
     /// Damage per Use (these skills ask for the average, not DPS) and the secondary ailment rows. Display rows only:
     /// a placed trap's actual hit uses the same secondary damage inputs.
     /// </summary>

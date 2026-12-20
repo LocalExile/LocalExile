@@ -386,8 +386,8 @@ public static partial class Game
         int Own(uint n) => GolemStat(skill.Stats, n);
         var weapons = spell ? default : WeaponProfileFor(player, activeSet: true);
         int CriticalChance() => spell ? SupportedCriticalChance(player, aura.SkillId)
-            : SecondaryCriticalChance(0, weapons, Player, Own, herald: herald,
-                extraIncrease: SkillTypeCriticalIncrease(player, skill, Player, Own));
+            : SecondaryCriticalChance(SkillsFor(player).SpellCritChance(aura.Effect, aura.Level), weapons, Player, Own,
+                herald: herald, extraIncrease: SkillTypeCriticalIncrease(player, skill, Player, Own));
         int SecondaryCriticalMultiplier() => SupportedCriticalMultiplier(player, skill, hitWeapon: null, playerStats,
             weapons: weapons, forceSecondary: true);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
