@@ -1092,18 +1092,29 @@ public sealed class ItemDrops
     /// (fewer than <paramref name="count"/> if the attempts ran out).</summary>
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier = 1.0,
-        double uniqueMultiplier = 1.0)
+        double uniqueMultiplier = 1.0) =>
+        Container(level, count, increasedRarity, rng, accepts, context, out regular, rarityMultiplier, uniqueMultiplier,
+            RarityChances(MonsterRarity.Rare));
+
+    /// <summary>Use the supplied base chances for regular contents only.</summary>
+    public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
+        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier,
+        double uniqueMultiplier, Chances baseChances)
     {
         if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
+        var chances = KillChances(baseChances, increasedRarity, rarityMultiplier, uniqueMultiplier);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
                 && (accepts is null || accepts(drop.Type))) result.Add(drop);
         regular = result.Count;
+        if (state.GeneralOverlays.Count == 0 && state.UniqueOverlays.Count == 0 && state.BossOverlays.Count == 0) return result;
+        // Independent bonus drops retain the default container table, just like RollSourceExtras.
+        if (baseChances != RarityChances(MonsterRarity.Rare))
+            chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
     }
@@ -1374,12 +1385,15 @@ public sealed class ItemDrops
     }
 
     // A kill's chances: item rarity, then the server's unique multipliers and the party's (extraUniqueMultiplier).
-    static Chances KillChances(MonsterRarity rarity, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0)
+    static Chances KillChances(MonsterRarity rarity, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0) =>
+        KillChances(RarityChances(rarity), increasedRarity, rarityMultiplier, extraUniqueMultiplier);
+
+    static Chances KillChances(Chances baseChances, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0)
     {
         double mult = SystemSettings.Default.DropUniqueChanceMultiplier
             * SystemSettings.Default.DropMultiplier("unique_rarity")
             * (double.IsFinite(extraUniqueMultiplier) && extraUniqueMultiplier > 0 ? extraUniqueMultiplier : 1.0);
-        return WithRarity(RarityChances(rarity), increasedRarity, rarityMultiplier, mult);
+        return WithRarity(baseChances, increasedRarity, rarityMultiplier, mult);
     }
 
     LootConstant FirstKillActRares => _firstKillActRares ??= new("boss_first_kill.act.rares", 3, _dropDataProvider);
