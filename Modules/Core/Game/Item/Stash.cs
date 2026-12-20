@@ -856,6 +856,15 @@ public static partial class Game
             return;
         }
         await SendTransfer(player, items, stash, moved, tabFirst: true);
+        // Quick-moves publish each inventory row they changed, once the client has its updates. A send can let the
+        // connection close or enter a transition, so do not notify listeners for a player who is no longer current.
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        await GameEvents.RunInventoryChanged(player, moved.Row);
+        foreach (var extra in moved.ExtraInventory)
+        {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+            await GameEvents.RunInventoryChanged(player, extra.Row);
+        }
     }
 
     // Ctrl + click on an oil in the blight tab (C→S 0xf5; panelState is 1 either way): with an item in the anoint cell one
