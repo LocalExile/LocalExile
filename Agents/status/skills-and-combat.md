@@ -978,7 +978,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The owner regenerates life and mana based on affected enemies when the gem grants regeneration.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Bladefall scatters lingering blades on walkable ground within each eligible volley, including mine, totem and triggered casts.
-- Blade Blast chains through up to 50 landed blades across direct, triggered and proxy casts, honoring blade retention.
+- Blade Blast shows a burst at each detonation and chains through up to 50 blades across direct, triggered and proxy casts, honoring retention.
 - Blade Blast of Unloading consumes up to ten orbiting blades in a sequence of expanding blasts.
 - Blade Blast of Dagger Detonation adds eligible weapon damage to its nova, including on spell totems.
 - Blade Vortex stacks individually timed blades on the caster, scales its pulse with the blade count, and supports

@@ -63,6 +63,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check minion path retries in crowds, shifted ground damage against shields and hits near mark expiry in party play.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
 - Compare Bladefall's landing spread near walls with a mine and a second player.
+- Check Blade Blast's secondary effects with alternate skill art and retained blades.
 - Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
   Predictive rain can outlast mana exhaustion.
 
