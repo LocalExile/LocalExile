@@ -1364,6 +1364,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int DevourSoulChancePerPower, DevourLife, DevourMana;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
+    public bool ColdSnapDeathProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
     public (int X, int Y)? LastTarget;
     // Lockstep (07 §5): the action generation of the chase order (the attack aimed at the player) whose walk-up the client

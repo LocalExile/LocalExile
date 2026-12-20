@@ -49,8 +49,14 @@ public static partial class Game
     // Consume and pay in the same area frame, before the killer's output can fail.
     static void SettleColdSnapDeath(Player host, SpawnedMonster monster, (int X, int Y) at, double now)
     {
+        if (monster.ColdSnapDeathProcessed) return;
         using (ProjectileMutation(host, advance: false))
-            ProjectileSession.ColdSnapFrenzyOnGroundDeath(ProjectileSession.TakeColdSnapDeath(host, monster, at, now));
+        {
+            // Mark even an empty result. Presentation and projectile completion can revisit the same corpse.
+            if (monster.ColdSnapDeathProcessed) return;
+            monster.ColdSnapDeathProcessed = true;
+            ProjectileSession.ColdSnapFrenzyOnGroundDeath(ProjectileSession.CaptureColdSnapDeaths(host, at, now));
+        }
     }
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,

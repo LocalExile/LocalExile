@@ -91,22 +91,6 @@ public static partial class Game
 
         internal readonly record struct ColdSnapCredit(Player Owner, GameArea Area, int Epoch, int Chance);
 
-        static readonly RuleTable<SpawnedMonster, ColdSnapCredit[]> ColdSnapAtDeath = new();
-
-        internal static void RecordColdSnapDeath(Player host, SpawnedMonster monster, double now)
-        {
-            // An empty snapshot also matters: new ground over a corpse must not earn credit.
-            ColdSnapAtDeath.AddOrUpdate(monster, CaptureColdSnapDeaths(host, monster.Walk.Position(now), now));
-        }
-
-        internal static ColdSnapCredit[] TakeColdSnapDeath(Player host, SpawnedMonster monster, (int X, int Y) at, double now)
-        {
-            if (!ColdSnapAtDeath.TryGetValue(monster, out var credits))
-                return monster.SoulKillProcessed ? [] : CaptureColdSnapDeaths(host, at, now);
-            ColdSnapAtDeath.Remove(monster);
-            return credits;
-        }
-
         internal static ColdSnapCredit[] CaptureColdSnapDeaths(Player host, (int X, int Y) at, double now)
         {
             using var mutation = ProjectileMutation(host, advance: false);

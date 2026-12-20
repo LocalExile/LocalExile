@@ -155,7 +155,12 @@ public static partial class Game
     static void RecordMonsterDeathLocked(Player runner, SpawnedMonster monster, Player? player)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
-        ProjectileSession.RecordColdSnapDeath(runner, monster, ProjectileWorldTime(runner));
+        // Pay before shatter, ActionHit output or a disconnect can remove the origin or discard the kill intent.
+        if (runner.Instance?.World.MonsterOrigins.ContainsKey(monster.ObjectId) == true)
+        {
+            double deathTime = ProjectileWorldTime(runner);
+            SettleColdSnapDeath(runner, monster, monster.Walk.Position(deathTime), deathTime);
+        }
         if (player is null) return;
         if (monster.CaptureRitualTribute is not null) monster.RecordRitualTributeAtDeath(player, AreaTime(player));
         RecordVaalDeathFortification(player, monster);
