@@ -39,20 +39,28 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
-        ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id), ProjectileSession.TakeColdSnapDeath(host, m, at, now));
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null)
+    {
+        bool sharedWorldMonster = host.Instance.World.MonsterOrigins.ContainsKey(id);
+        if (sharedWorldMonster) SettleColdSnapDeath(host, m, at, now);
+        ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient, sharedWorldMonster);
+    }
+
+    // Consume and pay in the same area frame, before the killer's output can fail.
+    static void SettleColdSnapDeath(Player host, SpawnedMonster monster, (int X, int Y) at, double now)
+    {
+        using (ProjectileMutation(host, advance: false))
+            ProjectileSession.ColdSnapFrenzyOnGroundDeath(ProjectileSession.TakeColdSnapDeath(host, monster, at, now));
+    }
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
-        bool sharedWorldMonster, ProjectileSession.ColdSnapCredit[] coldSnap)
+        bool sharedWorldMonster)
     {
         var instance = host.Instance;
         // ShatterCorpseLocked removes the monster from MonsterOrigins before ShareKill runs; callers that may shatter
         // capture this first so a shattered kill still pays the party.
         if (!sharedWorldMonster) return; // a player's minion or ally
-        using (ProjectileMutation(host, advance: false))
-            ProjectileSession.ColdSnapFrenzyOnGroundDeath(coldSnap);
         if (host.Summons.Fighters.Count != 0)
             using (ProjectileMutation(host, advance: false))
                 foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))
