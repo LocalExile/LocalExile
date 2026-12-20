@@ -561,6 +561,7 @@ public static partial class Game
     {
         var ignites = monster.Ignites;
         if (!ignites.IgnitedAt(now)) return;
+        ignites.TrackSkills = GameEvents.MonsterDamageOverTime.Any;
         if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
             foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
             {
@@ -577,16 +578,24 @@ public static partial class Game
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
             "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry,
-            chaosFactor: (m, now) => MonsterDotTaken(m, DamageType.Chaos, now));
+            chaosFactor: (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), kind: "ignite");
+
+    static readonly List<(string? Skill, int Damage)> NoDotParts = [];
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
+    // <paramref name="kind"/> labels the damage report: "ignite" and "bleed" name the skills whose instances dealt the tick;
+    // any other set is a fixed effect ("dot") named <paramref name="skill"/>.
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
         Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died, DamageType type,
         Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null,
-        Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosFactor = null)
+        Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosFactor = null,
+        string kind = "dot", string? skill = null)
     {
         if (activeSet.Count == 0) return;
+        bool observed = GameEvents.MonsterDamageOverTime.Any;
+        bool perInstance = kind is "ignite" or "bleed";
+        List<(string? Skill, int Damage)>? parts = observed ? [] : null;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
         using (ProjectileMutation(player))
         {
@@ -601,6 +610,7 @@ public static partial class Game
                 if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
+                set.TrackSkills = observed && perInstance;
                 int damage = 0, chaosDamage = 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
@@ -638,6 +648,11 @@ public static partial class Game
                         chaosDamage = type == DamageType.Chaos ? damage : 0;
                     }
                 }
+                if (parts is not null && damage > 0)
+                {
+                    if (perInstance) set.TakeShares(damage, parts);
+                    else { parts.Clear(); parts.Add((skill, damage)); }
+                }
                 if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
                 if (set.Idle) (done ??= []).Add(id);
                 if (damage == 0) continue;
@@ -664,8 +679,8 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now,
-                    new DamageSource(type == DamageType.Physical ? "bleed" : "ignite", set.Skill));
+                ReportMonsterDotPartsLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now,
+                    kind, parts ?? NoDotParts);
                 hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

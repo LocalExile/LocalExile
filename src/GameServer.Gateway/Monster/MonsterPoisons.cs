@@ -242,10 +242,19 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
+    // Skill: the skill that applied the stack (the ambient damage source's), for damage reports.
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true,
+        string? Skill = null);
     readonly List<Poison> active = [];
-    /// <summary>The skill that last added a poison here (the ambient damage source's skill), for damage reports.</summary>
-    public string? Skill { get; private set; }
+
+    /// <summary>Whether ticks record which skills' stacks dealt them (<see cref="TakeShares"/>); set by a caller with a
+    /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
+    public bool TrackSkills { get; set; }
+    readonly DamageShares shares = new();
+
+    /// <summary>Splits <paramref name="total"/>, the damage the advances since the last take returned, among the skills
+    /// whose live stacks dealt it.</summary>
+    public void TakeShares(int total, List<(string? Skill, int Damage)> parts) => shares.Take(total, parts);
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
 
@@ -269,6 +278,7 @@ public sealed class MonsterPoisons
         target.DiedPoisoned = DiedPoisoned;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        shares.MoveTo(target.shares);
 
         active.Clear();
         last = 0;
@@ -359,8 +369,7 @@ public sealed class MonsterPoisons
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        Skill = DamageSourceScope.Current?.Skill;
-        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
+        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer, DamageSourceScope.Current?.Skill));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
@@ -422,7 +431,13 @@ public sealed class MonsterPoisons
             if (Quantities.HasOverrides && sumDps > 0)
                 mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
                     [sumDps, segFactor]));
-            if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
+            if (mitigated > 0 && seconds > 0)
+            {
+                lastDamageAt = cuts[k];
+                if (TrackSkills)
+                    foreach (var poison in active)
+                        if (poison.From <= mid && mid < poison.Until) shares.Add(poison.Skill, poison.DamagePerSecond * segFactor * seconds);
+            }
 
             double stepDamage = mitigated * seconds;
             // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
@@ -448,7 +463,7 @@ public sealed class MonsterPoisons
 
     public void Clear()
     {
-        active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares.Clear();
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
 
@@ -456,7 +471,7 @@ public sealed class MonsterPoisons
     {
         cleared = (poisonDeath ? advancedDeath : null) ?? cleared
             ?? CaptureDeath(now, now);
-        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares.Clear();
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>

@@ -39,7 +39,7 @@ public static partial class Game
 
     static Task TickConflagrationBurn(Player player) => ConflagrationTargets.TryGetValue(player.Area, out var targets)
         ? TickStrongestDots(player, targets, ConflagrationBurns.GetOrCreateValue,
-            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Conflagration", DamageType.Fire)
+            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Conflagration", DamageType.Fire, skill: "Conflagration")
         : Task.CompletedTask;
 
     public static void ApplyConflagrationBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
