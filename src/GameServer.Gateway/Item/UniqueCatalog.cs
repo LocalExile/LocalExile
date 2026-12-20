@@ -101,6 +101,15 @@ public sealed partial class UniqueCatalog
             if (group.HighLevel is < 1 or > 100)
                 throw new ArgumentException("Unique definition roll group HighLevel must be an item level from 1 to 100.", nameof(definition));
         }
+        // One item draws from the groups of no variant and of its own variant: the total at every level stays bounded.
+        var all = definition.RollGroups ?? [];
+        foreach (string? variant in all.Select(g => g.Variant).Distinct())
+        {
+            var groups = all.Where(g => g.Variant is null || g.Variant == variant).ToArray();
+            foreach (int level in groups.Select(g => g.HighLevel ?? 0).Distinct())
+                if (DrawsAt(groups, level) > MaxRollCount)
+                    throw new ArgumentException($"Unique definition roll groups must draw at most {MaxRollCount} rows in total.", nameof(definition));
+        }
     }
 
     sealed class Undo(Action undo) : IDisposable
@@ -155,6 +164,9 @@ public sealed partial class UniqueCatalog
         public double? RuthlessDropWeight { get; init; }
         /// <summary>Optional explicit minimum drop level floor for runtime overlay uniques.</summary>
         public int? MinDropLevel { get; init; }
+        /// <summary>The item level a generated "Name (N mods)" alias creates at, a floor for its callers' own item level; null otherwise.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public byte? AliasItemLevel { get; init; }
     }
 
     public sealed record Variant(string Name, string? BaseTypeId, string[] Mods, int Weight = 0)
@@ -286,34 +298,49 @@ public sealed partial class UniqueCatalog
         if (ForbiddenJewels.Is(definition.Name))
             foreach (var variant in ForbiddenJewels.VariantNames())
                 yield return ($"{definition.Name} ({variant})", definition with { CreationVariant = variant });
-        foreach (var (level, label) in HighLevels(definition))
-            yield return ($"{definition.Name} ({label})", definition with { ItemLevel = (byte)level });
+        foreach (var (level, label) in HighLevels(definition, LabelReserved(definition)))
+            yield return ($"{definition.Name} ({label})", definition with { ItemLevel = (byte)level, AliasItemLevel = (byte)level });
     }
 
-    /// <summary>The most random rows one roll group can draw, and one item in total: a custom definition above it is
-    /// rejected, and its aliases skipped, rather than summed.</summary>
+    /// <summary>The most random rows one roll group can draw, and one item in total: a custom definition above either
+    /// is rejected at registration, and its aliases skipped, rather than summed.</summary>
     internal const int MaxRollCount = 1000;
 
-    /// <summary>The item levels above <paramref name="definition"/>'s own at which its roll groups together draw a
-    /// different number of random rows, each with its label, that number (Watcher's Eye: "3 mods", its three aura
-    /// modifiers from item level 86, as the Uber Elder drops it), in order. The number counts every row drawn at that
-    /// level, not only the groups that change there. A label another level or a named variant of the definition already
-    /// has is left out: the named variant keeps the name.</summary>
-    static IEnumerable<(int Level, string Label)> HighLevels(Definition definition)
+    /// <summary>The rows <paramref name="groups"/> draw at item level <paramref name="level"/>.</summary>
+    static long DrawsAt(IEnumerable<RollGroup> groups, int level) =>
+        groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
+
+    /// <summary>Whether a label is a named variant of any definition that shares <paramref name="definition"/>'s name
+    /// (the bases of one unique): the named variant keeps the name, whichever base is asked for.</summary>
+    Func<string, bool> LabelReserved(Definition definition) => label =>
     {
+        string key = NameKey(definition.Name);
+        return All.Any(d => d.Variants is { Length: > 0 } variants && NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)
+            && variants.Any(v => v.Name.Equals(label, StringComparison.OrdinalIgnoreCase)));
+    };
+
+    /// <summary>The item levels above <paramref name="definition"/>'s own from which its roll groups together draw more
+    /// random rows than at every lower level, each with its label, that number (Watcher's Eye: "3 mods", its three aura
+    /// modifiers from item level 86, as the Uber Elder drops it), in order. The number counts every row drawn at that
+    /// level, not only the groups that change there. A label that <paramref name="reserved"/> says a named variant has
+    /// is left out: the named variant keeps the name. A unique with variants and none selected has no aliases, as the
+    /// variant it creates decides its groups.</summary>
+    static IEnumerable<(int Level, string Label)> HighLevels(Definition definition, Func<string, bool> reserved)
+    {
+        if (definition.Variants is { Length: > 0 } && definition.CreationVariant is null) yield break;
         var groups = (definition.RollGroups ?? [])
             .Where(g => g.Variant is null || g.Variant == definition.CreationVariant).ToArray();
         // Sums of invalid counts are meaningless: a definition that skipped overlay validation gets no aliases.
         if (groups.Any(g => !ValidCount(g.Count) || g.HighLevelCount is int more && !ValidCount(more))) yield break;
-        long Draws(int level) => groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
-        var seen = new HashSet<long> { Draws(definition.ItemLevel) };
+        long best = DrawsAt(groups, definition.ItemLevel);
         foreach (int level in groups.Where(g => g.HighLevel is int from && from > definition.ItemLevel && from <= 100)
             .Select(g => g.HighLevel!.Value).Distinct().Order())
         {
-            long draws = Draws(level);
+            long draws = DrawsAt(groups, level);
+            if (draws <= best) continue;
+            best = draws;
             string label = $"{draws} mods";
-            if (draws > MaxRollCount || !seen.Add(draws)
-                || definition.Variants?.Any(v => v.Name.Equals(label, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            if (draws > MaxRollCount || reserved(label)) continue;
             yield return (level, label);
         }
     }
@@ -321,9 +348,9 @@ public sealed partial class UniqueCatalog
     static bool ValidCount(int count) => count is >= 0 and <= MaxRollCount;
 
     /// <summary>"Watcher's Eye (3 mods)": the definition at the item level whose label <see cref="HighLevels"/> gives, or null.</summary>
-    static Definition? LevelVariant(Definition definition, string wanted) =>
-        HighLevels(definition).FirstOrDefault(h => h.Label.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { Label: not null } found
-            ? definition with { ItemLevel = (byte)found.Level }
+    Definition? LevelVariant(Definition definition, string wanted) =>
+        HighLevels(definition, LabelReserved(definition)).FirstOrDefault(h => h.Label.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { Label: not null } found
+            ? definition with { ItemLevel = (byte)found.Level, AliasItemLevel = (byte)found.Level }
             : null;
 
     /// <summary>The drop weight registered on a runtime overlay unique, or null when none was specified.</summary>

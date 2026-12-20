@@ -627,7 +627,8 @@ public static class ItemCrafter
             }
             if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
             { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
-            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
+            // A "Name (N mods)" entry is created at its alias level at least: a lower item level in the spec would drop its rows.
+            int uniqueLevel = Math.Clamp(Math.Max(spec.ItemLevel ?? definition.ItemLevel, (int)(definition.AliasItemLevel ?? 0)), 1, 100);
             int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);
             var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
             if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
