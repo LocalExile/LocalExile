@@ -834,10 +834,10 @@ public static class OperationsSubsystem
         // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
         await TickOperationsAsync(player, 0.0);
 
-        // SyncFullAsync already cleared the previous area's reward notice.
+        // SyncFullAsync already cleared the previous area's reward notice. The check goes through the world output, behind
+        // the state the catch-up published.
         if (IsVillageArea(player))
-            await Send(player, InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
-                "0x001e village check_reward_icon_visibility");
+            await VillageRewardsService.SendRewardIconCheckAsync(player);
     }
 
     /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>

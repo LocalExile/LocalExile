@@ -771,6 +771,9 @@ public sealed class VillageMappingService(IOperationsHost host)
         {
             await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
                 $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, completed {completionPct}%)");
+            // The icon check reads the completed count from the state, so the state goes first (the tick's publish
+            // afterwards sends nothing unchanged).
+            await host.SyncFullVillageStateAsync(player);
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
         }
         order.Dispose(); // the next start takes it
@@ -851,8 +854,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             if (summary is not null)
                 await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)devIdx, ""),
                     $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
-            await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
             await host.SyncFullVillageStateAsync(player);
+            await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
         }
         return summary is not null;
     }

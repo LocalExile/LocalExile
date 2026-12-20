@@ -118,6 +118,15 @@ public sealed class VillageRewardsService(IOperationsHost host)
                 "0x001e village check_reward_icon_visibility")));
     }
 
+    /// <summary>Sends <c>check_reward_icon_visibility</c> alone, through the world output like <see cref="SyncRewardVisibilityAsync"/>,
+    /// so it follows any state published before it.</summary>
+    public static async Task SendRewardIconCheckAsync(Player player)
+    {
+        if (!player.Connection.Connected) return;
+        await global::Game.SendWorldBatch(player, [], _ => new OutputBatch(OutputRecord.Immediate(
+            InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility), "0x001e village check_reward_icon_visibility")));
+    }
+
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x12</c>: OpenRewardInventory(sourceKind, slotIdx).</summary>
     public async Task<bool> HandleOpenRewardInventoryAsync(Player player, InstanceVillage.OpenRewardInventoryCommand cmd)
     {
