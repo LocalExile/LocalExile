@@ -2505,7 +2505,8 @@ public static partial class Game
             var ground = new PlacedSkills.Ground(placed.Id, placed.Skill, placed.At, radius, damage.DamagePerSecond, now + seconds, now);
             player.Placed.Grounds.Add(ground);
             if (damage.DamagePerSecond > 0 && radius > 0 && seconds > 0)
-                ProjectilesFor(player).AddPlacedBurningGround(ground);
+                ProjectilesFor(player).AddPlacedBurningGround(ground,
+                    fireTrap ? GroundKindOf("Fire", GolemStat(placed.Own, Stat.GroundFireArtVariation)) : null);
         }
     }
 
