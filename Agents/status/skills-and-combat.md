@@ -488,6 +488,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
   The Delirious Bloodline's Mania pulses on nearby enemies while affected by Glorious Madness.
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
+- Divine Blessing (including March of the Legion) pays a one-time cost for one temporary Blessing.
+  Vaal Haste spends souls for a temporary aura. Smite impacts and Vaal Haste's speed buff were verified
+  live. Complete build and party parity remain partially verified.
 - Smite supports area scaling, spirit hits and aura refresh. See [aura rules](../docs/dev/combat-effect-rules.md).
 - Elemental Hit (melee): chooses one element per swing and filters damage after conversion, then hits the area around
   a successful strike. A pre-existing ailment of the chosen element scales burst radius by `sqrt(2)`. The selected
