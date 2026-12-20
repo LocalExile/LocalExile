@@ -204,17 +204,11 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             var (next, result) = mutate(current);
             if (next is not null)
             {
+                // Saved first: a failed save leaves the cache as it was.
+                if (persistNow) VillageStore.Save(next);
                 entry.Snapshot = next;
                 entry.ActiveWork = ComputeHasActiveWork(next);
-                if (persistNow)
-                {
-                    VillageStore.Save(next);
-                    entry.Dirty = false;
-                }
-                else
-                {
-                    entry.Dirty = true;
-                }
+                entry.Dirty = !persistNow;
             }
             return result;
         }
