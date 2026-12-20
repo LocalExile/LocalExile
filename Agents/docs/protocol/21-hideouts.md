@@ -924,7 +924,8 @@ S→C `0x226` carries two BE u16 values: previous and current sulphite.
 The native gauge updates its fill fraction on this event; full `0x228` state alone refreshes its values and capacity.
 After a full-state capacity refresh, an unchanged-value `0x226` refreshes the fill without changing the saved balance.
 The HUD shows a "+N Sulphite" gain for a `0x226` whose current is not below its previous (an equal pair shows "+0"),
-so a refresh sends the previous one above the balance.
+so a refresh sends the previous one above the balance, which shows no popup while the balance is below the u16 maximum 65,535
+(the shipped capacity tops out at 65,000; at 65,535 an equal pair is still sent).
 `/sulphite` sends both, so 500 with capacity 1200 targets a fill fraction of 5/12.
 The paused chart does not advance the progress bar's interpolation normally.
 Two unchanged-value events synchronize previous/target while retaining the old current value until the next UI tick.
