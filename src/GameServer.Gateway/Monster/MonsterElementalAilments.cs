@@ -1506,7 +1506,7 @@ public sealed class MonsterElementalAilments
     /// whose strongest magnitude changed is sent again (the old one removed first, on the same instance); expired effects
     /// are dropped.</summary>
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
-        [.. PresentWithSource(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
+        [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
 
     /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread (0: none
     /// does). The client draws a spreading ailment's buff with its BuffVisuals aura art (EPKFiles2,
@@ -1519,9 +1519,14 @@ public sealed class MonsterElementalAilments
         return radius;
     }
 
-    /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect and
-    /// the kind's proliferation radius (<see cref="SpreadRadius"/>): a kind is sent again when either changes.</summary>
-    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread)> PresentWithSource(double now)
+    /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect.</summary>
+    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now) =>
+        [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude, c.Source))];
+
+    /// <summary><see cref="PresentWithSource"/>, with the kind's proliferation radius (<see cref="SpreadRadius"/>). A kind
+    /// is sent again when its strongest magnitude or its radius changes; with both equal, a change of source alone is not
+    /// sent.</summary>
+    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread)> PresentWithSourceAndSpread(double now)
     {
         ExpireEffects(now);
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)

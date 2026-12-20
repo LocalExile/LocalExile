@@ -1099,6 +1099,9 @@ public static partial class Game
             }
         }
         area.HasProliferatedIgnites = choices.Count != 0;
+        // A source's own radius changes with no spread reaching anyone (its spreading ignite ran out under a longer one,
+        // or a wider one ended): its art follows it whether or not it receives a spread itself.
+        foreach (var (sourceId, source) in state.Burning) RefreshIgniteAuraLocked(player, sourceId, source, now);
         if (affected.Count == 0) return;
         var order = state.Order;
         order.Clear();
@@ -2179,7 +2182,7 @@ public static partial class Game
 
     static void PresentMonsterElementalAilmentsLocked(Player player, uint id, MonsterElementalAilments ailments, double now)
     {
-        foreach (var (kind, removed, added, magnitude, source, spread) in ailments.PresentWithSource(now))
+        foreach (var (kind, removed, added, magnitude, source, spread) in ailments.PresentWithSourceAndSpread(now))
         {
             if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
             if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now),
@@ -2231,7 +2234,10 @@ public static partial class Game
     // (spread: its radius in cells) goes as an aura source (AddBuff flags bit0), which makes the client draw the row's
     // BuffVisuals EPKFiles2, the Elemental Proliferation art (supports/aurafy/chilled, ice, light), in place of EPKFiles1.
     public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds = 0,
-        ushort? visual = null, int spread = 0)
+        ushort? visual = null) => SetAilmentBuff(player, id, kind, magnitude, source, seconds, visual, spread: 0);
+
+    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds,
+        ushort? visual, int spread)
     {
         player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
         player.Area.Buffs.Set(id, new Buff((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],

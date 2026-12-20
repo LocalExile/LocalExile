@@ -472,6 +472,9 @@ public sealed class MonsterIgnites
     /// <summary>The proliferation radius the shown buff went with (0: an ordinary buff, not an aura source).</summary>
     public int BuffAura;
 
+    /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
+    public ushort? BuffVisual;
+
     /// <summary>Moves the active instances and integration state to a fresh owner without restarting either.</summary>
     public void MoveTo(MonsterIgnites target)
     {
@@ -495,6 +498,7 @@ public sealed class MonsterIgnites
         target.BuffSource = BuffSource;
         target.Buff = null;
         target.BuffAura = 0;
+        target.BuffVisual = null;
 
         active.Clear();
         last = 0;
@@ -514,6 +518,7 @@ public sealed class MonsterIgnites
         BuffSource = 0;
         Buff = null;
         BuffAura = 0;
+        BuffVisual = null;
     }
 
     public bool Burning => active.Count > 0;

@@ -373,7 +373,7 @@ public static partial class Game
 
     static void UpdateMonsterDotBuffsLocked(Player player, uint id, SpawnedMonster m, double now)
     {
-        if (!m.Ignites.Burning) EndDot(player, id, ref m.Ignites.Buff, m.Ignites.BuffSource);
+        if (!m.Ignites.Burning) EndDotBuffLocked(player, id, m.Ignites);
         if (!m.Bleeds.Burning) EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
         if (!m.Poisons.Poisoned) { EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource); return; }
         uint source = m.Poisons.BuffSource != 0 ? m.Poisons.BuffSource : player.Id;
@@ -527,7 +527,7 @@ public static partial class Game
     /// <summary>Clears all active damaging DoTs and their buff icons on a dead or dismissed companion.</summary>
     public static void ClearCompanionDotsLocked(Player player, uint id, SpawnedMonster m)
     {
-        EndDot(player, id, ref m.Ignites.Buff, m.Ignites.BuffSource);
+        EndDotBuffLocked(player, id, m.Ignites);
         m.Ignites.Clear();
         EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
         m.Bleeds.Clear();

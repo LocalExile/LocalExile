@@ -525,6 +525,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
 - Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
+  Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
 - A mine skill grants the built-in Detonate Mines (the D button, kept off the skill bar), sharing the gem's
   cooldown, and each mine is thrown as its own skill's object; a held D survives the detonation flag updates.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
