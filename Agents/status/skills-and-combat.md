@@ -241,6 +241,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
+  have server timing, repath and deadzone tiers, buff refresh and beam chaining. Held aim reaches release skills
+  before the next frame. Full live verification is pending.
 - Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
   Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
   Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.
@@ -695,6 +698,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automation and Autoexertion trigger eligible instant spells (including Arcane Cloak, Withering Step, Berserk,
   Corrupting Fever, Plague Bearer, Frostblink, Banners without auto-cancel or double cost, Signal Prey, and Bladefall
   of Trarthus) with linked counts, toggle buffs, reservations, and area carry.
+  [Live Lockstep runs](../docs/dev/performance.md#post-kill-lockstep-latency) covered Frostblink, Signal Prey and Choir.
 - Strike targeting: spirit strikes and the previous location. Frost Blades and Lightning Strike resolve their extra
   melee contacts and projectile volleys. Docs: [11](../docs/protocol/11-skills.md) Â§10d.
 - Passive enemy auras. Docs: [11](../docs/protocol/11-skills.md) Â§10e.

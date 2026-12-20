@@ -45,7 +45,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
-    sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
+    sealed record EquippedLocalKillFlags(PlayerInventories Items, long Changes, long GemContent, HashSet<uint>? Inactive, long ModsRevision,
         bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
         EquipmentKillSource[] ShockedKillSpells, EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
         bool HasTentacleSmash, bool HasStalkingPustule);
@@ -54,13 +54,15 @@ public static partial class Game
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
     {
         var items = ItemsOf(player);
-        long mutations = items.Mutations;
+        // Ordinary gem XP and flask charges replace immutable records without changing these flags.
+        // GemContent also catches unsaved equipment and socket edits.
+        long changes = items.Changes, layout = items.GemContent;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var mods = ItemsFor(player).Mods;
         long revision = mods.Revision;
         if (EquippedLocalKillFlagsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items)
-            && cached.Mutations == mutations
+            && cached.Changes == changes && cached.GemContent == layout
             && ReferenceEquals(cached.Inactive, inactive)
             && cached.ModsRevision == revision)
             return cached;
@@ -102,10 +104,10 @@ public static partial class Game
             if (grant.EffectId == TentacleSmashEffect) hasTentacleSmash = true;
             else if (grant.EffectId == StalkingPustuleEffect) hasStalkingPustule = true;
         }
-        var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
+        var computed = new EquippedLocalKillFlags(items, changes, layout, inactive, revision, gravebind, fungalOnKill,
             socketedSpells?.ToArray() ?? [], shockedKillSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
             hasTentacleSmash, hasStalkingPustule);
-        if (items.Mutations == mutations)
+        if (items.Changes == changes && items.GemContent == layout)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;
     }
@@ -131,11 +133,12 @@ public static partial class Game
 
     static Player? GravebindPartyRecipient(Player source, uint id, (int X, int Y) at, double now)
     {
-        if (source.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)
-            || GravebindCreditsKill(source, at, now)) return null;
+        if (source.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)) return null;
+        var peers = instance.Presence.PlayersExcept(source.Id);
+        if (peers.Length == 0 || GravebindCreditsKill(source, at, now)) return null;
         Player? recipient = null;
         double closest = double.PositiveInfinity;
-        foreach (var other in instance.Presence.PlayersExcept(source.Id))
+        foreach (var other in peers)
         {
             if (other is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true, PlayerLife: > 0 }
                 || !ReferenceEquals(source.Area, other.Area) || HardcoreProgressBlocked(other)) continue;

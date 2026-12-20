@@ -67,7 +67,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
-| Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); listed classes only; HardMode weights | client `Strongboxes` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | `StrongboxTests` | none |
+| Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); low container base rarity (normal-monster-like, estimated) with area/box hidden IIR; listed classes only; HardMode weights | client `Strongboxes` | poewiki Strongbox/Item quantity/Chest; client `map_disable_chest_drop_scaling` (party exception); exact retail chest rarity table unpublished; client `Strongboxes.__col2` item count assumed | partial | `StrongboxTests` | none |
 | Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests`, `loot_constants` (`campaign_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
 | Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | `loot_constants` (`trick_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
 | Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
@@ -125,7 +125,7 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Created by module code: Mercenaries, Blight chests, Warband strongboxes, Simulacrum, Machinarium, Sanctum (Lycia's relic uniques), Velka (Stormblood), Waxen Soul (Nameless Ritual), vendor recipes, Vaal corruption, fishing, Replica unique maps | module literal lists | 31 | built (no world.db row) |
 | Labyrinth treasure chests: Emperor's Cunning, Winds of Change, Xirgil's Crank | `Rules.IzaroChests` drops a rich chest's roll | 3 | not built: Izaro chest themes |
 | Temple of Atzoatl rooms: Apep's Supremacy, Fate of the Vaal, Mask of the Stitched Demon | — | 3 | not built |
-| Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege | — | 3 | not built |
+| Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege, Natural Affinity, The Interrogation, The Front Line, One With Nothing | `DeliriumMirrorEncounter.OnDrop` (boss branch) | 7 | built (Small cluster uniques only, 12-19) |
 | Ritual: Qotra's Regulator (tier-2 reward) | `RitualFavours` uses the global roll | 1 | not built |
 | Mirage Astral monsters: Saresh's Darkness | — | 1 | not built |
 | Recipes and upgrades: Arborix, Cameria's Avarice, Lost Unity, Magna Eclipsis, Star of Wraeclast, The Goddess Scorned, Reckless Defence, Reclaimed Malevolence, The Utmost | — | 9 | not built |

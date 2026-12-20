@@ -33,9 +33,9 @@ public static class BestiaryAltar
     public const ushort QuickMoveId = 0x00ef;
     public const int QuickMoveLength = 8;
 
-    /// <summary>Where entrance.arm puts the altar on the Menagerie_Hub grid (its line (252, 390) in the room turned as the
-    /// room's Einhar and stash lines are), used when the generated level has no room objects.</summary>
-    static readonly (int X, int Y, float Rotation) Fallback = (465, 349, MathF.PI / 2);
+    /// <summary>Where entrance.arm puts the altar on the Menagerie_Hub grid (line (252,390) + room offset (230,230)),
+    /// used when the generated level has no room objects.</summary>
+    static readonly (int X, int Y, float Rotation) Fallback = (482, 620, 4.712389f);
 
     sealed class Altar
     {
@@ -47,28 +47,38 @@ public static class BestiaryAltar
         public string Model = "";
         public IReadOnlyList<string> Components = [];
         public int States;
-        /// <summary>While sealed: the label-less doodad standing in for the altar (0 when the altar itself stands).</summary>
-        public uint Stand;
-        /// <summary>The Transitionable component's index: state 2 runs the type's on_transition (DisableTargetable) while
-        /// the released beasts live, state 1 its on_untransition (EnableTargetable).</summary>
-        public byte TransitionIndex;
+        /// <summary>True while the altar's InteractionAction is disabled and Transitionable is in state 2.</summary>
+        public bool Sealed;
+        public bool GatesActive;
+        /// <summary>The ritual environment/permission overlay is up for this instance's clients.</summary>
+        public bool PresentationActive;
+        /// <summary>InteractionAction (0/1) and Transitionable (1/2) component indices.</summary>
+        public byte InteractionIndex, TransitionIndex;
         public int X, Y;
         /// <summary>The four MenagerieCraftSpawner cells (entrance.arm's lines around the altar), one per released beast.</summary>
         public List<(int X, int Y)> Gates = [];
-        /// <summary>The arena's entrance gates (PitGate objects at the menageriehub_arena_gate tiles): open, closed during a
-        /// ritual.</summary>
-        public List<(uint Id, int X, int Y)> ArenaGates = [];
+        /// <summary>The six arena gate fixtures (ArenaGate, 4 ArenaSpawnerGate, PitGateTransition), parallel to MenagerieFixtures.</summary>
+        public uint[] FixtureIds = new uint[MenagerieFixtures.Length];
+        public List<uint> LegacyRetireIds = [];
+        /// <summary>True when restoring a legacy sealed base snapshot whose clickable altar object had been removed
+        /// and replaced by a plain Stand doodad.</summary>
+        public bool NeedsAltarCreate;
         public Ritual? Active;
     }
 
     /// <summary>A craft in progress: the beasts released from the gates, which must all die before the altar works.</summary>
-    sealed class Ritual(IModuleContext module, Player owner, BestiaryRecipes.Recipe recipe, IReadOnlyList<ulong> beastIds)
+    sealed class Ritual(IModuleContext module, Player owner, BestiaryRecipes.Recipe recipe,
+        IReadOnlyList<BestiaryCaptures.Beast> picked, IReadOnlySet<ulong> spared)
     {
+        public readonly Guid Id = Guid.NewGuid();
         public readonly IModuleContext Module = module;
         public readonly Player Owner = owner;
         public readonly BestiaryRecipes.Recipe Recipe = recipe;
-        public readonly IReadOnlyList<ulong> BeastIds = beastIds;
+        public readonly IReadOnlyList<BestiaryCaptures.Beast> Picked = picked;
+        public readonly IReadOnlyList<ulong> BeastIds = [.. picked.Select(b => b.Id)];
+        public readonly IReadOnlySet<ulong> Spared = spared;
         public readonly HashSet<uint> Alive = [];
+        public readonly List<uint> Daemons = [];
         /// <summary>Beasts are still being released from the gates: the ritual holds the altar and cannot finish early.</summary>
         public bool Spawning = true;
         /// <summary>The last beast is dead and the altar is resolving: the ritual still holds the altar.</summary>
@@ -76,12 +86,37 @@ public static class BestiaryAltar
     }
 
     const string SpawnerType = "Metadata/Monsters/LeagueBestiary/Spawners/MenagerieCraftSpawner";
-    /// <summary>The spawners' offsets from the altar on the Menagerie_Hub grid (entrance.arm turned 180 degrees), used when
-    /// the level has no room objects.</summary>
-    static readonly (int X, int Y)[] GateOffsets = [(51, -50), (-52, 49), (49, 50), (-50, -52)];
+    const string ArenaGateType = "Metadata/Terrain/Leagues/Bestiary/Objects/ArenaGate";
+    const string ArenaSpawnerGateType = "Metadata/Terrain/Leagues/Bestiary/Objects/ArenaSpawnerGate";
+    const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGateTransition";
+    sealed record Fixture(string Type, int X, int Y, float Rotation, bool Blockage, byte TransitionIndex, byte InteractionIndex, int Blocker, string[] FallbackComponents);
+    // Component orders from object_types: ArenaGate(5), ArenaSpawnerGate(5), PitGateTransition(6).
+    static readonly Fixture[] MenagerieFixtures =
+    [
+        new(ArenaGateType, 483, 552, 0f, true, 3, 0, 12, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"]),
+        new(ArenaSpawnerGateType, 443, 578, 0f, true, 4, 0, 12, ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage", "Transitionable"]),
+        new(ArenaSpawnerGateType, 522, 578, 0f, true, 4, 0, 12, ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage", "Transitionable"]),
+        new(ArenaSpawnerGateType, 440, 660, 0f, true, 4, 0, 12, ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage", "Transitionable"]),
+        new(ArenaSpawnerGateType, 522, 663, 0f, true, 4, 0, 12, ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage", "Transitionable"]),
+        new(PitGateType, 482, 539, 0f, false, 1, 5, 12, ["Positioned", "Transitionable", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction"]),
+    ];
+    /// <summary>The spawners' offsets from the altar on the Menagerie_Hub grid (entrance.arm lines around the altar), used
+    /// when the level has no room objects.</summary>
+    static readonly (int X, int Y)[] GateOffsets = [(-51, 50), (52, -49), (-49, -50), (50, 52)];
     const double EffectSeconds = 2.5;
+    const byte BestiaryCraftingInventory = 0x20;
+    const ushort MenagerieBattleEnvironment = 770;
+    const string RitualEnvironmentKey = "bestiary-altar";
+    const ushort BloodAltarNpcRow = 176;
+    const ushort AltarVoiceStart1 = 1967, AltarVoiceStart2 = 1968, AltarVoiceSuccess1 = 1969, AltarVoiceSuccess2 = 1970;
     static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
-    static readonly ConditionalWeakTable<Player, ushort[]> ManualBeasts = new();
+    sealed class Selection(ushort[] wireIds)
+    {
+        public readonly ushort[] WireIds = wireIds;
+        public readonly List<uint> Actors = [];
+    }
+    static readonly object PreviewsLock = new();
+    static ConditionalWeakTable<Player, Selection> Previews = new();
 
     public static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
 
@@ -111,15 +146,53 @@ public static class BestiaryAltar
         return kept;
     }
 
+    static async Task TryWorldRemoval(Player player, uint id, string log)
+    {
+        try { await SendWorldRemoval(player, id, log); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
+
+    static void ClearBlockers(IReadOnlyList<Player> clients, uint id)
+    {
+        foreach (var client in clients) client.RemoveBlocker(id);
+    }
+
+    static async Task MigrateLegacyAltar(Player player, Altar altar)
+    {
+        if (altar.LegacyRetireIds.Count > 0)
+        {
+            var clients = Clients(player);
+            foreach (uint legacyId in altar.LegacyRetireIds)
+            {
+                ClearBlockers(clients, legacyId);
+                await TryWorldRemoval(player, legacyId, $"[bestiary] retire legacy Blood Altar/gate object 0x{legacyId:x}");
+            }
+            altar.LegacyRetireIds.Clear();
+            Keep(player, altar);
+        }
+        if (altar.NeedsAltarCreate || altar.Id == 0)
+        {
+            altar.NeedsAltarCreate = false;
+            altar.Sealed = false;
+            await CreateAltarObject(player, altar);
+        }
+        if (altar.FixtureIds.Any(id => id == 0))
+            await CreateArenaFixtures(player, altar);
+    }
+
     static async Task RecoverIdleAltar(Player player, Altar altar)
     {
-        if (altar.Active is not null || (altar.Stand == 0 && !altar.ArenaGates.Any(g => g.Id != 0))) return;
-        await SetSealed(player, altar, false);
-        await SetArenaGates(player, altar, closed: false);
+        if (altar.Active is not null) return;
+        await MigrateLegacyAltar(player, altar);
+        await RefundPersistedReservation(player);
+        if (!altar.Sealed && !altar.GatesActive && !altar.PresentationActive) return;
+        if (altar.Sealed) await SetSealed(player, altar, false);
+        if (altar.GatesActive) await SetArenaGates(player, altar, closed: false);
+        await EndRitualPresentation(player, altar);
         await ClearHub(player);
     }
 
-    /// <summary>Module unload: release active ritual blockers and drop host references.</summary>
+    /// <summary>Module unload: release active ritual blockers, remove preview monsters and drop host references.</summary>
     public static void Clear()
     {
         foreach (var (_, altar) in Altars)
@@ -129,11 +202,29 @@ public static class BestiaryAltar
             altar.Active = null;
             if (ritual.Owner.Instance is null) continue;
             foreach (var c in Clients(ritual.Owner))
-                foreach (var (id, _, _) in altar.ArenaGates)
-                    if (id != 0) c.RemoveBlocker(id);
+                foreach (var (id, gate) in altar.FixtureIds.Select((id, i) => (id, MenagerieFixtures[i])))
+                    if (gate.Blockage) c.RemoveBlocker(id);
+        }
+        List<(Player Player, uint[] Ids)> snapshot = [];
+        lock (PreviewsLock)
+        {
+            foreach (var (player, selection) in Previews)
+                snapshot.Add((player, [.. selection.Actors]));
+            Previews = new();
+        }
+        foreach (var (player, ids) in snapshot)
+        {
+            if (player.Area is not { } area) continue;
+            foreach (uint id in ids)
+            {
+                if (area.Monsters.Remove(id, out var monster)) { monster.Dead = true; monster.Life = 0; ++monster.ActionGeneration; }
+                area.DormantMonsters.Remove(id);
+                player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+                if (!player.Closed && player.Connection.PlayerSent)
+                    _ = TryWorldRemoval(player, id, "[bestiary] Blood Altar preview removed on module unload");
+            }
         }
         Altars.Clear();
-        ManualBeasts.Clear();
     }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
@@ -149,8 +240,9 @@ public static class BestiaryAltar
         if (Restore(player) is { } kept)
         {
             Altars.AddOrUpdate(player.Area, kept);
-            if (kept.Stand != 0) await SetSealed(player, kept, false);
-            await SetArenaGates(player, kept, closed: false);
+            await MigrateLegacyAltar(player, kept);
+            if (kept.Sealed || kept.GatesActive || kept.PresentationActive)
+                await RecoverIdleAltar(player, kept);
             Console.WriteLine($"[bestiary] Blood Altar 0x{kept.Id:x} taken back from the instance ({kept.Ids.Count} object(s))");
             return;
         }
@@ -174,24 +266,44 @@ public static class BestiaryAltar
         {
             X = x, Y = y, Rotation = rotation, Model = model, Components = components, States = 0,
             Gates = [.. spawners.Select(player.Layout.Near)],
+            InteractionIndex = (byte)Math.Max(0, components.ToList().IndexOf("InteractionAction")),
             TransitionIndex = (byte)Math.Max(0, components.ToList().IndexOf("Transitionable")),
         };
         Altars.AddOrUpdate(player.Area, altar);
         await CreateAltarObject(player, altar);
-        await CreateArenaGates(player, altar);
+        await CreateArenaFixtures(player, altar);
         Keep(player, altar);
         Console.WriteLine($"[bestiary] Blood Altar 0x{altar.Id:x} at ({x}, {y}) {(line is null ? "(fallback cell)" : "(room line)")}");
     }
 
     const string AltarStateKey = "Bestiary/Altar";
 
-    sealed record KeptAltar(uint Id, uint[] Ids, uint Stand, int X, int Y, float Rotation, string Model, string[] Components,
-        int States, byte TransitionIndex, int[][] Gates, long[][]? ArenaGates = null);
+    sealed record KeptAltar(uint Id, uint[] Ids, int X, int Y, float Rotation, string Model, string[] Components,
+        int States, byte InteractionIndex, byte TransitionIndex, int[][] Gates, uint[]? FixtureIds = null,
+        bool Sealed = false, bool GatesActive = false, bool PresentationActive = false,
+        uint Stand = 0, JsonElement? ArenaGates = null);
 
     static void Keep(Player player, Altar altar) =>
-        player.Instance.ContentState[AltarStateKey] = JsonSerializer.Serialize(new KeptAltar(altar.Id, [.. altar.Ids], altar.Stand,
-            altar.X, altar.Y, altar.Rotation, altar.Model, [.. altar.Components], altar.States, altar.TransitionIndex,
-            [.. altar.Gates.Select(g => new[] { g.X, g.Y })], [.. altar.ArenaGates.Select(g => new long[] { g.Id, g.X, g.Y })]));
+        player.Instance.ContentState[AltarStateKey] = JsonSerializer.Serialize(new KeptAltar(altar.Id, [.. altar.Ids],
+            altar.X, altar.Y, altar.Rotation, altar.Model, [.. altar.Components], altar.States, altar.InteractionIndex,
+            altar.TransitionIndex, [.. altar.Gates.Select(g => new[] { g.X, g.Y })], [.. altar.FixtureIds], altar.Sealed, altar.GatesActive,
+            altar.PresentationActive));
+
+    static IEnumerable<uint> ParseLegacyArenaGates(JsonElement? element)
+    {
+        if (element is not { ValueKind: JsonValueKind.Array } arr) yield break;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetUInt32(out uint flatId) && flatId != 0)
+                yield return flatId;
+            else if (item.ValueKind == JsonValueKind.Array)
+            {
+                using var e = item.EnumerateArray();
+                if (e.MoveNext() && e.Current.ValueKind == JsonValueKind.Number && e.Current.TryGetUInt32(out uint tripleId) && tripleId != 0)
+                    yield return tripleId;
+            }
+        }
+    }
 
     static Altar? Restore(Player player)
     {
@@ -199,12 +311,33 @@ public static class BestiaryAltar
         try
         {
             if (JsonSerializer.Deserialize<KeptAltar>(text) is not { } k) return null;
+            byte interactionIndex = k.InteractionIndex;
+            byte transitionIndex = k.TransitionIndex;
+            if (k.Components is { Length: > 0 } comps)
+            {
+                int ia = Array.IndexOf(comps, "InteractionAction");
+                int tr = Array.IndexOf(comps, "Transitionable");
+                if (interactionIndex == 0 && ia > 0) interactionIndex = (byte)ia;
+                if (transitionIndex == 0 && tr > 0) transitionIndex = (byte)tr;
+            }
+            if (interactionIndex == 0 || transitionIndex == 0) return null;
+            var fixtureIds = k.FixtureIds is { Length: var len } && len == MenagerieFixtures.Length
+                ? [.. k.FixtureIds]
+                : new uint[MenagerieFixtures.Length];
+            var legacyRetire = new List<uint>();
+            bool legacySealedStand = k.Stand != 0;
+            if (legacySealedStand) legacyRetire.Add(k.Stand);
+            foreach (uint g in ParseLegacyArenaGates(k.ArenaGates))
+                if (g != 0 && !fixtureIds.Contains(g) && !legacyRetire.Contains(g)) legacyRetire.Add(g);
             return new Altar
             {
-                Id = k.Id, Ids = [.. k.Ids], Stand = k.Stand, X = k.X, Y = k.Y, Rotation = k.Rotation, Model = k.Model,
-                Components = k.Components, States = k.States, TransitionIndex = k.TransitionIndex,
-                Gates = [.. k.Gates.Select(g => (g[0], g[1]))],
-                ArenaGates = [.. (k.ArenaGates ?? []).Select(g => ((uint)g[0], (int)g[1], (int)g[2]))],
+                Id = legacySealedStand ? 0 : k.Id, Ids = [.. k.Ids], X = k.X, Y = k.Y, Rotation = k.Rotation, Model = k.Model,
+                Components = k.Components, States = k.States, InteractionIndex = interactionIndex,
+                TransitionIndex = transitionIndex, Sealed = k.Sealed, GatesActive = k.GatesActive,
+                PresentationActive = k.PresentationActive,
+                Gates = [.. k.Gates.Select(g => (g[0], g[1]))], FixtureIds = fixtureIds,
+                LegacyRetireIds = legacyRetire,
+                NeedsAltarCreate = legacySealedStand || k.Id == 0,
             };
         }
         catch (JsonException) { return null; }
@@ -216,6 +349,7 @@ public static class BestiaryAltar
         var obj = new QuestObject(altar.X, altar.Y, altar.Components, altar.Rotation, Model: altar.Model, TransitionState: 1)
         {
             Awake = true,
+            InteractionFlags = 1,
             // No shared states: MenagerieCraftingBench.ot has an empty StateMachine (server and client). client.db's
             // object_type_shared_states gives its row (10603) MiracleMapDevice1's two states, and the client stops on the
             // count ("Number of shared states is different on client and server").
@@ -250,17 +384,14 @@ public static class BestiaryAltar
         if (altar.Active is { } ritual && Current(ritual.Owner))
         {
             // A ritual is running: the closed gates block the newcomer too.
-            foreach (var (id, x, y) in altar.ArenaGates) if (id != 0) player.SetBlocker(id, x, y, GateBlocker);
+            ApplyFixtureBlockers(player, altar, active: true);
+            await Send(player, InstanceInventories.InventoryPermissions(BestiaryCraftingInventory, notWritable: true, skipScans: true),
+                "0x00c2 Blood Altar crafting inventory locked (joiner)");
             return;
         }
         // The crafter left an empty instance mid-ritual (nobody was there to be sent the opening): open it now.
         altar.Active = null;
-        if (altar.Stand != 0 || altar.ArenaGates.Any(g => g.Id != 0))
-        {
-            await SetSealed(player, altar, false);
-            await SetArenaGates(player, altar, closed: false);
-            await ClearHub(player);
-        }
+        await RecoverIdleAltar(player, altar);
     }
 
     /// <summary>GameEvents.ObjectUse: walk to the altar and open its window.</summary>
@@ -277,8 +408,11 @@ public static class BestiaryAltar
         await RecoverIdleAltar(player, altar);
         var world = WorldOf(PlayerOf(player));
         if (!await world.WalkUpTo(altar.X, altar.Y, player.StationaryInteractionSize(altar.Id), at)) return true;
-        if (!Current(player) || player.PlayerLife == 0) return true;
+        // The walk can finish after another player sealed the altar or closed everyone's windows.
+        if (player.ModuleWindow != Window) await ClearPreviews(player);
+        if (!Current(player) || player.PlayerLife == 0 || altar.Active is not null) return true;
         await Sync(player);
+        if (!Current(player) || player.PlayerLife == 0 || altar.Active is not null) return true;
         await world.OpenWindow(Window, InstanceBestiary.AltarUi, "0x007b open the Blood Altar");
         return true;
     }
@@ -350,27 +484,105 @@ public static class BestiaryAltar
 
     static Task SendProgress(Player player)
     {
-        var recipes = BestiaryRecipes.All.Where(r => Offered(player, r)).Select(r => r.Row).ToList();
-        return Send(player, InstanceBestiary.Progress(BestiaryCaptures.Species(player), recipes),
+        var species = BestiaryCaptures.Species(player);
+        var recipes = BestiaryRecipes.All
+            .Where(r => Offered(player, r) && BestiaryRecipes.UnlockedBySpecies(r, species))
+            .Select(r => r.Row).ToList();
+        return Send(player, InstanceBestiary.Progress(species, recipes),
             $"0x0220 Bestiary progress: {recipes.Count} recipes unlocked");
     }
 
+    /// <summary>Clears any Blood Altar preview monsters for <paramref name="player"/> when their altar window is no longer open.</summary>
+    public static Task CleanupClosedWindowPreviews(Player player) =>
+        InMenagerie(player) && player.ModuleWindow != Window && Previews.TryGetValue(player, out var selection)
+            ? ClearPreviews(player, selection) : Task.CompletedTask;
+
+    // The selected wire IDs and their actors have the same lifetime. Replace both before awaiting
+    // any removal, so an older request cannot overwrite a newer selection or a window close.
+    static Task ClearPreviews(Player player, Selection? expected = null) => ReplaceSelection(player, null, expected);
+
+    static async Task ReplaceSelection(Player player, Selection? next, Selection? expected = null)
+    {
+        uint[] snapshot;
+        lock (PreviewsLock)
+        {
+            Previews.TryGetValue(player, out var old);
+            if (expected is not null && !ReferenceEquals(old, expected)) return;
+            snapshot = old is null ? [] : [.. old.Actors];
+            if (next is null) Previews.Remove(player);
+            else Previews.AddOrUpdate(player, next);
+        }
+        foreach (uint id in snapshot)
+            await RemoveMonster(player, id, "Blood Altar preview cleared");
+    }
+
+    static async Task ShowPreviews(Player player, Altar altar, Selection selection, IReadOnlyList<BestiaryCaptures.Beast> preview)
+    {
+        bool Owned() => Previews.TryGetValue(player, out var current) && ReferenceEquals(current, selection);
+        var world = WorldOf(PlayerOf(player));
+        for (int i = 0; i < preview.Count; i++)
+        {
+            if (!Owned()) return;
+            if (SlotClosed(player) is not null)
+            {
+                await ClearPreviews(player, selection);
+                return;
+            }
+            var beast = preview[i];
+            (int X, int Y) gate = altar.Gates.Count > 0 ? altar.Gates[i % altar.Gates.Count] : (altar.X + 20, altar.Y);
+            float facing = (float)Math.Atan2(altar.Y - gate.Y, altar.X - gate.X);
+            var rarity = Monsters.Find(beast.Variety.ToString())?.Id.Contains("SpiritBoss", StringComparison.Ordinal) == true
+                ? MonsterRarity.Unique : beast.Rarity;
+            if (await world.SpawnMonsterAsync(beast.Variety.ToString(), gate.X, gate.Y,
+                    new MonsterSpawnOptions(Level: beast.Level, Rarity: rarity, Rotation: facing, Friendly: true, NonBlocking: true)) is uint id)
+            {
+                bool tracked;
+                lock (PreviewsLock)
+                {
+                    tracked = Owned();
+                    if (tracked) selection.Actors.Add(id);
+                }
+                if (!tracked)
+                {
+                    await RemoveMonster(player, id, "Blood Altar preview superseded during spawn");
+                    return;
+                }
+            }
+            if (SlotClosed(player) is not null)
+            {
+                await ClearPreviews(player, selection);
+                return;
+            }
+        }
+    }
+
     /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0.</summary>
-    public static void SetManualBeasts(IModuleContext module, Player player, ReadOnlySpan<byte> bytes)
+    public static void SetManualBeasts(IModuleContext module, Player player, ReadOnlySpan<byte> bytes) =>
+        _ = SetManualBeastsAsync(module, player, bytes.ToArray());
+
+    /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0,
+    /// and preview-spawns the selected beasts behind the spawner gates.</summary>
+    public static async Task SetManualBeastsAsync(IModuleContext module, Player player, byte[] bytes)
     {
         if (!InMenagerie(player) || SlotClosed(player) is not null || bytes.Length < 3) return;
         int count = bytes[2];
         if (count > BestiaryRecipes.BeastsPerRecipe || bytes.Length < 3 + count * 2) return;
-        if (count == 0)
-        {
-            ManualBeasts.Remove(player);
-            return;
-        }
         var selected = new ushort[count];
         for (int i = 0; i < count; i++)
-            selected[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(3 + i * 2, 2));
-        ManualBeasts.AddOrUpdate(player, selected);
+            selected[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(3 + i * 2, 2));
+        var selection = count == 0 ? null : new Selection(selected);
+        await ReplaceSelection(player, selection);
+        if (selection is null || !Previews.TryGetValue(player, out var current) || current != selection) return;
+        if (SlotClosed(player) is not null)
+        {
+            await ClearPreviews(player, selection);
+            return;
+        }
         module.Log($"{PlayerOf(player).Character} <= 0x021f Blood Altar manual beasts: [{string.Join(", ", selected)}]");
+        var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
+        var chosen = selected.Select(id => stored.FirstOrDefault(b => BestiaryCaptures.WireId(b.Id) == id))
+            .OfType<BestiaryCaptures.Beast>().ToList();
+        if (chosen.Count > 0 && AltarFor(player) is { } altar) await ShowPreviews(player, altar, selection, chosen);
     }
 
     /// <summary>C→S 0x00ef: Ctrl+click quick-move out of (intoAltar=0) or into (intoAltar=1) <c>BestiaryCrafting</c> row 31.</summary>
@@ -489,6 +701,7 @@ public static class BestiaryAltar
         }
         if (altar.Active is not null) altar.Active = null;
         await RecoverIdleAltar(player, altar);
+        if (player.PlayerLife == 0 || SlotClosed(player) is not null) return;
         bool hard = LeagueFor(player).HardMode;
         if (BestiaryRecipes.Row(row) is not { } recipe || !Offered(player, recipe))
         {
@@ -497,7 +710,7 @@ public static class BestiaryAltar
         }
         var account = world.AccountData;
         var beasts = BestiaryCaptures.Load(account);
-        ushort[]? preferred = ManualBeasts.TryGetValue(player, out var manual) ? manual : null;
+        ushort[]? preferred = Previews.TryGetValue(player, out var selection) ? selection.WireIds : null;
         if (BestiaryRecipes.Pick(recipe, beasts, preferred) is not { } picked)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: beasts missing");
@@ -513,27 +726,24 @@ public static class BestiaryAltar
         if (result.Refusal is { } why)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: {why}");
-            await modPlayer.Tell(why);
+            if (slot is not null && result.WrongBaseType)
+                await modPlayer.Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 1265 + 1),
+                    "0x0018 Blood Altar ItemErrorWrongBaseType (ClientStrings row 1265, wire id 1266)");
+            else
+                await modPlayer.Tell(why);
             return;
         }
-        ManualBeasts.Remove(player);
         await StartRitual(module, player, altar, recipe, picked);
     }
 
-    /// <summary>After the last released beast dies: the beasts are spent and the recipe resolves on the altar's item as it is
-    /// now (the player may have changed it meanwhile; a refusal then spends nothing).</summary>
-    static async Task Finish(IModuleContext module, Player player, Altar altar, BestiaryRecipes.Recipe recipe, IReadOnlyList<ulong> beastIds)
+    /// <summary>After the last released beast dies: the recipe resolves on the altar's item as it is now (the player may have
+    /// changed it meanwhile; a refusal then spends nothing further).</summary>
+    static async Task Finish(IModuleContext module, Player player, Altar altar, BestiaryRecipes.Recipe recipe,
+        IReadOnlyList<BestiaryCaptures.Beast> picked, IReadOnlySet<ulong> spared, Guid ritualId)
     {
         var modPlayer = PlayerOf(player);
         var world = WorldOf(modPlayer);
         var account = world.AccountData;
-        var stored = BestiaryCaptures.Load(account);
-        var picked = beastIds.Select(id => stored.FirstOrDefault(b => b.Id == id)).OfType<BestiaryCaptures.Beast>().ToList();
-        if (picked.Count != beastIds.Count)
-        {
-            await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
-            return;
-        }
         var items = ItemsOf(player);
         var slot = items.Items(Slot) is [var only] ? only : items.Items(Slot).FirstOrDefault();
         var ctx = new BestiaryOutcomes.Context(ItemsFor(player), RollsFor(player), UniquesFor(player), DropsFor(player),
@@ -541,23 +751,56 @@ public static class BestiaryAltar
         var result = BestiaryOutcomes.Craft(recipe, slot?.Item, ctx);
         if (result.Refusal is { } why)
         {
+            await RefundReservedBeasts(player, account, ritualId);
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused at the end of the ritual: {why}");
             await modPlayer.Tell(why);
             return;
         }
 
         var made = result.Made;
-        var ids = picked.Select(b => b.Id).ToList();
-        var spared = new HashSet<ulong>();
-        foreach (var beast in picked.Where(b => b.Red))
-            foreach (var mod in beast.Mods)
-                if (ItemsFor(player).Mods.ByHash(mod.Hash) is { Stats: [var stat] }
-                    && stat.Id == Stat.BeastPctChanceToNotBeConsumed && mod.Values is [var chance]
-                    && AreaRng(player).Next(100) < chance)
-                {
-                    spared.Add(beast.Id);
-                    break;
-                }
+        bool portalOnly = result.PortalArea is not null && made.Count == 0
+            && (slot is null || ReferenceEquals(result.Kept, slot.Item));
+        if (portalOnly)
+        {
+            if (!BestiaryCaptures.HasReservation(account, ritualId))
+            {
+                await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
+                return;
+            }
+            uint? openedPortal;
+            try { openedPortal = await OpenPortal(player, altar, result.PortalArea!, recipe); }
+            catch
+            {
+                await RefundReservedBeasts(player, account, ritualId);
+                throw;
+            }
+            if (openedPortal is not uint portalId)
+            {
+                await RefundReservedBeasts(player, account, ritualId);
+                return;
+            }
+            bool cleared;
+            try { cleared = BestiaryCaptures.ClearReservation(account, ritualId); }
+            catch
+            {
+                try { await global::Game.RemoveCustomPortal(player, portalId); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+                try { await RefundReservedBeasts(player, account, ritualId); }
+                catch { }
+                throw;
+            }
+            if (!cleared)
+            {
+                await global::Game.RemoveCustomPortal(player, portalId);
+                await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
+                return;
+            }
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
+                await world.SetLeagueQuestFlagsAsync([Quests.League.EinharUsedBloodAltar]);
+            module.Log($"{modPlayer.Character} crafted {recipe.Id} ({recipe.Text}) with beasts [{string.Join(", ", picked.Select(b => $"{b.Variety}@{b.Level}"))}] (portal {result.PortalArea})");
+            return;
+        }
+
         var (committed, commitRefusal) = Saves.Atomically<(Commit?, string?)>(() =>
         {
             // Validate the slot item before mutating so a moved/offered item never throws and rolls back caches/lifetimes.
@@ -567,7 +810,9 @@ public static class BestiaryAltar
                 if (current is null || !ReferenceEquals(current.Item, slot.Item) || items.IsOffered(slot.Id))
                     return (null, "The item in the Blood Altar moved before the craft completed.");
             }
-            if (!BestiaryCaptures.Consume(account, ids, spared))
+            // Settle the reservation inside the same SQLite transaction as the inventory mutation so an interruption
+            // can never leave both the crafted item and an orphaned reservation that refunds on reload.
+            if (!BestiaryCaptures.ClearReservation(account, ritualId))
                 return (null, "The beasts for this recipe are no longer in your Menagerie.");
             InventoryItem? changed = null, placed = null;
             bool removed = false;
@@ -592,6 +837,7 @@ public static class BestiaryAltar
         });
         if (committed is null)
         {
+            await RefundReservedBeasts(player, account, ritualId);
             await modPlayer.Tell(commitRefusal ?? "The beasts for this recipe are no longer in your Menagerie.");
             return;
         }
@@ -614,12 +860,10 @@ public static class BestiaryAltar
         int n = 0;
         foreach (var item in committed.Ground)
             await DropBeside(player, altar, item, n++, $"Blood Altar {recipe.Id}");
-        var consumed = ids.Where(id => !spared.Contains(id)).Select(BestiaryCaptures.WireId).ToArray();
-        if (consumed.Length > 0)
-            await Send(player, InstanceBestiary.RemoveBeasts(consumed),
-                $"0x021c Blood Altar {recipe.Id}: {consumed.Length} beasts sacrificed");
         if (result.PortalArea is { } area)
             await OpenPortal(player, altar, area, recipe);
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
+            await world.SetLeagueQuestFlagsAsync([Quests.League.EinharUsedBloodAltar]);
         module.Log($"{modPlayer.Character} crafted {recipe.Id} ({recipe.Text}) with beasts [{string.Join(", ", picked.Select(b => $"{b.Variety}@{b.Level}"))}]"
             + $"{(committed.Ground.Count > 0 ? $", {committed.Ground.Count} item(s) on the ground" : "")}");
     }
@@ -670,14 +914,105 @@ public static class BestiaryAltar
 
     // ---- the ritual: the beasts leave the gates, fight, and their blood feeds the altar ----------------------------------
 
+    static async Task TrySend(Player client, byte[] bytes, string log)
+    {
+        try { await Send(client, bytes, log); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
+
+    static async Task SendShared(Player player, IReadOnlyList<Player> clients, byte[] bytes, string log)
+    {
+        bool framed = false;
+        foreach (var c in clients)
+        {
+            if (!Current(c) || !ReferenceEquals(c.Instance, player.Instance)) continue;
+            if (c.Area.Owned && c.Connection.WorldOutput.Started)
+            {
+                if (!framed)
+                {
+                    framed = true;
+                    await TrySend(c, bytes, log);
+                }
+            }
+            else
+            {
+                await TrySend(c, (byte[])bytes.Clone(), log);
+            }
+        }
+        if (!framed && clients.Count == 0 && Current(player) && player.Connection.WorldOutput.Started)
+            await TrySend(player, bytes, log);
+    }
+
+    static async Task SendEach(IReadOnlyList<Player> clients, byte[] bytes, string log)
+    {
+        for (int i = 0; i < clients.Count; i++)
+            await TrySend(clients[i], (byte[])bytes.Clone(), i == 0 ? log : "");
+    }
+
+    static async Task RefundReservedBeasts(Player player, ISavedData account, Guid ritualId)
+    {
+        var restored = BestiaryCaptures.RefundReservation(account, ritualId);
+        if (restored.Count > 0 && !player.Closed)
+            await Captured(player, restored);
+    }
+
+    static async Task RefundPersistedReservation(Player player)
+    {
+        var account = WorldOf(PlayerOf(player)).AccountData;
+        var restored = BestiaryCaptures.RefundAllReservations(account);
+        if (restored.Count > 0 && !player.Closed)
+            await Captured(player, restored);
+    }
+
     static async Task AbortSpawn(Player player, Altar altar, Ritual ritual)
     {
         ritual.Spawning = false;
         if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
-        if (Clients(player).FirstOrDefault() is not { } carrier) return;
-        await SetSealed(carrier, altar, false);
-        await SetArenaGates(carrier, altar, closed: false);
-        await ClearHub(carrier);
+        try
+        {
+            var carrier = Clients(player).FirstOrDefault();
+            foreach (uint actorId in ritual.Alive.ToArray())
+            {
+                if (carrier is not null) await RemoveMonster(carrier, actorId, "ritual aborted during spawn");
+                else
+                {
+                    if (player.Area.Monsters.Remove(actorId, out var m)) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
+                    player.Area.DormantMonsters.Remove(actorId);
+                    player.Instance?.World.MonsterOrigins.TryRemove(actorId, out _);
+                }
+            }
+            ritual.Alive.Clear();
+            if (carrier is not null) await RemoveRitualDaemons(carrier, ritual);
+            else
+            {
+                foreach (uint daemonId in ritual.Daemons)
+                {
+                    if (player.Area.Monsters.Remove(daemonId, out var m)) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
+                    player.Area.DormantMonsters.Remove(daemonId);
+                    player.Instance?.World.MonsterOrigins.TryRemove(daemonId, out _);
+                }
+                ritual.Daemons.Clear();
+            }
+            if (carrier is not null)
+            {
+                await SetSealed(carrier, altar, false);
+                await SetArenaGates(carrier, altar, closed: false);
+                await EndRitualPresentation(carrier, altar);
+                await ClearHub(carrier);
+            }
+            else
+            {
+                // Keep Sealed/GatesActive true so the next entrant's RecoverIdleAltar publishes the unseal/open
+                // records into AreaObjectRecords instead of replaying closed gates.
+                if (player.Instance is not null) Keep(player, altar);
+                await EndRitualPresentation(player, altar, departing: player);
+            }
+        }
+        finally
+        {
+            try { await RefundReservedBeasts(player, WorldOf(PlayerOf(player)).AccountData, ritual.Id); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
 
     static async Task StartRitual(IModuleContext module, Player player, Altar altar, BestiaryRecipes.Recipe recipe,
@@ -685,26 +1020,78 @@ public static class BestiaryAltar
     {
         if (!Current(player) || player.PlayerLife == 0) return;
         var modPlayer = PlayerOf(player);
-        if (altar.Active is { } running)
-        {
-            if (Busy(player, running))
-            {
-                await modPlayer.Tell("The Blood Altar is already in use: slay the released beasts first.");
-                return;
-            }
-            altar.Active = null;
-        }
-        var ritual = new Ritual(module, player, recipe, [.. picked.Select(b => b.Id)]);
-        altar.Active = ritual;
         var world = WorldOf(modPlayer);
-        // The client hides the crafter's window itself when the craft is sent (0x140b76230). Anyone else's altar window is
-        // closed on the server, so no second craft starts from it; the altar is sealed until the beasts die.
-        foreach (var peer in Clients(player))
-            if (peer.ModuleWindow == Window) peer.ModuleWindow = null;
-        if (player.ModuleWindow == Window) player.ModuleWindow = null;
+        var account = world.AccountData;
+        var ids = picked.Select(b => b.Id).ToList();
+        var spared = new HashSet<ulong>();
+        foreach (var beast in picked.Where(b => b.Red))
+            foreach (var mod in beast.Mods)
+                if (ItemsFor(player).Mods.ByHash(mod.Hash) is { Stats: [var stat] }
+                    && stat.Id == Stat.BeastPctChanceToNotBeConsumed && mod.Values is [var chance]
+                    && AreaRng(player).Next(100) < chance)
+                {
+                    spared.Add(beast.Id);
+                    break;
+                }
+        var ritual = new Ritual(module, player, recipe, picked, spared);
+        bool busy = false;
+        lock (altar)
+        {
+            if (altar.Active is { } running)
+            {
+                if (Busy(player, running)) busy = true;
+                else altar.Active = null;
+            }
+            if (!busy) altar.Active = ritual;
+        }
+        if (busy)
+        {
+            await modPlayer.Tell("The Blood Altar is already in use: slay the released beasts first.");
+            return;
+        }
         int spawned = 0;
         try
         {
+            await ClearPreviews(player);
+            if (!ReferenceEquals(altar.Active, ritual) || !Current(player) || player.PlayerLife == 0
+                || player.ModuleWindow != Window)
+            {
+                if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+                return;
+            }
+            if (!BestiaryCaptures.ReserveConsume(account, ritual.Id, ids, spared))
+            {
+                ritual.Spawning = false;
+                if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+                await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
+                return;
+            }
+            var consumedWire = ids.Where(id => !spared.Contains(id)).Select(BestiaryCaptures.WireId).ToArray();
+            if (consumedWire.Length > 0)
+                await TrySend(player, InstanceBestiary.RemoveBeasts(consumedWire),
+                    $"0x021c Blood Altar {recipe.Id}: {consumedWire.Length} beasts sacrificed at ritual start");
+            altar.PresentationActive = true;
+            Keep(player, altar);
+            await AreaEnvironments.Set(player, RitualEnvironmentKey, MenagerieBattleEnvironment, 0f,
+                $"0x00df Menagerie_Hub_Battle (row {MenagerieBattleEnvironment})");
+            foreach (var client in Clients(player))
+            {
+                await TrySend(client, InstanceInventories.InventoryPermissions(BestiaryCraftingInventory, notWritable: true, skipScans: true),
+                    "0x00c2 Blood Altar crafting inventory locked");
+                await TrySend(client, InstanceNpcs.TextAudio(altar.Id, BloodAltarNpcRow, AltarVoiceStart1),
+                    $"0x01c7 Blood Altar Einhar ({AltarVoiceStart1})");
+                await TrySend(client, InstanceNpcs.TextAudio(altar.Id, BloodAltarNpcRow, AltarVoiceStart2),
+                    $"0x01c7 Blood Altar Einhar ({AltarVoiceStart2})");
+            }
+            // The client hides the crafter's window itself when the craft is sent (0x140b76230). Anyone else's altar window is
+            // closed on the server, so no second craft starts from it; the altar is sealed until the beasts die.
+            if (player.ModuleWindow == Window) player.ModuleWindow = null;
+            foreach (var peer in Clients(player))
+            {
+                if (peer.ModuleWindow == Window) peer.ModuleWindow = null;
+                await ClearPreviews(peer);
+            }
+            await ClearPreviews(player);
             await SetSealed(player, altar, true);
             if (!ReferenceEquals(altar.Active, ritual) || !Current(player)) { await AbortSpawn(player, altar, ritual); return; }
             await SetArenaGates(player, altar, closed: true);
@@ -718,25 +1105,41 @@ public static class BestiaryAltar
                 // A Spirit Beast (Farrul, Saqawal, Fenumus, Craiceann) is released as the unique it is in its own arena.
                 var rarity = Monsters.Find(beast.Variety.ToString())?.Id.Contains("SpiritBoss", StringComparison.Ordinal) == true
                     ? MonsterRarity.Unique : beast.Rarity;
+                var beastMods = global::Game.MonsterModRolls.Create(beast.Mods, beast.NameWords, rarity, beast.Level);
                 if (await world.SpawnMonsterAsync(beast.Variety.ToString(), gate.X, gate.Y,
-                        new MonsterSpawnOptions(Level: beast.Level, Rarity: rarity, Rotation: facing)) is not uint id)
-                    continue;
-                if (!ReferenceEquals(altar.Active, ritual) || !Current(player))
+                        new MonsterSpawnOptions(Level: beast.Level, Rarity: rarity, Rotation: facing, Mods: beastMods)) is not uint id)
                 {
-                    if (Clients(player).FirstOrDefault() is { } carrier)
-                        await RemoveMonster(carrier, id, "ritual aborted during spawn");
-                    else
-                        player.Area.Monsters.Remove(id, out _);
                     await AbortSpawn(player, altar, ritual);
+                    await modPlayer.Tell("The Blood Altar could not release one of the selected beasts; your beasts have been returned.");
                     return;
                 }
-                // A beast that waits buried (a Devourer's RootSpiderHidden…) rises now rather than when walked up to.
+                // Track immediately so any fallible daemon/minion spawn or abort tears down this beast too.
+                ritual.Alive.Add(id);
                 if (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
                 {
                     monster.NoRewards = true;
                     monster.ScheduledEmergeAt = AreaTime(player);
                 }
-                ritual.Alive.Add(id);
+                if (beast.Red)
+                {
+                    foreach (var mod in beast.Mods)
+                        if (BestiaryTables.DaemonMetadata(mod.Hash) is { Length: > 0 } daemon
+                            && await world.SpawnMonsterAsync(daemon, gate.X, gate.Y,
+                                new MonsterSpawnOptions(Level: beast.Level, Rotation: facing)) is uint daemonId)
+                            ritual.Daemons.Add(daemonId);
+                    if (BestiaryTables.RedKindFor(beast.Variety) is { Minions.Count: > 0 } kind)
+                    {
+                        ushort minionRow = BestiaryTables.Draw(kind.Minions, AreaRng(player));
+                        if (await world.SpawnMonsterAsync(minionRow.ToString(), gate.X, gate.Y,
+                                new MonsterSpawnOptions(Level: beast.Level, Rotation: facing)) is uint minionId)
+                            ritual.Alive.Add(minionId);
+                    }
+                }
+                if (!ReferenceEquals(altar.Active, ritual) || !Current(player))
+                {
+                    await AbortSpawn(player, altar, ritual);
+                    return;
+                }
                 spawned++;
             }
             ritual.Spawning = false;
@@ -749,11 +1152,8 @@ public static class BestiaryAltar
         }
         if (spawned == 0)
         {
-            // Nothing could be spawned (unsupported varieties): the altar opens and works at once rather than not at all.
-            await SetSealed(player, altar, false);
-            await SetArenaGates(player, altar, closed: false);
-            if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
-            await Finish(module, player, altar, recipe, ritual.BeastIds);
+            await AbortSpawn(player, altar, ritual);
+            await modPlayer.Tell("The Blood Altar could not release the selected beasts; your beasts have been returned.");
             return;
         }
         if (ritual.Alive.Count == 0 && !ritual.Ending)
@@ -796,18 +1196,40 @@ public static class BestiaryAltar
         {
             await ClearHub(carrier);
             // Only once every released beast is dead does the blood reach the altar and the altar work.
-            await SendEffect(carrier, (altar.X, altar.Y), BestiaryEffects.AltarBloodAo, "blood reaches the altar");
-            await SendEffect(carrier, (altar.X, altar.Y), BestiaryEffects.AltarActiveAo, "Blood Altar works");
+            try
+            {
+                await SendEffect(carrier, (altar.X, altar.Y), BestiaryEffects.AltarBloodAo, "blood reaches the altar");
+                await SendAttachedEffect(carrier, altar.Id, (altar.X, altar.Y), BestiaryEffects.AltarActiveAo, "Blood Altar works");
+                await SendAttachedEffect(carrier, altar.Id, (altar.X, altar.Y), BestiaryEffects.AltarSoulBeamAo, "Blood Altar soul beam");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            foreach (var client in Clients(carrier))
+            {
+                await TrySend(client, InstanceNpcs.TextAudio(altar.Id, BloodAltarNpcRow, AltarVoiceSuccess1),
+                    $"0x01c7 Blood Altar Einhar success ({AltarVoiceSuccess1})");
+                await TrySend(client, InstanceNpcs.TextAudio(altar.Id, BloodAltarNpcRow, AltarVoiceSuccess2),
+                    $"0x01c7 Blood Altar Einhar success ({AltarVoiceSuccess2})");
+            }
+            await RemoveRitualDaemons(carrier, ritual);
             await SetSealed(carrier, altar, false);
             await SetArenaGates(carrier, altar, closed: false);
-            // Checked again after those sends: a crafter who has left gets nothing spent or made on an empty floor.
+            await EndRitualPresentation(carrier, altar);
+            // Checked again after those sends: a crafter who has left gets nothing made on an empty floor
+            // (the sacrificed beasts were already consumed when the ritual started).
             if (ReferenceEquals(altar.Active, ritual) && Current(ritual.Owner))
-                await Finish(ritual.Module, ritual.Owner, altar, ritual.Recipe, ritual.BeastIds);
+                await Finish(ritual.Module, ritual.Owner, altar, ritual.Recipe, ritual.Picked, ritual.Spared, ritual.Id);
         }
         finally
         {
             if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
         }
+    }
+
+    static async Task RemoveRitualDaemons(Player player, Ritual ritual)
+    {
+        foreach (uint daemonId in ritual.Daemons)
+            await RemoveMonster(player, daemonId, "Blood Altar ritual daemon retired");
+        ritual.Daemons.Clear();
     }
 
     /// <summary>GameEvents.Kill: a released beast's soul bursts and its blood reaches the altar; after the last, the altar works.</summary>
@@ -821,15 +1243,23 @@ public static class BestiaryAltar
         var instance = kill.Player.Instance;
         kill.Later(async () =>
         {
-            if (Carrier(kill.Player, ritual, instance) is { } now)
-                await SendEffect(now, kill.At, BestiaryEffects.SoulBurstAo, "released beast's soul");
-            // Never await the 1.5 s dissolve delay inside kill.Later (GameEvents.RunKill awaits Afterwards sequentially
-            // inside the combat/packet handler loop, which would stall lockstep ticks for 1.5 s per beast).
-            _ = FinishKillAfterDelay(kill.Player, instance, kill.Monster.ObjectId, altar, ritual, last);
+            try
+            {
+                if (Carrier(kill.Player, ritual, instance) is { } now)
+                    await SendAttachedEffect(now, kill.Monster.ObjectId, kill.At, BestiaryEffects.SoulBurstAo, "released beast's soul");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            finally
+            {
+                // Never await the 1.5 s dissolve delay inside kill.Later (GameEvents.RunKill awaits Afterwards sequentially
+                // inside the combat/packet handler loop, which would stall lockstep ticks for 1.5 s per beast).
+                _ = FinishKillAfterDelay(kill.Player, instance, kill.Monster.ObjectId, kill.At, altar, ritual, last);
+            }
         });
     }
 
-    static async Task FinishKillAfterDelay(Player near, InstanceState? instance, uint monsterId, Altar altar, Ritual ritual, bool last)
+    static async Task FinishKillAfterDelay(Player near, InstanceState? instance, uint monsterId, (int X, int Y) cell,
+        Altar altar, Ritual ritual, bool last)
     {
         try
         {
@@ -838,6 +1268,8 @@ public static class BestiaryAltar
             if (!CurrentGameWork) return;
             // Whoever is still here carries the updates: the killer may have left meanwhile.
             if (Carrier(near, ritual, instance) is not { } carrier) return;
+            await SendEach(Clients(carrier), InstanceEntities.MiscObjectSpawn(1994, miscAnimated: true, coords: cell),
+                "0x01ca MenagerieCorpseCleanup (MiscAnimated 1994) at corpse");
             await RemoveMonster(carrier, monsterId, "released beast's body dissolves");
             await RemoveSummons(carrier, monsterId);
             if (!last) return;
@@ -862,121 +1294,171 @@ public static class BestiaryAltar
         return instance is not null ? LiveAreaPlayer(near, instance) : Clients(near).FirstOrDefault();
     }
 
-    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends without spending the beasts, and the altar opens.
-    /// The leaving client can no longer be sent to, so whoever remains carries the opening; with nobody left, the next
-    /// player to enter opens it (<see cref="Entered"/>).</summary>
+    /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends and the altar opens (beasts sacrificed at
+    /// ritual start remain spent). The leaving client can no longer be sent to, so whoever remains carries the opening;
+    /// with nobody left, the next player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
-        ManualBeasts.Remove(player);
+        await ClearPreviews(player);
         player.Instance?.ContentState.TryRemove(SyncKey(player), out _);
-        if (AltarFor(player) is not { Active: { } ritual } altar || ritual.Owner != player) return;
+        if (AltarFor(player) is not { Active: { } ritual } altar) return;
+        if (ritual.Owner != player)
+        {
+            if (!player.Closed) await UnlockCraftingInventory(player);
+            return;
+        }
+        bool duringSetup = ritual.Spawning;
+        bool postVictory = ritual.Ending;
         ritual.Spawning = false;
         altar.Active = null;
-        if (Clients(player).FirstOrDefault(c => !ReferenceEquals(c, player)) is not { } carrier) return;
+        var account = WorldOf(PlayerOf(player)).AccountData;
+        if (duringSetup || postVictory)
+        {
+            // Setup disconnect (before combat starts) or post-victory disconnect (during the 1.5 s dissolve delay
+            // before Finish can commit): refund the payer's reservation instead of silently dropping both reward and beasts.
+            BestiaryCaptures.RefundReservation(account, ritual.Id);
+        }
+        else
+        {
+            // Explicitly abandoning an active in-progress fight forfeits the sacrificed beasts.
+            BestiaryCaptures.ClearReservation(account, ritual.Id);
+        }
+        if (Clients(player).FirstOrDefault(c => !ReferenceEquals(c, player)) is not { } carrier)
+        {
+            // Keep Sealed/GatesActive true so the next entrant's RecoverIdleAltar publishes the unseal/open
+            // records into AreaObjectRecords instead of replaying closed gates.
+            if (player.Instance is not null) Keep(player, altar);
+            await RemoveRitualDaemons(player, ritual);
+            await EndRitualPresentation(player, altar, departing: player);
+            await ClearHub(player);
+            return;
+        }
+        await RemoveRitualDaemons(carrier, ritual);
         await SetSealed(carrier, altar, false);
         await SetArenaGates(carrier, altar, closed: false);
+        await EndRitualPresentation(carrier, altar, departing: player);
         await ClearHub(carrier);
     }
 
-    /// <summary>Removes a monster (alive or a corpse) from the instance and the client.</summary>
+    /// <summary>Removes a monster (alive, dormant, or a corpse) from the instance and the client. Network failures on
+    /// individual removals are isolated so subsequent actor removals, gate reopening, and settlement always run.</summary>
     static async Task RemoveMonster(Player player, uint id, string why)
     {
         bool shown = player.Area.Monsters.Remove(id, out var m);
+        bool dormant = player.Area.DormantMonsters.Remove(id, out var dm);
         if (m is not null) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
-        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-        if (shown) await SendWorldRemoval(player, id, $"[bestiary] 0x{id:x} removed: {why}");
+        if (dm is not null) { dm.Dead = true; dm.Life = 0; ++dm.ActionGeneration; }
+        player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+        if (shown || dormant) await TryWorldRemoval(player, id, $"[bestiary] 0x{id:x} removed: {why}");
     }
 
     static async Task RemoveSummons(Player player, uint owner)
     {
-        foreach (var id in player.Area.Monsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key).ToList())
+        var ids = player.Area.Monsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key)
+            .Concat(player.Area.DormantMonsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key))
+            .Distinct().ToList();
+        foreach (var id in ids)
             await RemoveMonster(player, id, $"summoned by released beast 0x{owner:x}");
     }
 
     /// <summary>The Menagerie hub has no hostile monsters of its own: after a ritual, whatever the released beasts left
-    /// (bodies, whirlwinds, their minions) goes. Players' minions and mercenaries (owned, or never hostile) stay.</summary>
+    /// (bodies, whirlwinds, their minions, active or dormant) goes. Players' minions and mercenaries stay.</summary>
     static async Task ClearHub(Player player)
     {
         if (!InMenagerie(player)) return;
-        foreach (var id in player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key).ToList())
+        var ids = player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key)
+            .Concat(player.Area.DormantMonsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key))
+            .Distinct().ToList();
+        foreach (var id in ids)
             await RemoveMonster(player, id, "the Blood Altar's ritual is over");
     }
 
     // ---- the arena's gates -------------------------------------------------------------------------------------------
 
-    /// <summary>PitGate: Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage; its Transitionable plays
-    /// the model's close animation on transition and open on untransition (as Bestiary's own ArenaGate .ot, which the
-    /// client does not register). The model is the Menagerie's arena gate.</summary>
-    const string GateModel = "Metadata/Terrain/Mountain/Arena/Pit/Walls/menageriegate.ao";
-    const int GateBlocker = 12;
+    static string[] FixtureComponents(string type, string[] fallback) =>
+        global::ObjectTypes.All().FirstOrDefault(t => t.Type == type) is { Row: { } row }
+            && global::ObjectTypes.Components(row) is { Count: > 0 } components ? [.. components] : fallback;
 
-    /// <summary>The cells of the menageriehub_arena_gate tiles of the level (each tile's centre), where a gate stands while
-    /// a ritual runs [ESTIMATE: the tile names no cell or angle for its gate]. Nothing is created until then.</summary>
-    static Task CreateArenaGates(Player player, Altar altar)
+    /// <summary>Spawns the six fixture objects (ArenaGate, four ArenaSpawnerGate, PitGateTransition) at their fixed
+    /// Menagerie coordinates in their idle state (Transitionable 1, unblocked).</summary>
+    static async Task CreateArenaFixtures(Player player, Altar altar)
     {
-        if (ServerLevels.For(player.Layout.Id, player.Seed)?.TileAt is not { } tileAt) return Task.CompletedTask;
-        for (int ty = 0; ty * 23 < player.Layout.GridH; ty++)
-            for (int tx = 0; tx * 23 < player.Layout.GridW; tx++)
-                if (tileAt(tx * 23, ty * 23) is { } path && path.Contains("arena_gate", StringComparison.OrdinalIgnoreCase))
-                    altar.ArenaGates.Add((0, tx * 23 + 11, ty * 23 + 11));
-        Console.WriteLine($"[bestiary] Menagerie arena gates: {altar.ArenaGates.Count} ({string.Join(", ", altar.ArenaGates.Select(g => $"({g.X}, {g.Y})"))})");
-        return Task.CompletedTask;
+        for (int i = 0; i < MenagerieFixtures.Length; i++)
+        {
+            if (altar.FixtureIds[i] != 0) continue;
+            var f = MenagerieFixtures[i];
+            uint id = player.TakeObjectId();
+            var components = FixtureComponents(f.Type, f.FallbackComponents);
+            var obj = new QuestObject(f.X, f.Y, components, f.Rotation, TransitionState: 1) { Awake = true };
+            await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(f.Type), obj.Blob()),
+                $"0x02bb Menagerie fixture {f.Type.Split('/')[^1]} 0x{id:x} at ({f.X}, {f.Y})");
+            altar.FixtureIds[i] = id;
+        }
+        altar.GatesActive = false;
+        Keep(player, altar);
+        Console.WriteLine($"[bestiary] Menagerie arena fixtures: {{{string.Join(", ", altar.FixtureIds.Select(id => $"0x{id:x}"))}}}");
     }
 
-    /// <summary>Closed, each gate is the Menagerie gate model as a plain doodad (the client registers no type that writes
-    /// this gate's Transitionable without error) and its cells block the server's walk; opened, both go.</summary>
+    static void ApplyFixtureBlockers(Player player, Altar altar, bool active)
+    {
+        for (int i = 0; i < MenagerieFixtures.Length; i++)
+        {
+            var f = MenagerieFixtures[i];
+            if (!f.Blockage || altar.FixtureIds[i] == 0) continue;
+            if (active) player.SetBlocker(altar.FixtureIds[i], f.X, f.Y, f.Blocker);
+            else player.RemoveBlocker(altar.FixtureIds[i]);
+        }
+    }
+
+    /// <summary>Active (closed/blocked, Transitionable 2) during a ritual and idle (unblocked, state 1) otherwise; each
+    /// fixture is updated in place with BlockageUpdate (0x01c6) and a Transitionable 0x02bc update.</summary>
     static async Task SetArenaGates(Player player, Altar altar, bool closed)
     {
-        for (int i = 0; i < altar.ArenaGates.Count; i++)
-        {
-            var (id, x, y) = altar.ArenaGates[i];
-            if (closed && id == 0)
-            {
-                uint gate = player.TakeObjectId();
-                float facing = (float)Math.Atan2(altar.Y - y, altar.X - x);
-                var obj = new QuestObject(x, y, ["Positioned", "BaseEvents", "Animated"], facing, Model: GateModel) { Awake = true };
-                await SendWorldCreate(player, gate, InstanceEntities.CreateObject(gate, InstanceEntities.ObjectTypeHash(StandType), obj.Blob()),
-                    $"0x02bb the Menagerie arena gate 0x{gate:x} closes at ({x}, {y})");
-                // Blockers are per player: every client in the instance is walled in (newcomers on entering).
-                foreach (var c in Clients(player)) c.SetBlocker(gate, x, y, GateBlocker);
-                altar.ArenaGates[i] = (gate, x, y);
-            }
-            else if (!closed && id != 0)
-            {
-                foreach (var c in Clients(player)) c.RemoveBlocker(id);
-                player.RemoveBlocker(id);
-                await SendWorldRemoval(player, id, $"0x02bd the Menagerie arena gate 0x{id:x} opens");
-                altar.ArenaGates[i] = (0, x, y);
-            }
-        }
+        altar.GatesActive = closed;
         Keep(player, altar);
+        var clients = Clients(player);
+        for (int i = 0; i < MenagerieFixtures.Length; i++)
+        {
+            var f = MenagerieFixtures[i];
+            uint id = altar.FixtureIds[i];
+            if (id == 0) continue;
+            if (f.Blockage)
+            {
+                foreach (var c in clients)
+                {
+                    if (closed) c.SetBlocker(id, f.X, f.Y, f.Blocker);
+                    else c.RemoveBlocker(id);
+                }
+                var blockage = InstanceEntities.BlockageUpdate(id, closed);
+                await SendShared(player, clients, blockage,
+                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(closed ? "blocks" : "opens")}");
+            }
+            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(closed ? 2 : 1));
+            await SendShared(player, clients, transition,
+                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(closed ? 2 : 1)}");
+        }
     }
 
-    const string StandType = "Metadata/MiscellaneousObjects/Doodad";
-
-    /// <summary>Sealed, the altar is replaced by a plain doodad of its model (Positioned, Animated: no name label, nothing to
-    /// click); opened, the doodad goes and the altar is created again. Its Transitionable state alone left the label up.</summary>
+    /// <summary>Seals/unseals the altar in place: InteractionAction flags 0/1 and Transitionable state 2/1 via 0x02bc.</summary>
     static async Task SetSealed(Player player, Altar altar, bool sealedNow)
     {
-        if (sealedNow)
-        {
-            if (altar.Stand != 0) return;
-            foreach (var c in Clients(player)) c.RemoveBlocker(altar.Id);
-            player.RemoveBlocker(altar.Id);
-            await SendWorldRemoval(player, altar.Id, $"0x02bd Blood Altar 0x{altar.Id:x} sealed while the released beasts live");
-            uint stand = player.TakeObjectId();
-            var obj = new QuestObject(altar.X, altar.Y, ["Positioned", "BaseEvents", "Animated"], altar.Rotation, Model: altar.Model) { Awake = true };
-            await SendWorldCreate(player, stand, InstanceEntities.CreateObject(stand, InstanceEntities.ObjectTypeHash(StandType), obj.Blob()),
-                $"0x02bb create the sealed Blood Altar 0x{stand:x}");
-            altar.Stand = stand;
-            Keep(player, altar);
-            return;
-        }
-        if (altar.Stand == 0) return;
-        await SendWorldRemoval(player, altar.Stand, $"0x02bd sealed Blood Altar 0x{altar.Stand:x} removed");
-        altar.Stand = 0;
+        if (altar.Sealed == sealedNow) return;
+        altar.Sealed = sealedNow;
         Keep(player, altar);
-        await CreateAltarObject(player, altar);
+        var clients = Clients(player);
+        // Clear collision before yielding, while the snapshot still belongs to this instance.
+        if (!sealedNow && altar.Id != 0) ClearBlockers(clients, altar.Id);
+        await SendShared(player, clients, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex,
+                new[] { (byte)(sealedNow ? 0 : 1) }),
+            $"0x02bc Blood Altar 0x{altar.Id:x} InteractionAction={(sealedNow ? 0 : 1)}");
+        await SendShared(player, clients, InstanceEntities.TransitionableUpdate(altar.Id, altar.TransitionIndex, (byte)(sealedNow ? 2 : 1)),
+            $"0x02bc Blood Altar 0x{altar.Id:x} Transitionable={(sealedNow ? 2 : 1)}");
+        if (!sealedNow && altar.Id != 0)
+        {
+            // Reassert clickability if the Transitionable untransition did not restore it.
+            await SendShared(player, clients, InstanceEntities.ComponentUpdate(altar.Id, altar.InteractionIndex, new byte[] { 1 }),
+                $"0x02bc Blood Altar 0x{altar.Id:x} targetable again");
+        }
     }
 
     static async Task SendEffect(Player player, (int X, int Y) cell, string ao, string what)
@@ -986,6 +1468,34 @@ public static class BestiaryAltar
             BestiaryEffects.EffectBody(cell, 0, ao));
         if (!await SendWorldCreate(player, id, () => create, $"0x02bb create {what} (ServerEffect)", awaitBirth: false)) return;
         _ = RemoveLater(player, id);
+    }
+
+    static async Task SendAttachedEffect(Player player, uint parent, (int X, int Y) cell, string ao, string what)
+    {
+        uint id = player.Instance.World.NewMonsterId();
+        var effect = new EffectObject(cell.X, cell.Y, ao) { Parent = parent, Awake = true };
+        byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
+        if (!await SendWorldCreate(player, id, () => create, $"0x02bb create {what} attached to 0x{parent:x}", awaitBirth: false)) return;
+        _ = RemoveLater(player, id);
+    }
+
+    static Task UnlockCraftingInventory(Player client) =>
+        TrySend(client, InstanceInventories.InventoryPermissions(BestiaryCraftingInventory, notWritable: false, skipScans: false),
+            "0x00c2 Blood Altar crafting inventory unlocked");
+
+    static async Task EndRitualPresentation(Player player, Altar altar, Player? departing = null)
+    {
+        if (player.Instance is not null)
+            await AreaEnvironments.Clear(player, RitualEnvironmentKey, log: "0x00df clear Menagerie_Hub_Battle environment",
+                fallbackRows: [MenagerieBattleEnvironment]);
+        if (altar.PresentationActive)
+        {
+            altar.PresentationActive = false;
+            if (player.Instance is not null) Keep(player, altar);
+        }
+        var recipients = Clients(player);
+        if (departing is not null && !recipients.Contains(departing)) recipients.Add(departing);
+        foreach (var client in recipients) await UnlockCraftingInventory(client);
     }
 
     static async Task RemoveLater(Player player, uint id)
@@ -1014,13 +1524,15 @@ public static class BestiaryAltar
             justDropped: true);
     }
 
-    static async Task OpenPortal(Player player, Altar altar, string area, BestiaryRecipes.Recipe recipe)
+    static async Task<uint?> OpenPortal(Player player, Altar altar, string area, BestiaryRecipes.Recipe recipe)
     {
         var world = WorldOf(PlayerOf(player));
         var spot = world.FindOpenSpot((altar.X, altar.Y), minRadius: 8, maxRadius: 20) ?? (altar.X, altar.Y + 10);
         // Six uses, as the map device's portals [ESTIMATE: the recipe's own count is not in the client data].
-        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is null)
-            await PlayerOf(player).Tell($"The portal {recipe.Description} could not be opened.");
+        if (await world.SpawnPortalAsync(spot.X, spot.Y, area, new PortalOptions(UsesLeft: 6, SpawnReturnPortal: true)) is uint portalId && portalId != 0)
+            return portalId;
+        await PlayerOf(player).Tell($"The portal {recipe.Description} could not be opened.");
+        return null;
     }
 
     // ---- imprints ----------------------------------------------------------------------------------------------------

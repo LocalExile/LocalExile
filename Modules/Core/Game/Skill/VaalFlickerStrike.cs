@@ -8,6 +8,39 @@ public static partial class Game
     const string VaalFlickerStrikeEffect = "VaalFlickerStrike";
     const ushort VaalFlickerCutBuff = 2140;
 
+    sealed class VaalFlickerRun(int action, int epoch, int interruption, double end)
+    {
+        public readonly int Action = action;
+        public readonly int Epoch = epoch;
+        public readonly int Interruption = interruption;
+        public double End = end;
+    }
+    static readonly RuleTable<Player, VaalFlickerRun> VaalFlickerRuns = new();
+
+    // 3.29 FlickerStrike::CanCancel (0x141a605f0) refuses Move cancellation for the whole multi-strike sequence
+    // (*(action+0x128) == 0). LockstepPlayerFree and LockstepActionHold hold the action for its full duration.
+    static bool VaalFlickerHolds(Player player, double at) =>
+        VaalFlickerRuns.TryGetValue(player, out var run)
+        && at < Volatile.Read(ref run.End) && run.Epoch == player.ProjectileEpoch && player.PlayerLife > 0
+        && run.Action == player.ActionCount && run.Interruption == player.ActionInterruptionGeneration
+        && !player.Closed && !player.LeavingArea;
+
+    static void ReleaseVaalFlickerRun(Player player, VaalFlickerRun run)
+    {
+        if (VaalFlickerRuns.TryGetValue(player, out var current) && ReferenceEquals(current, run))
+            VaalFlickerRuns.Remove(player);
+        // If Vaal Flicker exited early (e.g. last target died), clear the full-sequence NonInstantUntil
+        // weapon-swap gate when no newer action has superseded this run.
+        ClearNonInstantSkillBusyForActionLocked(player, run.Action, run.Interruption, run.Epoch);
+    }
+
+    internal static double VaalFlickerDuration(Player player, ushort skill, ushort sequence)
+    {
+        double attack = SupportedAttackSeconds(player, skill, sequence);
+        int repeats = Math.Clamp(SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
+        return Math.Max(TickSeconds, attack * (repeats + 1));
+    }
+
     sealed class VaalFlickerCuts(Player player, ushort skill, int action)
     {
         readonly ushort tag = unchecked((ushort)action);
@@ -81,13 +114,18 @@ public static partial class Game
             if (!current() || repeats <= 0) return false;
             overheat = ConsumeOverheatAilmentMore(player, source.Stats.GetValueOrDefault, AreaTime(player));
         }
-        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, overheat);
+        double hold = VaalFlickerDuration(player, gem.Id, sequence);
+        var run = new VaalFlickerRun(paid.Action, player.ProjectileEpoch,
+            player.ActionInterruptionGeneration, firstAt + hold);
+        VaalFlickerRuns.AddOrUpdate(player, run);
+        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, run, overheat);
         return true;
     }
 
     static async Task RunVaalFlickerStrike(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats, double overheat)
+        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted,
+        int repeats, VaalFlickerRun run, double overheat)
     {
         var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
         var world = ProjectilesFor(player);
@@ -132,7 +170,9 @@ public static partial class Game
                     seconds = SupportedAttackSeconds(player, gem.Id, sequence);
                     contact = GemAttackContactDelay(player, gem.Effect, seconds, out _, out _);
                     if (seconds <= 0) break;
-                    player.NextAttackAt = Math.Max(player.NextAttackAt, start + seconds);
+                    double swingEnd = start + seconds;
+                    player.NextAttackAt = Math.Max(player.NextAttackAt, swingEnd);
+                    Volatile.Write(ref run.End, Math.Max(Volatile.Read(ref run.End), swingEnd));
                 }
 
                 double windup = start + contact - AreaTime(player);
@@ -152,6 +192,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
+            ReleaseVaalFlickerRun(player, run);
             cuts.Clear();
         }
     }

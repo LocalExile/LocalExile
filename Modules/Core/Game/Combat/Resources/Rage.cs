@@ -355,10 +355,24 @@ public static partial class Game
         public bool StatsMatch(IReadOnlyDictionary<uint, int> stats) =>
             Stats.Count == stats.Count && Stats.All(kv => stats.TryGetValue(kv.Key, out int value) && value == kv.Value);
 
-        public bool MatchesNonStat(Player player, IReadOnlyDictionary<uint, int> stats)
+        public bool MatchesNonStat(Player player, IReadOnlyDictionary<uint, int> stats) =>
+            Pools == player.Pools && MatchesSkillInputs(player, stats);
+
+        // Only the incremental builder replays changed stats. A prepared Rage packet above still needs an exact match.
+        // ClassAttributes projects movement speed into the tracked stat map. Experience within a level isn't a skill
+        // input. Keep all other fields (including level and the direct pool reads in damage calculations) conservative.
+        internal bool CanUpdateSkills(Player player, IReadOnlyDictionary<uint, int> stats)
+        {
+            var current = player.Pools;
+            if (Pools.MovementVelocityPct != current.MovementVelocityPct || Pools.Experience != current.Experience)
+                current = current with { MovementVelocityPct = Pools.MovementVelocityPct, Experience = Pools.Experience };
+            return Pools == current && MatchesSkillInputs(player, stats);
+        }
+
+        bool MatchesSkillInputs(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             var character = player.Character;
-            if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
+            if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || FxOverlayRevision != GameData.OverlayRevision || ChargeEffectsRevision != ChargeEffects.TableRevision

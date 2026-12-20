@@ -1995,6 +1995,9 @@ public sealed class SkillCatalog
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
             AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
+            // number_of_generic_limited_minions_allowed: the most the summoner keeps at once (SSMHarvestInsectSpawnerInsectling
+            // and SSMHarvestVultureParasite 20, SSMDelveSpidersOnDamageTaken 12); 0 leaves the server's default cap.
+            Limit = Math.Max(0, Get(Stat.NumberOfGenericLimitedMinionsAllowed)),
             DamageMorePct = Get(Stat.ActiveSkillMinionDamagePlusPctFinal),
         };
     }

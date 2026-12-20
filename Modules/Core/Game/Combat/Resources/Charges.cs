@@ -852,6 +852,14 @@ public static partial class Game
                 refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
+                    // FoldPassiveConditions resolves Legacy of the King's six stats to plain aura effects.
+                    // Rebuild the sources and active auras when its owner's charges change.
+                    if (player.Character.DescendancyNodes.Contains((ushort)10696))
+                    {
+                        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
+                        player.AuraStatsDirty = true;
+                    }
                     player.Pools = PoolsFor(player, player.Pools.Level);
                     player.ApplyMovementSpeed();
                 }

@@ -67,8 +67,11 @@ public static partial class Game
         if (!MovementSkillDelayed(player, at, sequence) || SpellRepeats(player, skill, effect) > 0) return 0;
         var skills = SkillsFor(player);
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
-        return Animations.CastContactFraction(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile) is double contact
+        double delay = Animations.CastContactFraction(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile) is double contact
             ? MovementSkillUseSeconds(player, skill, effect, sequence, leap: false) * contact : 0;
+        if (delay <= 0 || !player.Connection.LockstepClient) return delay;
+        double frame = Program.FrameMs / 1000.0;
+        return Math.Ceiling(delay / frame - 1e-9) * frame;
     }
 
     // A Flame Dash's single cast time (as LockstepActionHold's, without repeats) or a Leap Slam's attack time.

@@ -1133,14 +1133,11 @@ internal sealed class AtlasEncounters : IEncounter
     {
         if (!runner.Connection.PlayerSent || runner.Closed || runner.LeavingArea) return;
         if (Game.IsMonsterRunner(runner) && MavenArena.Of(runner) is { } arena) await arena.Step(runner, now);
-        // AtlasBossController is exactly IsBoss && !Sirus.IsActor; the old second branch added every other
-        // IsBoss except the seated Sirus in his home arena. One IsBoss check is equivalent and skips the
-        // per-monster RuleTable lookup. The list and viewers are allocated only when a boss is found.
+        // Snapshot only registered actors before awaiting a fight, which can spawn another actor.
         List<(uint Id, SpawnedMonster Monster)>? found = null;
-        foreach (var (id, monster) in runner.Area.Monsters)
+        foreach (var (id, monster) in Game.Roster(runner.Area).Atlas)
         {
             var variety = monster.Variety;
-            if (!AtlasBosses.IsBoss(variety)) continue;
             if (global::Sirus.IsActor(variety) && runner.Layout.Id == global::Sirus.Area
                 && variety?.Id is global::Sirus.Body or global::Sirus.Throne) continue;
             (found ??= []).Add((id, monster));

@@ -735,7 +735,7 @@ public static partial class Game
 
     static void ApplyClusterSubtreeRefund(Player player, ClusterSubtreeRefund refund)
     {
-        player.Character.ClusterPassives = refund.Kept;
+        player.Character.SetClusterPassives(refund.Kept);
         player.Character.RefundPoints = refund.RefundPoints;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
             player.Character.Passives, player.Character.MasteryEffects, refund.RefundPoints);

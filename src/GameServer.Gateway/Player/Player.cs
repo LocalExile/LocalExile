@@ -299,6 +299,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeKnockedBackDuringAction { get; init; }
+    public bool CannotDieDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     public bool CannotBeEvaded { get; init; }
@@ -564,6 +565,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    public bool ProjectileUntargetable
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
     /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ
@@ -873,7 +884,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
     }
-    internal volatile AreaBinding? binding;
+    volatile AreaBinding? binding;
+    internal void Bind(AreaBinding? next)
+    {
+        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
+        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        binding = next;
+        if (next is not null && Walk.HasPath) TrackPath();
+    }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
@@ -1000,6 +1018,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
     public int? KnockbackImmuneSwing;
+    public int? UndyingSwing;
     public DamageType? LastWildStrikeElement;
     public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
@@ -1054,6 +1073,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public ushort HinderBuff;
     // Knocked back by a hit (Game.KnockbackOnHitLocked): the cell the AI tick presents with a Teleport, null when none.
     public (int X, int Y)? KnockbackPending;
+    // Pulled smoothly by Vaal Cyclone (Game.PullVaalCycloneTargets): presented with 0x01ba MoveTo by the area AI tick,
+    // independent of the caster's lifetime so co-op observers still see the committed slide if the caster transfers.
+    // Carries ActionGeneration so a later knockback or displacement supersedes both pending and already-planned slides.
+    public (int X, int Y, float Seconds, int Generation)? SlidePending;
     // Pending native 0x1af knockback presentation (Client/Game.exe 0x141e9d030) to fold into the hit's ActionHit packet.
     public readonly record struct NativeKnockback(byte Angle, short SpeedMod, short DistanceMod);
     public NativeKnockback? NativeKnockbackPending;
@@ -1193,7 +1216,39 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Fleeing;
     public (int X, int Y)? FleeTo;
     public string Label => label;
-    public PlayerWalk Walk { get; set; } = walk;
+    public PlayerWalk Walk
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            if (binding is { } current)
+            {
+                field.Placed -= Placed;
+                field.PathChanged -= TrackPath;
+                value.Placed += Placed;
+                value.PathChanged += TrackPath;
+                current.Area.MonsterMotionRevision++;
+                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
+                Placed(value.Position(current.Area.Time));
+            }
+            field = value;
+        }
+    } = walk;
+
+    void TrackPath()
+    {
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        current.Area.Grid.TrackPath(new(current.Id), Walk);
+    }
+
+    // A projectile or aura can query the new position before the next movement pass.
+    void Placed((int X, int Y) at)
+    {
+        if (binding is { } current && life > 0)
+            current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+    }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
@@ -1213,6 +1268,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             value = ClampToUnreservedLife(value);
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
+            // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0 && binding is { } current)
+            {
+                current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
+                if (Walk.HasPath) TrackPath();
+            }
             life = value;
             LifeChanged?.Invoke();
         }
@@ -1522,7 +1583,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The hand-over for a change of what the player's stats are built from: the game sets it and marks what reads
     /// the input. An input the framework holds marks itself when it changes (its setter).</summary>
     public static Action<Player, StatInput>? StatsChanged;
-    public void MarkStatsDirty(StatInput input) => StatsChanged?.Invoke(this, input);
+    public int PassiveRevision { get; private set; }
+    public void MarkStatsDirty(StatInput input)
+    {
+        if (input == StatInput.Passives) PassiveRevision++;
+        StatsChanged?.Invoke(this, input);
+    }
 
     public readonly CharacterBuildImports.Session BuildImport = new();
     public bool BuildFinalized;
@@ -2042,6 +2108,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The stance the next Flesh and Stone activation starts in ("Blood" or "Sand"): the skill alternates on each
     /// use, and the stance flips when the aura starts (Game.ToggleAura), not when it ends.</summary>
     public string Stance = "Blood";
+    // A new stance owner can select the same stance as its predecessor.
+    public int StanceRevision { get; private set; }
+    public void SelectStance(string stance)
+    {
+        Stance = stance;
+        StanceRevision++;
+    }
     // When each skill with a cooldown (GrantedEffects row) may be used again, in Clock seconds. Owned by the area's frame.
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
@@ -2373,8 +2446,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             ushort was = _channelSkill;
             _channelSkill = value;
             if (was == value || ChannelMovement.Skill == 0 || was != ChannelMovement.Skill) return;
+            // The speed change is applied by SetChannelSkill with the caller's frame time, not wall-clock here.
             ChannelMovement = default;
-            ApplyMovementSpeed();
         }
     }
     ushort _channelSkill;
@@ -2391,6 +2464,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LockstepChannelAimPending;
     /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
+    /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
+    public (int X, int Y)? LastLockstepChannelSentAim;
     /// <summary>The instance this connection is in (its number), for a portal back to it.</summary>
     public ulong InstanceNumber { get; init; }
     /// <summary>When Auth created that instance (Unix ms). A reused number has another time.</summary>

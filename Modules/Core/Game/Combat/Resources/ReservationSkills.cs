@@ -65,9 +65,9 @@ public static partial class Game
         state.ThunderUntil = now + ReservationDuration(player, thunder, Stat.BaseSkillEffectDuration, 6000);
     }
 
-    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback)
+    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback, SupportedGem? captured = null)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int ms = ReservationStat(player, aura, name);
         return SkillDurationModifiers.Seconds(ms > 0 ? ms : fallback, n => GolemStat(playerStats, n), n => GolemStat(skill.Stats, n),
@@ -189,12 +189,53 @@ public static partial class Game
         return SkillRadius(player, basis > 0 ? basis : fallback, skill.Stats, spell: false, aura.Effect, playerStats);
     }
 
+    // One synchronous drain, one cache per Herald. SupportedSkill still validates the socket, equipment
+    // and temporary supports on every proc. Never reuse a target list across hits or a nested drain.
+    sealed class HeraldBurst
+    {
+        AuraCatalog.Aura? source;
+        SupportedGem? gem;
+        IReadOnlyDictionary<uint, int>? stats;
+        CharacterStats.Pools? pools;
+        long stationary;
+        bool phased;
+        int mapLight;
+        PlayerInventories? inventory;
+        long itemChanges;
+        public double Radius, ArtRadius;
+        public Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile>? Secondary;
+        public readonly List<EntityId> Nearby = [];
+        public readonly List<(uint Id, SpawnedMonster Monster, double Distance)> Contacts = [];
+
+        public void Prepare(Player player, AuraCatalog.Aura aura, SupportedGem skill)
+        {
+            var current = CharacterPlayerStats(player);
+            long walk = StationaryWalkToken(player);
+            var items = ItemsOf(player);
+            int light = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
+            if (ReferenceEquals(source, aura) && ReferenceEquals(gem, skill) && ReferenceEquals(stats, current)
+                && ReferenceEquals(pools, player.Pools) && walk == stationary && phased == player.IsPhasing
+                && mapLight == light && ReferenceEquals(inventory, items) && itemChanges == items.Changes) return;
+            (source, gem, stats, pools, stationary) = (aura, skill, current, player.Pools, walk);
+            (phased, mapLight, inventory, itemChanges) = (player.IsPhasing, light, items, items.Changes);
+            Secondary = null;
+            int basis = ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius);
+            bool ice = aura.EffectId == "HeraldOfIce";
+            Radius = SkillRadius(player, basis > 0 ? basis : ice ? 32 : 10, skill.Stats, false, aura.Effect, current);
+            ArtRadius = ice && basis <= 0 ? SkillRadius(player, 12, skill.Stats, false, aura.Effect, current) : Radius;
+        }
+    }
+
     // Returns whether the contact also struck the owner, for the outer tick's resource and death publication.
     internal static bool ReservationDamageLocked(Player player,
-        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0)
+        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0, SupportedGem? captured = null) =>
+        ReservationDamageLocked(player, aura, at, now, target, captured, null);
+
+    static bool ReservationDamageLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, double now,
+        uint target, SupportedGem? captured, HeraldBurst? burst)
     {
-        using var statScope = new PlayerStatScope(player, fresh: true);
-        var skill = SupportedSkill(player, aura.SkillId);
+        using var statScope = new PlayerStatScope(player);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect
@@ -216,7 +257,30 @@ public static partial class Game
         bool selfHit = false;
         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var key
             ? (long)playerStats.GetValueOrDefault(key) + skill.Stats.GetValueOrDefault(key) : 0;
-        ReservationDamageProfile normalProfile, blindedProfile;
+        double radius = burst?.Radius ?? ReservationRadius(player, aura, tempest ? 60 : 32, skill, playerStats);
+        if (burst is not null)
+        {
+            // Match MonstersNear + stable OrderBy(distance). A prior shatter can change visibility,
+            // position or life, so refill the scratch lists before each explosion.
+            burst.Nearby.Clear();
+            burst.Contacts.Clear();
+            player.Area.Grid.Near(at, (int)Math.Ceiling(radius) + GameArea.WalkSlack, burst.Nearby);
+            foreach (var entity in burst.Nearby)
+            {
+                uint id = entity.Value;
+                if (!player.Area.Monsters.TryGetValue(id, out var monster) || !Available(id, monster)) continue;
+                var position = monster.Walk.Position(now);
+                double distance = Dist(position, at);
+                if (distance <= radius && MeleeArcSight(player, at, position))
+                    burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+            }
+            if (burst.Contacts.Count == 0) return false;
+            burst.Contacts.Sort(static (a, b) =>
+            {
+                int order = a.Distance.CompareTo(b.Distance);
+                return order != 0 ? order : a.Id.CompareTo(b.Id);
+            });
+        }
         Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile> targetProfile;
         bool contactDamage = HasContactDamage(playerStats.GetValueOrDefault);
         if (tempest)
@@ -230,8 +294,8 @@ public static partial class Game
                     capturedInputs: inputs),
                 SupportedPoison(player, aura.SkillId, spell: true, playerStats, additionalIncreased: increased,
                     capturedInputs: inputs));
-            normalProfile = Profile(0);
-            blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
+            var normalProfile = Profile(0);
+            var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
             var spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, aura.Effect, aura.Level),
                 context: true, local: null, bow: false, offHand: false, forMarkedTarget: true);
             targetProfile = (increase, webs, ignited, bleeding, lowLife, contact) =>
@@ -245,12 +309,10 @@ public static partial class Game
         }
         else
         {
-            var secondary = ReservationSecondaryProfiles(player, aura, skill, playerStats);
-            normalProfile = secondary(0, 0, false, false, false, default);
-            blindedProfile = additionalIncreased == 0 ? normalProfile : secondary(additionalIncreased, 0, false, false, false, default);
-            targetProfile = secondary;
+            // Only the immutable source is shared. Ailment duration and target conditions are read per hit.
+            targetProfile = burst?.Secondary ?? ReservationSecondaryProfiles(player, aura, skill, playerStats);
+            if (burst is not null) burst.Secondary = targetProfile;
         }
-        double radius = ReservationRadius(player, aura, tempest ? 60 : 32, skill, playerStats);
         bool Available(uint id, SpawnedMonster monster) => monster is
             { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
             && !MonsterAsleep(player, id);
@@ -259,6 +321,11 @@ public static partial class Game
 
         IEnumerable<(uint Id, SpawnedMonster? Monster, (int X, int Y) Origin)> AreaContacts()
         {
+            if (burst is not null)
+            {
+                foreach (var (id, monster, _) in burst.Contacts) yield return (id, monster, at);
+                yield break;
+            }
             var nearby = player.Area.MonstersNear(at, radius)
                 // Walls block the bolt and the explosions, as for other area hits (MeleeArcSight from the hit's centre).
                 .Where(p => Available(p.Key, p.Value) && Dist(p.Value.Walk.Position(now), at) <= radius
@@ -346,6 +413,7 @@ public static partial class Game
                 {
                     var random = AreaRng(player);
                     bool boltCrit = RandomRolls.Chance(CriticalChance(), 10000, random);
+                    var normalProfile = targetProfile(0, 0, false, false, false, default);
                     var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
                         .Scale(boltCrit ? SecondaryCriticalMultiplier() / 100.0 : 1);
                     rolledBolt = hitRolls.ForCriticalStrike(boltCrit, playerStats, skill.Stats)
@@ -519,9 +587,11 @@ public static partial class Game
         return selfHit;
     }
 
-    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now)
+    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now) =>
+        ReservationAshLocked(player, aura, at, overkill, now, SupportedSkill(player, aura.SkillId));
+
+    static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now, SupportedGem skill, double? capturedRadius = null)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int Get(uint n) => GolemStat(skill.Stats, n) + GolemStat(playerStats, n);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return;
@@ -536,9 +606,9 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
             * LoneMessengerHeraldDotMore(Get)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
-        double radius = ReservationRadius(player, aura, 10, skill, playerStats);
-        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000);
-        foreach (var (id, m) in player.Area.Monsters)
+        double radius = capturedRadius ?? ReservationRadius(player, aura, 10, skill, playerStats);
+        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000, skill);
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius))
             if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false } && Dist(m.Walk.Position(now), at) <= radius
                 && m.HeraldBurns.Add(now, dps, burnSeconds))
             {
@@ -553,6 +623,7 @@ public static partial class Game
 
     public static async Task ReservationSkillsTick(Player player, double now)
     {
+        using var statScope = new PlayerStatScope(player);
         var summons = new List<AuraCatalog.Aura>();
         bool catChanged = false, thunderHitOwner = false, thunderChangedLife = false, thunderChangedMana = false;
         int? thunderDeathEpoch = null;
@@ -569,6 +640,7 @@ public static partial class Game
                 player.Pools = PoolsFor(player, player.Pools.Level);
                 player.ApplyMovementSpeed();
             }
+            HeraldBurst? ice = null, ash = null;
             for (int count = Math.Min(256, state.Procs.Count); count > 0; count--)
             {
                 var proc = state.Procs.Dequeue();
@@ -576,13 +648,17 @@ public static partial class Game
                 if (aura.EffectId == "HeraldOfPurity") summons.Add(aura);
                 else if (aura.EffectId == "HeraldOfAsh")
                 {
-                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At);
-                    ReservationAshLocked(player, aura, proc.At, proc.Target, now);
+                    var skill = SupportedSkill(player, aura.SkillId);
+                    (ash ??= new()).Prepare(player, aura, skill);
+                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At, ash.ArtRadius);
+                    ReservationAshLocked(player, aura, proc.At, proc.Target, now, skill, ash.Radius);
                 }
                 else if (aura.EffectId == "HeraldOfIce")
                 {
-                    ShowHeraldOfIceExplosionLocked(player, aura, proc.At);
-                    ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
+                    var skill = SupportedSkill(player, aura.SkillId);
+                    (ice ??= new()).Prepare(player, aura, skill);
+                    ShowHeraldOfIceExplosionLocked(player, aura, proc.At, skill, ice.ArtRadius);
+                    ReservationDamageLocked(player, aura, proc.At, now, proc.Target, skill, ice);
                 }
                 else ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
             }
@@ -696,11 +772,9 @@ public static partial class Game
 
     // Herald of Ice's shatter explosion: the worn skin's herald_of_ice_impact (MiscAnimatedArtVariations by
     // skill_art_variation), drawn at the explosion's radius where the shattered monster stood.
-    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, SupportedGem skill, double radius)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
-        double radius = ReservationRadius(player, aura, 12, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ice_impact", variation) ?? Art.Animated("herald_of_ice_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ice explosion at ({at.X}, {at.Y}), radius {radius:0.#} (base {ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius)}, "
@@ -713,11 +787,9 @@ public static partial class Game
     // Herald of Ash's on-kill explosion: the worn skin's herald_of_ash_impact (MiscAnimatedArtVariations by
     // skill_art_variation; the base one is HeraldOfAshExplosion, flameherald_explode.ao), drawn where the overkilled monster
     // died at the burning's radius. Without it the burn landed with nothing on screen (live 2026-11-29).
-    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, double radius)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
-        double radius = ReservationRadius(player, aura, 10, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ash_impact", variation) ?? Art.Animated("herald_of_ash_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ash explosion at ({at.X}, {at.Y}), radius {radius:0.#}, "

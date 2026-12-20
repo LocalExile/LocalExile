@@ -196,6 +196,7 @@ static partial class Game
     {
         m.EssenceDrain.SetExpiryRate(now, m.RecipientDebuffRate);
         m.EssenceDrain.Apply(now, cast);
+        if (m.ActiveArea is { } area) Activities.GetOrCreateValue(area).ObserveDots(id, m);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");
     }

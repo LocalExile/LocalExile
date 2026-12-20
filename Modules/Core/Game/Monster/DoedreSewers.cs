@@ -495,7 +495,7 @@ public static class DoedreSewers
                     if (!g.Monster.Dead && Contains(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, boss, attack with { Damage = attack.Damage.Scale(.6) }, now, area: true);
                 if (p.PlayerLife == 0 || !Contains(p.Walk.Position(now))) return null;
                 if (hit.Effect == Warp) attack = attack with { AreaRadius = hit.Radius };
-                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), hit.From, false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), hit.From, false, p.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, id, outcome);

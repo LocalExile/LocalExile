@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using HitSkill = (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem);
 
 public static partial class Game
 {
@@ -167,14 +168,20 @@ public static partial class Game
 
     internal static bool ItemElementalOnHitPossible(Player player) => HasWornItemElementalOnHit(player);
 
-    static bool HasWornItemElementalOnHit(Player player)
+    static bool HasWornItemElementalOnHit(Player player, bool attack = true, bool critical = true,
+        bool frozen = true, bool melee = true)
     {
         var worn = AllWornGrantedSkillsOf(player);
         for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId is FireBurstOnHitEffect or BoneNovaEffect or IcicleBurstEffect
-                or LightningBoltEffect or TriggeredShockedGroundOnHitEffect or TriggeredStarfallEffect
-                or ResentmentCindersEffect or AnimosityTearsEffect)
-                return true;
+            if (worn[i].EffectId switch
+            {
+                FireBurstOnHitEffect or TriggeredShockedGroundOnHitEffect => true,
+                BoneNovaEffect or ResentmentCindersEffect or AnimosityTearsEffect => attack,
+                IcicleBurstEffect => frozen,
+                LightningBoltEffect => critical,
+                TriggeredStarfallEffect => attack && melee && critical,
+                _ => false,
+            }) return true;
         return false;
     }
 
@@ -196,6 +203,43 @@ public static partial class Game
         return false;
     }
 
+    // Filter the actual skill list once, preserving its order (including duplicate item grants).
+    // Its array belongs to either the published skill set or this stat scope.
+    static readonly RuleTable<HitSkill[], (HitSkill Skill, string Effect)[]> ElementalHitSkills = new();
+
+    static (HitSkill Skill, string Effect)[] ElementalHitSkillsOf(Player player)
+    {
+        var gems = CurrentActiveSkills(player)?.Gems ?? GemSkillEffects(player);
+        if (gems is HitSkill[] array && ElementalHitSkills.TryGetValue(array, out var cached)) return cached;
+        var skills = SkillsFor(player);
+        List<(HitSkill, string)>? matches = null;
+        foreach (var gem in gems)
+        {
+            string? effect = skills.EffectId(gem.Effect);
+            if (effect is FireBurstOnHitEffect or BoneNovaEffect or IcicleBurstEffect or LightningBoltEffect
+                or TriggeredShockedGroundOnHitEffect or TriggeredStarfallEffect or ResentmentCindersEffect or AnimosityTearsEffect)
+                (matches ??= []).Add((gem, effect));
+        }
+        var result = matches?.ToArray() ?? [];
+        if (gems is HitSkill[] key) ElementalHitSkills.AddOrUpdate(key, result);
+        return result;
+    }
+
+    // A fractional chance consumes RNG *before* cooldown admission, but only for an enabled
+    // skill. Only a guaranteed trigger can skip that validation and roll while recovering.
+    static bool ItemHitCoolingDown(Player player, ushort id, SupportedGem gem, double now)
+    {
+        if (!player.SingleUseCooldowns.TryGetValue(CooldownKey(player, gem.Effect, gem.Level), out var state)
+            || state.Ready) return false;
+        var stats = CharacterPlayerStats(player);
+        if (IgnoresCooldown(player, gem.Effect, stats, gem.Stats, triggered: true)) return false;
+        var plan = CurrentActiveSkills(player) is { } active
+            ? active.SkillGraphOf(player, id, gem).Cooldown : CooldownPlan(player, gem, stats);
+        if (plan is not { } cooldown || cooldown.Uses != state.Uses || cooldown.RecoveryRate != state.Rate) return false;
+        state.Refresh(now, state.Rate);
+        return !state.Ready;
+    }
+
     // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
     // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
@@ -203,88 +247,53 @@ public static partial class Game
         (bool Bleeding, bool Frozen)? ailmentsBeforeHit = null)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
-            || !HasWornItemElementalOnHit(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
 
-        var skills = SkillsFor(player);
+        targetFrozen = ailmentsBeforeHit?.Frozen ?? targetFrozen;
+        if (!HasWornItemElementalOnHit(player, attack, critical, targetFrozen, melee)) return 0;
+        bool targetBleeding = ailmentsBeforeHit?.Bleeding ?? (target.Bleeds.Burning || target.Bleeds.IgnitedAt(now));
         int triggered = 0;
         var hitAt = target.Walk.Position(now);
-        bool targetBleeding = ailmentsBeforeHit?.Bleeding ?? (target.Bleeds.Burning || target.Bleeds.IgnitedAt(now));
-        targetFrozen = ailmentsBeforeHit?.Frozen ?? targetFrozen;
-        foreach (var source in GemSkillEffects(player))
+        foreach (var (source, effectId) in ElementalHitSkillsOf(player))
         {
-            if (skills.EffectId(source.Effect) is not { } effectId) continue;
-
-            if (effectId == FireBurstOnHitEffect)
-            {
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnHitPct);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, hitAt, now,
-                        extraFireFlat: 0, baseRadius: 22))
-                    triggered++;
-            }
-            else if (effectId == BoneNovaEffect)
-            {
-                if (!attack || !targetBleeding) continue;
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnHittingBleedingEnemyPct);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, target.ObjectId, hitAt, now))
-                    triggered++;
-            }
-            else if (effectId == IcicleBurstEffect)
-            {
-                if (!targetFrozen) continue;
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnHitVsFrozenEnemyPct);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, target.ObjectId, hitAt, now))
-                    triggered++;
-            }
-            else if (effectId == LightningBoltEffect)
-            {
-                if (!critical) continue;
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnCritPct);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, hitAt, now,
-                        extraFireFlat: 0, baseRadius: 18))
-                    triggered++;
-            }
-            else if (effectId == TriggeredShockedGroundOnHitEffect)
-            {
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnHitPct);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (SpawnItemShockedGroundLocked(player, source.Id, gem, effectId, hitAt, now))
-                    triggered++;
-            }
-            else if (effectId == TriggeredStarfallEffect)
-            {
-                if (!attack || !melee || !critical) continue;
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeCriticalHitPct, 100);
-                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteTriggeredStarfallLocked(player, source, gem, hitAt, now))
-                    triggered++;
-            }
-            else if (effectId is ResentmentCindersEffect or AnimosityTearsEffect)
+            if (effectId is ResentmentCindersEffect or AnimosityTearsEffect)
             {
                 if (!attack || WeaponFor(player).ItemClass != "Bow") continue;
                 if (effectId == AnimosityTearsEffect && (!impaledBeforeBowHit || target.Dead || target.Life == 0)) continue;
-                var gem = SupportedSkill(player, source.Id);
-                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-                if (ExecuteItemBowDotLocked(player, source.Id, gem, effectId, target, now))
+                var bow = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, bow.Effect, source.Id, triggered: true) is null
+                    && ExecuteItemBowDotLocked(player, source.Id, bow, effectId, target, now))
                     triggered++;
+                continue;
             }
+            uint? chanceStat = effectId switch
+            {
+                FireBurstOnHitEffect or TriggeredShockedGroundOnHitEffect => Stat.CastOnHitPct,
+                BoneNovaEffect when attack && targetBleeding => Stat.AttackTriggerOnHittingBleedingEnemyPct,
+                IcicleBurstEffect when targetFrozen => Stat.TriggerOnHitVsFrozenEnemyPct,
+                LightningBoltEffect when critical => Stat.CastOnCritPct,
+                TriggeredStarfallEffect when attack && melee && critical => Stat.AttackTriggerOnMeleeCriticalHitPct,
+                _ => null,
+            };
+            if (chanceStat is not uint key) continue;
+            var basis = BaseSupportedSkill(player, source.Id);
+            int chance = basis.Stats.GetValueOrDefault(key, effectId == TriggeredStarfallEffect ? 100 : 0);
+            if (chance <= 0 || chance >= 100 && ItemHitCoolingDown(player, source.Id, basis, now)) continue;
+            if (GemSkillInstanceDisabled(player, basis.Effect, source.Id, triggered: true) is not null
+                || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+            var gem = ProjectSupportedSkill(player, source.Id, basis);
+            bool fired = effectId switch
+            {
+                FireBurstOnHitEffect or LightningBoltEffect => ExecuteItemSpellBurstLocked(player, source.Id, gem,
+                    effectId, hitAt, now, extraFireFlat: 0, baseRadius: effectId == FireBurstOnHitEffect ? 22 : 18),
+                BoneNovaEffect or IcicleBurstEffect => ExecuteItemAttackNovaLocked(player, source.Id, gem,
+                    effectId, target.ObjectId, hitAt, now),
+                TriggeredShockedGroundOnHitEffect => SpawnItemShockedGroundLocked(player, source.Id, gem, effectId, hitAt, now),
+                TriggeredStarfallEffect => ExecuteTriggeredStarfallLocked(player, source, gem, hitAt, now),
+                _ => false,
+            };
+            if (fired) triggered++;
         }
         return triggered;
     }
@@ -393,6 +402,39 @@ public static partial class Game
         });
     }
 
+    static bool TryItemTriggerCooldown(Player player, ushort skillId, SupportedGem gem, double now)
+    {
+        if (CooldownForSkill(player, skillId) is not { } cooldown) return true;
+        if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
+        CommitItemTrigger(player, skillId, ticket);
+        return true;
+    }
+
+    static void CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
+    {
+        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return;
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        // Other publishers (including stat deltas) must also wait for this action's delimiter.
+        ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
+        AfterSeconds(player, 0, () =>
+        {
+            if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+        });
+    }
+
+    static void PublishItemTrigger(Player player, ProjectileSession session, byte[] action, string log)
+    {
+        if (player.Connection.LockstepClient && InAreaFrame(player))
+            _ = SendWorldRecord(player, player.Id, action, log);
+        else
+        {
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+    }
+
     static bool ExecuteItemSpellBurstLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         (int X, int Y) centre, double now, int extraFireFlat, int baseRadius,
         int extraPhysicalMin = 0, int extraPhysicalMax = 0,
@@ -404,17 +446,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -566,7 +598,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 
@@ -577,17 +609,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -674,7 +696,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 
@@ -686,17 +708,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, source.Id);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, source.Id, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, source.Id, gem, now)) return false;
 
         var critical = CaptureSkillCriticalRoll(player, source.Id);
         ReleaseArrowRain(session, source.Id, source, hitAt, critical, 0, capturedSkill: gem);
@@ -704,7 +716,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, source.Id, hitAt.X, hitAt.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {TriggeredStarfallEffect} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {TriggeredStarfallEffect} triggered");
         return true;
     }
 
@@ -715,17 +727,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
+        if (!TryItemTriggerCooldown(player, skillId, gem, now)) return false;
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
@@ -739,7 +741,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        PublishItemTrigger(player, session, action, $"0x01ce {effectId} triggered");
         return true;
     }
 

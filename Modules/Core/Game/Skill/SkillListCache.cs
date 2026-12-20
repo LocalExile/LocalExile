@@ -57,8 +57,27 @@ public static partial class Game
         }
         public required GemSkillInfo[] Gems;
         public required int DefaultCount;
-        public bool HasExtraOrSentinel;
+        public required IReadOnlyList<GrantedSkill> ExtraSkills;
         public IReadOnlyDictionary<uint, int>? RawSources;
+    }
+
+    // A provider can return a new, equivalent record each time (or no skills outside its area).
+    // SameSkillShape compares the wire fields other than the stat lists.
+    static bool ExtraSkillsMatch(Player player, IReadOnlyList<GrantedSkill> previous)
+    {
+        if (!GameEvents.GrantedSkills.Any) return previous.Count == 0;
+        var current = GameEvents.ExtraSkills(player);
+        if (current.Count != previous.Count) return false;
+        for (int i = 0; i < current.Count; i++)
+        {
+            var a = previous[i];
+            var b = current[i];
+            if (ReferenceEquals(a, b)) continue;
+            if (!SameSkillShape(a, b) || !(a.Stats ?? []).SequenceEqual(b.Stats ?? [])) return false;
+            for (int j = 0; j < a.ExtraStatSets.Count; j++)
+                if (!a.ExtraStatSets[j].Stats.SequenceEqual(b.ExtraStatSets[j].Stats)) return false;
+        }
+        return true;
     }
 
     static IReadOnlyList<GrantedSkill>? CurrentPlayerSkills(Player player) =>

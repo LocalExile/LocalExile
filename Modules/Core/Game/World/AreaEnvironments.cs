@@ -182,7 +182,10 @@ public static class AreaEnvironments
     {
         var members = Clients(player);
         for (int i = 0; i < members.Count; i++)
-            await Program.Send(members[i], (byte[])packet.Clone(), i == 0 ? log : null);
+        {
+            try { await Program.Send(members[i], (byte[])packet.Clone(), i == 0 ? log : null); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;

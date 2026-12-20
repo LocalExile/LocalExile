@@ -9,8 +9,8 @@ using static Program;
 /// <summary>
 /// Account-wide statistic counters for the cosmetic tracking records
 /// (<c>StatisticTrackingMicrotransactions</c> / <c>StatisticTrackingMicrotransactionsStatistics</c>) and per-run
-/// map-device kill counters served in S→C 0x91. Account counters live in memory and are persisted lazily on the area
-/// tick when dirty (at most once per few seconds, and always flushed on leave/map completion/reset/unload) in the
+/// map-device kill counters served in S→C 0x91. Account counters live in memory and are persisted off the area
+/// thread when dirty (at most once per few seconds, and always flushed on leave/map completion/reset/unload) in the
 /// account stash's module data. Map-device kill counters live per active map run/instance in memory so co-op party
 /// members share live per-character rows and characters/leagues never bleed into each other.
 /// </summary>
@@ -42,6 +42,8 @@ public static class MtxStatisticTracking
         public bool Dirty;
         public long LastPersistMs;
         public readonly object PersistLock = new();
+        public int WorkerQueued;
+        public bool Retired;
     }
 
     readonly record struct RunKey(Guid Run, ushort Area, ulong Instance)
@@ -257,55 +259,59 @@ public static class MtxStatisticTracking
             GameEvents.RunTrackerStatsChanged(player, records);
     }
 
-    static void MaybePersist(Player player, AccountStats state, bool force = false)
+    static void QueuePersist(Player player, AccountStats state)
     {
-        if (!force && (!Volatile.Read(ref state.Dirty) || Environment.TickCount64 - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs))
-            return;
-        bool taken = false;
-        try
+        if (!Volatile.Read(ref state.Dirty) || Environment.TickCount64 - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs
+            || Interlocked.CompareExchange(ref state.WorkerQueued, 1, 0) != 0) return;
+        // Do not flow the area's execution context (player, stat scopes, etc.) into the database worker.
+        var catalog = Program.Items ?? ItemsFor(player);
+        if (!ThreadPool.UnsafeQueueUserWorkItem(static work =>
         {
-            if (force) Monitor.Enter(state.PersistLock, ref taken);
-            else Monitor.TryEnter(state.PersistLock, ref taken);
-            if (!taken) return;
-            if (!Volatile.Read(ref state.Dirty)) return;
+            try { Persist(work.State, work.Catalog); }
+            finally { Volatile.Write(ref work.State.WorkerQueued, 0); }
+        }, (State: state, Catalog: catalog), preferLocal: false))
+            Volatile.Write(ref state.WorkerQueued, 0);
+    }
+
+    // A forced flush waits for an in-progress write, then saves any counters added since that
+    // snapshot. A queued worker that has not started yet finds clean or retired state instead.
+    static void Persist(AccountStats state, ItemCatalog catalog, bool force = false)
+    {
+        lock (state.PersistLock)
+        {
+            if (state.Retired) return;
             long now = Environment.TickCount64;
-            if (!force && now - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs) return;
-            string json;
+            if (!force && now - state.LastPersistMs < PersistIntervalMs) return;
+            SavedStats snapshot;
             lock (state.Lock)
             {
                 if (!state.Dirty) return;
-                state.Dirty = false;
-                Volatile.Write(ref state.LastPersistMs, now);
-                json = JsonSerializer.Serialize(new SavedStats
+                snapshot = new()
                 {
                     Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
                     Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
-                }, JsonOpts);
+                };
+                state.Dirty = false;
+                Volatile.Write(ref state.LastPersistMs, now);
             }
-            if (!Saves.IsOpen)
+            try
             {
-                lock (state.Lock) state.Dirty = true;
-                return;
+                string json = JsonSerializer.Serialize(snapshot, JsonOpts);
+                if (Saves.IsOpen && AccountStash.For(state.Account, catalog).ChangeModuleData(SaveKey, _ => json))
+                    return;
             }
-            var catalog = Program.Items is { } items ? items : ItemsFor(player);
-            bool changed = AccountStash.For(state.Account, catalog).ChangeModuleData(SaveKey, _ => json);
-            if (!changed) lock (state.Lock) state.Dirty = true;
-        }
-        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
-        {
+            catch (Exception e)
+            {
+                Console.WriteLine($"[gateway] mtx statistics of {state.Account}: not saved: {e.Message}");
+            }
             lock (state.Lock) state.Dirty = true;
-            Console.WriteLine($"[gateway] mtx statistics of {state.Account}: not saved: {e.Message}");
-        }
-        finally
-        {
-            if (taken) Monitor.Exit(state.PersistLock);
         }
     }
 
     static void Flush(Player player)
     {
         string account = AccountOf(player);
-        if (Accounts.TryGetValue(account, out var state)) MaybePersist(player, state, force: true);
+        if (Accounts.TryGetValue(account, out var state)) Persist(state, Program.Items ?? ItemsFor(player), force: true);
     }
 
     /// <summary>The active map run key for <paramref name="player"/> (their current map instance, or the live device
@@ -363,7 +369,7 @@ public static class MtxStatisticTracking
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
         string account = AccountOf(player);
         if (Accounts.TryGetValue(account, out var state) && Volatile.Read(ref state.Dirty))
-            MaybePersist(player, state);
+            QueuePersist(player, state);
 
         var key = ActiveRunKey(player);
         if (key.IsEmpty || !Runs.TryGetValue(key, out var run)) return Task.CompletedTask;
@@ -460,6 +466,7 @@ public static class MtxStatisticTracking
     internal static void Register(string owner)
     {
         Volatile.Write(ref _catalog, BuildCatalog());
+        GameEvents.BeforeSaveFlush.Add(owner, () => FlushAccounts(retire: false));
         GameEvents.ClientReady.Add(owner, Prepare);
         GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);
@@ -469,38 +476,21 @@ public static class MtxStatisticTracking
         GameEvents.PlayerDied.Add(owner, OnPlayerDied);
     }
 
-    /// <summary>Flush dirty counters and drop the in-memory cache when the module unloads/reloads.</summary>
-    internal static void Unload()
+    static void FlushAccounts(bool retire)
     {
-        if (Program.Items is { } items && Saves.IsOpen)
+        foreach (var state in Accounts.Values)
         {
-            foreach (var state in Accounts.Values)
+            lock (state.PersistLock)
             {
-                try
-                {
-                    lock (state.PersistLock)
-                    {
-                        if (!Volatile.Read(ref state.Dirty)) continue;
-                        string? json;
-                        lock (state.Lock)
-                        {
-                            if (!state.Dirty) continue;
-                            state.Dirty = false;
-                            json = JsonSerializer.Serialize(new SavedStats
-                            {
-                                Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
-                                Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
-                            }, JsonOpts);
-                        }
-                        if (json is not null) AccountStash.For(state.Account, items).ChangeModuleData(SaveKey, _ => json);
-                    }
-                }
-                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
-                {
-                    Console.WriteLine($"[gateway] mtx statistics of {state.Account}: not saved on unload: {e.Message}");
-                }
+                if (Program.Items is { } items && Saves.IsOpen) Persist(state, items, force: true);
+                if (retire) state.Retired = true;
             }
         }
+    }
+
+    internal static void Unload()
+    {
+        FlushAccounts(retire: true);
         Accounts.Clear();
         Runs.Clear();
         MapAreaCache.Clear();
@@ -619,7 +609,7 @@ public static class MtxStatisticTracking
             }
             if (changed) state.Dirty = true;
         }
-        if (changed) MaybePersist(player, state, force: true);
+        if (changed) Persist(state, Program.Items ?? ItemsFor(player), force: true);
         var affected = new HashSet<uint> { def.RecordId };
         if (recordId != 0) affected.Add(recordId);
         foreach (uint counter in counters)
@@ -639,7 +629,7 @@ public static class MtxStatisticTracking
             state.Leagues.Clear();
             if (changed) state.Dirty = true;
         }
-        if (changed) MaybePersist(player, state, force: true);
+        if (changed) Persist(state, Program.Items ?? ItemsFor(player), force: true);
         ClearActiveRun(player);
         return [.. Definitions.All.Select(t => t.RecordId)];
     }

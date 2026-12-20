@@ -205,6 +205,7 @@ public static partial class Game
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || !CampaignTransitionUsable(player, transition)
             || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
@@ -217,6 +218,26 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
+        // Revalidate after walking: a quest flag may have closed the exit, or the layout entry may have been replaced.
+        var currentTransition = player.Layout.AreaTransitions.FirstOrDefault(e => e.Id == transitionId);
+        if (currentTransition.Transition is null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} vanished while walking");
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, action));
+            return;
+        }
+        transition = KitavaActTen.PortalFor(player, currentTransition.Transition);
+        dest = transition.DestinationHash16;
+        if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || !CampaignTransitionUsable(player, transition)
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking");
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, action));
+            return;
+        }
         // An exit may stand where nobody walks: The Flooded Depths' boat floats 14 cells from the nearest floor, and
         // Craiceann's Cove's crab_entrance sits 20 cells into rock (reached from its nearest walkable cell, where its pair
         // also puts an arriving player).
@@ -1162,6 +1183,11 @@ public static partial class Game
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
         bool hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
         bool inOwnHideout = OwnHideout(player);
+        // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
+        var granted = GameEvents.RunAreaQuestFlags(player);
+        // Delve_Main's embedded Hub sub-area (and the legacy Delve_Hub) is the player's own, like a hideout, via
+        // the Delve module's ThisIsMyHideout area grant.
+        bool delveHub = player.Layout.Hash == StashCatalog.DelveHub || granted?.Contains(Quests.ThisIsMyHideout) == true;
         if (hasHideout) own.Add(Quests.HideoutUnlocked);
         if (inOwnHideout)
         {
@@ -1169,7 +1195,7 @@ public static partial class Game
             own.Add(Quests.CanEditHideout);
             own.Add(Quests.ThisIsMyHideout);
         }
-        else if (player.Layout.Hash == StashCatalog.DelveHub)
+        else if (delveHub)
             own.Add(Quests.ThisIsMyHideout);
         if (!player.Character.Ssf && (HideoutCatalog.ByArea(player.Layout.Hash) is not null || InTown(player)))
             own.Add("HideoutAsyncTradeEnabled");
@@ -1179,13 +1205,11 @@ public static partial class Game
             && (MapRunOf(player) is not { } run || string.IsNullOrEmpty(run.Owner)
                 || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
             own.Add("IsMapOwner");
-        // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
-        var granted = GameEvents.RunAreaQuestFlags(player);
         if (granted is not null) own.UnionWith(granted);
         lock (player.Character.Waypoints)
             return [.. WaypointCatalog.Areas.Entries.Where(e => player.Character.Waypoints.Contains(e.Id)).SelectMany(e => e.AccessFlags ?? [])
                 .Concat(player.Character.Visited.Concat(player.Character.Waypoints).SelectMany(id => WaypointCatalog.Visits.For(id)))
-                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
+                .Concat(Quests.Rows(own.Where(f => inOwnHideout || delveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
                 .Distinct().Order()];
     }
 

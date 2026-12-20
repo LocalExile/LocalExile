@@ -56,6 +56,11 @@ public sealed partial class Character
     /// the expansion flag (C->S 0x34/0x36) and carried in 0x33's third list. Empty until a cluster jewel is socketed.
     /// </summary>
     public HashSet<ushort> ClusterPassives = [];
+    public void SetClusterPassives(HashSet<ushort> nodes)
+    {
+        ClusterPassives = nodes;
+        StatsChanged?.Invoke(StatInput.Passives);
+    }
     public AscendancyProgress MainAscendancy = new();
     // The Descendancy.dat specialisation row the client shows as a second ascendancy layer (0: none). 0x33 carries it in
     // its spare byte; Affliction's Wildwood classes and the 3.29 Bloodline classes are rows of that table.

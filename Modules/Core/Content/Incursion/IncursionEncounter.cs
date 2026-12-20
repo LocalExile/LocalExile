@@ -77,6 +77,8 @@ public sealed class IncursionEncounter
         public string? InitialPlan;
         public (int X, int Y) AlvaCell, PortalCell, RoomCentre, Landing, ExitPortalCell;
         public float ExitPortalRotation;
+        public AreaLayout? ReachLayout;
+        public bool[]? Reach;
         public Player? Owner;
         public readonly HashSet<Player> Inside = [];
         public IncursionTemple? Temple;
@@ -1023,7 +1025,17 @@ public sealed class IncursionEncounter
         }
         else
             live.Landing = FitFloor(layout, centre, live.Room?.Telepad) ?? (OnFloor(layout, centre) ? centre : live.AlvaCell);
-        var reach = layout.Walkable is { } walkable ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, live.Landing) : null;
+        // These rooms share a layout. Only reuse an undirected flood if this landing belongs
+        // to the previous component. A disconnected sub-area must seed its own search.
+        var reach = live.Reach;
+        if (!ReferenceEquals(live.ReachLayout, layout) || reach is null
+            || (uint)live.Landing.X >= layout.GridW || (uint)live.Landing.Y >= layout.GridH
+            || !reach[live.Landing.Y * layout.GridW + live.Landing.X])
+        {
+            live.ReachLayout = layout;
+            live.Reach = reach = layout.Walkable is { } walkable
+                ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, live.Landing) : null;
+        }
         bool Reaches((int X, int Y) c) => OnFloor(layout, c) && (reach is null || reach[c.Y * layout.GridW + c.X]);
         (int X, int Y)? Fit((int X, int Y)? offset) =>
             offset is { } o && Reaches(IncursionRoom.At(centre, o)) ? IncursionRoom.At(centre, o) : null;
@@ -1118,9 +1130,8 @@ public sealed class IncursionEncounter
                 live.RoomObjects.Add(id);
                 live.Doors[id] = new PassageDoor(direction, cell);
             }
-        // The monsters go in as an area's population does (Monsters.PopulateArea): created in bulk, a lockstep client's together
-        // so they share frames, and the overlay's count waits for the last of them.
-        uint[] made;
+        // Keep the overlay held and the clock stopped until all ordered batches are admitted.
+        var made = new uint[chosen.Count];
         lock (live.Spawned) live.Spawned.Clear();
         using (HoldMonstersRemaining(player))
         {
@@ -1142,12 +1153,19 @@ public sealed class IncursionEncounter
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
-            if (player.Connection.LockstepClient) made = await Task.WhenAll(chosen.Select(Spawn).ToList());
-            else
+            if (player.Connection.LockstepClient)
             {
-                made = new uint[chosen.Count];
-                for (int i = 0; i < chosen.Count; i++) made[i] = await Spawn(chosen[i]);
+                const int batchSize = 16;
+                for (int start = 0; start < chosen.Count && Current(player); start += batchSize)
+                {
+                    int count = Math.Min(batchSize, chosen.Count - start);
+                    var batch = new Task<uint>[count];
+                    for (int i = 0; i < count; i++) batch[i] = Spawn(chosen[start + i]);
+                    (await Task.WhenAll(batch)).CopyTo(made, start);
+                }
             }
+            else
+                for (int i = 0; i < chosen.Count; i++) made[i] = await Spawn(chosen[i]);
         }
         await SendRemainingMonsters(player);
         // A monster that could not be created means the connection is going: the room is taken back, the portal stays open.

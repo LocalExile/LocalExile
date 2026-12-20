@@ -44,6 +44,11 @@ public static class MapFinalGasp
         rarity == MonsterRarity.Rare && !friendly && !scripted
         && MapModsOf(player)?.Get(Stat.MapRareMonstersHaveFinalGasp) > 0;
 
+    /// <summary>Whether a hostile monster carries Final Gasp of its own: the rare monster modifier MonsterModFinalGasp
+    /// (retaliation_godmode_ghost_duration_ms 5000, as the map's mod 33251). Decided once at spawn.</summary>
+    public static bool Carries(MonsterModSet? mods, bool friendly) =>
+        !friendly && mods?.Effects[Stat.RetaliationGodmodeGhostDurationMs] > 0;
+
     /// <summary>Arms the rare (before it is added to the area): its first lethal hit starts the ghost window. The area and
     /// instance are the rare's own, taken now.</summary>
     public static void Arm(Player player, uint id, SpawnedMonster monster)
@@ -52,8 +57,9 @@ public static class MapFinalGasp
         monster.OnFirstLethal = Begin;
     }
 
-    public static Func<Player, double, Task>? ForArea(Player player) =>
-        MapModsOf(player)?.Get(Stat.MapRareMonstersHaveFinalGasp) > 0 ? Tick : null;
+    // Taken once when the player enters (GameEvents.AreaTickWork), and a rare with the monster modifier can stand in any
+    // area: every area ticks, and Tick returns at once where no ghost stands.
+    public static Func<Player, double, Task>? ForArea(Player player) => Tick;
 
     public static async Task Leaving(Player player)
     {

@@ -43,7 +43,7 @@ public static partial class Game
         var state = EssenceAuraExposures.GetOrCreateValue(player);
         state.Sources.Clear();
         if (EssenceDegenDefinition is null && SpeciesDegenDefinition is null) return;
-        foreach (var (id, monster) in player.Area.Monsters)
+        foreach (var (id, monster) in Roster(player.Area).Degen)
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0
                 || monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] <= 0) continue;
