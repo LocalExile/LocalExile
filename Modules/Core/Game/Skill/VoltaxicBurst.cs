@@ -261,10 +261,11 @@ public static partial class Game
                     areaStats = new Dictionary<uint, int>(areaStats)
                     { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, areaStats, liveCaster);
-                double stackMore = VoltaxicBurstStackMore(remainingStacks, liveSource.Stats);
+                int stacksAtExplosion = remainingStacks + 1;
+                double stackMore = VoltaxicBurstStackMore(stacksAtExplosion, liveSource.Stats);
                 if (triggeredOrigin is { } origin && !VoltaxicBurstTargetsCursor(liveCaster)) centre = origin;
-                if (remainingStacks > 0 && liveSource.Quality > 0)
-                    stackMore = VoltaxicBurstStackMore(Player, remainingStacks, liveSource.Effect, liveSource.Quality, liveSource.Stats);
+                if (liveSource.Quality > 0)
+                    stackMore = VoltaxicBurstStackMore(Player, stacksAtExplosion, liveSource.Effect, liveSource.Quality, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                     sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
@@ -295,9 +296,9 @@ public static partial class Game
             Runtime.Schedule(due, () =>
             {
                 if (!TryConsumeVoltaxicBurstCast(Player, id, attack.SkillId, MercenaryVoltaxicBurstEffect, cast,
-                        Runtime.Now, syncClient: true, out int waiting, nativeSkill: true) || !Current()) return;
+                        Runtime.Now, syncClient: true, out int remainingStacks, nativeSkill: true) || !Current()) return;
                 var centre = source.Walk.Position(ProjectileWorldTime(Player));
-                var explosion = attack with { Damage = attack.Damage.Scale(VoltaxicBurstStackMore(waiting, own)) };
+                var explosion = attack with { Damage = attack.Damage.Scale(VoltaxicBurstStackMore(remainingStacks + 1, own)) };
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 var peers = AreaPlayers(Player).ToArray();
                 Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
@@ -328,7 +329,7 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, spell.Stats, caster);
-                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks, spell.Effect, spell.Quality, spell.Stats);
+                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks + 1, spell.Effect, spell.Quality, spell.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
                 double corpseMore = Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
@@ -359,7 +360,7 @@ public static partial class Game
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : placed.At;
                 int radius = VoltaxicBurstRadius(Player, placed.Effect, placed.Own, caster);
                 var gem = SupportedSkill(Player, placed.Skill);
-                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, remainingStacks,
+                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, remainingStacks + 1,
                     placed.Effect, gem.Quality, placed.Own);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);

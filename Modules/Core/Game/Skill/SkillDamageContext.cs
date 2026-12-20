@@ -8,12 +8,12 @@ public static partial class Game
 
     // Use the caster snapshot, including standard (unconverted) Power Charges. Some persistent effects
     // integrate Lifetap separately over the elapsed interval, so their snapshot excludes just that factor.
-    internal static double DotSupportMore(Func<uint, int> get, bool lifetap = true)
+    internal static double DotSupportMore(Func<uint, int> get, bool lifetap = true, bool powerSupport = true)
     {
         double more = 1;
         if (lifetap && get(Stat.HasLifetapBuff) != 0)
             more *= Math.Max(0, 1 + get(Lifetap.DamageStat) / 100d);
-        if (get(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge) is int per and not 0)
+        if (powerSupport && get(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge) is int per and not 0)
             more *= Math.Max(0, 1 + per * (double)Math.Max(0, get(Stat.CurrentPowerCharges)) / 100);
         if (get(Stat.OnFullEnergyShield) != 0)
             more *= Math.Max(0, 1 + get(Stat.SupportEnergyShieldLeechDamagePlusPctOnFullEnergyShieldFinal) / 100d);
@@ -23,8 +23,8 @@ public static partial class Game
     }
 
     internal static double SupportedDotMore(DamageType type, Func<uint, int> get, bool spell = false,
-        bool includeCharges = true, bool lifetap = true) =>
-        DamageStats.SkillDotMore(type, get, spell, includeCharges) * DotSupportMore(get, lifetap);
+        bool includeCharges = true, bool lifetap = true, bool powerSupport = true) =>
+        DamageStats.SkillDotMore(type, get, spell, includeCharges) * DotSupportMore(get, lifetap, powerSupport);
 
     static double LifetapDamageOverTimeMore(Player player, double now, Func<uint, int> own)
     {

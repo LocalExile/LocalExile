@@ -195,7 +195,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
-        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
+        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0, bool chanceRolled = false)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -208,30 +208,9 @@ public static partial class Game
             if (RandomRolls.Chance(aggravate, 100, player.IgniteRandom)) target.Bleeds.Aggravate();
             MasteryMechanics.ApplyMasteryBleedAggravateLocked(target, settings, exerted, playerStats, skillStats, now, player.IgniteRandom);
         }
-        if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
-            || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
-        long extraChance = 0;
-        if (playerOwned && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
-        {
-            var stats = playerStats ?? StatSourceValues(player);
-            if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
-                || (skillStats?.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) ?? 0) != 0)
-                extraChance = 100;
-            else
-                extraChance = 25L * ((long)stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies)
-                    + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
-        }
-        if (attackHit) extraChance += ignitedBleedChance;
-        if (attackHit && playerOwned)
-        {
-            const uint key = Stat.AttacksChanceToBleedOnHitPctVsTauntedEnemies;
-            long taunted = (long)(playerStats ?? StatSourceValues(player)).GetValueOrDefault(key)
-                + (skillStats?.GetValueOrDefault(key) ?? 0);
-            if (taunted != 0 && TauntedForHit(player, target, now)) extraChance += taunted;
-        }
-        int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
-            + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
-        if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
+        if (!chanceRolled && !RollBleedOnHit(player, target, settings, critical, now, playerOwned, playerStats,
+            skillStats, cursedBeforeHit, physicalHit, attackHit, ignitedBleedChance)) return null;
+        if (chanceRolled && settings.Seconds <= 0) return null;
         var e = target.Effects;
         double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
         if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
@@ -276,6 +255,36 @@ public static partial class Game
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
+    }
+
+    static bool RollBleedOnHit(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool critical,
+        double now, bool playerOwned, IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        bool? cursedBeforeHit, bool physicalHit, bool attackHit, int ignitedBleedChance)
+    {
+        if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
+            || (critical ? settings.CriticalMax : settings.Max) <= 0) return false;
+        long extraChance = 0;
+        if (playerOwned && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
+        {
+            var stats = playerStats ?? StatSourceValues(player);
+            if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                || (skillStats?.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) ?? 0) != 0)
+                extraChance = 100;
+            else
+                extraChance = 25L * ((long)stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies)
+                    + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
+        }
+        if (attackHit) extraChance += ignitedBleedChance;
+        if (attackHit && playerOwned)
+        {
+            const uint key = Stat.AttacksChanceToBleedOnHitPctVsTauntedEnemies;
+            long taunted = (long)(playerStats ?? StatSourceValues(player)).GetValueOrDefault(key)
+                + (skillStats?.GetValueOrDefault(key) ?? 0);
+            if (taunted != 0 && TauntedForHit(player, target, now)) extraChance += taunted;
+        }
+        int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
+            + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
+        return RandomRolls.Chance(chance, 100, player.IgniteRandom);
     }
 
     /// <summary>A sure bleed of so much physical damage a second for so long, from no skill (a trap's hit that always

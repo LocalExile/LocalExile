@@ -36,7 +36,7 @@ static partial class Game
         Stat.SupportEfficacySpellDamagePlusPctFinal, Stat.SupportEfficacyDamageOverTimePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
         Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
-        Stat.SupportDivineCryDamagePlusPctFinal,
+        Stat.SupportDivineCryDamagePlusPctFinal, Stat.CastOnDamageTakenDamagePlusPctFinal,
         Stat.SupportStormBarrierDamagePlusPctFinal,
     ];
 
@@ -412,9 +412,7 @@ static partial class Game
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentBlight(player.Area, id, state, living);
-                    // Recovery steps less often than damage. Keep the last fraction of Atrophy's Hinder available.
-                    double recoveryCursor = state.Regeneration == 0 ? now : now - MonsterRegeneration.IntervalSeconds;
-                    if (living && (state.Layers.Count != 0 || state.HinderUntil > recoveryCursor || state.VaalHinderUntil > now)) continue;
+                    if (living && (state.Layers.Count != 0 || state.HinderUntil > now || state.VaalHinderUntil > now)) continue;
                     blighted.Remove(id);
                     // A killing application must remain available for Contagion's death callback.
                     if (living || m.Contagion.Idle && !m.Contagion.HasPendingSpread) BlightDebuffs.Remove(m);
@@ -553,7 +551,7 @@ static partial class Game
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
-                    if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    RecordMonsterDeathLocked(player, m, owner);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);

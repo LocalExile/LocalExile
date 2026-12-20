@@ -486,7 +486,6 @@ public static partial class Game
         if (now <= from) return 0;
         FrostBombDebuffs.TryGetValue(m, out var frostBomb);
         if (frostBomb is not null && frostBomb.Until <= from) frostBomb = null;
-        double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
         var hinder = HinderRegenerationOf(m);
         EnemyRegenWindows.TryGetValue(m, out var windows);
         double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last,
@@ -496,13 +495,10 @@ public static partial class Game
         double RecoveryBetween(double first, double last)
         {
             if (last <= first) return 0;
-            double baseElapsed = AfterHinder(first, last);
-            double elapsed = baseElapsed;
+            double elapsed = AfterHinder(first, last);
             if (frostBomb is not null && elapsed > 0)
                 elapsed -= AfterHinder(Math.Max(first, frostBomb.Started), Math.Min(last, frostBomb.Until))
                     * Math.Clamp(-frostBomb.Regeneration / 100d, 0, 1);
-            if (blightReduction > 0 && elapsed > 0)
-                elapsed -= baseElapsed * blightReduction;
             return Math.Max(0, elapsed);
         }
         double AfterEnervation(double first, double last) =>

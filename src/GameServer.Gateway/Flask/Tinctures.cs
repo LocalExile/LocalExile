@@ -164,7 +164,11 @@ public static class Tinctures
     }
 
     /// <summary>Interval in seconds between Mana Burn / Weeping Wounds stacks; +infinity when periodic burn is disabled.</summary>
-    public static double DebuffInterval(Definition def, IReadOnlyDictionary<uint, int> local, Func<uint, int> character)
+    public static double DebuffInterval(Definition def, IReadOnlyDictionary<uint, int> local, Func<uint, int> character) =>
+        DebuffInterval(def, local, character, 1d);
+
+    public static double DebuffInterval(Definition def, IReadOnlyDictionary<uint, int> local,
+        Func<uint, int> character, double rateMultiplier)
     {
         if (local.GetValueOrDefault(Stat.LocalCannotGenerateToxicityStacksOverTime) != 0)
             return double.PositiveInfinity;
@@ -174,7 +178,8 @@ public static class Tinctures
         int virtMore = character(Stat.VirtualTinctureToxicityRatePlusPctFinal);
         double increased = Math.Max(0.1, (100.0 + incPct) / 100.0);
         double more = Math.Max(0.0, (100.0 + wardenMore) / 100.0) * Math.Max(0.0, (100.0 + virtMore) / 100.0);
-        double rate = Math.Max(0.1, increased * more);
+        if (!double.IsFinite(rateMultiplier)) rateMultiplier = 1;
+        double rate = Math.Max(0.1, increased * more * rateMultiplier);
         double code = Math.Max(0.05, def.DebuffIntervalSeconds / rate);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("tincture_debuff_interval", code, s_tinctureDebuffIntervalInputs,
@@ -254,6 +259,14 @@ public static class Tinctures
         {
             if (!_anyActive) return false;
             lock (_lock) return _active.Any(a => Math.Abs(a.Slot - slot) == 1);
+        }
+
+        public bool HasEffectiveAdjacentTo(byte slot, double now)
+        {
+            if (!_anyEffective) return false;
+            lock (_lock)
+                return _active.Any(a => Math.Abs(a.Slot - slot) == 1)
+                    || _lingering.Any(a => a.Ends > now && Math.Abs(a.Slot - slot) == 1);
         }
 
         public void QueuePendingBarInactive(uint itemId)

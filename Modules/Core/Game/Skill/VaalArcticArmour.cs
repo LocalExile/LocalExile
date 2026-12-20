@@ -303,7 +303,8 @@ public static partial class Game
         stats[Stat.IsFrozen] = 1;
         stats[Stat.YouCountAsFrozen] = 1;
         if (now < state.CastFinishes) return stats;
-        long effectiveness = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
+        long effectiveness = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct)
+            + stats.GetValueOrDefault(Stat.ArcticArmourBuffEffectPlusPct));
         Add(Stat.BaseManaRegenerationRatePerMinute, state.ManaRegen * effectiveness / 100);
         Add(Stat.BaseEnergyShieldRegenerationRatePerMinute, state.ShieldRegen * effectiveness / 100);
         return stats;

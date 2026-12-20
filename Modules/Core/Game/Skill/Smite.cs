@@ -245,10 +245,14 @@ public static partial class Game
         if (!hit || proxy is not null) return;
         double seconds = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration), stats, skill.Stats, vaal);
         if (seconds <= 0) return;
-        // Normal and Vaal Smite grant one family of buff: keep the stronger live version.
+        // A live Vaal aura takes precedence in the same recipient scope.
         var state = TemporaryAuraStates.GetOrCreateValue(player);
-        if (!vaal && state.Active.Values.Any(a => a.Aura.EffectId == "Smite" && a.Until > now
-            && SkillsFor(player).IsVaal(a.Aura.Effect))) return;
+        if (!vaal)
+        {
+            bool affectsSelf = AuraSupport(player, id).AffectsSelf;
+            if (state.Active.Values.Any(a => a.Aura.EffectId == "Smite" && a.Until > now
+                && a.Aura.AffectsSelf == affectsSelf && SkillsFor(player).IsVaal(a.Aura.Effect))) return;
+        }
         // A repeat still renews the buff and its duration. Only the same live source and effect
         // may omit the forced skill-list resend when the client already has the current records.
         var before = state.Active.GetValueOrDefault(id);

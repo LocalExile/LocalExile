@@ -611,6 +611,7 @@ public static partial class Game
         measured[StatConditions.ActiveNonVaalSkillMinionCount] =
             ActiveNonVaalSkillMinionCountLocked(player, conditionNow);
         OwnedCountItemStats.Capture(player, conditionNow, AreaTime(player), measured);
+        measured["Item.ExplicitMapMods"] = MapRunOf(player)?.Mods.ExplicitMods.Count ?? 0;
         recentAmounts = new(measured);
         // A deterministic test can interleave another owner update here, after this call has captured its condition view.
         afterConditionCapture?.Invoke();
@@ -1858,6 +1859,16 @@ public static partial class Game
                 sources.GetValueOrDefault(Stat.DamagePlusPct), Math.Max(0, finalAttributes.Strength) / plainStrDivisor);
         LevelItemSources.Apply(sources, Stats, sourcesKey.Level);
         OwnedCountItemStats.Apply(sources, Stats, sourcesKey.Amounts);
+        AddPerMapMod(Stat.AttackDamagePlusPctPerExplicitMapModAffectingArea, Stat.AttackDamagePlusPct);
+        AddPerMapMod(Stat.AttackSpeedPlusPctPerExplicitMapModAffectingArea, Stat.AttackSpeedPlusPct);
+        void AddPerMapMod(uint coefficient, uint output)
+        {
+            int perMod = sources.GetValueOrDefault(coefficient);
+            if (perMod == 0) return;
+            long mapMods = sourcesKey.Amounts?.GetValueOrDefault("Item.ExplicitMapMods") ?? 0;
+            if (mapMods != 0)
+                sources[output] = ActorScale.Saturate(sources.GetValueOrDefault(output) + perMod * mapMods);
+        }
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) is int flasklessSpeed and not 0
             && !conditionFlags.GetValueOrDefault(StatConditions.DuringAnyFlaskEffect))
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Add(Stat.BaseMovementVelocityPlusPct,

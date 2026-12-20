@@ -74,7 +74,7 @@ public static partial class Game
                     || !GemSourceLifetimeCurrentLocked(player, placed.Skill, placed.Effect, placed.Source)) return;
                 double at = runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 PlacedAreaDamageLocked(player, placed, point, radius, at, more, currentSkill, spellDamage,
-                    sharedCritical: critical);
+                    sharedCritical: critical, includeTargetSize: true, targetSizeInset: 1);
                 if (ServerTrace.Skills)
                     Console.WriteLine($"[gateway] explosive trap burst 0x{placed.Id:x} {index}/{burst.Count} "
                         + $"centre={point.X},{point.Y} radius={radius} offset-ms={(contact - start) * 1000d / ProjectileRuntime.QuantaPerSecond:0.##} scatter={burst.ScatterRadius}");

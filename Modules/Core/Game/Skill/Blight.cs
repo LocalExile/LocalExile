@@ -124,8 +124,8 @@ public static partial class Game
     {
         public readonly List<BlightLayer> Layers = [];
         public double From = now, Carry;
-        public double HinderFrom, HinderUntil;
-        public int Slow, Regeneration, ShownCount;
+        public double HinderUntil;
+        public int Slow, ShownCount;
         public double VaalHinderUntil;
         public int VaalSlow, VaalChaosTaken;
         public uint ShownSource;
@@ -214,13 +214,6 @@ public static partial class Game
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
             () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
             () => SpellCentre(player, source.Effect, player.Walk.Position(ProjectileWorldTime(player)), aim));
-    }
-
-    static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
-    {
-        if (!BlightDebuffs.TryGetValue(monster, out var state) || state.Regeneration == 0 || to <= from) return 1;
-        double overlap = Math.Max(0, Math.Min(to, state.HinderUntil) - Math.Max(from, state.HinderFrom));
-        return 1 + overlap / (to - from) * Math.Clamp(state.Regeneration / 100d, -1, 0);
     }
 
     static BlightDebuff BlightOn(GameArea area, uint id, SpawnedMonster monster, double now)
@@ -369,9 +362,8 @@ public static partial class Game
         if (applied <= 0) return;
         bool active = state.HinderUntil > now;
         state.Slow = active ? Math.Max(state.Slow, applied) : applied;
-        state.HinderFrom = now;
         state.HinderUntil = Math.Max(state.HinderUntil, now + duration);
-        state.Regeneration = active ? Math.Min(state.Regeneration, regeneration) : regeneration;
+        RecordHinderRegeneration(monster, now, now + duration, regeneration);
         RecordHinderChaosTakenLocked(monster, now, duration, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }

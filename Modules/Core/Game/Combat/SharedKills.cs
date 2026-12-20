@@ -39,9 +39,25 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
-        ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id));
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null)
+    {
+        bool sharedWorldMonster = host.Instance.World.MonsterOrigins.ContainsKey(id);
+        if (sharedWorldMonster) SettleColdSnapDeath(host, m, at, now);
+        ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient, sharedWorldMonster);
+    }
+
+    // Consume and pay in the same area frame, before the killer's output can fail.
+    static void SettleColdSnapDeath(Player host, SpawnedMonster monster, (int X, int Y) at, double now)
+    {
+        if (monster.ColdSnapDeathProcessed) return;
+        using (ProjectileMutationFast(host, advance: false))
+        {
+            // Mark even an empty result. Presentation and projectile completion can revisit the same corpse.
+            if (monster.ColdSnapDeathProcessed) return;
+            monster.ColdSnapDeathProcessed = true;
+            ProjectileSession.ColdSnapFrenzyOnGroundDeath(ProjectileSession.CaptureColdSnapDeaths(host, at, now));
+        }
+    }
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
@@ -98,7 +114,8 @@ public static partial class Game
                     // Retail party parity: every living party member within kill range receives kill flask charges.
                     if (MonsterGrantsKillFlaskCharges(m))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                            BleedingKillFlaskChargesPct(other, inflictedBleed),
+                            MarkedKillFlaskGain(other, m, ownKill: ReferenceEquals(other, gravebindRecipient)));
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)

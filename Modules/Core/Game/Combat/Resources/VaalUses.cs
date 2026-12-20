@@ -101,9 +101,11 @@ public static partial class Game
             preventionIncrease = ActorScale.Saturate((long)preventionIncrease + Get(Stat.TotemDurationPlusPct));
         int PreventionPlayer(uint name) => ActorScale.Saturate((long)GolemStat(playerStats, name)
             + (name == SkillDurationModifiers.IncreasedDuration ? preventionIncrease : 0));
+        var preventionKinds = buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None;
+        if (skillScaled) preventionKinds |= BowDurationKind(player, gem.Effect);
         double preventionBase = buffScaled || skillScaled
             ? SkillDurationModifiers.Seconds(preventionMs, PreventionPlayer, n => GolemStat(gem.Stats, n),
-                buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None)
+                preventionKinds)
             : preventionMs / 1000d * Math.Max(0, 1 + preventionIncrease / 100d);
         double prevention = Get(Stat.VaalSkillDoesNotApplySoulGainPrevention) != 0
             || Get(Stat.MapPlayerDisableSoulGainPrevention) != 0 ? 0

@@ -99,7 +99,7 @@ public static partial class Game
         if (maximum <= 0 || seconds <= 0 || radius <= 0) return;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.TotemDamagePlusPct);
         double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
@@ -153,7 +153,7 @@ public static partial class Game
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
-            + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+            + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.TotemDamagePlusPct);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
             * InspirationElementalDamageFactor(player, own);

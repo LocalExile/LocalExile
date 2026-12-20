@@ -6,11 +6,14 @@ public static partial class Game
 {
     static FlaskAutomationState Automation(Player player) => player.FlaskAutomation;
 
-    public static void QueueFlaskTrigger(Player player, FlaskEnchantments.Trigger trigger, uint item = 0, byte slot = 0)
+    public static void QueueFlaskTrigger(Player player, FlaskEnchantments.Trigger trigger, uint item = 0, byte slot = 0) =>
+        QueueFlaskTrigger(player, new FlaskAutomationEvent(trigger, item, slot));
+
+    static void QueueFlaskTrigger(Player player, FlaskAutomationEvent signal)
     {
         if (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
-            Automation(player).Enqueue(new(trigger, item, slot));
+            Automation(player).Enqueue(signal);
             PresentStats(player);
         }
     }
@@ -78,7 +81,8 @@ public static partial class Game
         {
             foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
             {
-                if (!CurrentGameWork || !state.CanAccept(signal, flask.Id)) continue;
+                if (!CurrentGameWork || player.Paused || player.LeavingArea) return;
+                if (!state.CanAccept(signal, flask.Id)) continue;
                 if (signal.Trigger is FlaskEnchantments.Trigger.End or FlaskEnchantments.Trigger.Full
                     && signal.Item != flask.Id) continue;
                 if (!EndSignalCurrent(player, flask, signal)) continue;
@@ -90,10 +94,17 @@ public static partial class Game
                 if (signal.Trigger == FlaskEnchantments.Trigger.Full
                     && flask.Item.Charges < FlaskCharges.Of(utility.Charges, local).MaxCharges) continue;
                 await UseUtilityFlaskForSignal(player, flask.X, flask, type, utility, signal);
-                if (!CurrentGameWork) return; // Leave an unfinished edge for the replacement drainer.
             }
-            if (!CurrentGameWork) return;
-            state.Complete(signal);
+            // Keep the strongest paid rate across interrupted drains. Only the drainer that removes
+            // this event may settle it, even when multiple stat presentations observed the same head.
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CurrentGameWork || player.Paused || player.LeavingArea) return;
+                if (state.TryComplete(signal) && signal.Signal.IgniteLeech is { } ignite
+                    && !player.Closed && ignite.Epoch == player.ProjectileEpoch && signal.Chain.IgniteLeechRate > 0)
+                    LeechFromExpectedIgniteLocked(player, ignite.Target, ignite.ExpectedDamage,
+                        signal.Chain.IgniteLeechRate, AreaTime(player));
+            }
         }
     }
 

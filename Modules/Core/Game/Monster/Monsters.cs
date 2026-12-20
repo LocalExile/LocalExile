@@ -5130,6 +5130,8 @@ public static partial class Game
                         outcome = CommitMonsterHitLocked(player, id, monster, playerHit, now, here, origin, checkRange: false, sequence: sequence);
                     }
                 }
+                if (monster.Hostile && !InGracePeriod(player))
+                    HostileAreaHitsMinesLocked(player, now, mine => Contact(mine.At, out var hit) ? hit.Damage : null);
                 reached = front;
                 return outcome?.HitPacket;
             });
@@ -5883,6 +5885,9 @@ public static partial class Game
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence, areaHit: true);
         RegisterHit(player.Id, here, outcome is { Blocked: false });
+        if (m.Hostile)
+            HostileAreaHitsMinesLocked(player, now, mine => (reave is { } arc ? arc.Covers(mine.At, 0) : Inside(mine.At, Closest(mine.At)))
+                && TryContact(mine.Id) ? HitAt(mine.At, mine.Id, minion: true).Damage : null);
         bool hit = allyHit || outcome is { Blocked: false };
         if (reaveCap > 0 && hit) GainMonsterReaveStage(m, now, reaveStages, reaveCap);
         if (hit || totemHit) a.AreaHitConfirmed?.Invoke();
@@ -6392,7 +6397,7 @@ public static partial class Game
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0
             && GameServer.Core.World.RandomRolls.Chance(overwhelmChance, 100, player.IncomingHitRandom);
         int ArmourPercent(DamageType type) => type == DamageType.Physical && ignorePhysicalReduction ? 0
-            : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
+            : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf, player.RecentEvents.Happened(StatConditions.Blocked, now));
         bool ArmourRelevant(DamageType type, GameServer.Core.World.DamageRange range) =>
             !immune.Contains(type) && Math.Round(range.Min) > 0 && ArmourPercent(type) > 0;
         bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
@@ -6562,9 +6567,7 @@ public static partial class Game
         if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
-        bool hadEnergyShield = player.EnergyShield.Current > 0
-            && StatOf(Stat.KeystoneEldritchBattery) == 0
-            && StatOf(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
@@ -6965,7 +6968,7 @@ public static partial class Game
             : PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee: hit.Melee,
                 stunDurationIncrease: stunDurationIncrease);
         double roll = seconds > 0 ? AreaRng(player).NextDouble() * 100 : 100;
-        double recoveryChance = hit.HasCurrentEnergyShield ? chance * .5 : chance;
+        double recoveryChance = ShieldAvoidsStun(hit, Get) ? chance * .5 : chance;
         if (seconds <= 0 || roll >= chance || player.Closed || player.PlayerLife == 0)
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
         if (roll >= recoveryChance)

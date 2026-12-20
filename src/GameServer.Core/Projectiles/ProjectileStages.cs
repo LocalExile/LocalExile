@@ -28,7 +28,7 @@ public sealed partial class ProjectileRuntime
         {
             if (pulse.Interval <= 0) throw new ArgumentOutOfRangeException(nameof(pulse));
             var rule = pulse.HitRule ?? p.Profile.HitRule;
-            long group = rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId;
+            long group = HitGroup(p, rule.Scope);
             void Pulse()
             {
                 if (!projectiles.ContainsKey(p.Id)) return;
@@ -360,7 +360,8 @@ public sealed partial class ProjectileRuntime
                 var target = targets[i];
                 if (target.Team == p.Use.Team || target.Key == p.Use.Owner
                     || (recipe.ExcludeContactTarget && target.Key == victim)) continue;
-                var delta = target.Position(Now) - centre;
+                var targetAt = target.Position(Now);
+                var delta = targetAt - centre;
                 if (inverseLengthSquared > 0)
                     delta -= halfSegment * Math.Clamp(delta.Dot(halfSegment) * inverseLengthSquared, -1, 1);
                 double limit = radius + (recipe.IncludeTargetSize ? Math.Max(target.Radius, target.Size) : target.Radius) + CircleTolerance;
@@ -368,12 +369,15 @@ public sealed partial class ProjectileRuntime
                     && delta.X * delta.X + delta.Y * delta.Y <= limit * limit
                     && (coneEdge <= -1 || delta.Dot(axis) >= coneEdge * delta.Length))
                 {
+                    double? distance = recipe.MeasureDistanceToTarget ? (targetAt - p.Use.Origin).Length : null;
                     if (target.Key == victim)
-                        Damage(p, target, recipe.Stage, multiplier: recipe.Multiplier, admissionStage: "direct", isArea: true);
+                        Damage(p, target, recipe.Stage, multiplier: recipe.Multiplier,
+                            admissionStage: "direct", isArea: true, distanceToTarget: distance);
                     else Damage(p, target, recipe.Stage,
-                        recipe.Scope == ProjectileHitScope.Emission ? p.EmissionId : areaId, new(), recipe.Multiplier,
+                        recipe.Scope == ProjectileHitScope.Projectile ? areaId : HitGroup(p, recipe.Scope),
+                        new(), recipe.Multiplier,
                         admissionStage: recipe.Scope == ProjectileHitScope.Emission
-                            ? recipe.Stage + ":" + p.GroundBounces : recipe.Stage, isArea: true);
+                            ? recipe.Stage + ":" + p.GroundBounces : recipe.Stage, isArea: true, distanceToTarget: distance);
                 }
             }
         }

@@ -1,5 +1,7 @@
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -53,21 +55,73 @@ public static partial class Game
             public byte HitCode;
             public bool Critical;
             public Cull Cull;
-            public readonly List<Action<double, bool>> Effects = [];
+            public StunHit Stun;
+            public DamagePacket AilmentHit = DamagePacket.Empty;
+            public double ImpalePhysical;
+            public ImpaleRules Impale;
+            public MonsterIgnites.Settings Ignite;
+            public double IgniteDps;
+            public bool IgniteCritical;
+            public readonly List<Action> Leech = [];
+            public DamagePacket Mitigated = DamagePacket.Empty;
+            public int Multiplier;
+            public IReadOnlyDictionary<uint, int>? AilmentStats;
+            public MonsterPoisons.Settings Poison;
+            public double PoisonDps;
+            public MonsterIgnites.Settings Bleed;
+            public double BleedDps;
+            public bool BleedCritical;
+
+            public void AddBleed(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool physical,
+                bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
+            {
+                critical &= !settings.NeverFromCrit;
+                if (!RollBleedOnHit(player, target, settings, critical, at, true, stats, skill, null, physical, true, 0))
+                {
+                    if (BleedDps == 0 && CanAggravateBleed(settings)) Bleed = settings;
+                    return;
+                }
+                var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
+                if (BleedDps == 0) Bleed = settings;
+                BleedDps += min + (Math.Max(min, max) - min) * player.IgniteRandom.NextDouble();
+                BleedCritical |= critical;
+            }
+
+            public void AddIgnite(Player player, SpawnedMonster target, DamagePacket rolled, MonsterIgnites.Settings settings,
+                bool critical, double at, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill)
+            {
+                bool chilled = settings.ChilledTarget is not null
+                    && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0;
+                if (!TryIgniteContribution(target, rolled, settings, critical, chilled, at, true, stats, skill,
+                    player.IgniteRandom, out double min, out double max, out bool igniteCrit)) return;
+                if (IgniteDps <= 0) Ignite = settings;
+                IgniteDps += min + (Math.Max(min, max) - min) * player.IgniteRandom.NextDouble();
+                IgniteCritical |= igniteCrit;
+            }
         }
 
-        public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, Action<double, bool> effects)
+        public Wounds ForTarget(uint id, SpawnedMonster target)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
+            return wound;
+        }
+
+        public void Add(Wounds wound, int damage, int chaos, bool critical, byte hitCode, Cull cull, Action leech)
+        {
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
             wound.Chaos = ActorScale.Saturate((long)wound.Chaos + chaos);
             wound.HitCode = hitCode;
             wound.Critical |= critical;
-            if (wound.Effects.Count == 0 || cull.Threshold > wound.Cull.Threshold) wound.Cull = cull;
-            wound.Effects.Add(effects);
-            Area.Buffs.Set(id, new(VaalFlickerCutBuff, player.Id, skill,
-                Stacks: (ushort)wound.Effects.Count, Tag: tag));
+            if (wound.Leech.Count == 0 || cull.Threshold > wound.Cull.Threshold) wound.Cull = cull;
+            wound.Leech.Add(leech);
+            Area.Buffs.Set(wound.Id, new(VaalFlickerCutBuff, player.Id, skill,
+                Stacks: (ushort)wound.Leech.Count, Tag: tag));
+        }
+
+        public void Discard(SpawnedMonster target)
+        {
+            if (Targets.Remove(target, out var wound))
+                Area.Buffs.Clear(wound.Id, VaalFlickerCutBuff, player.Id, tag: tag);
         }
 
         public void Clear()
@@ -85,19 +139,24 @@ public static partial class Game
     {
         var source = SupportedSkill(player, gem.Id);
         int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
-        if (!current() || repeats <= 0) return false;
+        double overheat;
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            if (!current() || repeats <= 0) return false;
+            overheat = ConsumeOverheatAilmentMore(player, source.Stats.GetValueOrDefault, AreaTime(player));
+        }
         double hold = VaalFlickerDuration(player, gem.Id, sequence);
         var run = new VaalFlickerRun(paid.Action, player.ProjectileEpoch,
             player.ActionInterruptionGeneration, firstAt + hold);
         VaalFlickerRuns.AddOrUpdate(player, run);
-        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, run);
+        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, run, overheat);
         return true;
     }
 
     static async Task RunVaalFlickerStrike(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted,
-        int repeats, VaalFlickerRun run)
+        int repeats, VaalFlickerRun run, double overheat)
     {
         var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
         var world = ProjectilesFor(player);
@@ -154,7 +213,7 @@ public static partial class Game
                 await AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, landing, victimAt,
                     immediate: true, sequence: sequence, targetId: victimId, triggeredCurrent: CanRepeat,
                     hitAndAilmentMore: paid.PactDamageMore, criticalRoll: paid.CriticalRoll, savedVaalPayment: paid,
-                    flickerCuts: cuts);
+                    flickerCuts: cuts, ailmentMore: overheat);
                 start += seconds;
             }
             if (CanRepeat() && start > AreaTime(player)) await AreaDelay(player, start - AreaTime(player));
@@ -169,33 +228,115 @@ public static partial class Game
         }
     }
 
+    // A reflected hit can kill or phase the target before the accumulated strike lands.
+    static bool ResolveWoundImpaleLocked(Player player, SpawnedMonster target, uint id, double now, ImpaleRules rules,
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skillStats)
+    {
+        if (target.Impale.Stacks == 0) return true;
+        var reflected = ApplyPlayerImpaleContact(player, target, 0, 0, now, now, rules, AreaRng(player));
+        if (reflected.Damage <= 0 || ApplyMonsterIndirectDamageLocked(player, target, reflected.Damage,
+            playerStats: stats, reflected: true, singleType: DamageType.Physical) is not { } hit) return true;
+        var session = ProjectilesFor(player);
+        var origin = player.Walk.Position(now);
+        var at = target.Walk.Position(now);
+        var order = HitOrder(player, player.Id);
+        if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        session.World(player.Id, SecondaryHitFeedback(player.Id, id,
+            HitAngle(at.X - origin.X, at.Y - origin.Y), killingBlow: hit.Life == 0,
+            orderKey: order.Key, checkpoint: order.Hit));
+        session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
+            "Vaal Flicker Strike wound impale");
+        long quanta = ProjectileRuntime.Time(now);
+        if (hit.StageStarts) CommitProjectileBossStage(session, id, target, quanta);
+        if (hit.Life == 0)
+            CommitProjectileKill(session, id, target, quanta, AreaRng(player), playerKill: true, skillStats: skillStats);
+        return hit.Life > 0 && !hit.StageStarts;
+    }
+
     static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
     {
-        List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, VaalFlickerCuts.Wounds Wound)> hits = [];
+        List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, byte[]? Packet, byte[]? Secondary)> hits = [];
+        bool OutputCurrent() => session.Active && ReferenceEquals(player.ProjectileRuntime, session)
+            && ReferenceEquals(player.Area, cuts.Area);
         using (ProjectileMutation(player))
         {
             if (!current()) return;
             using var scope = new PlayerStatScope(player, fresh: true);
             var stats = CharacterPlayerStats(player);
+            var weapon = WeaponFor(player);
             double now = ProjectileWorldTime(player);
             cuts.Clear();
             foreach (var (target, wound) in cuts.Targets)
             {
                 if (!cuts.Area.Monsters.TryGetValue(wound.Id, out var live) || !ReferenceEquals(live, target)
                     || target is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false }) continue;
-                var hit = ApplyMonsterHitCoreLocked(player, target, wound.Damage,
+                if (MonsterBlocks(target, AreaRng(player), spell: false, now, source.Stats, attacker: stats,
+                    playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: weapon.LocalSources))
+                {
+                    QueueMonsterTempestShieldLocked(player, target, now);
+                    if (MonsterBlockedDamagePct(target) is > 0 and var blockedPct)
+                        ApplyMonsterBlockedDamageLocked(player, target, blockedPct, wound.Damage, wound.Chaos, now,
+                            ignoresProximityShield: true, cannotKill: wound.Cull.PreventsKill(target, now),
+                            skillStats: source.Stats, meleeKill: true);
+                    continue;
+                }
+                if (AvoidsMonsterHit(target)) continue;
+                CursesOnHitLocked(player, target, gem.Id, false, now, source.Stats, stats,
+                    playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
+                ChargesOnHit(player, target, wound.Critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
+                    melee: true, skillStats: source.Stats, deferRareHit: true);
+                var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
+                    now, now, wound.Impale, AreaRng(player));
+                if (impale.Applied) player.RecentEvents.Record("impaled", now);
+                var hit = ApplyMonsterHitCoreLocked(player, target, impale.Damage,
                     RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
-                    ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true);
-                if (hit is not { } applied) continue;
+                    ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
+                    impaleBonus: (int)impale.Reflected, breakdown: wound.AilmentHit);
+                if (hit is not { } applied)
+                {
+                    QueueRareHitFlask(player, target, null);
+                    continue;
+                }
                 if (applied.StageStarts)
                 {
                     CommitBossStage(player, wound.Id, target, now);
                     applied = applied with { StageStarts = false };
                 }
-                foreach (var effect in wound.Effects) effect(now, applied.Life > 0);
+                foreach (var leech in wound.Leech) leech();
+                var gains = AttackAilmentGains.Capture(stats, attack: true);
+                AilmentsOnHitLocked(player, wound.Id, target, wound.Mitigated, false, wound.Critical, wound.Multiplier,
+                    stats, wound.AilmentStats, now, AreaRng(player), sourceEffect: gem.Effect, poison: wound.Poison,
+                    sourceSkill: gem.Id, attackGains: gains, projectileDamage: false, projectileFreezeChance: 0,
+                    meleeStrike: true, cursesAlreadyApplied: true, elementalHitOverride: (wound.AilmentHit, wound.Critical),
+                    mergedPoisonDps: wound.PoisonDps);
+                if (applied.Life > 0 && (wound.BleedDps > 0 || CanAggravateBleed(wound.Bleed)))
+                {
+                    double total = wound.BleedDps;
+                    var bleed = wound.Bleed.WithRanges(new(total, total, total, total));
+                    if (BleedOnHitLocked(player, wound.Id, target, bleed, wound.BleedCritical, now, BleedReflected(stats),
+                        playerOwned: true, playerStats: stats, skillStats: source.Stats, physicalHit: total > 0,
+                        attackHit: true, chanceRolled: total > 0) is { } bleeding)
+                        foreach (var record in bleeding) session.Packet(record, null);
+                }
+                FlaskIgniteLeech? igniteLeech = null;
+                if (wound.IgniteDps > 0)
+                {
+                    double dps = wound.IgniteDps;
+                    var ignite = wound.Ignite.WithRanges(new(dps, dps, dps, dps)) with
+                    {
+                        Chance = int.MaxValue, ChilledTarget = null, NeverFromCrit = false, OnlyFromCrit = false,
+                    };
+                    if (applied.Life == 0)
+                        KillIgnitedLocked(player, target, ignite, wound.IgniteCritical, now, playerStats: stats, skillStats: source.Stats);
+                    else
+                        igniteLeech = IgniteOnHitLocked(session, wound.Id, target, ignite, wound.IgniteCritical, now,
+                            gains, playerIgnite: true, ownIgnite: true,
+                            playerStats: stats, skillStats: source.Stats);
+                }
+                QueueRareHitFlask(player, target, igniteLeech);
                 if (applied.Life == 0)
                 {
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
@@ -204,16 +345,45 @@ public static partial class Game
                     var loot = KillLootSupport.Read(source.Stats);
                     loot.Record(target);
                 }
-                hits.Add((wound.Id, target, applied, wound));
+                // Resolve recovery and freeze the hit while the victim still belongs to this area.
+                byte[]? packet = null, secondary = null;
+                if (impale.Damage > 0)
+                {
+                    var feedback = AreaHitFeedbackLocked(player, wound.Id, target, applied.Life,
+                        impale.Damage, sequence, wound.HitCode, wound.Stun, wound.Critical, log: true);
+                    packet = feedback.Packet;
+                    if (impale.Reflected > 0)
+                        secondary = SecondaryHitFeedback(player.Id, wound.Id, feedback.BaseAngle,
+                            killingBlow: applied.Life == 0, feedback.Order.Key, feedback.Order.Hit);
+                }
+                hits.Add((wound.Id, target, applied, packet, secondary));
+            }
+            // Finish the whole damage batch before death effects, still under the original area's gate.
+            foreach (var (id, target, hit, _, _) in hits)
+            {
+                if (hit.Life == 0)
+                {
+                    EndDot(player, id, ref target.Poisons.Buff, target.Poisons.BuffSource);
+                    CommitProjectileKill(session, id, target, ProjectileRuntime.Time(now), AreaRng(player),
+                        playerKill: true, skillStats: source.Stats, meleeKill: true);
+                }
+                else if (target.ThresholdReached)
+                    session.Enqueue(() => OutputCurrent() ? QuestThreshold(player, id, target) : Task.CompletedTask);
             }
         }
 
-        List<(uint Id, SpawnedMonster M)> deaths = [];
-        foreach (var (id, target, hit, wound) in hits)
-            await NotifyMonsterHit(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
-                melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
-                skillStats: source.Stats);
-        foreach (var (id, target) in deaths)
-            await MonsterKilled(player, id, target);
+        // A transfer can retire the session during any send. Never look up the old victim in the new area.
+        foreach (var (id, _, _, packet, secondary) in hits)
+        {
+            if (!OutputCurrent()) break;
+            if (packet is not null)
+                await SendFreshWorldRecord(player, player.Id, packet,
+                    GameServer.Core.Diagnostics.ServerTrace.Hits ? $"0x01af Vaal Flicker Strike wound on 0x{id:x}" : null,
+                    still: OutputCurrent);
+            if (secondary is not null && OutputCurrent())
+                await SendFreshWorldRecord(player, player.Id, secondary,
+                    GameServer.Core.Diagnostics.ServerTrace.Hits ? $"0x01af Vaal Flicker Strike reflected hit on 0x{id:x}" : null,
+                    still: OutputCurrent);
+        }
     }
 }

@@ -68,20 +68,22 @@ public static partial class Game
         double at = LockstepScheduledAt(player, AreaTime(player));
         var run = new VaalCycloneRun(action, player.ProjectileEpoch, player.ActionInterruptionGeneration,
             at + duration, player.Walk.Position(at));
+        double overheat;
         lock (LevelUpdatesFor(player).Gate)
         {
             if (!current()) return false;
+            overheat = ConsumeOverheatAilmentMore(player, source.Stats.GetValueOrDefault, at);
             player.Walk.Cancel(at);
             VaalCyclones.AddOrUpdate(player, run);
             PublishVaalCycloneStats(player, true);
         }
-        _ = RunVaalCyclone(player, gem, source, run, at, interval, sequence, paid);
+        _ = RunVaalCyclone(player, gem, source, run, at, interval, sequence, paid, overheat);
         return true;
     }
 
     static async Task RunVaalCyclone(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        VaalCycloneRun run, double start, double interval, ushort sequence, VaalUseReservation paid)
+        VaalCycloneRun run, double start, double interval, ushort sequence, VaalUseReservation paid, double overheat)
     {
         bool Current()
         {
@@ -113,7 +115,8 @@ public static partial class Game
                 }
                 await AreaSkillHitForUse(ruthlessUse: RuthlessUse.None, player, gem.Id, gem, run.Origin, run.Origin,
                     immediate: true, sequence: sequence, radiusOverride: hitRadius, triggeredCurrent: Current,
-                    criticalRoll: paid.CriticalRoll, hitAndAilmentMore: paid.PactDamageMore, savedVaalPayment: paid);
+                    criticalRoll: paid.CriticalRoll, hitAndAilmentMore: paid.PactDamageMore, savedVaalPayment: paid,
+                    ailmentMore: overheat);
             }
             await AreaDelay(player, Math.Max(0, run.End - AreaTime(player)));
         }

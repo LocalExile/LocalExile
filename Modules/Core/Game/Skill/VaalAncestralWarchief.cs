@@ -143,7 +143,7 @@ public static partial class Game
     static readonly RuleTable<TotemState.Totem, EarthbreakerFissure> EarthbreakerFissures = new();
 
     static void ReleaseEarthbreakerSlam(Player player, ProjectileSession session, TotemState.Totem totem,
-        (int X, int Y) aim, ushort sequence)
+        (int X, int Y) aim, uint targetId, ushort sequence)
     {
         double now = ProjectileWorldTime(player);
         if (!EarthbreakerInRange(player, totem, now)) return;
@@ -174,6 +174,37 @@ public static partial class Game
             }
             return;
         }
+        string? effect = SkillsFor(player).EffectId(totem.Effect);
+        if (effect == "VolcanicFissure")
+        {
+            ReleaseEarthbreakerFissure(player, session, totem, skill, aim, radius, now, sequence, Current);
+            return;
+        }
+        if (IsConsecratedPath(effect))
+        {
+            double attackMore = 1;
+            if (effect == "ConsecratedPathAltX")
+            {
+                int charges = EffectiveEnduranceCharges(player);
+                int areaPerCharge = skill.Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
+                int damagePerCharge = skill.Stats.GetValueOrDefault(Stat.ActiveSkillAttackDamagePlusPctFinalPerEnduranceCharge);
+                radius = (int)Math.Round(radius * SkillArea.RadiusMultiplier(ActorScale.Saturate((long)areaPerCharge * charges)));
+                attackMore = Math.Max(0, 1 + damagePerCharge * (double)charges / 100);
+            }
+            const uint travel = Stat.HolyPathTeleportRangePlusPct;
+            int increased = ActorScale.Saturate((long)skill.Stats.GetValueOrDefault(travel)
+                + CharacterPlayerStats(player).GetValueOrDefault(travel));
+            var path = PlanConsecratedPath(player, origin, aim, targetId, radius, increased, now, totem.BodySize);
+            if (path.Landing != origin)
+            {
+                totem.Relocate(path.Landing);
+                player.SetObjectBlocker(totem.Id, path.Landing.X, path.Landing.Y, totem.BodySize, true, null, blocksPlayer: false);
+                session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, path.Landing.X, path.Landing.Y));
+            }
+            CreateConsecratedPathGroundLocked(player, path.Impact, skill.Stats, now);
+            TotemNovaLocked(player, session, totem, path.Impact, radius, sequence, damageMore: attackMore, ailmentDamageMore: 1);
+            return;
+        }
         double targetRange = TotemTargetRange(player, totem.SkillId);
         bool earthquake = skill.Stats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0;
         var centre = earthquake || Dist(origin, aim) > targetRange ? origin : aim;
@@ -191,5 +222,20 @@ public static partial class Game
                 TotemNovaLocked(player, session, totem, centre, aftershock.Radius, sequence, damageMore: aftershock.HitMore,
                     sharedCritical: roll, ailmentDamageMore: aftershock.AilmentMore);
         });
+    }
+
+    static void ReleaseEarthbreakerFissure(Player player, ProjectileSession session, TotemState.Totem totem,
+        SupportedGem skill, (int X, int Y) aim, int radius, double now, ushort sequence, Func<bool> current)
+    {
+        var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
+        var from = totem.At;
+        var end = VolcanicFissureSweep.End(player.Layout, from, aim, radius);
+        var roll = CaptureSkillCriticalRoll(player, totem.SkillId);
+        ScheduleVolcanicFissureSweep(player, session, from, end, radius, now, current, TotemTargetable,
+            entry => TotemNovaLocked(player, session, totem, end, radius, sequence, sharedCritical: roll,
+                capturedGem: skill, selected: [entry]));
+        ScheduleFissureEruption(player, session, totem.SkillId, gem, from, end, now, player.ProjectileEpoch, roll,
+            sequence, repeat: 0, more: 1, cryExerted: false, seismicExerted: false, radiusMore: 1,
+            rallyingDamage: null, totem: totem, current: current);
     }
 }

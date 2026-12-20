@@ -52,12 +52,7 @@ public static partial class Game
         bool absolution = SkillsFor(player).EffectId(gem.Effect) == "VaalAbsolution";
         string regular = absolution ? "Absolution" : "Dominating";
         string family = absolution ? "VaalAbsolution" : "VaalDomination";
-        int limit = GolemStat(gem.Stats, absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance);
-        var playerStats = CharacterPlayerStats(player);
-        int PlayerStat(uint key) => GolemStat(playerStats, key);
-        string cap = absolution ? "absolution_sentinels" : "dominated_monsters";
-        limit = SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
-            + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family), gem.Stats);
+        int limit = VaalAscendedLimit(gem.Stats, CharacterPlayerStats(player), absolution);
         double now = AreaTime(player);
         var living = player.Summons.Fighters.Values.Where(g => LivingSummonAt(player, g, now));
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
@@ -127,12 +122,10 @@ public static partial class Game
         if (effect == "VaalAnimateWeapon")
             return await ReleaseVaalWeapons(player, source, gem, aim, Live);
         double now = AreaTime(player);
-        double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
-            n => GolemStat(CharacterPlayerStats(player), n), n => GolemStat(gem.Stats, n), DurationKinds(player, gem.Effect));
         if (effect == "VaalSummonSkeletons")
         {
             var definition=SummonData.Find("VaalSummonSkeletons")!;
-            duration = SummonDuration(player, definition, gem);
+            double skeletonDuration = SummonDuration(player, definition, gem);
             int limit = SummonLimit(player, definition, gem);
             if (limit <= 0) return false;
             int spawned = 0;
@@ -143,7 +136,7 @@ public static partial class Game
                     string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
                         ?? VaalSkeletonVariety(body, variant);
                     if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
-                        current:Live,remaining:duration,triggered:true)==0) return false;
+                        current:Live,remaining:skeletonDuration,triggered:true)==0) return false;
                     spawned++;
                 }
             return true;
@@ -151,6 +144,10 @@ public static partial class Game
         if (!VaalMinionTargetMatches(player, gem, effect == "VaalAbsolution", target)) return false;
         var plan = VaalAscension(player, gem, target);
         if (plan.Limit<=0) return false;
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
+            key => GolemStat(playerStats, key), key => GolemStat(gem.Stats, key),
+            DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Minion);
         if (plan.Refresh is { } refreshed)
         {
             if (!Live() || !GolemCurrent(player, refreshed) || !LivingSummonAt(player, refreshed, now)) return false;

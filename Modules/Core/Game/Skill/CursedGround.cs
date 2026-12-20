@@ -22,8 +22,13 @@ public static partial class Game
     };
 
     static bool TryPlaceCursedGroundLocked(Player player, ushort skill, SupportedGem hex, (int X, int Y) aim,
-        double now, IReadOnlyDictionary<uint, int> playerStats)
+        double now, IReadOnlyDictionary<uint, int> playerStats) =>
+        TryPlaceCursedGroundLocked(player, skill, hex, aim, now, playerStats, out _);
+
+    static bool TryPlaceCursedGroundLocked(Player player, ushort skill, SupportedGem hex, (int X, int Y) aim,
+        double now, IReadOnlyDictionary<uint, int> playerStats, out uint? placement)
     {
+        placement = null;
         int baseMs = hex.Stats.GetValueOrDefault(Stat.BaseHexZoneSkillDurationMs);
         if (baseMs <= 0) return false;
         if (CaptureGemSourceLifetimeLocked(player, skill, hex.Effect) is not { } source
@@ -36,7 +41,7 @@ public static partial class Game
         var toadSupport = hex.Supports.FirstOrDefault(s => s.Effect.Id == "SupportHextoad");
         var child = toadSupport is null ? null
             : SupportCompanionSourceLocked(player, hex, toadSupport, HextoadEffect, "HungryLoopSupportedByHextoad");
-        ProjectilesFor(player).PlaceCursedGround(skill, hex, effect, source, playerStats, aim, radius, now, duration,
+        placement = ProjectilesFor(player).PlaceCursedGround(skill, hex, effect, source, playerStats, aim, radius, now, duration,
             child, DoomBlastForCastLocked(player, hex));
         return true;
     }
@@ -56,11 +61,14 @@ public static partial class Game
 
         CursedGround? cursedGround;
 
-        internal void PlaceCursedGround(ushort skill, SupportedGem hex, string effect, GemSourceLifetimes.SourceLifetime source,
+        internal bool CursedWaveCurrent(uint? placement) =>
+            cursedGround is { } zone && zone.Id == placement && CursedGroundActive(zone);
+
+        internal uint? PlaceCursedGround(ushort skill, SupportedGem hex, string effect, GemSourceLifetimes.SourceLifetime source,
             IReadOnlyDictionary<uint, int> stats, (int X, int Y) centre, int radius, double now, double duration,
             PlayerSkillSource? toad, MonsterCurses.EndTrigger? doomBlast)
         {
-            if (!Active) return;
+            if (!Active) return null;
             ClearCursedGround();
             long at = ProjectileRuntime.Time(now);
             long interval = ProjectileRuntime.Time(hex.Stats.GetValueOrDefault(Stat.HexZoneTriggerHextoadEveryXMs) / 1000d);
@@ -73,6 +81,7 @@ public static partial class Game
             else if (CursedGroundArt(effect) is { } art)
                 PresentCursedGround(ground, art);
             StepCursedGround(ground, at);
+            return ground.Id;
         }
 
         void PresentCursedGround(CursedGround ground, string art)

@@ -31,7 +31,7 @@ public static partial class Game
         // SelfBuff/RighteousFire routes and their family validation rather than a separate early branch.
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
-        if (skill.Name is null) return null;
+        if (skill.Name is null || !ValidCascadeCount(gem.Stats)) return null;
         var resolution = ResolveTriggerPayload(player, id, gem, family);
         if (!resolution.Available || resolution.Route?.Prepare is null) return null;
         var opts = options ?? DefaultTriggerPayloadOptions;
@@ -564,14 +564,25 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
-        if (skill.Name is null || !current()) return;
+        if (skill.Name is null || !current() || !ValidCascadeCount(gem.Stats)) return;
         string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
         if (MinionUtility(effect) || CurseCatalog.All.ContainsKey(effect) || TriggerChaosDebuff(effect))
         {
             using (ProjectileMutation(player, advance: false))
             {
                 if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || (!allowDead && player.PlayerLife == 0)) return;
-                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false, preferredTarget: preferredTarget);
+                double now = AreaTime(player);
+                var origin = player.Walk.Position(now);
+                if (CurseCatalog.All.TryGetValue(effect, out var curse) && !curse.Mark)
+                    ApplyCurseTargetsLocked(player, id, gem, curse, aim, preferredTarget, now,
+                        CharacterPlayerStats(player), cascadeFrom: origin);
+                else
+                {
+                    CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, now, fromPlacement: false, preferredTarget: preferredTarget);
+                    if (curse is null)
+                        foreach (var at in SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim))
+                            CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, at, now, fromPlacement: false);
+                }
             }
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));

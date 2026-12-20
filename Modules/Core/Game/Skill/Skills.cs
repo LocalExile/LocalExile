@@ -1620,13 +1620,7 @@ public static partial class Game
             Publish(Stat.SkillBehaviourVariation, SkillsFor(player).BehaviourVariation(effect));
             bool absolution = SkillsFor(player).EffectId(effect)!.Contains("Absolution", StringComparison.Ordinal);
             string family = absolution ? "absolution_sentinels" : "dominated_monsters";
-            uint display = absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance;
-            int basis = GolemStat(own, Stat.Of("base_max_number_of_vaal_" + family));
-            if (basis == 0) basis = GolemStat(own, display);
-            Publish(Stat.Of("max_number_of_vaal_" + family), SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(basis
-                + GolemStat(playerStats, Stat.Of("base_max_number_of_vaal_" + family))
-                + GolemStat(playerStats, Stat.Of("max_number_of_vaal_" + family)), 0, 200),
-                n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"), own));
+            Publish(Stat.Of("max_number_of_vaal_" + family), VaalAscendedLimit(own, playerStats, absolution));
             foreach (uint count in new[] { Stat.NumberOfActiveAbsolutionSentinels, Stat.NumberOfActiveVaalAbsolutionSentinels,
                 Stat.NumberOfDominatedMonsters, Stat.NumberOfDominatedVaalMonsters }) Publish(count, GolemStat(playerStats, count));
         }

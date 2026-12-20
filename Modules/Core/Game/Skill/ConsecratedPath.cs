@@ -13,7 +13,7 @@ public static partial class Game
     // HolyPath searches around the clamped aim. A nearby enemy leads to a stationary slam;
     // a distant enemy puts the character seven cells short of it at the slam's contact.
     static ConsecratedPathUse PlanConsecratedPath(Player player, (int X, int Y) from, (int X, int Y) aim,
-        uint targetId, int radius, int travelPercent, double now)
+        uint targetId, int radius, int travelPercent, double now, int bodySize = 0)
     {
         const int baseRange = 50, warpThreshold = 15, offset = 7;
         double range = Math.Max(0, baseRange * (1 + travelPercent / 100d));
@@ -48,7 +48,8 @@ public static partial class Game
                 break;
             }
             var landing = Along(enemy.At, enemyDirection, -offset);
-            if (Walkable(landing)) return new(landing, enemy.At);
+            if (Walkable(landing) && player.Layout.WalkableFor(landing.X, landing.Y, bodySize))
+                return new(landing, enemy.At);
         }
 
         var impact = from;

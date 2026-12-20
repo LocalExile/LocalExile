@@ -825,11 +825,12 @@ public static partial class Game
                 ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }
-        if (TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats)) return;
-        var doomBlast = DoomBlastForCastLocked(player, gem);
+        if (!ValidCascadeCount(gem.Stats)) return;
+        bool cursedGround = TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats, out var placement);
+        var doomBlast = cursedGround ? null : DoomBlastForCastLocked(player, gem);
         int radius = CurseRadius(player, skill, false, gem, playerStats);
         var cascadeAreas = cascadeFrom is { } from ? SpellCascadeAreas(player, gem.Effect, gem.Stats, from, aim, radius) : [];
-        if (extraAreas > 0 && cascadeFrom is { } origin)
+        if (!cursedGround && extraAreas > 0 && cascadeFrom is { } origin)
         {
             var centres = new List<(int X, int Y)>(cascadeAreas.Count + extraAreas + 1) { aim };
             centres.AddRange(cascadeAreas);
@@ -844,6 +845,16 @@ public static partial class Game
 
         void ApplyWave(IReadOnlyList<(int X, int Y)> centres, double at)
         {
+            if (cursedGround)
+            {
+                foreach (var centre in centres)
+                {
+                    // Advance only from this cast's last live zone, never from a newer cast of the same hex.
+                    if (!ProjectilesFor(player).CursedWaveCurrent(placement)) return;
+                    TryPlaceCursedGroundLocked(player, skill, gem, centre, at, playerStats, out placement);
+                }
+                return;
+            }
             // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
             foreach (var monster in player.Area.Monsters.Values)
             {
@@ -858,7 +869,7 @@ public static partial class Game
             }
         }
 
-        ApplyWave([aim], now);
+        if (!cursedGround) ApplyWave([aim], now);
         if (cascadeAreas.Count == 0) return;
         // Spell Cascade applies its flanking areas in staggered waves (0.10 s for forward/backward, 0.20 s for sideways)
         // so enemies in overlapping cascade zones receive each sequential wave (e.g. Vixen's Entrapment + manual curse).

@@ -434,8 +434,9 @@ public static partial class MapStrongboxes
         if (hit.Damage > 0)
         {
             var stats = CharacterPlayerStats(player);
-            ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
-                false, hit.Blocked, AreaTime(player), stats);
+            if (CanInflictAilmentFromSpellHit(hit.Suppressed, stats))
+                ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
+                    false, hit.Blocked, AreaTime(player), stats);
         }
         await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player), "strongbox daemon hit");
         await SendPlayerEnergyShield(player);

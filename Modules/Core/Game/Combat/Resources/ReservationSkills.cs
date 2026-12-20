@@ -524,8 +524,6 @@ public static partial class Game
                     player.RecentEvents.RecordCriticalOutcome(now, critical);
                     CrueltyOnHitLocked(player, aura.SkillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skill.Stats, now);
                     PhantasmsOnHitLocked(player, m, aura.SkillId, now, AreaRng(player), skill: skill.Stats);
-                    ChargesOnHit(player, m, critical, spell: true, skill.Effect, skill.Level, skill.Quality,
-                        melee: false, primary: id == target, skillStats: skill.Stats);
                     if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } eoPacket)
                         player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from Tempest Shield", WorldId: player.Id));
                 }
@@ -534,6 +532,7 @@ public static partial class Game
                 if (thunderKill) DevourOnKill(player, m, skill.Stats);
                 if (hit.StageStarts)
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
+                FlaskIgniteLeech? igniteLeech = null;
                 if (Own(Stat.NeverAnyAilment) == 0)
                 {
                     var own = new Dictionary<uint, int>(skill.Stats);
@@ -547,9 +546,12 @@ public static partial class Game
                     if (m.Life == 0)
                         KillIgnitedLocked(player, m, profile.Ignite, critical, now, playerStats: playerStats, skillStats: own);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
-                        && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
+                        && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now, default, out _, out igniteLeech) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
                 }
+                if (tempest)
+                    ChargesOnHit(player, m, critical, spell: true, criticalUse: null, skill.Effect, skill.Level, skill.Quality,
+                        melee: false, primary: id == target, skillStats: skill.Stats, igniteLeech: igniteLeech);
                 var to = m.Walk.Position(now);
                 if (thunder) ShowHeraldOfThunderStrikeLocked(player, aura, to, id);
                 ushort stunMs = RollActionHitRecoveryLocked(player, id, m, stun ?? new(damage), now, AreaRng(player));

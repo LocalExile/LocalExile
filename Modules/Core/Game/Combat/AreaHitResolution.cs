@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using DamageModel = GameServer.Core.World.DamageModel;
 using DamagePacket = GameServer.Core.World.DamagePacket;
@@ -42,7 +43,10 @@ public static partial class Game
         byte BlockedAngle = 0,
         ushort BlockedRecoveryMs = 0,
         bool BlockedCritical = false,
-        bool ImpaleReflected = false);
+        bool ImpaleReflected = false)
+    {
+        public FlaskIgniteLeech? IgniteLeech { get; init; }
+    }
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -892,7 +896,8 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                if (MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
+                // A blocked cut has no immediate damage and leaves no wound. Blocked damage applies at settlement.
+                if (overlay.FlickerCuts is not null || MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
                     || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil))
                 {
                     var fromPos = state.ProxyActor?.At ?? player.Walk.Position(hitAt);
@@ -1103,30 +1108,48 @@ public static partial class Game
                     var captured = profile;
                     var ailmentStats = snap.AilmentSkillStats;
                     var attackGains = snap.SweepAttackGains;
+                    var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
+                    var wound = flickerCuts.ForTarget(id, m);
+                    wound.AddBleed(player, m, captured.Bleed, rolled[DamageType.Physical].Max > 0,
+                        critical, at, playerStats, skillStats);
+                    // The cut is a zero-damage hit. Its contact effects can change the very next swing.
+                    AilmentsOnHitLocked(player, id, m, DamagePacket.Empty, false, critical, multiplier, playerStats,
+                        ailmentStats, at, AreaRng(player), sourceEffect: gem.Effect, sourceSkill: skillId,
+                        attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                        meleeStrike: true, skipElementalAilments: true, poison: captured.Poison, flickerCut: (wound, mitigated));
+                    ChargesOnHit(player, m, critical, false, criticalUse: null, gem.Effect, gem.Level, gem.Quality,
+                        melee: true, skillStats: skillStats);
+                    if (!ResolveWoundImpaleLocked(player, m, id, at, impaleRules, playerStats, skillStats))
+                    {
+                        flickerCuts.Discard(m);
+                        return default;
+                    }
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
-                    flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, alive) =>
-                        {
-                            LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
-                            if (!alive) return;
-                            bool cursed = m.HasCurses && m.Curses.HasActive(when);
-                            AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
-                                ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
-                                sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                meleeStrike: true);
-                            if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
-                                playerIgnite: true, ownIgnite: true, playerStats: playerStats,
-                                skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
-                                foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
-                            bool physical = rolled[DamageType.Physical].Max > 0;
-                            if ((physical || CanAggravateBleed(captured.Bleed))
-                                && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
-                                    playerOwned: true, playerStats: playerStats, skillStats: skillStats,
-                                    cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
-                                foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
-                        });
-                    ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                    var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
+                        spell: false, critical, playerStats, skillStats, weaponClass: snap.SweepWeaponClass);
+                    var cutCull = StunCullsLocked(ref woundStun, critical ? snap.CullCritical : snap.CullNormal,
+                        m, playerStats, skillStats, at, AreaRng(player));
+                    // StunCullsLocked pre-rolls when culling or ignite needs the result. Otherwise roll for presentation.
+                    if (!woundStun.Failed && !woundStun.PreRolledWon && HitReaction.RollStun(m, woundStun, at, AreaRng(player)))
+                        woundStun = woundStun with { PreRolledWon = true };
+                    flickerCuts.Add(wound, damage, chaosDamage, critical, hitCode, cutCull,
+                        () => LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical));
+                    wound.Mitigated = wound.Mitigated.Add(mitigated);
+                    wound.Multiplier = Math.Max(wound.Multiplier, multiplier);
+                    wound.AilmentStats ??= ailmentStats;
+                    double woundMultiplier = Math.Max(0, more)
+                        * (critical ? BifurcatedCriticalMultiplier(multiplier, twiceCritical) / 100d : 1);
+                    wound.AilmentHit = wound.AilmentHit.Add(taken.Scale(woundMultiplier));
+                    if (wound.Leech.Count == 1 || critical) wound.Impale = impaleRules;
+                    int woundImpaleMultiplier = critical
+                        ? BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
+                            + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical) : 100;
+                    wound.ImpalePhysical += rolled[DamageType.Physical].Min * Math.Max(0, more) * Math.Max(0, woundImpaleMultiplier) / 100d;
+                    if (woundStun.PreRolledWon && woundStun.Damage > wound.Stun.Damage)
+                        wound.Stun = woundStun;
+                    wound.AddIgnite(player, m, rolled, StunningMeleeIgnite(captured.Ignite, woundStun),
+                        critical, at, playerStats, skillStats);
                 }
                 return default;
             }
@@ -1207,6 +1230,7 @@ public static partial class Game
                 breakdown: taken, impaleBonus: damage - directDamage, fast: snap.HitCoreFast);
 
             List<byte[]>? ignited = null, bled = null;
+            FlaskIgniteLeech? igniteLeech = null;
             string igniteLog = "", bleedLog = "";
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             if (applied is not null)
@@ -1256,10 +1280,11 @@ public static partial class Game
                             + state.SkillStat(global::Stat.InfernalBlowExplosionAppliesUnchargedDebuffOnHitPctChance), 100, AreaRng(player))))
                     ApplyInfernalBlowContact(player, id, m, overlay.InfernalBlast, immolation: false,
                         splash: true, playerStats, at);
-                if (state.PestilentStrike && !isSplashVictim)
+                if (state.PestilentStrike)
                     MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
                 if (IsFrostBladesOfKatabasis(gem.Effect) && !isSplashVictim)
-                    PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, state.AdmittedGem.Stats, playerStats, m.Walk.Position(at));
+                    PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, state.AdmittedGem.Stats, playerStats,
+                        m.Walk.Position(at), state.DamageMore);
                 state.HammerTargets?.Add((id, m.Walk.Position(at)));
                 snap.SweepKillLoot.Record(m);
                 if (state.OwnerContact) SoulEaterHit(player, m);
@@ -1368,7 +1393,7 @@ public static partial class Game
                 if (m.Life > 0 && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
-                        out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
+                        out double igniteDps, out igniteLeech, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
                 {
                     (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));
@@ -1478,7 +1503,7 @@ public static partial class Game
                     ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical, monster: m);
             }
             return new(applied, hitCode, MonsterArcticInt(damage, arctic), critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback,
-                StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0);
+                StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0) { IgniteLeech = igniteLeech };
         }
     }
 
@@ -1825,7 +1850,7 @@ public static partial class Game
             if (state.OwnerContact)
             {
                 ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
-                    primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats,
+                    igniteLeech: outcome.IgniteLeech, primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats,
                     skipHitEvent: state.Snapshot?.HitChargeEventPossible == false,
                     skipNearbyCharges: state.Snapshot?.SkipNearbyCharges == true);
                 state.PrimaryChargeUsed = true;
@@ -1878,7 +1903,7 @@ public static partial class Game
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
-            primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats, skillLookup: snap.SkillGet,
+            igniteLeech: outcome.IgniteLeech, primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats, skillLookup: snap.SkillGet,
             skipHitEvent: !snap.HitChargeEventPossible, skipNearbyCharges: snap.SkipNearbyCharges);
         state.PrimaryChargeUsed = true;
     }

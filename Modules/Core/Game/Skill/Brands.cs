@@ -716,7 +716,10 @@ public static partial class Game
         for (int i = 0; i < count; i++)
         {
             while (state.Brands.Count >= maxTotal && state.Brands.Count > 0)
-                ExpireBrandLocked(player, session, state, state.Brands[0], now, bytes, replaced: true);
+            {
+                var oldest = state.Brands.Find(brand => !brand.Attached) ?? state.Brands[0];
+                ExpireBrandLocked(player, session, state, oldest, now, bytes, replaced: true);
+            }
 
             var brand = CreateBrandLocked(state, skillId, effect, effectId!, family, supported, playerStats, place, now);
             var distiller = totem is null ? CastingMasterDistiller(player, skillId)
@@ -1831,8 +1834,11 @@ public static partial class Game
         // Base Penance Brand explodes & removes itself when reaching max energy (20)
         if (!brand.PenanceExplodesOnDetach && targetMark.PenanceEnergy >= PenanceMaxEnergy)
         {
-            TriggerPenanceExplosionLocked(player, state, brand, targetId, target, at, playerStats, now, bytes);
-            RemoveBrandCleanlyLocked(player, state, brand, bytes);
+            var oldest = state.Brands
+                .Where(other => other.EffectId == brand.EffectId && ReferenceEquals(other.AttachedMonster, target))
+                .MinBy(other => (other.AttachedAt, other.Id)) ?? brand;
+            TriggerPenanceExplosionLocked(player, state, oldest, targetId, target, at, playerStats, now, bytes);
+            RemoveBrandCleanlyLocked(player, state, oldest, bytes);
         }
     }
 
@@ -1911,7 +1917,7 @@ public static partial class Game
         if (!(baseDps > 0) || DamageStats.ProhibitedOverTime(DamageType.Cold, Get)) return 0;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
@@ -2364,10 +2370,12 @@ public static partial class Game
 
         bool blinded = Blinded(player, monsterId, now);
         long vsBlinded = blinded ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
-        if (blinded && inputs.Get(FireVsBlinded) != 0)
+        if (HasTypedTargetDamage(inputs.Get))
         {
             var source = inputs.Get;
-            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited: false, bleeding: false, blinded: true) };
+            bool ignited = m.Ignites.IgnitedAt(now);
+            bool bleeding = m.Bleeds.IgnitedAt(now);
+            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited, bleeding, attack: false, blinded: blinded) };
         }
         long brandSpecific = BrandFamilyOf(SkillsFor(player).EffectId(gem.Effect)) switch
         {
@@ -2400,6 +2408,7 @@ public static partial class Game
         bool critical = CanCritTarget(m, playerStats, now)
             && RollCriticalStrike(player, critChance, out twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
+        hitRolls = WithAilmentDoubleDamage(hitRolls, player.Id, m, now, playerStats);
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
         rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
@@ -2480,7 +2489,6 @@ public static partial class Game
             ApplyMonsterReflectToPlayerLocked(player, monsterId, m, MonsterArcticPacket(brandTaken!, arctic),
                 MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, spell: true);
             player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
-            ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic),
                 m.Life + (uint)MonsterArcticInt(damage, arctic), m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
@@ -2489,6 +2497,7 @@ public static partial class Game
         else if (totem is not null) TotemKillLocked(m, applied.Life);
         else OwnedKillLocked(m, applied.Life);
 
+        FlaskIgniteLeech? igniteLeech = null;
         if (!m.Dead)
         {
             var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
@@ -2505,10 +2514,14 @@ public static partial class Game
             {
                 if (ailmentMore != 1.0)
                     ignite = ignite.ScaleDamage(ailmentMore);
-                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
+                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now,
+                    default, out _, out igniteLeech, playerIgnite: playerHit, ownIgnite: playerHit) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
             }
         }
+        if (playerHit)
+            ChargesOnHit(player, m, critical, spell: true, criticalUse: null, gem.Effect, gem.Level, gem.Quality, melee: false,
+                primary: true, skillStats: gem.Stats, igniteLeech: igniteLeech);
         if (playerHit && applied.Life == 0)
         {
             uint previousLife = player.PlayerLife, previousMana = player.PlayerMana;

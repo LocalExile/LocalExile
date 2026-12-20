@@ -472,7 +472,7 @@ public static partial class Game
             state.FlaskRewards.Add(new(monster.Rarity)
             {
                 KillChargesPct = BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true),
-                KillGainIncrease = MarkedKillFlaskGain(player, monster),
+                KillGainIncrease = MarkedKillFlaskGain(player, monster, playerKill && gravebindRecipient is null),
             });
         var rng = AreaRng(player);
         bool animate = AnimateMapWeaponDrops(player, monster);

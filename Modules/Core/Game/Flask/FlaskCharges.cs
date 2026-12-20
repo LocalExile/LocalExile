@@ -372,19 +372,20 @@ public static partial class Game
     static int BleedingKillFlaskChargesPct(Player player, bool inflictedBleed) => inflictedBleed
         ? PlayerStatValues(player).GetValueOrDefault(Stat.EnemiesYouBleedGrantFlaskChargesPlusPct) : 0;
 
-    static bool MonsterHasElementalAilmentAtDeath(SpawnedMonster monster, double now) =>
+    static bool MonsterHasElementalAilment(SpawnedMonster monster, double now) =>
         monster.Ignites.Burning || monster.Ignites.DiedBurning
         || monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
-        || monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(now))
-        || (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+        || monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+        || monster.Ailments.ShockedAtDeath(now)
         || monster.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0
         || monster.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
         || monster.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0;
 
-    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster)
+    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster, bool ownKill)
     {
         bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
-        bool elementalAilment = MonsterHasElementalAilmentAtDeath(monster, ProjectileWorldTime(player));
+        bool elementalAilment = ownKill && (monster.HadElementalAilmentAtDeath == true
+            || MonsterHasElementalAilment(monster, ProjectileWorldTime(player)));
         bool phantasm = monster.Variety?.Id == PenancePhantasmVariety;
         if (!marked && !elementalAilment && !phantasm) return 0;
         var stats = PlayerStatValues(player);

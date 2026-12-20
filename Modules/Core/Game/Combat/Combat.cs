@@ -15,6 +15,10 @@ using RandomRolls = GameServer.Core.World.RandomRolls;
 
 public static partial class Game
 {
+    static bool ShieldAvoidsStun(PlayerHitRecovery.HitContext hit, Func<uint, int> get) =>
+        hit.HasCurrentEnergyShield && get(Stat.KeystoneEldritchBattery) == 0
+        && get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+
     static void ClearPaidChannel(Player player)
     {
         if (player.PaidChannel is null) return;
@@ -338,7 +342,7 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, uint? sourceId = null, WeaponProfile? sourceWeapons = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -349,8 +353,8 @@ public static partial class Game
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
-            blinded: Blinded(player, id, now),
+        var state = TargetStateSnapshot.From(target, now, sourceId ?? player.Id,
+            blinded: MonsterBlindValue(player, id, target, now).Less > 0,
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
@@ -361,7 +365,7 @@ public static partial class Game
             return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
-        var weapons = WeaponProfileFor(player, activeSet: true);
+        var weapons = sourceWeapons ?? WeaponProfileFor(player, activeSet: true);
         long baseInc = spell
             ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
                 + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
@@ -802,6 +806,7 @@ public static partial class Game
             byte hitCode = 0;
             bool impaled = false, critical = false, evaded = false, blockedHit = false;
             string? resistance = null;
+            FlaskIgniteLeech? igniteLeech = null;
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";
             StunHit stun = default;
@@ -1194,7 +1199,7 @@ public static partial class Game
                         skillStats: ownPenetration, cursedBeforeHit: preCursed);
                 if (life > 0 && hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
-                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
+                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _, out igniteLeech,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
@@ -1259,7 +1264,7 @@ public static partial class Game
                     $"0x01af player hit on monster 0x{targetId:x} blocked (sequence 0x{use.Sequence:x4})");
                 return true;
             }
-            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
+            ChargesOnHit(player, m, critical, spell: false, criticalUse: null, primary: !primaryCharged, igniteLeech: igniteLeech);
             primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
@@ -2933,7 +2938,8 @@ public static partial class Game
 
     // Each Spellslinger keeps its own buff instance (same row, same source): tagged with its skill id.
     static ushort OwnAuraBuffTag(AuraCatalog.Aura aura) =>
-        aura.EffectId == SpellslingerEffect ? aura.SkillId :
+        // Smite sources with different recipient scopes can share the same buff row.
+        aura.EffectId == SpellslingerEffect || (aura.EffectId == "Smite" && !aura.AffectsSelf) ? aura.SkillId :
         aura.EffectId == "VaalDiscipline" ? (ushort)BuffTag.VaalAura :
         StanceCatalog.SourceFamily(aura.EffectId) == StanceCatalog.BloodAndSand
             ? (ushort)BuffTag.BloodAndSand : (ushort)0;
@@ -4190,12 +4196,18 @@ public static partial class Game
     internal static double CascadeDelay(IReadOnlyDictionary<uint, int> skill, int index) =>
         (1 + index / 2) * .10 * Math.Max(0, 1 + skill.GetValueOrDefault(Stat.SupportSpellCascadeAreaDelayPlusPct) / 100d);
 
+    // Player supports grant one per side. Giga Storm Call uses two and mercenary Icestorm reaches three.
+    static bool ValidCascadeCount(int sides) => sides is >= 0 and <= 3;
+
+    static bool ValidCascadeCount(IReadOnlyDictionary<uint, int> stats) =>
+        ValidCascadeCount(stats.GetValueOrDefault(Stat.SupportSpellCascadeNumberOfCascadesPerSide));
+
     public static List<(int X, int Y)> SpellCascadeAreas(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
         (int X, int Y) from, (int X, int Y) to, int? resolvedRadius = null)
     {
         var areas = new List<(int X, int Y)>();
         int sides = stats.GetValueOrDefault(Stat.SupportSpellCascadeNumberOfCascadesPerSide);
-        if (sides <= 0 || from == to) return areas;
+        if (!ValidCascadeCount(sides) || sides == 0 || from == to) return areas;
         int radius = resolvedRadius ?? SkillRadius(player, stats, spell: true, effect);
         if (radius <= 0) return areas;
         bool sideways = stats.GetValueOrDefault(Stat.SupportSpellCascadeSideways) != 0;
@@ -5231,6 +5243,31 @@ public static partial class Game
         ClearAstralTouched(player, id, m);
     }
 
+    static (byte[] Packet, byte BaseAngle, (uint Key, ushort Hit, ushort Life) Order) AreaHitFeedbackLocked(
+        Player player, uint id, SpawnedMonster m, uint life, int damage, ushort sequence, byte hitCode,
+        StunHit effectiveStun, bool critical, bool log, SpawnedMonster.NativeKnockback? knockback = null,
+        byte actionByte = 0, byte skillIndex = 0, bool stunEventsPossible = true)
+    {
+        double now = AreaTime(player);
+        var (px, py) = player.Walk.Position(now);
+        var (mx, my) = m.Walk.Position(now);
+        var hitOrder = HitOrder(player, player.Id);
+        byte code = HitCodeWithVariation(hitCode, damage, m.MaxLife, critical || life == 0);
+        byte baseAngle = HitAngle(mx - px, my - py);
+        ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log, triggerStunEvents: stunEventsPossible);
+        ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
+            | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+            | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+        byte kind = 0x03, angle = baseAngle;
+        ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
+        // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+        ushort hitSeq = sequence == 0 ? (ushort)(stunMs > 0 ? 0xfffe : 0xffff) : sequence;
+        var packet = InstanceProtocol.ActionHit(player.Id, hitSeq, id,
+                actionByte: actionByte, skillIndex: skillIndex, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
+                u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit);
+        return (packet, baseAngle, hitOrder);
+    }
+
     static async Task NotifyMonsterHitCore(Player player, uint id, SpawnedMonster m,
         MonsterHit hit, int damage, string by, bool log = true, bool melee = false, ushort sequence = 0,
         List<(uint Id, SpawnedMonster M)>? deaths = null, byte hitCode = 0, StunHit? stun = null, bool critical = false, string? impactArt = null,
@@ -5268,24 +5305,9 @@ public static partial class Game
         }
         else if (damage > 0)
         {
-            double now = AreaTime(player);
-            var (px, py) = player.Walk.Position(now);
-            var (mx, my) = m.Walk.Position(now);
-            var hitOrder = HitOrder(player, player.Id);
-            byte code = HitCodeWithVariation(hitCode, damage, m.MaxLife, critical || life == 0);
-            byte baseAngle = HitAngle(mx - px, my - py);
-            ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log, triggerStunEvents: stunEventsPossible);
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
-                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
-                | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
-            byte kind = 0x03, angle = baseAngle;
-            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
-            // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
-            ushort hitSeq = sequence == 0 ? (ushort)(stunMs > 0 ? 0xfffe : 0xffff) : sequence;
-            await SendFreshWorldRecord(player, player.Id,
-                InstanceProtocol.ActionHit(player.Id, hitSeq, id,
-                    actionByte: actionByte, skillIndex: skillIndex, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
-                    u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit),
+            var (packet, baseAngle, hitOrder) = AreaHitFeedbackLocked(player, id, m, life, damage, sequence,
+                hitCode, effectiveStun, critical, log, knockback, actionByte, skillIndex, stunEventsPossible);
+            await SendFreshWorldRecord(player, player.Id, packet,
                 !log || !GameServer.Core.Diagnostics.ServerTrace.Hits ? null : $"0x01af spell/area hit on monster 0x{id:x} (sequence 0x{sequence:x4})");
             if (impaleReflected)
                 await SendFreshWorldRecord(player, player.Id,
@@ -5300,7 +5322,11 @@ public static partial class Game
         if (life == 0 || (log && GameServer.Core.Diagnostics.ServerTrace.Hits))
             Note($"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {life}/{m.MaxLife}{(life == 0 ? " (dies)" : "")}");
         // One sweep's deaths (loot, experience, quests) wait until every monster of the sweep has its hit (AreaSkillHit).
-        if (life == 0) { if (deaths is not null) deaths.Add((id, m)); else await MonsterKilled(player, id, m, skillStats: skillStats); }
+        if (life == 0)
+        {
+            if (deaths is not null) deaths.Add((id, m));
+            else await MonsterKilled(player, id, m, skillStats: skillStats);
+        }
         if (stageStarts) _ = RunBossStage(player, id, m);
         if (m.ThresholdReached) await QuestThreshold(player, id, m);
     }
@@ -5447,9 +5473,7 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
-        bool hasCurrentEs = (hadShield ?? player.EnergyShield.Current > 0)
-            && Get(Stat.KeystoneEldritchBattery) == 0
-            && Get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        bool hasCurrentEs = hadShield ?? player.EnergyShield.Current > 0;
         int extraAvoidStun = Get(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
             && player.RecentEvents.Happened(StatConditions.KilledEnemy, now) ? killAvoid : 0;
         var hit = new PlayerHitRecovery.HitContext(Melee: melee, PhysicalShare: physicalOnly ? 1 : 0,
@@ -5462,7 +5486,8 @@ public static partial class Game
                 + SnipeStunAvoidance(player, Get(Stat.AvoidStunPctWhileChannelingSnipe))),
             HitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now),
         };
-        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
+        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit,
+            applyEnergyShieldAvoidance: ShieldAvoidsStun(hit, Get));
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
@@ -5951,6 +5976,7 @@ public static partial class Game
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
+        if (sharedWorldMonster) SettleColdSnapDeath(player, m, m.Walk.Position(deathNow), deathNow);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, m.Walk.Position(deathNow), deathNow);
         if (playerKill) RecordVaalDeathFortification(player, m);
         playerKill = CountsAsPlayerKill(player, m, playerKill || creditedByGravebind);
@@ -6107,7 +6133,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, MarkedKillFlaskGain(player, m, personalKill));
         await DropLoot(player, m, at, firstBossKill);
     }
 

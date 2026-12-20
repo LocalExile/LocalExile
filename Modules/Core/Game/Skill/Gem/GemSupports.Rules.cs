@@ -182,7 +182,7 @@ public static partial class Game
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
         if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
-            return WornSupportedSkill(player, itemGrant, equipment, requirements);
+            return WornSupportedSkill(player, itemGrant, equipment, requirements, skillId: source.Id);
         var places = snapshot.Places;
         var selected = (Place: places.Single(p => p.ItemId == source.Identity.Host && p.Socket == source.Identity.Socket),
             Effect: source.Effect);
@@ -420,7 +420,7 @@ public static partial class Game
 
     static SupportedGem WornSupportedSkill(Player player, WornGrantedSkills.Grant grant,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        GemRequirementSnapshot? requirements, int? supportTarget = null)
+        GemRequirementSnapshot? requirements, int? supportTarget = null, ushort skillId = 0)
     {
         // The accepted-use path cannot trust the last panel publication: requirements and support eligibility must
         // come from the current equipment/attribute snapshot even when no stat update announced the change.
@@ -438,7 +438,8 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         AddAscendancyItemSupports(player, hostRow, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
-        foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
+        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        foreach (var place in places.Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
                 && IsPlayableGemVariant(type, gem, place.Gem.GemVariant))
@@ -454,6 +455,7 @@ public static partial class Game
                     candidates.Add(new(variant.Effect2, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
             }
+        candidates.AddRange(OffhandSupportsForMainHand(player, skillId, grant.Host, equipment, places, requirements));
         var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
         var skills = SkillsFor(player);
         if (IsSocketedFlameDashGrant(grant))

@@ -30,7 +30,8 @@ public static partial class Game
         uint name = type == DamageType.Physical ? Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal
             : Stat.NewArcticArmourFireDamageTakenWhenHitPlusPctFinal;
         int value = SkillsFor(player).EffectStats(arctic.Effect, arctic.Level, arctic.Quality).FirstOrDefault(s => s.Item1 == name).Item2;
-        int increased = stat?.Invoke(Stat.ArcticArmourBuffEffectPlusPct) ?? PlayerStat(player, Stat.ArcticArmourBuffEffectPlusPct);
+        int Get(uint key) => stat?.Invoke(key) ?? PlayerStat(player, key);
+        long increased = (long)Get(Stat.ArcticArmourBuffEffectPlusPct) + Get(Stat.BuffEffectOnSelfPlusPct);
         double buffEffect = Math.Max(0, 1 + increased / 100d);
         return Math.Max(0, 1 + value * buffEffect / 100d);
     }

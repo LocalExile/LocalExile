@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public sealed class PlacedSkills
@@ -26,6 +27,10 @@ public sealed class PlacedSkills
         public DamageSnapshot? Offense { get; init; }
         public GemSourceLifetimes.SourceLifetime? Source { get; init; }
         public double EffectDurationSeconds { get; init; }
+        public GrantedSkill? TrapPayload { get; init; }
+        public double OuterDeviceDamageMore { get; init; } = 1;
+        public long OwnerMineManaEfficiencyAtPlacement { get; init; }
+        public long OwnerMineManaEfficiencyChange;
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
         // Tremor Rod: how often the mine re-arms after a detonation by its owner, and how often it has done so.
@@ -48,6 +53,7 @@ public sealed class PlacedSkills
         public (int SpeedPct, int RadiusPct) DetonationBonus;
         public double LandAt;
         public double TrapProtectedUntil { get; init; }
+        public double PlacedAt { get; init; }
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
         public double TriggerRadius = 10;
