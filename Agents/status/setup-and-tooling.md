@@ -170,6 +170,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   the loader contract and host services (`IMod`, `IModule`, `League`, the context) and depends on nothing of the server;
   `IPlayer`, `IPlayerWorld` (`Program.WorldOf`) and build imports (`CharacterBuildApi.For(mod)`)
   are the Gateway's. A subscriber that throws is logged and skipped.
+  Combat events for mods: `MonsterHitDealt` and `MonsterDamageOverTime` carry a `DamageSource` (kind and skill),
+  `PlayerHitAvoided` reports evaded, dodged, suppressed and blocked hits, and `PlayerRecovered` reports life, mana and
+  energy shield recovery by source; with no subscriber their scopes cost nothing. Not tried in the client yet.
   League reward chests (Incursion, Heist, Betrayal, Expedition) run `ChestDrops` as other containers do.
   The dev chat commands are the `gm-commands` mod in LocalExile-Mods; `/reload` and `/lastpackets` are the Gateway's.
   Not tried in the client yet.
