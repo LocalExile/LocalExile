@@ -561,7 +561,7 @@ public static partial class Game
     static void LeechFromExpectedIgniteLocked(Player player, SpawnedMonster target, double expectedDamage, int rate, double now)
     {
         if (rate > 0 && player.PlayerLife > 0 && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
-            && (!LeechOf(player).ConvertsLifeToEnergyShield || target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0))
+            && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0)
             LeechFromOwnedDamageLocked(player, target, expectedDamage * rate / 10_000d, now);
     }
 
