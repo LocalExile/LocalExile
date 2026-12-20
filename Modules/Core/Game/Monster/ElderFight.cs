@@ -51,8 +51,9 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
     bool started, lowLife;
     double startedAt;
     // What a clip still owes the fight at a later time: a blink, a contact, a blast.
-    readonly List<(double At, Func<double, Task> Do)> later = [];
-    void At(double at, Func<double, Task> action) => later.Add((at, action));
+    // It runs with an actor who is in the arena at that time: whoever it was cast at may have died or left since.
+    readonly List<(double At, Func<Player, double, Task> Do)> later = [];
+    void At(double at, Func<Player, double, Task> action) => later.Add((at, action));
 
     double ringUntil;
     double siphonUntil, siphonNext;
@@ -66,7 +67,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
     // Zana: beside the pair in the Uber Elder arena, at the last shockwave here.
     uint zanaId, zanaBubbleFx;
     bool zanaSpawned, zanaBubbleActive;
-    double zanaBubbleUntil;
+    double zanaBubbleUntil, nextZanaTry;
     (int X, int Y) zanaAt;
     const double ZanaBubbleRadius = 19; // ZanaSuperShield's mesh: 216 units
 
@@ -76,26 +77,57 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
     async Task Strike(Player peer, MonsterAttack attack, (int X, int Y) from, string what)
     {
         uint life = peer.PlayerLife, shield = peer.EnergyShield.Current;
-        await Hit(peer, attack, from);
+        await Shown(() => Hit(peer, attack, from));
         if (ServerTrace.Combat) Log($"{what} hit: life {life} -> {peer.PlayerLife}/{peer.PlayerMaxLife}, energy shield {shield} -> {peer.EnergyShield.Current}");
     }
 
-    async Task EnsureZana(Player player, (int X, int Y) at)
+    /// <summary>Someone in the arena who can carry an action: alive, not paused and not on the way out. Anyone still there
+    /// when nobody can, and null when the arena is empty.</summary>
+    Player? Actor()
     {
-        if (zanaSpawned) return;
-        zanaSpawned = true;
+        foreach (var peer in Present())
+            if (ReferenceEquals(peer.Area, area))
+                return CampaignBossHelpers.ActionActor(peer) is var actor && ReferenceEquals(actor.Area, area) ? actor : peer;
+        return null;
+    }
+
+    Player[] Fighters() => [.. Watchers().Where(p => ReferenceEquals(p.Area, area))];
+    bool Here(Player player) => Fighters().Contains(player);
+
+    /// <summary>Creates an actor: 0 when the server refused it. One that stands in the area although a viewer's output
+    /// failed counts as created.</summary>
+    async Task<uint> Create(Func<Action<uint>, Task<uint>> spawn)
+    {
+        uint admitted = 0, made = 0;
+        await Shown(async () => made = await spawn(actor => admitted = actor));
+        return made != 0 ? made : admitted != 0 && area.Monsters.ContainsKey(admitted) ? admitted : 0;
+    }
+
+    /// <summary>True once she stands there. A refused create is tried again; only a missing variety is final
+    /// (<see cref="zanaSpawned"/> without an id).</summary>
+    async Task<bool> EnsureZana(Player player, (int X, int Y) at)
+    {
+        if (zanaSpawned) return zanaId != 0;
+        double now = AreaTime(player);
+        if (now < nextZanaTry) return false;
+        nextZanaTry = now + 0.5;
         string varietyId = arena ? AtlasBosses.ZanaElderVariety : AtlasBosses.ZanaUberElderVariety;
         foreach (var (existingId, existing) in player.Area.Monsters)
             if (existing.Variety?.Id is AtlasBosses.ZanaShaperVariety or AtlasBosses.ZanaElderVariety or AtlasBosses.ZanaUberElderVariety && !existing.Dead)
             {
                 zanaId = existingId;
-                zanaAt = existing.Walk.Position(AreaTime(player));
-                return;
+                zanaAt = existing.Walk.Position(now);
+                return zanaSpawned = true;
             }
-        if (Monsters.Find(varietyId) is not { Supported: true } zanaV || zanaV.Id != varietyId) return;
+        if (Monsters.Find(varietyId) is not { Supported: true } zanaV || zanaV.Id != varietyId)
+        {
+            zanaSpawned = true;
+            return false;
+        }
         zanaAt = player.Layout.Near(at);
-        zanaId = await SpawnMonster(player, zanaV, boss.Level, MonsterRarity.Normal, zanaAt.X, zanaAt.Y,
-            friendly: true, scripted: true, instanceOwned: arena, owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; });
+        zanaId = await Create(admitted => SpawnMonster(player, zanaV, boss.Level, MonsterRarity.Normal, zanaAt.X, zanaAt.Y,
+            friendly: true, scripted: true, instanceOwned: arena, owned: (made, m) => { admitted(made); m.NoRewards = true; m.EntranceGrace = true; }));
+        return zanaSpawned = zanaId != 0;
     }
 
     async Task ZanaBubble(Player player, double until)
@@ -126,8 +158,46 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
 
     bool InBubble((int X, int Y) at) => zanaBubbleActive && Distance(at, zanaAt) <= ZanaBubbleRadius;
 
+    double lastTick = double.NaN;
+    bool away;
+
+    /// <summary>Absence of Value and Meaning waits out a wipe: while nobody fights, every deadline of the encounter moves
+    /// on with the clock, so a returning player finds them all where they were. What was already in the air is dropped,
+    /// and a last shockwave gives its whole warning again.</summary>
+    async Task HoldClock(Player player, double now)
+    {
+        double gap = double.IsNaN(lastTick) ? 0 : Math.Max(0, now - lastTick);
+        lastTick = now;
+        bool engaged = Fighters().Any(Awake);
+        // An emptied arena takes no steps at all: its whole absence is one gap.
+        bool held = !engaged || away || gap > 1;
+        if ((held || !player.AiEnabled) && gap > 0) HoldDeadlines(gap);
+        if (held && !away) await StandDown(player);
+        away = !engaged;
+    }
+
+    void HoldDeadlines(double by)
+    {
+        busyUntil += by;
+        startedAt += by;
+        nextMelee += by;
+        nextSiphon += by;
+        nextTentacles += by;
+        nextRing += by;
+        nextVolley += by;
+        nextSlam += by;
+        nextChase += by;
+        nextPropagator += by;
+        zanaBubbleUntil += by;
+        foreach (var (add, born) in propagators.ToArray())
+            if (born >= 0) propagators[add] = born + by;
+        HoldEscortDeadlines(by);
+    }
+
     protected override async Task Ticks(Player player, double now)
     {
+        player = Actor() ?? player;
+        if (arena) await HoldClock(player, now);
         if (!arena && player.Layout.Id == "MapWorldsElderArenaUber")
         {
             var centre = Stage(player);
@@ -137,7 +207,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
         {
             if (now >= zanaBubbleUntil) await ClearZanaBubble();
             else
-                foreach (var peer in Watchers())
+                foreach (var peer in Fighters())
                 {
                     bool inside = InBubble(peer.Walk.Position(now));
                     var st = AtlasBosses.EffectsOf(peer);
@@ -149,8 +219,9 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
                 }
         }
         foreach (var due in later.Where(l => l.At <= now).OrderBy(l => l.At).ToArray())
-            if (later.Remove(due)) await due.Do(now);
-        await SiphonTick(player, now);
+            if (later.Remove(due) && Actor() is { } actor) await due.Do(actor, now);
+        await SiphonTick(now);
+        if (arena) await EscortTicks(player, now);
         await PropagatorTick(player, now);
     }
 
@@ -158,14 +229,13 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
 
     protected override async Task Act(Player player, double now)
     {
-        var watchers = Watchers();
+        var watchers = Fighters();
         if (watchers.Length == 0) return;
-        if (unstable) { await ActUnstable(player, watchers, now); return; }
+        if (unstable) { await ActUnstable(watchers, now); return; }
         var pos = boss.Walk.Position(now);
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
-        player = target;
         if (!started)
         {
             started = true;
@@ -188,21 +258,19 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
         bool free = now >= ringUntil;
         if (now >= nextSiphon && distance < 70)
         {
-            nextSiphon = now + 18;
-            await Siphon(target, playerAt, now, lowLife && SuperSiphonIsHis);
+            if (await Siphon(target, playerAt, lowLife && SuperSiphonIsHis)) nextSiphon = now + 18;
             return;
         }
         if (free && now >= nextRing && distance < 70)
         {
+            if (!await Ring(target, [pos])) return;
             nextRing = now + 26;
             nextSiphon = now + 3.4; // live: he siphons the player who has to stay inside the ring
-            await Ring(target, now, [pos]);
             return;
         }
         if (free && lowLife && now >= nextSlam)
         {
-            nextSlam = now + 15;
-            await RisingSlam(target, now);
+            if (await RisingSlam(target)) nextSlam = now + 15;
             return;
         }
         if (distance <= Variety.AttackRange + 1 && now >= nextMelee)
@@ -213,8 +281,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
         }
         if (free && lowLife && now >= nextTentacles)
         {
-            nextTentacles = now + 12;
-            await Tentacles(target, now, 5, clip: true);
+            if (await Tentacles(target, now, 5, clip: true)) nextTentacles = now + 12;
             return;
         }
         if (now >= nextVolley)
@@ -229,34 +296,48 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
             double fraction = Math.Clamp((distance - Variety.AttackRange + 1) / distance, 0, 1);
             var chase = ((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction),
                 (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction));
-            await Move(target, target.Layout.Near(chase), now);
+            await Move(Actor() ?? target, target.Layout.Near(chase), now);
         }
     }
 
     bool SuperSiphonIsHis => Variety.Id == AtlasBosses.Elder;
 
-    /// <summary>Plays a clip whose contacts the controller times itself. The aim is a cell, so that a clip with a blink in
-    /// it can face the way he has to look once he has moved.</summary>
-    async Task Cast(Player player, int effect, (int X, int Y) aim, double seconds)
+    /// <summary>Plays a clip whose contacts the controller times itself, and gives the time it started; null when the
+    /// order was refused (a flinch, a freeze), which owes no contact and is tried again shortly. The aim is a cell, so that
+    /// a clip with a blink in it can face the way he has to look once he has moved.</summary>
+    async Task<double?> Cast(int effect, (int X, int Y) aim, double seconds)
     {
-        double now = AreaTime(player);
-        ExecutorFor(player.Area).CancelOwned(boss);
-        int generation = ++boss.ActionGeneration;
-        busyUntil = Math.Max(busyUntil, now) + seconds;
-        ushort skill = AtlasBosses.Skill(Variety, effect);
-        bool sent = await SendMonsterAction(player, id, boss, generation, () => StartNow(player, aim, skill));
-        if (!sent) Log($"skill {effect} clip not sent");
+        if (await Order(AtlasBosses.Skill(Variety, effect), _ => aim) is not { } start)
+        {
+            Log($"skill {effect} clip not sent");
+            if (Actor() is { } actor) busyUntil = Math.Max(busyUntil, AreaTime(actor) + 0.25);
+            return null;
+        }
+        busyUntil = Math.Max(busyUntil, start) + seconds;
+        return start;
     }
 
     /// <summary>One of his own basic actions (TheElder.ot): a stance change.</summary>
-    async Task Basic(Player player, string action)
+    async Task<bool> Basic(Player player, string action)
     {
-        if (Game.SkillsFor(player).ActionSkillId(action) is not { } skill) { Log($"{action}: no such action"); return; }
-        ExecutorFor(player.Area).CancelOwned(boss);
-        int generation = ++boss.ActionGeneration;
-        bool sent = await SendMonsterAction(player, id, boss, generation,
-            () => StartNow(player, boss.Walk.Position(AreaTime(player)), skill));
+        if (Game.SkillsFor(player).ActionSkillId(action) is not { } skill) { Log($"{action}: no such action"); return true; }
+        bool sent = await Order(skill, at => boss.Walk.Position(at)) is not null;
         Log($"{action} {(sent ? "played" : "not sent")}");
+        return sent;
+    }
+
+    async Task<double?> Order(ushort skill, Func<double, (int X, int Y)> aim)
+    {
+        if (Actor() is not { } actor) return null;
+        ExecutorFor(area).CancelOwned(boss);
+        int generation = ++boss.ActionGeneration;
+        double start = 0;
+        bool sent = await SendMonsterAction(actor, id, boss, generation, () =>
+        {
+            start = AreaTime(actor);
+            return StartNow(actor, aim(start), skill);
+        });
+        return sent ? start : null;
     }
 
     byte[] StartNow(Player player, (int X, int Y) aim, ushort skill)
@@ -271,78 +352,80 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
     /// <summary>The ice spears, in turn: three sets of two, four at once, then the charged five.</summary>
     void IceSpears(Player player, double now)
     {
-        int kind = volley++ % 3;
-        if (kind == 2)
-        {
-            Spears(player, AtlasBosses.ProjectileSpellcastEffect, 5);
-            return;
-        }
-        Spears(player, AtlasBosses.ElderSpearSetEffect, kind == 1 ? 4 : 2);
-        if (kind == 1) return;
+        int kind = volley % 3;
+        bool thrown = kind == 2 ? Spears(player, AtlasBosses.ProjectileSpellcastEffect, 5)
+            : Spears(player, AtlasBosses.ElderSpearSetEffect, kind == 1 ? 4 : 2);
+        if (!thrown) return;
+        volley++;
+        if (kind != 0) return;
         busyUntil = Math.Max(busyUntil, now + 3.2);
         for (int i = 1; i < 3; i++)
-            At(now + i * 1.05, _ =>
+            At(now + i * 1.05, (_, _) =>
             {
-                if (Rotating && player.PlayerLife > 0) Spears(player, AtlasBosses.ElderSpearSetEffect, 2);
+                if (Rotating && Here(player)) Spears(player, AtlasBosses.ElderSpearSetEffect, 2);
                 return Task.CompletedTask;
             });
     }
 
-    void Spears(Player player, int effect, int count)
+    bool Spears(Player player, int effect, int count)
     {
         double busy = busyUntil;
+        int before = boss.ActionGeneration;
         var attack = Attack(player, effect);
         if (attack.Projectile is { } shot) attack = attack with { Projectile = shot with { Count = count } };
         SwingWith(player, attack, effect);
+        if (boss.ActionGeneration == before) return false;
         // A set within a volley must not add its own clip to the time the volley already holds.
         busyUntil = Math.Max(busy, AreaTime(player) + attack.Seconds + 0.2);
         Log($"ice spears {effect} x{count}, {attack.Damage.MaxTotal:0} max");
+        return true;
     }
 
     bool Rotating => !boss.Dead && Phases is not { Active: true };
 
     /// <summary>The siphon (9058) and super siphon (9061): he sinks, comes up behind the player and drains a half disc in
     /// front of him. The drain feeds his energy shield. The super siphon holds whoever it catches until it ends.</summary>
-    async Task Siphon(Player player, (int X, int Y) playerAt, double now, bool super)
+    async Task<bool> Siphon(Player player, (int X, int Y) playerAt, bool super)
     {
         int effect = super ? AtlasBosses.SuperSiphonEffect : AtlasBosses.SiphonEffect;
-        var pos = boss.Walk.Position(now);
+        var pos = boss.Walk.Position(AreaTime(player));
         double angle = Math.Atan2(playerAt.Y - pos.Y, playerAt.X - pos.X);
         var behind = player.Layout.Near((playerAt.X + (int)Math.Round(Math.Cos(angle) * 14), playerAt.Y + (int)Math.Round(Math.Sin(angle) * 14)));
         (double blink, double start, double end) = super ? (1.18, 3.12, 4.61) : (1.15, 2.99, 6.49);
         double dx = playerAt.X - behind.X, dy = playerAt.Y - behind.Y, length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
         // The clip faces where it is aimed from the start, so it is aimed along the cone, not at the player.
-        await Cast(player, effect, (pos.X + (int)Math.Round(dx / length * 20), pos.Y + (int)Math.Round(dy / length * 20)), end + 0.6);
+        if (await Cast(effect, (pos.X + (int)Math.Round(dx / length * 20), pos.Y + (int)Math.Round(dy / length * 20)), end + 0.6) is not { } now) return false;
         Log($"{(super ? "super " : "")}siphon from {behind} at {playerAt}");
-        At(now + blink, async t =>
+        At(now + blink, async (actor, t) =>
         {
             if (!Rotating) return;
-            await Teleport(player, behind, t);
+            await Teleport(actor, behind, t);
             if (!super) return;
             // Crystallised Fear takes hold as he comes up, before the drain, and lasts until the Shaper breaks it.
             double held = end - blink;
-            foreach (var peer in Watchers())
+            foreach (var peer in Fighters())
             {
                 if (Distance(peer.Walk.Position(t), behind) > SiphonReach || InGracePeriod(peer)) continue;
                 await AddPlayerDebuff(peer, CrystallisedFearRow, id,
                     new Dictionary<uint, int> { [Stat.ImmobilisedByElderPct] = 100, [Stat.ActionSpeedMinusPct] = 100 }, held);
-                At(now + end, s => Effect(peer, peer.Walk.Position(s), FreezeBreakArt, 1.5));
+                At(now + end, (other, s) => Here(peer) ? Effect(other, peer.Walk.Position(s), FreezeBreakArt, 1.5) : Task.CompletedTask);
                 Log($"super siphon holds a player for {held:0.0} s");
             }
-            At(now + 3.81, _ => Effect(player, player.Layout.Near((behind.X + 10, behind.Y + 6)), AtlasBosses.ShaperTeleportArt, 1.2));
+            At(now + 3.81, (other, _) => Effect(other, other.Layout.Near((behind.X + 10, behind.Y + 6)), AtlasBosses.ShaperTeleportArt, 1.2));
         });
-        At(now + start, async t =>
+        At(now + start, async (actor, t) =>
         {
             if (!Rotating) return;
-            siphonDamage = AtlasBosses.DamageOverTime(player, effect, boss.Level);
+            siphonDamage = AtlasBosses.DamageOverTime(actor, effect, boss.Level);
             siphonFrom = boss.Walk.Position(t);
             siphonFacing = (dx / length, dy / length);
             siphonExposure.Clear();
             siphonUntil = now + end;
             siphonNext = t;
-            await Effect(player, siphonFrom, AtlasBosses.ElderSiphonArt, end - start,
+            await Effect(actor, siphonFrom, AtlasBosses.ElderSiphonArt, end - start,
                 rotation: MathF.Atan2((float)dx, (float)-dy));
         });
+        return true;
     }
 
     bool InsideSiphon((int X, int Y) at)
@@ -351,25 +434,25 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
         return x * x + y * y <= SiphonReach * SiphonReach && x * siphonFacing.X + y * siphonFacing.Y >= 0;
     }
 
-    async Task SiphonTick(Player player, double now)
+    async Task SiphonTick(double now)
     {
         if (siphonDamage.IsZero || now < siphonNext) return;
         if (now >= siphonUntil || !Rotating) { siphonDamage = DamagePacket.Empty; return; }
         siphonNext = now + 0.5;
         bool fed = false;
-        foreach (var peer in Watchers())
+        foreach (var peer in Fighters())
         {
             if (!InsideSiphon(peer.Walk.Position(now))) continue;
             if (!siphonExposure.TryGetValue(peer, out var exposure)) siphonExposure[peer] = exposure = new();
             uint life = peer.PlayerLife, shield = peer.EnergyShield.Current;
-            await DamageOverTime(peer, exposure, siphonDamage, now, InsideSiphon);
+            // Only what he really takes feeds him: a grace period, an immunity or full recovery gives him nothing.
+            fed |= await DamageOverTime(peer, exposure, siphonDamage, now, InsideSiphon);
             if (ServerTrace.Combat) Log($"siphon drain: life {life} -> {peer.PlayerLife}, energy shield {shield} -> {peer.EnergyShield.Current}");
-            fed = true;
             if (peer.PlayerLife > 0 && !InGracePeriod(peer) && siphonUntil - now > 0)
                 await AddPlayerDebuff(peer, SproutingMadnessRow, id, new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 80 },
                     Math.Min(0.5, siphonUntil - now));
         }
-        if (!fed) return;
+        if (!fed || Actor() is not { } player) return;
         // base_energy_shield_regeneration_rate_per_minute_% 1200, i.e. 20% a second. His live shield is 12.1% of his life
         // (poedb 5,698,668 of 47,135,222), so a larger maximum here must not heal more than that.
         uint most = MonsterEnergyShieldOf(boss).Max;
@@ -381,24 +464,24 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
 
     /// <summary>The ring of death (9066): a ring around each centre, blasting everything that is in none of them. The safe
     /// place is inside, next to him.</summary>
-    async Task Ring(Player player, double now, (int X, int Y)[] centres)
+    async Task<bool> Ring(Player player, (int X, int Y)[] centres)
     {
         const double contact = 2.23;
         var attack = Attack(player, AtlasBosses.ExpandingNovaEffect) with { Projectile = null, Ranged = false };
+        if (await Cast(AtlasBosses.ExpandingNovaEffect, player.Walk.Position(AreaTime(player)), 3.2) is not { } now) return false;
         double blast = now + contact + RingSeconds;
         ringUntil = blast + 0.3;
-        await Cast(player, AtlasBosses.ExpandingNovaEffect, player.Walk.Position(now), 3.2);
         Log($"ring of death at {string.Join(", ", centres)}: safe within {RingSafeRadius}, {attack.Damage.MaxTotal:0} max, blast in {blast - now:0.0} s");
-        At(now + contact, async _ =>
+        At(now + contact, async (actor, _) =>
         {
             if (boss.Dead) return;
-            foreach (var centre in centres) await Effect(player, centre, RingArt, RingSeconds + 0.5);
+            foreach (var centre in centres) await Effect(actor, centre, RingArt, RingSeconds + 0.5);
         });
-        At(blast, async t =>
+        At(blast, async (actor, t) =>
         {
             if (boss.Dead) return;
-            foreach (var centre in centres) await Effect(player, centre, RingBlastArt, 2);
-            foreach (var peer in Watchers())
+            foreach (var centre in centres) await Effect(actor, centre, RingBlastArt, 2);
+            foreach (var peer in Fighters())
             {
                 var at = peer.Walk.Position(t);
                 bool safe = centres.Any(c => Distance(at, c) <= RingSafeRadius) || InBubble(at);
@@ -407,66 +490,75 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
             }
         });
         if (!arena && zanaId != 0) await ZanaBubble(player, blast + 0.5);
+        return true;
     }
 
     /// <summary>The slamming tentacles (9062): one after another at the clip's five contacts, each where the player then
-    /// stands; 30% more damage than his melee.</summary>
-    async Task Tentacles(Player player, double now, int count, bool clip)
+    /// stands; 30% more damage than his melee. Without <paramref name="clip"/> the arena strikes while he is held, and no
+    /// action of his is needed.</summary>
+    async Task<bool> Tentacles(Player player, double now, int count, bool clip)
     {
         var slam = Attack(player, AtlasBosses.SlammingTentaclesEffect);
         slam = slam with { Damage = slam.Damage.Scale(1.3) };
-        if (clip) await Cast(player, AtlasBosses.SlammingTentaclesEffect, player.Walk.Position(now), 4.6);
+        if (clip)
+        {
+            if (await Cast(AtlasBosses.SlammingTentaclesEffect, player.Walk.Position(now), 4.6) is not { } start) return false;
+            now = start;
+        }
         Log($"tentacles x{count}, {slam.Damage.MaxTotal:0} max");
         for (int i = 0; i < count; i++)
-            At(now + 1.5 + 0.6 * i, async t =>
+            At(now + 1.5 + 0.6 * i, async (actor, t) =>
             {
-                if (boss.Dead || player.Closed || player.LeavingArea) return;
+                if (boss.Dead || !Here(player)) return;
                 var at = player.Walk.Position(t);
                 var where = player.Layout.Near((at.X + AreaRng(player).Next(-3, 4), at.Y + AreaRng(player).Next(-3, 4)));
-                await Effect(player, where, AtlasBosses.ElderTentaclePortalArt, 2.4);
-                At(t + 0.85, async s => // the portal clip's own contacts: 0.74-0.91 s
+                await Effect(actor, where, AtlasBosses.ElderTentaclePortalArt, 2.4);
+                At(t + 0.85, async (other, s) => // the portal clip's own contacts: 0.74-0.91 s
                 {
                     if (boss.Dead) return;
-                    await Effect(player, where, AtlasBosses.ElderTentacleSlamArt, 1.6);
-                    foreach (var peer in Watchers())
+                    await Effect(other, where, AtlasBosses.ElderTentacleSlamArt, 1.6);
+                    foreach (var peer in Fighters())
                         if (Distance(peer.Walk.Position(s), where) <= TentacleRadius) await Strike(peer, slam, where, "tentacle");
                 });
             });
+        return true;
     }
 
     /// <summary>The rising slam (9351): he spins and throws shards that fall in a ring around him, vanishes, comes back over
     /// the player and slams there.</summary>
-    async Task RisingSlam(Player player, double now)
+    async Task<bool> RisingSlam(Player player)
     {
         var attack = Attack(player, AtlasBosses.DoomProjectileEffect) with { Projectile = null, Ranged = false };
-        var from = boss.Walk.Position(now);
-        await Cast(player, AtlasBosses.DoomProjectileEffect, player.Walk.Position(now), 5.83);
+        double at0 = AreaTime(player);
+        var from = boss.Walk.Position(at0);
+        if (await Cast(AtlasBosses.DoomProjectileEffect, player.Walk.Position(at0), 5.83) is not { } now) return false;
         Log($"rising slam from {from}, {attack.Damage.MaxTotal:0} max");
-        At(now + 2.2, async t =>
+        At(now + 2.2, async (actor, t) =>
         {
             if (!Rotating) return;
             const int shards = 10;
-            var spots = Enumerable.Range(0, shards).Select(i => player.Layout.Near((
+            var spots = Enumerable.Range(0, shards).Select(i => actor.Layout.Near((
                 from.X + (int)Math.Round(Math.Cos(Math.Tau * i / shards) * 18), from.Y + (int)Math.Round(Math.Sin(Math.Tau * i / shards) * 18)))).ToArray();
-            foreach (var spot in spots) await Effect(player, spot, SlamShardArt, 1.5);
-            foreach (var peer in Watchers())
+            foreach (var spot in spots) await Effect(actor, spot, SlamShardArt, 1.5);
+            foreach (var peer in Fighters())
             {
                 var at = peer.Walk.Position(t);
                 if (spots.Any(s => Distance(at, s) <= ShardRadius)) await Strike(peer, attack, from, "slam shard");
             }
         });
-        At(now + 3.15, async t =>
+        At(now + 3.15, async (actor, t) =>
         {
-            if (Rotating && player is { Closed: false, LeavingArea: false, PlayerLife: > 0 }) await Teleport(player, player.Layout.Near(player.Walk.Position(t)), t);
+            if (Rotating && Here(player)) await Teleport(actor, actor.Layout.Near(player.Walk.Position(t)), t);
         });
-        At(now + 4.5, async t =>
+        At(now + 4.5, async (actor, t) =>
         {
             if (!Rotating) return;
             var at = boss.Walk.Position(t);
-            await Effect(player, at, AtlasBosses.ElderDoomHitArt, 2);
-            foreach (var peer in Watchers())
+            await Effect(actor, at, AtlasBosses.ElderDoomHitArt, 2);
+            foreach (var peer in Fighters())
                 if (Distance(peer.Walk.Position(t), at) <= SlamRadius) await Strike(peer, attack, at, "rising slam");
         });
+        return true;
     }
 
     /// <summary>Madness Propagators in the first phase, at the arena's fiend spawn points; one left alive turns the ground
@@ -487,7 +579,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
                 new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = perMinute }, at, DecayRadius, DecaySeconds);
             Log($"eldritch decay at {at}: {perMinute / 60} physical/s");
         }
-        if (unstable || !Rotating || now < nextPropagator || propagators.Count >= MaxPropagators || Watchers().Length == 0) return;
+        if (unstable || !Rotating || now < nextPropagator || propagators.Count >= MaxPropagators || Fighters().Length == 0) return;
         nextPropagator = now + PropagatorEvery;
         var points = CampaignBossHelpers.AreaPlacements(player).Of(ArenaObjects + "ElderFiendSpawnLocation");
         var spawn = points.Count > 0 ? points[AreaRng(player).Next(points.Count)] is { } p ? (p.X, p.Y) : Stage(player) : Stage(player);
@@ -504,6 +596,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
 
     protected override async Task Intermission(Player player, double now)
     {
+        player = Actor() ?? player;
         if (arena)
         {
             if (Phases is { Completed: 0 }) await ShaperEscort(player, now);
@@ -518,14 +611,18 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
             later.Clear();
             await Shield(player, true);
             await Teleport(player, Stage(player), now);
-            var watchers = Watchers();
-            if (watchers.Length > 0) await Ring(watchers[0], now, [Stage(player)]);
-            waveAt = ringUntil;
-            busyUntil = ringUntil;
+            waveAt = busyUntil = now;
+        }
+        if (waves == 0)
+        {
+            // His ring opens it; a refused cast is tried again before the wave goes on.
+            if (now < busyUntil || Fighters().FirstOrDefault() is not { } first || !await Ring(first, [Stage(player)])) return;
+            waves = 1;
+            waveAt = busyUntil = ringUntil;
             return;
         }
         if (now < waveAt) return;
-        if (waves == 1)
+        if (waves == 2)
         {
             intermission = false;
             await Shield(player, false);
@@ -535,7 +632,7 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
             return;
         }
         waves++;
-        var target = Watchers().MinBy(p => Distance(boss.Walk.Position(now), p.Walk.Position(now)));
+        var target = Fighters().MinBy(p => Distance(boss.Walk.Position(now), p.Walk.Position(now)));
         if (target is not null) await Tentacles(target, now, 4, clip: false);
         waveAt = now + 4.6;
         busyUntil = now + 4.6;
@@ -552,10 +649,15 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
     protected override async Task OnCleanup(Player player)
     {
         later.Clear();
-        await ClearEscort(player);
-        await CampaignBossHelpers.RetireMonsters(player, propagators.Keys.ToArray());
-        propagators.Clear();
+        await ClearEscort();
+        await ClearPropagators();
         await ClearZanaBubble();
+        if (arena)
+        {
+            // Live nothing of him is left after the shockwave; here his body hung in the air and the runes stayed lit.
+            RetireArenaObjects(0.5);
+            Later(4, RetireBody); // his "death" clip
+        }
         // ZanaElderBossComplete: "So that was the Elder..."
         if (arena && zanaId != 0) await ZanaSays(1900, 178);
     }
@@ -567,18 +669,47 @@ sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : A
         if (!arena || boss.Dead || boss.Life == 0) return;
         if (Phases is { Active: true }) CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, ImmunityRow);
         ArenaHazards.RetireObjects(area, [.. seals.Append(rune).Where(o => o != 0)]);
-        uint[] ids = [.. EscortActors(), .. propagators.Keys];
+        Retire([.. EscortActors(), .. propagators.Keys]);
+    }
+
+    void RetireBody(GameArea a)
+    {
+        if (!ReferenceEquals(a.Monsters.GetValueOrDefault(id), boss)) return;
+        boss.CorpseConsumed = true;
+        foreach (var peer in world.Frames.Players()) peer.ReleaseCorpseBody(id, boss);
+        CampaignBossHelpers.RetireMonsters(a, world, [id]);
+        Log("body and runes gone");
+    }
+
+    void Retire(uint[] ids)
+    {
         if (ids.Length == 0) return;
-        void Retire(GameArea a) => CampaignBossHelpers.RetireMonsters(a, world, ids);
-        if (area.Driven && !area.Owned) area.Defer(Retire);
-        else Retire(area);
+        void Remove(GameArea a) => CampaignBossHelpers.RetireMonsters(a, world, ids);
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    /// <summary>Takes actors out of this arena, whoever is still in it.</summary>
+    Task RetireActors(params uint[] ids)
+    {
+        if (ids.Length == 0) return Task.CompletedTask;
+        if (Actor() is { } actor) return Shown(() => CampaignBossHelpers.RetireMonsters(actor, ids));
+        Retire(ids);
+        return Task.CompletedTask;
+    }
+
+    Task ClearPropagators()
+    {
+        uint[] ids = [.. propagators.Keys];
+        propagators.Clear();
+        return RetireActors(ids);
     }
 
     /// <summary>Her lines are ZanaCombat and Zana files, which only sound from her own object.</summary>
     async Task ZanaSays(ushort line, ushort speaker)
     {
         foreach (var peer in Present())
-            await Send(peer, InstanceNpcs.TextAudio(zanaId, speaker, line), $"{Name} NPCTextAudio {line}");
+            await Shown(() => Send(peer, InstanceNpcs.TextAudio(zanaId, speaker, line), $"{Name} NPCTextAudio {line}"));
         Log($"Zana line {line} from 0x{zanaId:x}");
     }
 }

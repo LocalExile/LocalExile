@@ -299,15 +299,25 @@ abstract class AtlasBossFight
         var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
-        await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,
-            still: () => !stopped, wake: true, awaitBirth: false));
+        await SendToAreaMembers(Present(), peer => Shown(() => SendWorldCreate(peer, effect, () => create,
+            still: () => !stopped, wake: true, awaitBirth: false)));
         return effect;
     }
 
     protected async Task RemoveEffect(uint effect)
     {
         if (effect == 0 || effects.RemoveAll(e => e.Id == effect) == 0) return;
-        await SendToAreaMembers(Present(), peer => SendWorldRemoval(peer, effect));
+        await SendToAreaMembers(Present(), peer => Shown(() => SendWorldRemoval(peer, effect)));
+    }
+
+    /// <summary>Output that one viewer's broken connection must not take from the others, nor from the fight's state.</summary>
+    protected async Task Shown(Func<Task> output)
+    {
+        try { await output(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} output failed: {ServerLog.Describe(ex)}");
+        }
     }
 
     protected async Task Expire(double now)
@@ -344,8 +354,8 @@ abstract class AtlasBossFight
         Game.MonsterHitOutcome? outcome = null;
         await Send(player, [], null, atGate: () =>
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 ||
-                InGracePeriod(player) || boss.Dead) return null;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                || player.Paused || player.PlayerLife == 0 || InGracePeriod(player) || boss.Dead) return null;
             double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
             outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
                 player.NextActionSequence(), areaHit: true);
@@ -354,7 +364,7 @@ abstract class AtlasBossFight
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
     }
 
-    protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
+    protected Task<bool> DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
         double now, Func<(int X, int Y), bool> covers)
     {
         exposure.Last = now - 0.5;

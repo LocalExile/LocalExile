@@ -129,11 +129,13 @@ public static class ArenaHazards
         if (minionHit) await PublishMinionOutcomes(p);
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }
-    public static async Task Ground(Player p, Exposure e, double now,
+    /// <summary>True when the tick took something from the player: life, energy shield or mana.</summary>
+    public static async Task<bool> Ground(Player p, Exposure e, double now,
         Func<(int X, int Y), bool, DamagePacket> rawAt, Func<bool> current, bool affectsMinions = true)
     {
         double seconds = double.IsNaN(e.Last) ? 0 : Math.Clamp(now - e.Last, 0, .5); e.Last = now;
-        if (seconds == 0) return;
+        if (seconds == 0) return false;
+        bool drained = false;
         bool shieldChanged = false, manaChanged = false, died = false;
         await SendWorldRecord(p, p.Id, [], null, atGate: () =>
         {
@@ -151,6 +153,7 @@ public static class ArenaHazards
             p.PlayerLife = lifeAfter;
             shieldChanged = shield != p.EnergyShield.Current;
             manaChanged = manaBefore != p.PlayerMana;
+            drained = p.PlayerLife < before || p.EnergyShield.Current < shield || p.PlayerMana < manaBefore;
             if (died = before > 0 && p.PlayerLife == 0) { p.InvalidateIncomingHits(); RecordHardcoreDeath(p); }
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
@@ -221,5 +224,6 @@ public static class ArenaHazards
         if (shieldChanged) await SendPlayerEnergyShield(p);
         if (manaChanged) await SendPlayerMana(p, "arena ground mana");
         if (died) await PlayerDied(p, "arena ground", deathKind: InstanceProtocol.DeathKindDegen);
+        return drained;
     }
 }
