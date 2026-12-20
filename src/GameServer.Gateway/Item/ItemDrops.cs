@@ -1111,6 +1111,10 @@ public sealed class ItemDrops
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
                 && (accepts is null || accepts(drop.Type))) result.Add(drop);
         regular = result.Count;
+        if (state.GeneralOverlays.Count == 0 && state.UniqueOverlays.Count == 0 && state.BossOverlays.Count == 0) return result;
+        // Independent bonus drops retain the default container table, just like RollSourceExtras.
+        if (baseChances != RarityChances(MonsterRarity.Rare))
+            chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
     }
