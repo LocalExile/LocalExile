@@ -192,7 +192,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
-  and clicked on the box), the source's stack updated. Our own:
+  and clicked on the box), the source's stack updated. Natural contents roll a low container rarity base
+  (normal-monster-like 0.06% unique / 2% rare / 18% magic, multiplied by area and box hidden IIR) instead of the
+  rare-monster table; the exact retail chest table is unpublished. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
   tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
   Hall of Grandmasters (one cache at each cleared hall’s end marker) alongside Vaults of Atziri;
