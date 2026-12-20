@@ -2497,8 +2497,8 @@ public static partial class Game
         {
             bool herald = skills.EffectId(gem.Effect) is { } effectId && IsHeraldAura(effectId);
             int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
-            if (baseCrit is not null && extraBaseCrit != 0)
-                baseCrit = ActorScale.Saturate((long)baseCrit.Value + extraBaseCrit);
+            if (extraBaseCrit != 0 && (baseCrit is not null || extraBaseCrit > 0))
+                baseCrit = ActorScale.Saturate((long)(baseCrit ?? 0) + extraBaseCrit);
             var weapons = WeaponProfileFor(player, activeSet: true);
             int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald, extraIncrease: extraIncrease);
             return DisplayedCriticalChance(player, chance, Player);
@@ -2513,6 +2513,8 @@ public static partial class Game
             extraIncrease += (long)perSpectre * livingSpectres;
         }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
+        if (extraBaseCrit != 0 && (spellBase is not null || extraBaseCrit > 0))
+            spellBase = ActorScale.Saturate((long)(spellBase ?? 0) + extraBaseCrit);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
             Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
     }

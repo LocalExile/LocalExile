@@ -338,7 +338,8 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0, bool secondary = false)
+        long extraIncreased = 0, bool secondary = false, long baseIncreasedExtra = 0,
+        Func<long, int, int>? projectChance = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
@@ -353,7 +354,7 @@ public static partial class Game
         var state = TargetStateSnapshot.From(target, now, player.Id,
             blinded: Blinded(player, id, now),
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
-        var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
+        var context = new TargetStateContext(Spell: spell, Secondary: secondary, Melee: attack && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
         if (extraIncreased != 0)
@@ -361,9 +362,17 @@ public static partial class Game
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
+        bool prohibited = CriticalProhibitedBy(playerStats, attack, skillStats);
+        if (projectChance is not null && (effects.CritChanceIncreased != 0 || effects.BaseCritPermyriad != 0))
+        {
+            if (prohibited) return 0;
+            int projected = projectChance(effects.CritChanceIncreased, ActorScale.Saturate(effects.BaseCritPermyriad));
+            return effects.CritChanceMoreFactor == 1.0 ? projected
+                : (int)Math.Clamp(Math.Round(projected * effects.CritChanceMoreFactor), 0, 10_000);
+        }
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
         var weapons = WeaponProfileFor(player, activeSet: true);
-        long baseInc = secondary
+        long baseInc = (secondary
             ? Sum(Stat.CriticalStrikeChancePlusPct)
                 + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
                 + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
@@ -373,9 +382,8 @@ public static partial class Game
                     + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
                     + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
                     + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-                : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum);
-        return TargetStateModifiers.CriticalChance(chance, baseInc, in effects,
-            CriticalProhibitedBy(playerStats, attack, skillStats));
+                : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum)) + baseIncreasedExtra;
+        return TargetStateModifiers.CriticalChance(chance, baseInc, in effects, prohibited);
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
