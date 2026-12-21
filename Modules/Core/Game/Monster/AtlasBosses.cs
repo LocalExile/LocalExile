@@ -975,7 +975,14 @@ static class AtlasBosses
         if (state.MavenGameUntil > now)
             sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 50;
         if (state.GravityWellUntil > now)
-            sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) + 50;
+        {
+            // Gravity Well's 50% Action Speed slow does not stack with chill: only the part chill does not already
+            // cover is added, so the combined slow is max(50%, chill) instead of 50 + chill (which left a chilled
+            // player at 20% Action Speed, almost unable to move).
+            double chill = player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now);
+            int share = (int)Math.Round(Math.Max(0, 50 - chill));
+            sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) + share;
+        }
         if (state.OnSearingRune)
         {
             sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;

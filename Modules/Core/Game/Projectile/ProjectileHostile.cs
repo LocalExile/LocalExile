@@ -854,6 +854,11 @@ public static partial class Game
                 EffectAnimatedFlags = 8,
                 EffectLifetime = ProjectileRuntime.Time(1.2),
             };
+        // The Maven's Decelerating Projectiles (11752..11754): fly straight to the aimed point, turn into the small
+        // orb there and decelerate while homing on the player; contact ends the flight for the hit and the Gravity
+        // Well its OnEnd hook leaves.
+        if (nativeEffect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754)
+            (profile, presentation) = MavenDeceleratingProjectile.Shape(profile, presentation, player, session, origin, aim);
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
