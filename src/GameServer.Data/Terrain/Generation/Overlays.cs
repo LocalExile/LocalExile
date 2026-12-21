@@ -8,7 +8,7 @@ sealed record OverlayPass(byte Passes, int Order, List<OverlayGroup> Groups);
 
 sealed record OverlayGroup(TileKey Key, byte Flags, List<OverlayRoom> Rooms)
 {
-    public int Weight => Rooms.Sum(r => r.Weight);
+    public int Weight { get; internal set; }
 }
 
 /// <summary>One room of a group (0x30 bytes): the room, its limit ("limit=", +8), the orientations under which its key
@@ -92,7 +92,7 @@ sealed class Overlays
     public static List<OverlayPass> Parse(TerrainCache files, string path)
     {
         var passes = new List<OverlayPass>();
-        string text = files.Text(path) ?? throw new FileNotFoundException(path);
+        string text = files.ReadTextUncached(path) ?? throw new FileNotFoundException(path);
         List<(int Weight, string Path, List<string> Args)>? rooms = null;
         List<string>? header = null;
         void Flush()
@@ -160,7 +160,7 @@ sealed class Overlays
             for (int o = 0; o < 8; o++)
             {
                 if ((mask & (1 << o)) == 0) continue;
-                var key = room.Key.Rotate(o);
+                var key = room.RotatedKey(o);
                 var group = groups.FirstOrDefault(g => g.Flags == roomFlags && g.Key.Equals(key));
                 if (group is null) groups.Add(group = new OverlayGroup(key, roomFlags, []));
                 // The same room under another orientation with this key only adds the orientation.
@@ -168,6 +168,12 @@ sealed class Overlays
                 if (at >= 0) group.Rooms[at] = group.Rooms[at] with { OrientationMask = (byte)(group.Rooms[at].OrientationMask | 1 << o) };
                 else group.Rooms.Add(new OverlayRoom(room, limit, (byte)(1 << o), weight, requires));
             }
+        }
+        foreach (var g in groups)
+        {
+            int sum = 0;
+            for (int i = 0; i < g.Rooms.Count; i++) sum += g.Rooms[i].Weight;
+            g.Weight = sum;
         }
         // SizeOrder (0x142003280 → 0x14201cae0): the groups stably sorted by key area, then width, then height, the
         // largest first; then group by group as with FileOrder (the Beacon of Salvation hideout, Shipwreck Reef).
@@ -195,16 +201,22 @@ sealed class Overlays
         if (pass.Order == 0)
         {
             // Random: one list of spots for every group in file order, then one draw sequence over it.
-            var pooled = new List<Spot>();
-            foreach (var g in pass.Groups) Spots(g, pooled);
+            // Indexed by x * _height + y so collecting in flat order yields exact (x * 0x10000 + y) order with O(1) merge.
+            var map = new Spot?[_width * _height];
+            int count = 0;
+            foreach (var g in pass.Groups) SpotsIntoMap(g, map, ref count);
+            if (count == 0) return;
+            var pooled = new List<Spot>(count);
+            for (int idx = 0; idx < map.Length; idx++)
+                if (map[idx] is { } s) pooled.Add(s);
             Place(pooled, saveTiles);
             return;
         }
         foreach (var g in pass.Groups)
         {
             var spots = new List<Spot>();
-            Spots(g, spots);
-            Place(spots, saveTiles);
+            SpotsSingle(g, spots);
+            if (spots.Count > 0) Place(spots, saveTiles);
         }
     }
 
@@ -219,28 +231,72 @@ sealed class Overlays
         public readonly List<OverlayGroup> Groups = [];
     }
 
-    /// <summary><c>0x142005e40</c>: every view position (every third one, both ways, when the graph record's +0x90 bit 0, a .dgr, is off
-    /// and an edge of the key has size 3) where the group fits, sorted by (x, y) (<c>0x142006090</c>).</summary>
-    void Spots(OverlayGroup g, List<Spot> spots)
+    bool Step3(OverlayGroup g)
+    {
+        if (_dungeon) return false;
+        var edges = g.Key.Edges;
+        for (int i = 0; i < 4; i++)
+            if (edges[i] is { } e && _files.Edge(e)?.Size == 3) return true;
+        return false;
+    }
+
+    /// <summary><c>0x142005e40</c>: single-group scan (x outer, y inner = already strictly sorted by x * 0x10000 + y).</summary>
+    void SpotsSingle(OverlayGroup g, List<Spot> spots)
     {
         if (g.Rooms.Count == 0) return;
-        void Add(int x, int y)
+        int gw = g.Weight;
+        byte gf = g.Flags;
+        if (Step3(g))
         {
-            if (!Fits(g, x, y, g.Flags)) return;
-            int i = spots.FindIndex(s => s.X * 0x10000 + s.Y >= x * 0x10000 + y);
-            if (i < 0 || spots[i].X != x || spots[i].Y != y) spots.Insert(i < 0 ? spots.Count : i, new Spot(x, y));
-            var spot = spots[i < 0 ? spots.Count - 1 : i];
-            spot.Weight += g.Weight;
-            spot.Groups.Add(g);
+            for (int x = 0; x <= _width - 3; x += 3)
+                for (int y = 0; y <= _height - 3; y += 3)
+                    if (Fits(g, x, y, gf))
+                    {
+                        var spot = new Spot(x, y) { Weight = gw };
+                        spot.Groups.Add(g);
+                        spots.Add(spot);
+                    }
+            return;
         }
-        if (!_dungeon && g.Key.Edges.Any(e => e is not null && _files.Edge(e)?.Size == 3))
+        for (int x = 0; x < _width; x++)
+            for (int y = 0; y < _height; y++)
+                if (Fits(g, x, y, gf))
+                {
+                    var spot = new Spot(x, y) { Weight = gw };
+                    spot.Groups.Add(g);
+                    spots.Add(spot);
+                }
+    }
+
+    void SpotsIntoMap(OverlayGroup g, Spot?[] map, ref int count)
+    {
+        if (g.Rooms.Count == 0) return;
+        int gw = g.Weight;
+        byte gf = g.Flags;
+        if (Step3(g))
         {
             for (int y = 0; y <= _height - 3; y += 3)
-                for (int x = 0; x <= _width - 3; x += 3) Add(x, y);
+                for (int x = 0; x <= _width - 3; x += 3)
+                    if (Fits(g, x, y, gf))
+                    {
+                        int idx = x * _height + y;
+                        var spot = map[idx];
+                        if (spot is null) { map[idx] = spot = new Spot(x, y); count++; }
+                        spot.Weight += gw;
+                        spot.Groups.Add(g);
+                    }
             return;
         }
         for (int y = 0; y < _height; y++)
-            for (int x = 0; x < _width; x++) Add(x, y);
+            for (int x = 0; x < _width; x++)
+                if (Fits(g, x, y, gf))
+                {
+                    int idx = x * _height + y;
+                    var spot = map[idx];
+                    if (spot is null) { map[idx] = spot = new Spot(x, y); count++; }
+                    spot.Weight += gw;
+                    spot.Groups.Add(g);
+                }
     }
 
     /// <summary><c>0x1420063c0</c>: spots are drawn by weight until none is left; at each, a group that still fits
@@ -251,30 +307,73 @@ sealed class Overlays
     /// it removes and afterwards mends them (<see cref="Restore"/>).</summary>
     void Place(List<Spot> spots, bool saveTiles)
     {
-        int total = spots.Sum(s => s.Weight);
-        while (spots.Count > 0)
+        int n = spots.Count;
+        if (n == 0) return;
+        int total = 0;
+        var bit = new int[n + 1];
+        for (int idx = 1; idx <= n; idx++)
+        {
+            int w = spots[idx - 1].Weight;
+            total += w;
+            bit[idx] += w;
+            int parent = idx + (idx & -idx);
+            if (parent <= n) bit[parent] += bit[idx];
+        }
+        int highestPow2 = 1;
+        while ((highestPow2 << 1) <= n) highestPow2 <<= 1;
+        var fits = new List<OverlayGroup>();
+        var rooms = new List<OverlayRoom?>();
+        var weights = new List<int>();
+        for (int remaining = n; remaining > 0; remaining--)
         {
             int r = (int)_rng.Next((uint)total);
-            int i = 0;
-            while (i < spots.Count - 1 && spots[i].Weight <= r) r -= spots[i++].Weight;
-            var spot = spots[i];
-            var fits = spot.Groups.Where(g => g.Weight != 0 && Fits(g, spot.X, spot.Y, g.Flags)).ToList();
-            total -= spot.Weight;
-            spots.RemoveAt(i);
-            if (fits.Count == 0) continue;
-            var group = Pick(fits, g => g.Weight, (int)_rng.Next((uint)fits.Sum(g => g.Weight)));
-            int kw = group.Key.Width, kh = group.Key.Height;
-            var rooms = new List<OverlayRoom?>();
-            foreach (var room in group.Rooms)
+            int pos = 0, rem = r;
+            for (int step = highestPow2; step > 0; step >>= 1)
             {
+                int next = pos + step;
+                if (next <= n && bit[next] <= rem)
+                {
+                    rem -= bit[next];
+                    pos = next;
+                }
+            }
+            var spot = spots[pos];
+            int sw = spot.Weight;
+            total -= sw;
+            for (int idx = pos + 1; idx <= n; idx += idx & -idx) bit[idx] -= sw;
+
+            fits.Clear();
+            int fitsTotal = 0;
+            for (int gi = 0; gi < spot.Groups.Count; gi++)
+            {
+                var g = spot.Groups[gi];
+                if (g.Weight != 0 && Fits(g, spot.X, spot.Y, g.Flags))
+                {
+                    fits.Add(g);
+                    fitsTotal += g.Weight;
+                }
+            }
+            if (fits.Count == 0) continue;
+            int gr = (int)_rng.Next((uint)fitsTotal);
+            var group = fits[^1];
+            for (int gi = 0; gi < fits.Count; gi++)
+            {
+                if (gr < fits[gi].Weight) { group = fits[gi]; break; }
+                gr -= fits[gi].Weight;
+            }
+            int kw = group.Key.Width, kh = group.Key.Height;
+            rooms.Clear();
+            weights.Clear();
+            int sum = 0;
+            for (int ri = 0; ri < group.Rooms.Count; ri++)
+            {
+                var room = group.Rooms[ri];
                 if (room.Limit != 0 && _placed.GetValueOrDefault(room.Room) >= room.Limit) continue;
                 if (room.Requires.Count != 0 && !HasTags(room.Requires, spot.X, spot.Y, kw, kh)) continue;
                 if ((group.Flags & 0x40) != 0) throw new NotSupportedException("MatchAllTileKeys overlays (0x1420077b0) are not ported");
-                if (room.Weight != 0) rooms.Add(room);
+                if (room.Weight != 0) { rooms.Add(room); weights.Add(room.Weight); sum += room.Weight; }
             }
             if (rooms.Count == 0) continue;
-            int sum = rooms.Sum(x => x!.Weight);
-            var weights = rooms.Select(x => x!.Weight).ToList();
             if (sum < 100) { rooms.Add(null); weights.Add(100 - sum); sum = 100; }
             int pr = (int)_rng.Next((uint)sum), k = 0;
             while (k < rooms.Count - 1 && pr >= weights[k]) pr -= weights[k++];
@@ -355,16 +454,6 @@ sealed class Overlays
         return left.Count == 0;
     }
 
-    static T Pick<T>(List<T> list, Func<T, int> weight, int r)
-    {
-        foreach (var x in list)
-        {
-            if (r < weight(x)) return x;
-            r -= weight(x);
-        }
-        return list[^1];
-    }
-
     /// <summary><c>0x142005030</c>: the room's height offset from the map's vertex heights under its border slots: for
     /// each slot with a key (row by row), each key corner on the room's border whose map vertex has a height (flag 2)
     /// gives map height − corner height − slot height. Corners whose key ground is none or flag 1 must all agree (else
@@ -440,20 +529,30 @@ sealed class Overlays
     {
         int w = key.Width, h = key.Height;
         if (x < 0 || y < 0 || x + w > _grid.Width || y + h > _grid.Height) return 5;
-        (int X, int Y)[] at = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
         int different = 0;
-        for (int c = 0; c < 4; c++)
-            if (!CornerMatch(_grid.Corner(at[c].X, at[c].Y).Ground, key.Grounds[c], ref different)) return 6 + c;
+        ref var c0 = ref _grid.Corner(x, y);
+        if (!CornerMatch(c0.Ground, key.Grounds[0], ref different)) return 6;
+        ref var c1 = ref _grid.Corner(x + w, y);
+        if (!CornerMatch(c1.Ground, key.Grounds[1], ref different)) return 7;
+        ref var c2 = ref _grid.Corner(x + w, y + h);
+        if (!CornerMatch(c2.Ground, key.Grounds[2], ref different)) return 8;
+        ref var c3 = ref _grid.Corner(x, y + h);
+        if (!CornerMatch(c3.Ground, key.Grounds[3], ref different)) return 9;
         if (different == 4) return 6;
-        var diffs = new SortedSet<int>();
-        for (int c = 0; c < 4; c++)
+        int diffCount = 0, firstDiff = 0;
+        bool CheckDiff(ref TileCorner corner, string? kg, sbyte kh)
         {
-            ref var corner = ref _grid.Corner(at[c].X, at[c].Y);
-            bool keyOpen = key.Grounds[c] is not { } kg || (Flags(kg) & 1) != 0;
+            bool keyOpen = kg is null || (Flags(kg) & 1) != 0;
             bool mapOpen = corner.Ground is not { } mg || (Flags(mg) & 1) != 0;
-            if (keyOpen && mapOpen) diffs.Add(key.Heights[c] - corner.Height);
+            if (!keyOpen || !mapOpen) return true;
+            int d = kh - corner.Height;
+            if (diffCount == 0) { firstDiff = d; diffCount = 1; return true; }
+            return d == firstDiff;
         }
-        if (diffs.Count >= 2) return 10;
+        if (!CheckDiff(ref c0, key.Grounds[0], key.Heights[0])) return 10;
+        if (!CheckDiff(ref c1, key.Grounds[1], key.Heights[1])) return 10;
+        if (!CheckDiff(ref c2, key.Grounds[2], key.Heights[2])) return 10;
+        if (!CheckDiff(ref c3, key.Grounds[3], key.Heights[3])) return 10;
         if (0 < y && !SideMatch(x, y, key, 0)) return 1;
         if (0 < x && !SideMatch(x, y, key, 3)) return 4;
         if (x + w < _grid.Width && !SideMatch(x, y, key, 1)) return 2;
@@ -505,7 +604,7 @@ sealed class Overlays
     /// map order (left to right, top to bottom).</summary>
     (EdgeType? Type, int A, int B) EdgeOn(TileEntry e, int s)
     {
-        var key = e.Tile.Key.Rotate(e.Orientation);
+        var key = e.Tile.RotatedKey(e.Orientation);
         if (key.Edges[s] is not { } edge) return (null, 0, 0);
         var type = _files.Edge(edge);
         int len = 3 * ((s & 1) == 0 ? key.Width : key.Height);
@@ -559,18 +658,21 @@ sealed class Overlays
             ok = SameType(theirs, mine);
         }
         if (!ok) return false;
-        var matched = new List<(int X, int Y)> { (nx - e.OffsetX, ny - e.OffsetY) };
+        int m0x = nx - e.OffsetX, m0y = ny - e.OffsetY;
+        bool hasM1 = false;
+        int m1x = 0, m1y = 0;
         if (mine.Virtual)
         {
             int q = Absolute(second ? key.PointA[side] : key.PointB[side]);
             var (qx, qy) = Outside(x, y, key.Width, key.Height, side, q / 3);
-            if (_grid.Inside(qx, qy) && _grid[qx, qy] is { } eq) matched.Add((qx - eq.OffsetX, qy - eq.OffsetY));
+            if (_grid.Inside(qx, qy) && _grid[qx, qy] is { } eq) { hasM1 = true; m1x = qx - eq.OffsetX; m1y = qy - eq.OffsetY; }
         }
         for (int i = 0; i < len; i++)
         {
             var (cx, cy) = Outside(x, y, key.Width, key.Height, side, i);
             if (!_grid.Inside(cx, cy) || _grid[cx, cy] is not { } t) continue;
-            if (matched.Contains((cx - t.OffsetX, cy - t.OffsetY))) continue;
+            int tx = cx - t.OffsetX, ty = cy - t.OffsetY;
+            if ((tx == m0x && ty == m0y) || (hasM1 && tx == m1x && ty == m1y)) continue;
             var (other, oa, ob) = EdgeOn(t, (side + 2) & 3);
             if (other is null || other.Wildcard) continue;
             int origin = Along(t, cx, cy);

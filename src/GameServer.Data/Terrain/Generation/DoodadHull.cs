@@ -24,7 +24,20 @@ public sealed class DoodadHull
     public bool HasHeight => HeightTriangles.Count != 0 || HeightCircles.Count != 0;
 
     /// <summary>Empty for walk and sight collision. A height-only platform leaves both grids open.</summary>
-    public bool IsEmpty => Sections.All(s => s.Triangles.All(l => l.Count == 0) && s.Circles.All(l => l.Count == 0));
+    public bool IsEmpty
+    {
+        get
+        {
+            for (int i = 0; i < Sections.Count; i++)
+            {
+                var s = Sections[i];
+                if (s.Triangles[0].Count != 0 || s.Triangles[1].Count != 0
+                    || s.Circles[0].Count != 0 || s.Circles[1].Count != 0)
+                    return false;
+            }
+            return true;
+        }
+    }
 
     /// <summary>The Hull of an .ao, following <c>extends</c> while a file has none; null without one.</summary>
     public static DoodadHull? Load(Func<string, string?> text, string path)
@@ -43,7 +56,7 @@ public sealed class DoodadHull
         return null;
     }
 
-    static DoodadHull? Parse(string[] lines)
+    internal static DoodadHull? Parse(string[] lines)
     {
         int at = Array.FindIndex(lines, l => l.Trim() == "Hull");
         if (at < 0) return null;

@@ -621,7 +621,7 @@ public static class LevelGenerator
     static SubArea? TelepadInjector(TerrainCache files, string masterPath, ExtraFeatureRow row)
     {
         const string prefix = "telepad_injector";
-        var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
+        var master = files.Master(masterPath);
         if (!master.TryGetValue("RoomSet", out var rs)) return null;
         var injectors = new List<(int Size, string Path, int Weight, int Mask)>();
         foreach (var (weight, path, mask) in files.TileList(TerrainText.Resolve(masterPath, rs)))
@@ -765,13 +765,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         masterPath = Delve?.Master(graphPath, records?.Count ?? 0, masterPath) ?? masterPath;
         if (parent >= 0 && records is { Count: > 0 } && !graph.MasterFile.EndsWith(".tsi", StringComparison.OrdinalIgnoreCase)
             && records[0].Master.TryGetValue("FileGroups", out var fgp)
-            && FileGroups(TerrainText.Resolve(records[0].MasterPath, fgp)).GetValueOrDefault(graph.MasterFile) is { } group)
+            && files.FileGroups(TerrainText.Resolve(records[0].MasterPath, fgp)).GetValueOrDefault(graph.MasterFile) is { } group)
         {
             var left = group.Where(m => !records.Any(r => r.MasterPath == m)).ToList();
             if (left.Count == 0) throw new InvalidOperationException("No valid master files available");
             masterPath = left[(int)rng.Next((uint)left.Count)];
         }
-        var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
+        var master = files.Master(masterPath);
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1")), overlap = int.Parse(master.GetValueOrDefault("RoomOverlap", "1"));
         int w = (unit - overlap) * graph.Width + overlap, h = (unit - overlap) * graph.Height + overlap;
         if (Delve is not null)
@@ -809,13 +809,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         string masterPath = _areaMaster ?? TerrainText.Resolve(graphPath, graph.MasterFile);
         if (_areaMaster is null && !graph.MasterFile.EndsWith(".tsi", StringComparison.OrdinalIgnoreCase)
             && records[0].Master.TryGetValue("FileGroups", out var fgp)
-            && FileGroups(TerrainText.Resolve(records[0].MasterPath, fgp)).GetValueOrDefault(graph.MasterFile) is { } group)
+            && files.FileGroups(TerrainText.Resolve(records[0].MasterPath, fgp)).GetValueOrDefault(graph.MasterFile) is { } group)
         {
             var left = group.Where(m => !records.Any(r => r.MasterPath == m)).ToList();
             if (left.Count == 0) throw new InvalidOperationException("No valid master files available");
             masterPath = left[(int)rng.Next((uint)left.Count)];
         }
-        var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
+        var master = files.Master(masterPath);
         if (master.ContainsKey("ExtraFeatureWeight")) throw new NotSupportedException("ExtraFeatureWeight (master +0x152, 0x1420527f0) is not ported");
         int weight = 0;
         if (!recurse || !graphPath.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase)) return weight;
@@ -826,7 +826,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             string file = n.Names[0];
             if (!file.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".tgr", StringComparison.OrdinalIgnoreCase))
             {
-                groups ??= master.TryGetValue("FileGroups", out var own) ? FileGroups(TerrainText.Resolve(masterPath, own))
+                groups ??= master.TryGetValue("FileGroups", out var own) ? files.FileGroups(TerrainText.Resolve(masterPath, own))
                     : throw new InvalidOperationException($"No FileGroups listed in master file: {masterPath}");
                 file = groups.GetValueOrDefault(file) is { Count: > 0 } g ? g[0] : throw new InvalidOperationException($"No files listed for group \"{file}\"");
             }
@@ -1007,7 +1007,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (master.TryGetValue("TileSet", out var tst))
         {
             string path = TerrainText.Resolve(masterPath, tst);
-            _store = Delve?.Tiles(path) ?? new TileStore(files, files.TileList(path));
+            _store = Delve?.Tiles(path) ?? files.TileStore(path);
         }
         else _store = new TileStore(files);
         _fills = master.TryGetValue("FillTiles", out var gft) ? files.FillTiles(TerrainText.Resolve(masterPath, gft)) : [];
@@ -1029,7 +1029,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         _doorTiles = _store.HasTag("door") && master.GetValueOrDefault("DisableDoors", "0") == "0";
         _doorwayOf = new int[_grid.Width * _grid.Height];
         if (master.TryGetValue("EdgeCombination", out var ecf))
-            _combiner = EdgeCombiner.Parse(files.Text(TerrainText.Resolve(masterPath, ecf)) ?? "", masterPath);
+            _combiner = files.EdgeCombiner(TerrainText.Resolve(masterPath, ecf), masterPath);
         if (master.TryGetValue("FillTiles", out var edgeGft)) _edgePoints = files.FillEdgeTypes(TerrainText.Resolve(masterPath, edgeGft));
         // Without RoomOverlap, a master's DoorEdgeType (+0x250) gives the door tiles (0x1420f4650 / 0x1420fb690).
         string? doorEdge = _overlap == 0 && _doorTiles && master.TryGetValue("DoorEdgeType", out var det) ? TerrainText.Resolve(masterPath, det) : null;
@@ -1127,8 +1127,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// Null when no SanctumRooms row lies beside <paramref name="masterPath"/> (not a Sanctum floor).</summary>
     (string First, string? Second)? SanctumRoomTags(string masterPath)
     {
-        if (files.Raw("Data/SanctumRooms.datc64") is not { } data) return null;
-        var rooms = new RawDat(data);
+        if (files.Table("Data/SanctumRooms.datc64") is not { } rooms) return null;
         string folder = masterPath[..(masterPath.LastIndexOf('/') + 1)];
         if (rooms.Find(r => rooms.String(r, 8).StartsWith(folder, StringComparison.OrdinalIgnoreCase)) < 0) return null;
         int firstRow = SanctumState is { Length: 3 } && SanctumState[0] < rooms.Count ? SanctumState[0] : 0;
@@ -1181,14 +1180,18 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         _graphGrounds = (Ground(graph.TopGround), Ground(graph.BottomGround), Ground(graph.DefaultGround));
         notes.Add($"dungeon graph {graphPath}: {graph.Nodes.Count} nodes, {graph.Edges.Count} edges after exist rolls");
         var roomSet = RoomSetOf(master, masterPath);
-        Delve?.Inject(roomSet, record);
-        Safehouse?.Inject(roomSet, record);
-        IncursionPast?.Inject(roomSet, record);
-        if (primary) Temple?.Inject(roomSet);
+        if (Delve is not null || Safehouse is not null || IncursionPast is not null || (primary && Temple is not null))
+        {
+            roomSet = roomSet.Clone();
+            Delve?.Inject(roomSet, record);
+            Safehouse?.Inject(roomSet, record);
+            IncursionPast?.Inject(roomSet, record);
+            if (primary) Temple?.Inject(roomSet);
+        }
         var map = new DungeonMap(graph.Width, graph.Height, unit, int.Parse(master.GetValueOrDefault("RoomOverlap", "1")));
         var swap = (master.TryGetValue("SwapDungeonDoorsFrom", out var from) ? TerrainText.Resolve(masterPath, from) : null,
             master.TryGetValue("SwapDungeonDoorsTo", out var to) ? TerrainText.Resolve(masterPath, to) : null);
-        var groups = master.TryGetValue("FileGroups", out var fgp) ? FileGroups(TerrainText.Resolve(masterPath, fgp)) : null;
+        var groups = master.TryGetValue("FileGroups", out var fgp) ? files.FileGroups(TerrainText.Resolve(masterPath, fgp)) : null;
         // Master +0x159 / +0x14d: the fill rooms' fixed level (0x14210f870), taken to be set by the key.
         sbyte? fillLevel = master.TryGetValue("DungeonFillRoomHeightOverride", out var fh) ? (sbyte)byte.Parse(fh.Trim()) : null;
         var outerGround = master.TryGetValue("OuterGroundType", out var og) ? TerrainText.Resolve(masterPath, og) : null;
@@ -1201,23 +1204,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The master's RoomSet; a master without one (MapOba's top master.tsi, whose graph holds only subgraph
     /// nodes) has no rooms.</summary>
     DungeonRoomSet RoomSetOf(Dictionary<string, string> master, string masterPath) =>
-        new(files, master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
-
-    /// <summary>A FileGroups file (.fgp, master +0x268, <c>0x141feec00</c>): after the version line, a quoted group name,
-    /// then its files (relative to the .fgp) until the next name.</summary>
-    Dictionary<string, IReadOnlyList<string>> FileGroups(string path)
-    {
-        var groups = new Dictionary<string, IReadOnlyList<string>>();
-        List<string>? current = null;
-        foreach (var line in TerrainText.Lines(files.Text(path) ?? throw new FileNotFoundException(path)))
-        {
-            var t = line.Trim();
-            if (t.Length == 0 || t.StartsWith("version", StringComparison.OrdinalIgnoreCase)) continue;
-            if (t.StartsWith('"')) groups[t.Trim('"')] = current = [];
-            else current?.Add(TerrainText.Resolve(path, t));
-        }
-        return groups;
-    }
+        files.DungeonRoomSet(master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
 
 
     // 0x141d79010.
@@ -1247,12 +1234,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 y += originY;
                 // Slot height (+0x72) plus the room's level (+0x12).
                 short height = (short)(slot.Height + level);
-                if (slot.Tag.Length == 0 && key.Edges.All(e => e is null) && key.Heights.All(v => v == 0) &&
-                    key.Grounds.Distinct().Count() == 1)
+                if (slot.Tag.Length == 0 && key.Edges[0] is null && key.Edges[1] is null && key.Edges[2] is null && key.Edges[3] is null &&
+                    key.Heights[0] == 0 && key.Heights[1] == 0 && key.Heights[2] == 0 && key.Heights[3] == 0 &&
+                    key.Grounds[1] == key.Grounds[0] && key.Grounds[2] == key.Grounds[0] && key.Grounds[3] == key.Grounds[0])
                 {
                     if (_multi)
                     {
-                        PendingFill(x, y, key.Rotate(code), height, accessible);
+                        PendingFill(x, y, slot.RotatedKey(code)!, height, accessible);
                         continue;
                     }
                     for (int dy = 0; dy < h; dy++)
@@ -1268,15 +1256,15 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 bool shared = _overlap != 0 && slot.Tag != "missiontile" &&
                     ((bx == 1 && w % 2 == 1 && lx + w / 2 == 0) || (bx == 2 && w % 2 == 1 && lx + w / 2 == roomW - 1) ||
                      (by == 1 && h % 2 == 1 && ly + h / 2 == 0) || (by == 2 && h % 2 == 1 && ly + h / 2 == roomH - 1));
+                var rotatedKey = slot.RotatedKey(code)!;
                 // An untagged square slot whose edges all have its size and one a wiggle of at least 2 (1 when shared)
                 // is noted for 0x1420ff820.
-                if (slot.Tag.Length == 0 && Wiggles(key.Rotate(code), shared ? 1 : 2)) NoteWiggle(x - _view.X0, y - _view.Y0);
+                if (slot.Tag.Length == 0 && Wiggles(rotatedKey, shared ? 1 : 2)) NoteWiggle(x - _view.X0, y - _view.Y0);
                 if (shared)
                 {
-                        Border(x, y, bx, by, height, key.Rotate(code), slot.Tag, accessible, descriptions);
+                    Border(x, y, bx, by, height, rotatedKey, slot.Tag, accessible, descriptions);
                     continue;
                 }
-                var rotatedKey = key.Rotate(code);
                 var list = _store.Candidates(slot.Tag, rotatedKey);
                 if (list.Count == 0 && slot.Tag == "missiontile")
                 {
@@ -1291,14 +1279,14 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     var fallback = pool.TileStore.Candidates(slot.Tag, rotatedKey);
                     if (fallback.Count == 0)
                         throw new InvalidOperationException($"{room.Path}: no tile for slot ({col}, {row}) at ({x}, {y}) {rotatedKey} tag '{slot.Tag}'");
-                    var (ftile, forientation) = Weighted(fallback, (int)rng.Next((uint)fallback.Sum(c => c.Weight)));
+                    var (ftile, forientation) = Weighted(fallback, (int)rng.Next((uint)TotalWeight(fallback)));
                     _grid.Place(ftile, forientation, x, y, height);
                     _grid.MarkHeights(height != 0);
                     _grid.SetHeight(x, y, height);
                     RecordEdgeTypes(key, x, y);
                     continue;
                 }
-                var (tile, orientation) = Weighted(list, (int)rng.Next((uint)list.Sum(c => c.Weight)));
+                var (tile, orientation) = Weighted(list, (int)rng.Next((uint)TotalWeight(list)));
                 // 0x1420f5c10 places the tile (0x1420020c0), then sets its height (0x141d86390): its vertices take the
                 // slot height plus the tile's own, whatever grounds they have.
                 _grid.Place(tile, orientation, x, y, height);
@@ -1356,7 +1344,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 int sw = 1 - slot.Key.Width, sh = 1 - slot.Key.Height, so = Math.Min(o, 7) * 4;
                 int tx = x + gx + sw * SlotShift[so] + sh * SlotShift[so + 2];
                 int ty = y + gy + sw * SlotShift[so + 1] + sh * SlotShift[so + 3];
-                var key = slot.Key.Rotate(o);
+                var key = slot.RotatedKey(o)!;
                 if (Fill.IsFillSlot(slot) && _fills.Count != 0)
                 {
                     if (_grid[tx, ty] is not null) continue;
@@ -1426,7 +1414,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             b.Height += low;
             b.Flags |= flags;
         }
-        else _borders[(x, y)] = b = new BorderSlot { Key = key, Height = height, Flags = flags };
+        else _borders[(x, y)] = b = new BorderSlot { Key = key.Clone(), Height = height, Flags = flags };
         if (tag.Length != 0 && !b.Tags.Contains(tag)) b.Tags.Add(tag);
         if (descriptions is { Count: > 0 }) b.Descriptions = b.Descriptions is null ? descriptions : [];
         b.Sides |= (byte)((bx, by) switch { (1, 0) => 0x10, (2, 0) => 8, (0, 1) => 2, (0, 2) => 4, _ => 0 });
@@ -1465,7 +1453,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 var e = _grid[x, y]!.Value;
                 byte covered = (byte)(b.Flags & 0x1e);
                 byte other = covered switch { 0x1c => 0x1a, 0x1a => 0x1c, 0x16 => 0x0e, 0x0e => 0x16, _ => 0x1e };
-                b.Key = Merge(b, e.Tile.Key.Rotate(e.Orientation), e.HeightOffset, other, x, y);
+                b.Key = Merge(b, e.Tile.RotatedKey(e.Orientation), e.HeightOffset, other, x, y);
                 int low = b.Key.Heights.Min();
                 for (int i = 0; i < 4; i++) b.Key.Heights[i] -= (sbyte)low;
                 b.Height += low;
@@ -1612,7 +1600,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         short height = 0;
         if (_grid[x, y] is { } e)
         {
-            key = e.Tile.Key.Rotate(e.Orientation);
+            key = e.Tile.RotatedKey(e.Orientation);
             (ox, oy) = (x - e.OffsetX, y - e.OffsetY);
             height = e.HeightOffset;
         }
@@ -1714,7 +1702,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             int width = down ? 1 : door.Count, height = down ? door.Count : 1;
             var (x0, y0) = door[first];
             if (_grid[x0, y0] is not { } at) continue;
-            var key = at.Tile.Key.Rotate(at.Orientation);
+            var key = at.Tile.RotatedKey(at.Orientation);
             var all = _store.Sizes("door", key.Edges);
             if (all.Count == 0) continue;
             var sizes = all.Where(s => s.W <= width && s.H <= height).ToList();
@@ -1757,7 +1745,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         foreach (var (x, y) in _bigDoors)
         {
             if (_grid[x, y] is not { IsOrigin: true } e || e.Tile.Tag.Length != 0) continue;
-            var list = _store.Candidates("door", e.Tile.Key.Rotate(e.Orientation));
+            var list = _store.Candidates("door", e.Tile.RotatedKey(e.Orientation));
             if (list.Count == 0) continue;
             var (tile, orientation) = Weighted(list, (int)rng.Next((uint)list.Sum(c => c.Weight)));
             _grid.Place(tile, orientation, x, y, e.HeightOffset, force: true);
@@ -2023,13 +2011,16 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 (w, h) = Orientation.Size(e.Orientation, e.Tile.Width, e.Tile.Height);
             }
             int lo = int.MaxValue, hi = int.MinValue;
-            foreach (var (vx, vy) in new[] { (ox, oy), (ox + w, oy), (ox, oy + h), (ox + w, oy + h) })
+            void CornerH(int vx, int vy)
+            {
                 if ((_grid.Corner(vx, vy).Flags & 2) != 0)
                 {
                     int v = _grid.HeightAt(vx, vy);
-                    lo = Math.Min(lo, v);
-                    hi = Math.Max(hi, v);
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
                 }
+            }
+            CornerH(ox, oy); CornerH(ox + w, oy); CornerH(ox, oy + h); CornerH(ox + w, oy + h);
             return lo == int.MaxValue ? null : hi - (hi - lo) / 2;
         }
         var outer = new List<(int X, int Y)>();
@@ -2195,7 +2186,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // Map +0x10 (ground checks) is off from the overlays to the second overlay pass.
         bool check = _grid.CheckGrounds;
         _grid.CheckGrounds = false;
-        var passes = master.TryGetValue("Overlays", out var toy) ? Overlays.Parse(files, TerrainText.Resolve(masterPath, toy)) : [];
+        var passes = master.TryGetValue("Overlays", out var toy) ? files.OverlayPasses(TerrainText.Resolve(masterPath, toy)) : [];
         var tiler = new RoomTiler(rng, _grid, _record.X0, _record.Y0, _store)
         {
             TilePlaced = (tile, o, x, y) => Listen(tile, o, x + _record.X0 - vx, y + _record.Y0 - vy),
@@ -2373,7 +2364,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 }
                 byte mask = 0;
                 if (Free(x, y, w, h) && Corners(x, y, room.Key) && !Near(x, y, w, h)) mask = 0x55;
-                var turned = room.Key.Rotate(1);
+                var turned = room.RotatedKey(1);
                 if (Free(x, y, turned.Width, turned.Height) && Corners(x, y, turned) && !Near(x, y, turned.Width, turned.Height)) mask |= 0xaa;
                 if (mask != 0) fitting.Add((room, mask));
             }
@@ -2608,14 +2599,19 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The grid position of a room slot's tile: the turned footprint's top-left corner.</summary>
     static (int X, int Y) SlotOrigin(int code, int col, int row, int w, int h, int roomW, int roomH)
     {
-        int minX = int.MaxValue, minY = int.MaxValue;
-        foreach (var (cx, cy) in new[] { (col, row), (col + w - 1, row), (col, row + h - 1), (col + w - 1, row + h - 1) })
-        {
-            var (gx, gy) = Orientation.Map(code, cx, cy, roomW, roomH);
-            minX = Math.Min(minX, gx);
-            minY = Math.Min(minY, gy);
-        }
-        return (minX, minY);
+        var (x0, y0) = Orientation.Map(code, col, row, roomW, roomH);
+        if (w == 1 && h == 1) return (x0, y0);
+        var (x1, y1) = Orientation.Map(code, col + w - 1, row, roomW, roomH);
+        var (x2, y2) = Orientation.Map(code, col, row + h - 1, roomW, roomH);
+        var (x3, y3) = Orientation.Map(code, col + w - 1, row + h - 1, roomW, roomH);
+        return (Math.Min(Math.Min(x0, x1), Math.Min(x2, x3)), Math.Min(Math.Min(y0, y1), Math.Min(y2, y3)));
+    }
+
+    static int TotalWeight(List<(TileDef Tile, int Orientation, int Weight)> list)
+    {
+        int sum = 0;
+        for (int i = 0; i < list.Count; i++) sum += list[i].Weight;
+        return sum;
     }
 
     static (TileDef Tile, int Orientation) Weighted(List<(TileDef Tile, int Orientation, int Weight)> list, int r)
@@ -2634,7 +2630,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 /// order and each orientation 0..7, under (tag, key turned by the orientation).</summary>
 sealed class TileStore
 {
-    readonly Dictionary<(string Tag, TileKey Key), List<(TileDef Tile, int Orientation, int Weight)>> _byKey = [];
+    readonly Dictionary<(string Tag, CompactTileKey Key), List<(TileDef Tile, int Orientation, int Weight)>> _byKey = [];
+    readonly HashSet<string> _tags = new(StringComparer.Ordinal);
     readonly HashSet<(string Tag, string? Top, string? Right, string? Bottom, string? Left)> _edges = [];
     readonly Dictionary<(string Tag, string? Top, string? Right, string? Bottom, string? Left), List<(int W, int H)>> _sizes = [];
     readonly Dictionary<(string? Top, string? Right, string? Bottom, string? Left, int W, int H), List<(TileDef Tile, int Orientation, int Weight)>> _bySize = [];
@@ -2670,16 +2667,18 @@ sealed class TileStore
             PostUnique.Add((tile, mask));
             return;
         }
+        _tags.Add(tile.Tag);
         for (int o = 0; o < 8; o++)
         {
             if ((mask & 1 << o) == 0) continue;
-            var key = (tile.Tag, tile.Key.Rotate(o));
+            var rotated = tile.RotatedKey(o);
+            var key = (tile.Tag, CompactTileKey.From(rotated));
             if (!_byKey.TryGetValue(key, out var list)) _byKey[key] = list = [];
             list.Add((tile, o, weight));
-            var k = key.Item2.Edges;
+            var k = rotated.Edges;
             _edges.Add((tile.Tag, k[0], k[1], k[2], k[3]));
             var sizes = _sizes.TryGetValue((tile.Tag, k[0], k[1], k[2], k[3]), out var sl) ? sl : _sizes[(tile.Tag, k[0], k[1], k[2], k[3])] = [];
-            var size = ((int)key.Item2.Width, (int)key.Item2.Height);
+            var size = ((int)rotated.Width, (int)rotated.Height);
             // 0x141d8fcb0: a set kept sorted by (w, h).
             if (!sizes.Contains(size))
             {
@@ -2697,22 +2696,16 @@ sealed class TileStore
     /// and the lookup repeats.</summary>
     public List<(TileDef Tile, int Orientation, int Weight)> Candidates(string tag, TileKey key)
     {
-        var k = key.Clone();
-        for (int c = 0; c < 4; c++)
-            if (_files.Ground(k.Grounds[c]) is { IgnoredInKeys: true }) k.Grounds[c] = null;
-        if (_byKey.TryGetValue((tag, k), out var list) && list.Count != 0) return list;
-        bool changed = false;
-        for (int c = 0; c < 4; c++)
-            if (k.Heights[c] != 0 && k.Grounds[c] is { } g && ((_files.Ground(g)?.Flags ?? 0) & 1) == 0)
-            {
-                k.Heights[c] = 0;
-                changed = true;
-            }
-        return changed ? Candidates(tag, k) : [];
+        if (!_tags.Contains(tag)) return [];
+        var ck = CompactTileKey.ForLookup(key, _files);
+        if (_byKey.TryGetValue((tag, ck), out var list) && list.Count != 0) return list;
+        return ck.TryClearNonFlag1Heights(_files, out var cleared)
+            && _byKey.TryGetValue((tag, cleared), out list) && list.Count != 0
+            ? list : [];
     }
 
     /// <summary>Some tile has the tag (the tag map holds it).</summary>
-    public bool HasTag(string tag) => _byKey.Keys.Any(k => k.Tag == tag);
+    public bool HasTag(string tag) => _tags.Contains(tag);
 
     /// <summary><c>0x141d84850</c> found sizes: some tile of the tag has these edges (top, right, bottom, left) in some
     /// orientation.</summary>
@@ -2732,8 +2725,17 @@ sealed class TileStore
 /// the client keys its map by the height step and a flag too, which this reader does not know yet.</summary>
 sealed class EdgeCombiner
 {
+    sealed class KeyComparer : IEqualityComparer<(string A, string B, int? Step)>
+    {
+        public static readonly KeyComparer Instance = new();
+        public bool Equals((string A, string B, int? Step) x, (string A, string B, int? Step) y) =>
+            x.Step == y.Step && StringComparer.OrdinalIgnoreCase.Equals(x.A, y.A) && StringComparer.OrdinalIgnoreCase.Equals(x.B, y.B);
+        public int GetHashCode((string A, string B, int? Step) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.A), StringComparer.OrdinalIgnoreCase.GetHashCode(obj.B), obj.Step);
+    }
+
     /// <summary>By the two edges ("" for none) and the height step, null for a line without one.</summary>
-    readonly Dictionary<(string, string, int?), string?> _pairs = [];
+    readonly Dictionary<(string, string, int?), string?> _pairs = new(KeyComparer.Instance);
 
     /// <summary>Lines of two edges, the combination and an optional height step.</summary>
     public static EdgeCombiner Parse(string text, string relativeTo)
@@ -2744,7 +2746,7 @@ sealed class EdgeCombiner
             var all = TerrainText.Tokenize(line);
             var t = all.Where(x => x.Quoted).ToList();
             if (t.Count < 3) continue;
-            string Key(string text) => text.Length == 0 ? "" : TerrainText.Resolve(relativeTo, text).ToLowerInvariant();
+            string Key(string text) => text.Length == 0 ? "" : TerrainText.Resolve(relativeTo, text);
             string? r = t[2].Text.Length == 0 ? null : TerrainText.Resolve(relativeTo, t[2].Text);
             int? step = all.LastOrDefault() is { Quoted: false, IsNumber: true } n ? n.Int : null;
             c._pairs[(Key(t[0].Text), Key(t[1].Text), step)] = r;
@@ -2757,9 +2759,9 @@ sealed class EdgeCombiner
     /// two.</summary>
     public string? Combine(string? a, string? b, int heightStep)
     {
-        string ka = a?.ToLowerInvariant() ?? "", kb = b?.ToLowerInvariant() ?? "";
-        foreach (int? step in (int?[])[heightStep, null])
-            if (_pairs.TryGetValue((ka, kb, step), out var r) || _pairs.TryGetValue((kb, ka, step), out r)) return r;
+        string ka = a ?? "", kb = b ?? "";
+        if (_pairs.TryGetValue((ka, kb, heightStep), out var r) || _pairs.TryGetValue((kb, ka, heightStep), out r)) return r;
+        if (_pairs.TryGetValue((ka, kb, null), out r) || _pairs.TryGetValue((kb, ka, null), out r)) return r;
         return a is not null && b is not null ? null : a ?? b;
     }
 }

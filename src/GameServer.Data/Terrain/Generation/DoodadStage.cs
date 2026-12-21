@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 
 namespace GameServer.Data.Terrain.Generation;
 
@@ -346,76 +347,19 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     public short[] BuildHeights(out HeightRectangle[] rectangles) =>
         BuildHeightMap(out rectangles).Materialize();
 
-    readonly Dictionary<string, DoodadHull?> _hulls = new(StringComparer.OrdinalIgnoreCase);
-
-    readonly Dictionary<string, (bool Created, bool Static, int? Size)> _clientTypes = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Whether a room or tile line's object type is created as a client object (<c>0x1420481b0</c>,
-    /// <c>0x142047e30</c>, vtable +0x98 = <c>0x14152f9a0</c>): the type (<c>0x141ec7c10</c>) takes its BaseEvents
-    /// flags, +0x2a4 serialised (no <c>no_serialise</c>), +0x2a8 1 for <c>client_only</c> / 2 for <c>server_only</c>,
-    /// +0x2ac <c>league_category</c> (60 without one, else it must be the generator's +0xd0). So: not serialised or
-    /// client only, not server only. Across the captures this holds for every type, <c>DoodadNoBlocking</c> included
-    /// (all 5 062 of its room and tile lines in the 117 captures the stage reaches are captured; it is not static).
-    /// Types with a league category are taken as another league's. The MiscObjects.dat rows <c>DoodadNoOverlap</c> / <c>DoodadNoOverlap3</c> /
-    /// <c>TileUpperDoodadNoOverlap</c> (<c>0x142035e90</c> → <c>0x142048310</c>) and <c>DoodadLayerDoodad</c>
-    /// (<c>0x142035d80</c> → world vtable +0x60) go elsewhere: not ported, left out. Static: the type's Positioned has
-    /// <c>static = true</c> (<c>Doodad</c>, <c>DoodadInvisible</c>); only those stamp their Hull. The others
-    /// (<c>HangingSlave</c>, <c>BellyGrassClusterTrigger</c>, the <c>FlowBlocking</c> objects) are created without
-    /// collision, as the captured grids show. Size: the Positioned <c>object_size</c> (0 without one) of a type whose
-    /// Positioned has <c>blocking = true</c>, null otherwise (see <see cref="Blocked"/>).</summary>
-    /// <summary>The facing filter's side for a line's object type: true (far side only) for TileUpperDoodad,
-    /// TileUpperDoodadNoOverlap and DoodadNoScrollNoJostle_extend_tallwall, false for AntiTallWallDoodad, else null.</summary>
-    static bool? Facing(string type) => type.Replace('\\', '/').ToLowerInvariant() switch
+    static bool? Facing(string type)
     {
-        "metadata/miscellaneousobjects/tileupperdoodad" or "metadata/miscellaneousobjects/tileupperdoodadnooverlap"
-            or "metadata/terrain/gallows/act2/2_town/objects/doodadnoscrollnojostle_extend_tallwall" => true,
-        "metadata/miscellaneousobjects/antitallwalldoodad" => false,
-        _ => null,
-    };
-
-    (bool Created, bool Static, int? Size) ClientType(string type)
-    {
-        if (_clientTypes.TryGetValue(type, out var known)) return known;
-        bool? noSerialise = null, clientOnly = null, serverOnly = null;
-        bool league = false, found = false, isStatic = false;
-        bool? blocking = null;
-        int? size = null;
-        string? t = type;
-        // The .ot and the ones it extends, nearest first: the first value of a key wins.
-        for (int depth = 0; t is { Length: > 0 } && t != "nothing" && depth < 16; depth++)
-        {
-            var text = files.Text(t + ".ot");
-            if (text is null) break;
-            found = true;
-            var lines = TerrainText.Lines(text).Select(l => l.Trim()).ToList();
-            // A component is a top-level block (the client section's blocks are one level down).
-            int braces = 0;
-            string block = "";
-            foreach (var l in lines)
-            {
-                if (braces == 0 && l.Length > 0 && l != "{" && l != "}") block = l;
-                if (braces == 1 && block == "Positioned" && l.Replace(" ", "").Replace("\t", "") == "static=true") isStatic = true;
-                if (braces == 1 && block == "Positioned" && size is null && l.Replace(" ", "").Replace("\t", "") is var kv
-                    && kv.StartsWith("object_size=", StringComparison.Ordinal) && int.TryParse(kv["object_size=".Length..], out int sz)) size = sz;
-                if (braces == 1 && block == "Positioned" && blocking is null && l.Replace(" ", "").Replace("\t", "") is var bv
-                    && bv.StartsWith("blocking=", StringComparison.Ordinal)) blocking = bv == "blocking=true";
-                braces += l.Count(c => c == '{') - l.Count(c => c == '}');
-            }
-            foreach (var l in lines.Select(l => l.Replace(" ", "").Replace("\t", "")))
-            {
-                if (l.StartsWith("no_serialise=", StringComparison.Ordinal)) noSerialise ??= l.EndsWith("=true", StringComparison.Ordinal);
-                else if (l.StartsWith("client_only=", StringComparison.Ordinal)) clientOnly ??= l.EndsWith("=true", StringComparison.Ordinal);
-                else if (l.StartsWith("server_only=", StringComparison.Ordinal)) serverOnly ??= l.EndsWith("=true", StringComparison.Ordinal);
-                else if (l.StartsWith("league_category=", StringComparison.Ordinal)) league = true;
-            }
-            t = lines.Where(l => l.StartsWith("extends ", StringComparison.Ordinal))
-                .Select(l => TerrainText.Tokenize(l).Skip(1).FirstOrDefault().Text).FirstOrDefault();
-        }
-        string name = type[(type.LastIndexOf('/') + 1)..];
-        bool routed = name is "DoodadNoOverlap" or "TileUpperDoodadNoOverlap" or "DoodadLayerDoodad";
-        bool created = found && !routed && !league && (noSerialise == true || clientOnly == true) && serverOnly != true;
-        return _clientTypes[type] = (created, isStatic, blocking == true ? size ?? 0 : null);
+        if (type.IndexOf('\\') >= 0) type = type.Replace('\\', '/');
+        if (type.Equals("Metadata/MiscellaneousObjects/TileUpperDoodad", StringComparison.OrdinalIgnoreCase)
+            || type.Equals("Metadata/MiscellaneousObjects/TileUpperDoodadNoOverlap", StringComparison.OrdinalIgnoreCase)
+            || type.Equals("Metadata/Terrain/Gallows/Act2/2_Town/Objects/DoodadNoScrollNoJostle_extend_tallwall", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (type.Equals("Metadata/MiscellaneousObjects/AntiTallWallDoodad", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return null;
     }
+
+    (bool Created, bool Static, int? Size) ClientType(string type) => files.ClientType(type);
 
     public void Run(IReadOnlyList<DoodadRecord> records)
     {
@@ -426,9 +370,8 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         {
             var rec = records[index];
             if (!rec.Master.TryGetValue("Doodads", out var ddtPath)) continue;
-            var text = files.Text(TerrainText.Resolve(rec.MasterPath, ddtPath));
-            if (text is null) continue;
-            var ddt = DoodadTable.Parse(text);
+            var ddt = files.DoodadTable(TerrainText.Resolve(rec.MasterPath, ddtPath));
+            if (ddt is null) continue;
             uint attempts = (uint)(ddt.MaxDensity * rec.W * rec.H) / 1000;
             if (attempts != 0)
             {
@@ -540,11 +483,75 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     string? GroundName(string? path) => path is null ? null : files.Ground(path)?.Name;
     int GroundFlags(string? path) => path is null ? 0 : files.Ground(path)?.Flags ?? 0;
 
+    sealed class SpatialDisks
+    {
+        const int Shift = 5;
+        const int FlatLimit = 16;
+        readonly List<(int X, int Y, int R2)> _flat = [];
+        Dictionary<long, List<(int X, int Y, int R2)>>? _grid;
+        int _maxR;
+
+        static long Key(int bx, int by) => ((long)bx << 32) | (uint)by;
+
+        public void Add(int x, int y, int r)
+        {
+            int ar = Math.Abs(r), r2 = r * r;
+            if (ar > _maxR) _maxR = ar;
+            if (_grid is null)
+            {
+                _flat.Add((x, y, r2));
+                if (_flat.Count > FlatLimit)
+                {
+                    _grid = new Dictionary<long, List<(int X, int Y, int R2)>>(32);
+                    for (int i = 0; i < _flat.Count; i++) Insert(_flat[i]);
+                    _flat.Clear();
+                }
+                return;
+            }
+            Insert((x, y, r2));
+        }
+
+        void Insert((int X, int Y, int R2) p)
+        {
+            long k = Key(p.X >> Shift, p.Y >> Shift);
+            if (!_grid!.TryGetValue(k, out var list)) _grid[k] = list = [];
+            list.Add(p);
+        }
+
+        public bool Near(int x, int y)
+        {
+            if (_grid is null)
+            {
+                for (int i = 0; i < _flat.Count; i++)
+                {
+                    var p = _flat[i];
+                    int dx = p.X - x, dy = p.Y - y;
+                    if ((uint)(dx * dx + dy * dy) <= (uint)p.R2) return true;
+                }
+                return false;
+            }
+            int bx0 = (x - _maxR) >> Shift, bx1 = (x + _maxR) >> Shift;
+            int by0 = (y - _maxR) >> Shift, by1 = (y + _maxR) >> Shift;
+            for (int by = by0; by <= by1; by++)
+                for (int bx = bx0; bx <= bx1; bx++)
+                {
+                    if (!_grid.TryGetValue(Key(bx, by), out var list)) continue;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var p = list[i];
+                        int dx = p.X - x, dy = p.Y - y;
+                        if ((uint)(dx * dx + dy * dy) <= (uint)p.R2) return true;
+                    }
+                }
+            return false;
+        }
+    }
+
     void RandomDoodads(IReadOnlyList<DoodadRecord> records, int index, DoodadTable ddt, uint attempts)
     {
         var rec = records[index];
-        var sameModel = new Dictionary<string, List<(int X, int Y, int R2)>>();
-        var sameGround = new Dictionary<string, List<(int X, int Y, int R2)>>();
+        var sameModel = new Dictionary<string, SpatialDisks>();
+        var sameGround = new Dictionary<string, SpatialDisks>();
         for (uint n = 0; n < attempts; n++)
         {
             int x = rec.X * 23 + (int)rng.Next((uint)(rec.W * 23));
@@ -579,25 +586,22 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
                 pick = ddt.Default.Pick(rng.Next((uint)ddt.Default.Total));
             }
             if (pick is null) continue;
-            if (Near(sameModel.GetValueOrDefault(pick.Model), x, y)) continue;
+            if (sameModel.TryGetValue(pick.Model, out var md) && md.Near(x, y)) continue;
             string groundKey = ground ?? "";
-            if (Near(sameGround.GetValueOrDefault(groundKey), x, y)) continue;
+            if (sameGround.TryGetValue(groundKey, out var gd) && gd.Near(x, y)) continue;
             if (!Place(pick, x, y, flip: true)) continue;
             if (pick.Radius != 0)
             {
-                if (!sameModel.TryGetValue(pick.Model, out var l)) sameModel[pick.Model] = l = [];
-                l.Add((x, y, pick.Radius * pick.Radius));
+                if (md is null) sameModel[pick.Model] = md = new SpatialDisks();
+                md.Add(x, y, pick.Radius);
             }
             if (pick.GroundRadius != 0)
             {
-                if (!sameGround.TryGetValue(groundKey, out var l)) sameGround[groundKey] = l = [];
-                l.Add((x, y, pick.GroundRadius * pick.GroundRadius));
+                if (gd is null) sameGround[groundKey] = gd = new SpatialDisks();
+                gd.Add(x, y, pick.GroundRadius);
             }
         }
     }
-
-    static bool Near(List<(int X, int Y, int R2)>? points, int x, int y) =>
-        points is not null && points.Any(p => (uint)((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y)) <= (uint)p.R2);
 
     /// <summary>The 1020-line loop's second half: every inner vertex of the record it owns takes its ground's fixed lines
     /// (or the default ones) and one pick of its ground's "All" group.</summary>
@@ -620,7 +624,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     /// <summary><c>0x14204a9d0</c>.</summary>
     bool Place(DdtEntry entry, int x, int y, bool flip)
     {
-        if (files.Text(entry.Model) is null || Resolve(entry.Model, entry.RandomAngle) is not { } def) return false;
+        if (!files.AoExists(entry.Model) || Resolve(entry.Model, entry.RandomAngle) is not { } def) return false;
         bool mirrored = def.Mirrored;
         float angle;
         if (entry.RandomAngle && flip && rng.Next(2) != 0) mirrored = !mirrored;
@@ -633,14 +637,6 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         }
         Create(new PlacedDoodad(def.Model, x + def.Dx, y + def.Dy, def.Angle + angle, def.Scale, mirrored));
         return true;
-    }
-
-    readonly Dictionary<string, AoSet?> _sets = new(StringComparer.OrdinalIgnoreCase);
-
-    AoSet? Set(string model, string text)
-    {
-        if (!_sets.TryGetValue(model, out var set)) _sets[model] = set = text.Contains("AOSet", StringComparison.Ordinal) ? AoSet.Parse(text) : null;
-        return set;
     }
 
     static float Wrap(float a)
@@ -662,8 +658,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         for (int depth = 0; ; depth++)
         {
             // A virtual .ao (no file, e.g. a tile object's <.tdt folder>/<name>.ao) has no AOSet.
-            var text = files.Text(model);
-            var own = text is null ? null : Set(model, text);
+            var own = files.Ao(model).Set;
             if (own is not null) set = own;
             if (own is null || own.HasFixed || depth >= 16) break;
             if (own.Pick(rng.Next((uint)own.Total)) is not { } child) return null;
@@ -703,8 +698,10 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     static int OrientationBit(byte mask, uint roll)
     {
         if ((byte)(mask - 1) >= 0xfe) return (int)(roll & 7);
-        var bits = Enumerable.Range(0, 8).Where(b => (mask >> b & 1) != 0).ToList();
-        return bits[(int)(roll % (uint)bits.Count)];
+        int target = (int)(roll % (uint)BitOperations.PopCount(mask));
+        for (int b = 0; b < 8; b++)
+            if ((mask & (1 << b)) != 0 && target-- == 0) return b;
+        return 0;
     }
 
     /// <summary><c>0x142046fc0</c>: a room's doodad lines in order. Each resolves its .ao (<c>0x142035630</c> without a
@@ -718,7 +715,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         foreach (var d in room.Room.Doodads)
         {
             // The .ao is resolved (AOSet draws) before the type filters.
-            if (files.Text(d.Model) is null || Resolve(d.Model, false) is not { } def) continue;
+            if (!files.AoExists(d.Model) || Resolve(d.Model, false) is not { } def) continue;
             var (created, isStatic, size) = ClientType(d.Type);
             if (!created) continue;
             var (cx, cy) = Orientation.Map(code, (int)d.X, (int)d.Y, room.Room.Width * 23, room.Room.Height * 23);
@@ -748,8 +745,15 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     /// <c>blocking</c>. The <c>BioWallBlocker</c> objects of <c>biowall_waypoint_1.arm</c> (object_size 5, blocking)
     /// 7 units away veto (<c>1_3_10_1</c> seed 1 at (621, 1009)); static <c>Doodad</c>s (object_size 2) and Act 8's
     /// <c>ToxicDoodad</c> / <c>NonToxicDoodad</c> (object_size 0), all not blocking, never do.</summary>
-    bool Blocked(int x, int y) =>
-        _blockers.Any(b => Math.Max(Math.Abs(b.X - x), Math.Abs(b.Y - y)) - b.Size < 5);
+    bool Blocked(int x, int y)
+    {
+        for (int i = 0; i < _blockers.Count; i++)
+        {
+            var b = _blockers[i];
+            if (Math.Max(Math.Abs(b.X - x), Math.Abs(b.Y - y)) - b.Size < 5) return true;
+        }
+        return false;
+    }
 
     /// <summary><c>0x142048bb0</c> (nothing outside the map) and the world add: the doodad and, for a static type
     /// (random and vertex doodads are <c>Doodad</c>s), its collision (<c>0x141d8ad70</c>).</summary>
@@ -758,7 +762,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         if (d.X < 0 || d.Y < 0 || d.X >= grid.Width * 23 || d.Y >= grid.Height * 23) return;
         Placed.Add(d);
         if (!isStatic) return;
-        if (!_hulls.TryGetValue(d.Model, out var hull)) _hulls[d.Model] = hull = DoodadHull.Load(files.Text, d.Model);
+        var hull = files.Ao(d.Model).Hull;
         if (hull is { HasHeight: true }) _surfaces.Add((d, hull, worldZ));
         if (hull is { IsEmpty: false }) walk.Stamp(hull, d);
     }

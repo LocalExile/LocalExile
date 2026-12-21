@@ -669,18 +669,63 @@ public static class ServerLevels
             if (PlayedHardMode.ContainsKey((areaId, seed))) area = area with { HardMode = true };
             int category = CategoryOf(areaId, seed);
             var pluginStates = PluginStateListOf(areaId, seed);
-            var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category, labyrinthNode: node,
+            var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category,
+                rng: new LevelRandom(seed, area.RandomnessDisabled), labyrinthNode: node,
                 delveTerrain: areaId == "Delve_Main" ? DelveTerrain(seed) : null, pluginStateList: pluginStates);
             var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
             // The doodad stage stamps the doodads' collision into the grids (re/011 §6c).
             var doodads = new DoodadStage(files, result.Random, result.Grid, walk, []);
             doodads.Run(result.Records);
             var heightMap = doodads.BuildHeightMap(out var surfaces);
-            var objects = AreaObjects.Transitions(files, result);
+            // Single-pass tile object collection across all 10 object categories (replaces 10 full-grid scans).
+            const uint BitTrans = 1u << 0, BitQuest = 1u << 1, BitA1Q4 = 1u << 2, BitLab = 1u << 3, BitLore = 1u << 4,
+                BitBlocker = 1u << 5, BitDoor = 1u << 6, BitChest = 1u << 7, BitBoss = 1u << 8, BitMonster = 1u << 9;
+            const uint AllTileBits = (1u << 10) - 1;
+            var objects = new List<PlacedTileObject>();
+            var questObjects = new List<PlacedTileObject>();
+            var a1q4QuestObjects = new List<PlacedTileObject>();
+            var labObjects = new List<PlacedTileObject>();
+            var loreObjects = new List<PlacedTileObject>();
+            var eventBlockers = new List<PlacedTileObject>();
+            var tileDoors = new List<PlacedTileObject>();
+            var tileChests = new List<PlacedTileObject>();
+            var bossSpawners = new List<PlacedTileObject>();
+            var monsterObjects = new List<PlacedTileObject>();
+            AreaObjects.CollectTileObjects(files, result,
+                t =>
+                {
+                    uint b = 0;
+                    if (files.IsTransitionType(t) || AreaObjects.IsEffect(t)) b |= BitTrans;
+                    if (QuestObjectTypes.IsTileQuestObject(t)) b |= BitQuest;
+                    if (AreaObjects.QuestTypes.Contains(t)) b |= BitA1Q4;
+                    if (t.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.Ordinal)
+                        || t.StartsWith(LabyrinthTrials.StatueFolder, StringComparison.Ordinal)) b |= BitLab;
+                    if (t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)) b |= BitLore;
+                    if (t == "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking") b |= BitBlocker;
+                    if (IsOrdinaryDoorType(t)) b |= BitDoor;
+                    if (IsOrdinaryChestType(t)) b |= BitChest;
+                    if (AreaPopulation.BossSpawners.ContainsKey(t)) b |= BitBoss;
+                    if (t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)) b |= BitMonster;
+                    return b;
+                },
+                tile => files.HasTransition(tile) ? BitTrans : 0u,
+                BitA1Q4, AllTileBits,
+                (bits, clientObj, virtualObj) =>
+                {
+                    if ((bits & BitTrans) != 0) objects.Add(clientObj!);
+                    if ((bits & BitQuest) != 0) questObjects.Add(clientObj!);
+                    if ((bits & BitA1Q4) != 0) a1q4QuestObjects.Add(virtualObj!);
+                    if ((bits & BitLab) != 0) labObjects.Add(clientObj!);
+                    if ((bits & BitLore) != 0) loreObjects.Add(clientObj!);
+                    if ((bits & BitBlocker) != 0) eventBlockers.Add(clientObj!);
+                    if ((bits & BitDoor) != 0) tileDoors.Add(clientObj!);
+                    if ((bits & BitChest) != 0) tileChests.Add(clientObj!);
+                    if ((bits & BitBoss) != 0) bossSpawners.Add(clientObj!);
+                    if ((bits & BitMonster) != 0) monsterObjects.Add(clientObj!);
+                });
             // An object counts as an exit only if a player can walk up to it: a walkable cell within the walk-up range
             // of an area transition (PlayerWalk.InWalkUpRange, size 5: 13 cells).
-            var exits = AreaExits.Resolve(files, result, (x, y) => WithinReach(walk.Grid, x, y, 13));
-            var questObjects = AreaObjects.TileObjects(files, result, QuestObjectTypes.IsTileQuestObject);
+            var exits = AreaExits.Resolve(files, result.Records, AreaExits.Objects(files, result, objects), (x, y) => WithinReach(walk.Grid, x, y, 13));
             Program.GameLogicOrNull?.AddGeneratedObjects(areaId, files, result, exits.Exits, questObjects);
             // A room's waypoint line when no tile places one (The Ledge; the Rogue Harbour's Gondolier extends the type).
             if (!objects.Any(o => ObjectTypes.IsWaypoint(o.Type))) objects.AddRange(AreaObjects.RoomWaypoints(result, ObjectTypes.IsWaypoint));
@@ -690,25 +735,22 @@ public static class ServerLevels
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {tileHash}, in {clock.ElapsedMilliseconds} ms");
             ConnectionPerformance.Server("LevelGen", clock.Elapsed, areaId);
             var roomLinks = new List<PlacedLink>();
-            var spawners = AreaObjects.TileObjects(files, result, t => AreaPopulation.BossSpawners.ContainsKey(t)
-                || t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase));
             var roomObjects = AreaObjects.RoomObjects(result, points: true, links: roomLinks);
             return new Level(walk.Width, walk.Height, walk.Grid, heightMap, objects, doodads.Placed, AreaObjects.Rooms(result),
-                AreaObjects.QuestObjects(files, result))
+                a1q4QuestObjects)
             {
                 TileHash = tileHash, Milliseconds = clock.ElapsedMilliseconds, Records = result.Records, Surfaces = surfaces,
                 // One tile slot is 23 x 23 cells (the client's tile map, TileGrid).
                 TileAt = TileLookup(result.Grid),
                 Exits = exits.Exits, Entrances = exits.Entrances, Start = start, Entrance = AreaObjects.Entrance(result),
                 TileQuestObjects = questObjects,
-                TileLabyrinthObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.Ordinal)
-                    || t.StartsWith(LabyrinthTrials.StatueFolder, StringComparison.Ordinal)),
-                TileLoreObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)),
-                TileEventBlockers = AreaObjects.TileObjects(files, result, t => t == "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking"),
-                TileDoors = AreaObjects.TileObjects(files, result, IsOrdinaryDoorType),
-                TileChests = AreaObjects.TileObjects(files, result, IsOrdinaryChestType),
-                TileBossSpawners = spawners.Where(o => AreaPopulation.BossSpawners.ContainsKey(o.Type)).ToArray(),
-                TileMonsterObjects = spawners.Where(o => o.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)).ToArray(),
+                TileLabyrinthObjects = labObjects,
+                TileLoreObjects = loreObjects,
+                TileEventBlockers = eventBlockers,
+                TileDoors = tileDoors,
+                TileChests = tileChests,
+                TileBossSpawners = bossSpawners,
+                TileMonsterObjects = monsterObjects,
                 Grounds = AreaObjects.Grounds(files, result),
                 RoomObjects = roomObjects,
                 RoomLinks = roomLinks,

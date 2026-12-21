@@ -9,6 +9,18 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     /// <summary>A fill choice: a tile or a room, its orientation (8 = any) and weight (0x18 / 0x20-byte entries).</summary>
     sealed record Choice(TileDef? Tile, RoomDef? Room, int Orientation, int Weight);
 
+    sealed class ResolvedGroup(Choice[] tiles, Choice[] rooms, int tilesTotal)
+    {
+        public readonly Choice[] Tiles = tiles;
+        public readonly Choice[] Rooms = rooms;
+        public readonly int TilesTotal = tilesTotal;
+    }
+
+    readonly Dictionary<string, ResolvedGroup?> _groupsByName = new(StringComparer.Ordinal);
+    readonly Dictionary<string, ResolvedGroup?> _groupsByGroundPath = new(StringComparer.Ordinal);
+    ResolvedGroup? _defaultGroup;
+    bool _hasDefaultGroup;
+
     int Flags(string? g) => files.Ground(g)?.Flags ?? 0;
 
     /// <summary>The listeners <c>0x141ff2190</c> / <c>0x141fef200</c> call after each tile (tile, orientation, view
@@ -36,27 +48,64 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
         grid.CheckGrounds = true;
     }
 
-    (List<Choice> Tiles, List<Choice> Rooms)? Group(string? ground)
+    ResolvedGroup? GroupByName(string name)
     {
-        if (ground is not null && (Flags(ground) & 0x10) != 0) ground = null;
-        string name = ground is null ? "default" : files.Ground(ground)?.Name ?? "default";
+        if (_groupsByName.TryGetValue(name, out var cached)) return cached;
         // 0x141ff6260: a ground without fill tiles or rooms of its own takes the default ones.
-        if (!fills.TryGetValue(name, out var list) && !fills.TryGetValue("default", out list)) return null;
-        var tiles = new List<Choice>();
-        var rooms = new List<Choice>();
-        foreach (var (weight, path, o) in list)
+        if (!fills.TryGetValue(name, out var list))
         {
-            if (path.EndsWith(".arm", StringComparison.OrdinalIgnoreCase))
-                rooms.Add(new Choice(null, files.Room(path) ?? throw new FileNotFoundException(path), o, weight));
-            else tiles.Add(new Choice(files.Tile(path) ?? throw new FileNotFoundException(path), null, o, weight));
+            if (name != "default") return _groupsByName[name] = GroupByName("default");
+            return _groupsByName[name] = null;
         }
-        return (tiles, rooms);
+        var tiles = new List<Choice>(list.Count);
+        var roomsList = new List<Choice>();
+        int tilesTotal = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var (weight, path, o) = list[i];
+            if (path.EndsWith(".arm", StringComparison.OrdinalIgnoreCase))
+                roomsList.Add(new Choice(null, files.Room(path) ?? throw new FileNotFoundException(path), o, weight));
+            else
+            {
+                tiles.Add(new Choice(files.Tile(path) ?? throw new FileNotFoundException(path), null, o, weight));
+                tilesTotal += weight;
+            }
+        }
+        var resolved = new ResolvedGroup([.. tiles], [.. roomsList], tilesTotal);
+        return _groupsByName[name] = resolved;
+    }
+
+    ResolvedGroup? Group(string? ground)
+    {
+        if (ground is null)
+        {
+            if (!_hasDefaultGroup) { _defaultGroup = GroupByName("default"); _hasDefaultGroup = true; }
+            return _defaultGroup;
+        }
+        if (_groupsByGroundPath.TryGetValue(ground, out var cached)) return cached;
+        var gt = files.Ground(ground);
+        string name = gt is null || (gt.Flags & 0x10) != 0 ? "default" : gt.Name;
+        var resolved = GroupByName(name);
+        _groupsByGroundPath[ground] = resolved;
+        return resolved;
+    }
+
+    static Choice Pick(Choice[] list, int r)
+    {
+        for (int i = 0; i < list.Length; i++)
+        {
+            var c = list[i];
+            if (r < c.Weight) return c;
+            r -= c.Weight;
+        }
+        return list[^1];
     }
 
     static Choice Pick(List<Choice> list, int r)
     {
-        foreach (var c in list)
+        for (int i = 0; i < list.Count; i++)
         {
+            var c = list[i];
             if (r < c.Weight) return c;
             r -= c.Weight;
         }
@@ -73,15 +122,15 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             $"No fill tiles or fill rooms for ground type \"{(ground is null ? "default" : files.Ground(ground)?.Name)}\" at ({x}, {y})");
         Choice? chosen = null;
         int o = 8;
-        if (group.Rooms.Count == 0)
+        if (group.Rooms.Length == 0)
         {
-            var list = group.Tiles;
-            int total = list.Sum(c => c.Weight);
-            var c = Pick(list, (int)rng.Next((uint)total));
+            var arr = group.Tiles;
+            int total = group.TilesTotal;
+            var c = Pick(arr, (int)rng.Next((uint)total));
             o = TileOrientation(c, x, y);
             if (o == 8)
             {
-                list = [.. list];
+                var list = new List<Choice>(arr);
                 Without(list, c, ref total);
                 while (list.Count > 0)
                 {
@@ -97,16 +146,22 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
         {
             // 0x1420197c0 / 0x141ff3af0: the tiles, then the rooms (a room with named points only when open). A room with
             // a real edge or a corner ground that does not suit the vertex's (0x141d7ad00) is fatal.
-            var list = new List<Choice>(group.Tiles.Where(c => c.Weight != 0));
-            foreach (var c in group.Rooms)
+            var list = new List<Choice>(group.Tiles.Length + group.Rooms.Length);
+            int total = 0;
+            for (int i = 0; i < group.Tiles.Length; i++)
             {
+                var c = group.Tiles[i];
+                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+            }
+            for (int i = 0; i < group.Rooms.Length; i++)
+            {
+                var c = group.Rooms[i];
                 var k = c.Room!.Key;
                 if (k.Edges.Any(e => e is not null && files.Edge(e)?.Wildcard != true) || k.Grounds.Any(rg => Unsuited(rg, ground)))
                     throw new InvalidOperationException($"Fill room {c.Room.Path} is not compatable with ground type {ground ?? "(default)"}");
                 if (!open && c.Room.PointCount != 0) continue;
-                if (c.Weight != 0) list.Add(c);
+                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
             }
-            int total = list.Sum(c => c.Weight);
             while (list.Count > 0)
             {
                 var c = Pick(list, (int)rng.Next((uint)total));
@@ -144,25 +199,52 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             $"No fill tiles or fill rooms for ground type \"{(ground is null ? "default" : files.Ground(ground)?.Name)}\" at ({x}, {y})");
         Choice? chosen = null;
         int o = 8;
-        var list = group.Rooms.Count == 0 ? group.Tiles : [.. group.Tiles.Where(c => c.Weight != 0)];
-        foreach (var c in group.Rooms)
+        if (group.Rooms.Length == 0)
         {
-            var k = c.Room!.Key;
-            if (k.Edges.Any(e => e is not null && files.Edge(e)?.Wildcard != true))
-                throw new InvalidOperationException($"Room in fill tile list has edge(s) in its Room Tile Key: {c.Room.Path}");
-            if (k.Grounds.Any(rg => Unsuited(rg, ground)))
-                throw new InvalidOperationException($"Fill room {c.Room.Path} is not compatable with ground type {ground ?? "(default)"}");
-            if (c.Weight != 0) list.Add(c);
+            var arr = group.Tiles;
+            int total = group.TilesTotal;
+            var c = Pick(arr, (int)rng.Next((uint)total));
+            o = TileOrientation(c, x, y, side);
+            if (o != 8) chosen = c;
+            else
+            {
+                var list = new List<Choice>(arr);
+                Without(list, c, ref total);
+                while (list.Count > 0)
+                {
+                    c = Pick(list, (int)rng.Next((uint)total));
+                    o = TileOrientation(c, x, y, side);
+                    if (o != 8) { chosen = c; break; }
+                    Without(list, c, ref total);
+                }
+            }
         }
-        int total = list.Sum(c => c.Weight);
-        bool copied = group.Rooms.Count != 0;
-        while (list.Count > 0)
+        else
         {
-            var c = Pick(list, (int)rng.Next((uint)total));
-            o = c.Tile is not null ? TileOrientation(c, x, y, side) : RoomOrientation(c.Room!, c.Orientation, x, y, side);
-            if (o != 8) { chosen = c; break; }
-            if (!copied) { list = [.. list]; copied = true; }
-            Without(list, c, ref total);
+            var list = new List<Choice>(group.Tiles.Length + group.Rooms.Length);
+            int total = 0;
+            for (int i = 0; i < group.Tiles.Length; i++)
+            {
+                var c = group.Tiles[i];
+                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+            }
+            for (int i = 0; i < group.Rooms.Length; i++)
+            {
+                var c = group.Rooms[i];
+                var k = c.Room!.Key;
+                if (k.Edges.Any(e => e is not null && files.Edge(e)?.Wildcard != true))
+                    throw new InvalidOperationException($"Room in fill tile list has edge(s) in its Room Tile Key: {c.Room.Path}");
+                if (k.Grounds.Any(rg => Unsuited(rg, ground)))
+                    throw new InvalidOperationException($"Fill room {c.Room.Path} is not compatable with ground type {ground ?? "(default)"}");
+                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+            }
+            while (list.Count > 0)
+            {
+                var c = Pick(list, (int)rng.Next((uint)total));
+                o = c.Tile is not null ? TileOrientation(c, x, y, side) : RoomOrientation(c.Room!, c.Orientation, x, y, side);
+                if (o != 8) { chosen = c; break; }
+                Without(list, c, ref total);
+            }
         }
         if (chosen is null) return;
         if (chosen.Tile is { } tile)
@@ -213,12 +295,19 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     /// vertices that have one written (flag 2); 0 when none has.</summary>
     short AreaHeight(int x, int y, int w, int h)
     {
-        var heights = new List<int>();
-        foreach (var (vx, vy) in new[] { (x, y), (x + w, y), (x, y + h), (x + w, y + h) })
-            if ((grid.Corner(vx + offsetX, vy + offsetY).Flags & 2) != 0) heights.Add(grid.HeightAt(vx + offsetX, vy + offsetY));
-        if (heights.Count == 0) return 0;
-        int lo = heights.Min(), hi = heights.Max();
-        return (short)(hi - (hi - lo) / 2);
+        int count = 0, lo = int.MaxValue, hi = int.MinValue;
+        void Check(int vx, int vy)
+        {
+            if ((grid.Corner(vx + offsetX, vy + offsetY).Flags & 2) != 0)
+            {
+                int v = grid.HeightAt(vx + offsetX, vy + offsetY);
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+                count++;
+            }
+        }
+        Check(x, y); Check(x + w, y); Check(x, y + h); Check(x + w, y + h);
+        return count == 0 ? (short)0 : (short)(hi - (hi - lo) / 2);
     }
 
     /// <summary><c>0x141ff3520</c>: a fixed orientation if the tile fits so; a square tile <c>Next(8)</c> when it fits;
@@ -281,7 +370,13 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
         return ((1 - w) * SlotShift[so] + (1 - h) * SlotShift[so + 2], (1 - w) * SlotShift[so + 1] + (1 - h) * SlotShift[so + 3]);
     }
 
-    internal static bool IsFillSlot(RoomSlot s) => s.Tag.Length == 0 && s.Key!.Edges.All(e => e is null) && s.Key.Grounds.Distinct().Count() == 1;
+    internal static bool IsFillSlot(RoomSlot s)
+    {
+        if (s.Tag.Length != 0) return false;
+        var k = s.Key!;
+        return k.Edges[0] is null && k.Edges[1] is null && k.Edges[2] is null && k.Edges[3] is null
+            && k.Grounds[1] == k.Grounds[0] && k.Grounds[2] == k.Grounds[0] && k.Grounds[3] == k.Grounds[0];
+    }
 
     bool Wild(string? g) => g is null || (Flags(g) & 8) != 0;
 
@@ -316,7 +411,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                     }
                 }
                 if (Entry(bx, by) is not null) continue;
-                var rotatedKey = key.Rotate(o);
+                var rotatedKey = slot.RotatedKey(o)!;
                 var list = store.Candidates(slot.Tag, rotatedKey);
                 if (list.Count == 0)
                 {
@@ -382,8 +477,8 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     internal int? FillSlot(RoomDef room, int col, int row, int o, int sx, int sy, short h)
     {
         string? g = room.Slots[col, row]!.Key!.Grounds[0];
-        if (Group(g) is not { } group || group.Tiles.Count == 0) return null;
-        var (tile, to) = FillSlotTile(group.Tiles, room, col, row, o, sx, sy);
+        if (Group(g) is not { } group || group.Tiles.Length == 0) return null;
+        var (tile, to) = FillSlotTile(group.Tiles, group.TilesTotal, room, col, row, o, sx, sy);
         if (tile is null) return null;
         int placed = DungeonTiler.Compose(to, o);
         var (tw, th) = Orientation.Size(to, tile.Width, tile.Height);
@@ -403,7 +498,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
 
     /// <summary>The fill tile of a fill slot (<c>0x141fef200</c> with <c>0x141ff0e90</c>): <c>Next(total)</c>, its
     /// orientation (relative to the room) as for a fill tile, retried without the failed choice.</summary>
-    (TileDef? Tile, int Orientation) FillSlotTile(List<Choice> tiles, RoomDef room, int col, int row, int o, int sx, int sy)
+    (TileDef? Tile, int Orientation) FillSlotTile(Choice[] tiles, int tilesTotal, RoomDef room, int col, int row, int o, int sx, int sy)
     {
         int Orient(Choice c)
         {
@@ -413,12 +508,11 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             byte mask = (byte)((SlotFits(t, 0, room, col, row, o, sx, sy) ? 0x55 : 0) | (SlotFits(t, 1, room, col, row, o, sx, sy) ? 0xaa : 0));
             return mask == 0 ? 8 : LevelRandom.OrientationFromMask(mask, rng.Next(840u));
         }
-        var list = tiles;
-        int total = list.Sum(c => c.Weight);
-        var first = Pick(list, (int)rng.Next((uint)total));
+        int total = tilesTotal;
+        var first = Pick(tiles, (int)rng.Next((uint)total));
         int to = Orient(first);
         if (to != 8) return (first.Tile, to);
-        list = [.. list];
+        var list = new List<Choice>(tiles);
         Without(list, first, ref total);
         while (list.Count > 0)
         {

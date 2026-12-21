@@ -10,6 +10,52 @@ public readonly record struct RoomExit(string? Type, sbyte Height, bool Chiralit
 public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, string Tag, bool Unique, RoomExit[] Exits,
     int Weight, int Mask, RoomDef? Def)
 {
+    readonly TerrainCache? _files;
+    RoomDef? _def = Def;
+    bool _defLoaded = Def is not null;
+    RoomExit[]?[]? _turnedExits;
+
+    internal DungeonRoom(string path, int unit, int width, int height, string tag, bool unique, RoomExit[] exits,
+        int weight, int mask, TerrainCache files, bool hasHeaderKey, string? firstHeaderEdge, bool headerUniformGround, string? headerGround0)
+        : this(path, unit, width, height, tag, unique, exits, weight, mask, null)
+    {
+        _files = files;
+        _defLoaded = false;
+        HasHeaderKey = hasHeaderKey;
+        FirstHeaderEdge = firstHeaderEdge;
+        HeaderUniformGround = headerUniformGround;
+        HeaderGround0 = headerGround0;
+    }
+
+    public RoomDef? Def
+    {
+        get
+        {
+            if (_defLoaded) return _def;
+            _def = _files?.Room(Path);
+            _defLoaded = true;
+            return _def;
+        }
+        init
+        {
+            _def = value;
+            _defLoaded = true;
+        }
+    }
+
+    internal bool HasHeaderKey { get; }
+    internal string? FirstHeaderEdge { get; }
+    internal bool HeaderUniformGround { get; }
+    internal string? HeaderGround0 { get; }
+
+    internal RoomExit[] TurnedExits(int orientation, Func<string, bool> directional)
+    {
+        int o = Math.Min(orientation, 8);
+        if (o == 0 || o >= 8) return Exits;
+        var cache = _turnedExits ??= new RoomExit[]?[8];
+        return cache[o] ??= DungeonRoomSet.TurnExits(Exits, Width, Height, o, directional);
+    }
+
     /// <summary>The .arm reader's special flag (room data +8, <c>0x142a18700</c>): the tag starts with "special".</summary>
     public bool Special => Tag.StartsWith("special", StringComparison.Ordinal);
 
@@ -32,6 +78,13 @@ sealed class DungeonRoomSet
     public readonly List<DungeonRoom> All = [];
     readonly Dictionary<string, List<(int W, int H, int Weight)>> _sizes = new(StringComparer.OrdinalIgnoreCase);
 
+    // Pre-indexed lookups built lazily / incrementally from All (safe even when plugins append to All via Clone()).
+    readonly Dictionary<string, List<DungeonRoom>> _roomsByTag = new(StringComparer.Ordinal);
+    readonly Dictionary<(int W, int H), List<(DungeonRoom Room, int Orientation)>> _bySize = [];
+    readonly List<DungeonRoom> _fillRooms = [];
+    int _indexedCount;
+    bool _hasSpecialRooms;
+
     public DungeonRoomSet(TerrainCache files, string? path)
     {
         foreach (var (weight, roomPath, mask) in path is null ? [] : files.TileList(path))
@@ -48,15 +101,9 @@ sealed class DungeonRoomSet
                 throw new NotSupportedException($"{r.Path}: room set tag '{r.Tag}' (0x141ffd1b0) is not ported");
             var types = r.Exits.Select(e => e.Type).Where(t => t is not null && !t.Equals(Rooms, StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            // Room data +0x180: the first edge of the room's own key, else rooms.et for a room with a door, else none
-            // (the writer was not found; MapWorldsMoonTempleUnique's size totals). Its solaris entrance, door and
-            // fusions (key edges -, temple_corridor, -, rooms) are in no rooms.et table, its lunaris ones (-, rooms, -,
-            // temple_corridor), hideout (-, -, -, rooms) and the keyless 2x2/template_1 with rooms.et doors are; the
-            // boss room, keyless and without doors, is in none, nor are 1_5_7's exitless fills, abyss_forceblank and
-            // vault_blocked_01.
             if (types.Count == 0)
             {
-                string? own = r.Def?.Key.Edges.FirstOrDefault(e => e is not null) ?? (r.Exits.Any(e => e.Type is not null) ? Rooms : null);
+                string? own = FirstOwnEdge(r) ?? (r.Exits.Any(e => e.Type is not null) ? Rooms : null);
                 if (own is not null) types.Add(own);
             }
             foreach (var t in types) File(r, t!, weights, allowed);
@@ -67,6 +114,51 @@ sealed class DungeonRoomSet
             var ok = allowed.GetValueOrDefault(type) ?? [];
             _sizes[type] = [.. sizes.Where(s => s.Value != 0 && ok.Contains(s.Key)).Select(s => (s.Key.Item1, s.Key.Item2, s.Value))];
         }
+        SyncIndex();
+    }
+
+    DungeonRoomSet(DungeonRoomSet source)
+    {
+        All = [.. source.All];
+        _sizes = source._sizes;
+        foreach (var (k, v) in source._roomsByTag) _roomsByTag[k] = [.. v];
+        foreach (var (k, v) in source._bySize) _bySize[k] = [.. v];
+        _fillRooms = [.. source._fillRooms];
+        _indexedCount = source._indexedCount;
+        _hasSpecialRooms = source._hasSpecialRooms;
+    }
+
+    /// <summary>Shallow copy that shares all immutable <see cref="DungeonRoom"/> entries so per-generation plugins can
+    /// inject extra rooms without mutating the cached template.</summary>
+    public DungeonRoomSet Clone() => new(this);
+
+    void SyncIndex()
+    {
+        for (; _indexedCount < All.Count; _indexedCount++)
+        {
+            var r = All[_indexedCount];
+            if (!_roomsByTag.TryGetValue(r.Tag, out var tagList)) _roomsByTag[r.Tag] = tagList = [];
+            tagList.Add(r);
+            bool apart = Apart(r.Tag);
+            if (apart) _hasSpecialRooms = true;
+            if (!r.Unique && !apart)
+            {
+                for (int o = 0; o < 8; o++)
+                {
+                    if ((r.Mask >> o & 1) == 0) continue;
+                    var key = (o & 1) != 0 ? (r.Height, r.Width) : (r.Width, r.Height);
+                    if (!_bySize.TryGetValue(key, out var sizeList)) _bySize[key] = sizeList = [];
+                    sizeList.Add((r, o));
+                }
+            }
+            if (r.Weight != 0 && IsFill(r)) _fillRooms.Add(r);
+        }
+    }
+
+    static string? FirstOwnEdge(DungeonRoom r)
+    {
+        if (r.HasHeaderKey) return r.FirstHeaderEdge;
+        return r.Def?.Key.Edges.FirstOrDefault(e => e is not null);
     }
 
     /// <summary><c>0x141ffbfb0</c>'s size maps: the room's weight at (w, h) when its mask allows an even orientation,
@@ -94,14 +186,16 @@ sealed class DungeonRoomSet
     /// mask allows, with its turned size and exits (+0x38, <c>0x141ff94f0</c>).</summary>
     public IEnumerable<(DungeonRoom Room, int Orientation, int W, int H, RoomExit[] Exits)> Variants(string tag, Func<string, bool> directional)
     {
-        foreach (var r in All)
+        if (_indexedCount != All.Count) SyncIndex();
+        if (!_roomsByTag.TryGetValue(tag, out var list)) yield break;
+        for (int i = 0; i < list.Count; i++)
         {
-            if (r.Tag != tag) continue;
+            var r = list[i];
             for (int o = 0; o < 8; o++)
             {
                 if ((r.Mask >> o & 1) == 0) continue;
-                var (w, h) = o % 2 == 1 ? (r.Height, r.Width) : (r.Width, r.Height);
-                yield return (r, o, w, h, TurnExits(r.Exits, r.Width, r.Height, o, directional));
+                var (w, h) = (o & 1) != 0 ? (r.Height, r.Width) : (r.Width, r.Height);
+                yield return (r, o, w, h, r.TurnedExits(o, directional));
             }
         }
     }
@@ -111,33 +205,39 @@ sealed class DungeonRoomSet
     /// it this size, with its turned exits.</summary>
     public IEnumerable<(DungeonRoom Room, int Orientation, RoomExit[] Exits)> BySize(int w, int h, Func<string, bool> directional)
     {
-        foreach (var r in All)
+        if (_indexedCount != All.Count) SyncIndex();
+        if (!_bySize.TryGetValue((w, h), out var list)) yield break;
+        for (int i = 0; i < list.Count; i++)
         {
-            if (r.Unique || Apart(r.Tag)) continue;
-            for (int o = 0; o < 8; o++)
-            {
-                if ((r.Mask >> o & 1) == 0) continue;
-                var (tw, th) = o % 2 == 1 ? (r.Height, r.Width) : (r.Width, r.Height);
-                if (tw == w && th == h) yield return (r, o, TurnExits(r.Exits, r.Width, r.Height, o, directional));
-            }
+            var (r, o) = list[i];
+            yield return (r, o, r.TurnedExits(o, directional));
         }
     }
 
     /// <summary>Room data +9 (<c>0x141ffb6c0</c>): a fill room, its key's four corner grounds the same, no exits and
     /// room data +0x40 clear (unidentified; taken to be "no tag": the Prison's boss_exit.arm, tag "boss", one ground and
     /// no exits, is not filed in the client, while 2_9_8's unique 1 × 2 pitfill_2.arm is).</summary>
-    internal static bool IsFill(DungeonRoom r) => r.Def is { } d && r.Tag.Length == 0 && r.Exits.All(e => e.Type is null) &&
-        d.Key.Grounds.All(g => string.Equals(g, d.Key.Grounds[0], StringComparison.OrdinalIgnoreCase));
+    internal static bool IsFill(DungeonRoom r)
+    {
+        if (r.Tag.Length != 0) return false;
+        for (int i = 0; i < r.Exits.Length; i++)
+            if (r.Exits[i].Type is not null) return false;
+        if (r.HasHeaderKey) return r.HeaderUniformGround;
+        return r.Def is { } d && d.Key.Grounds.All(g => string.Equals(g, d.Key.Grounds[0], StringComparison.OrdinalIgnoreCase));
+    }
 
-    static bool SameGround(DungeonRoom r, string? ground) => string.Equals(r.Def!.Key.Grounds[0], ground, StringComparison.OrdinalIgnoreCase);
+    static bool SameGround(DungeonRoom r, string? ground) =>
+        string.Equals(r.HasHeaderKey ? r.HeaderGround0 : r.Def!.Key.Grounds[0], ground, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>0x141ffbfb0</c>'s per-ground size lists (room set +0x98, keyed by room data +0x13a): each fill
     /// room of the ground adds (w, h) and, when not square, (h, w), each at its weight, in room set order.</summary>
     public IEnumerable<(int W, int H, int Weight)> FillSizes(string? ground)
     {
-        foreach (var r in All)
+        if (_indexedCount != All.Count) SyncIndex();
+        for (int i = 0; i < _fillRooms.Count; i++)
         {
-            if (r.Weight == 0 || !IsFill(r) || !SameGround(r, ground)) continue;
+            var r = _fillRooms[i];
+            if (!SameGround(r, ground)) continue;
             yield return (r.Width, r.Height, r.Weight);
             if (r.Width != r.Height) yield return (r.Height, r.Width, r.Weight);
         }
@@ -148,9 +248,11 @@ sealed class DungeonRoomSet
     /// (w, h), the odd ones at (h, w)) and weight.</summary>
     public IEnumerable<(DungeonRoom Room, int Mask, int Weight)> FillRooms(string? ground, int w, int h)
     {
-        foreach (var r in All)
+        if (_indexedCount != All.Count) SyncIndex();
+        for (int i = 0; i < _fillRooms.Count; i++)
         {
-            if (r.Weight == 0 || !IsFill(r) || !SameGround(r, ground)) continue;
+            var r = _fillRooms[i];
+            if (!SameGround(r, ground)) continue;
             if (r.Width == r.Height) { if (r.Width == w && r.Height == h) yield return (r, r.Mask, r.Weight); }
             else if (r.Width == w && r.Height == h) yield return (r, r.Mask & 0x55, r.Weight);
             else if (r.Height == w && r.Width == h) yield return (r, r.Mask & 0xaa, r.Weight);
@@ -158,7 +260,14 @@ sealed class DungeonRoomSet
     }
 
     /// <summary>The room set has rooms <c>0x141ffd1b0</c> files apart for their tag.</summary>
-    public bool HasSpecialRooms => All.Any(r => Apart(r.Tag));
+    public bool HasSpecialRooms
+    {
+        get
+        {
+            if (_indexedCount != All.Count) SyncIndex();
+            return _hasSpecialRooms;
+        }
+    }
 
     /// <summary>The tags <c>0x141ffd1b0</c> files in lists of their own. Tags starting with "special" (also
     /// "specialchance…") give the room flag +8 in the .arm reader (<c>0x142a18700</c>, with the number after "special"
@@ -187,6 +296,55 @@ sealed class DungeonRoomSet
         return turned;
     }
 
+    // Minimal line-by-line header tokenizer: stops right after exits so unplaced rooms never tokenize their slot/doodad grids.
+    ref struct HeaderScanner(string text)
+    {
+        int _pos;
+        List<TerrainText.Token>? _line;
+        int _tok;
+
+        bool Refill()
+        {
+            while (_pos < text.Length)
+            {
+                int start = _pos;
+                while (_pos < text.Length && text[_pos] != '\n') _pos++;
+                int end = _pos;
+                if (_pos < text.Length) _pos++;
+                if (end > start && text[end - 1] == '\r') end--;
+                if (end == start) continue;
+                var line = TerrainText.Tokenize(text[start..end]);
+                if (line.Count == 0) continue;
+                _line = line;
+                _tok = 0;
+                return true;
+            }
+            _line = null;
+            _tok = 0;
+            return false;
+        }
+
+        public bool HasNext => (_line is not null && _tok < _line.Count) || Refill();
+
+        public TerrainText.Token Next(string path)
+        {
+            if (!HasNext) throw new InvalidDataException($"{path}: room ends early");
+            return _line![_tok++];
+        }
+
+        public int Int(string path) => Next(path).Int;
+
+        public List<TerrainText.Token>? NextLineTokens()
+        {
+            if (!HasNext) return null;
+            // Return remaining tokens on the current line and advance past it.
+            var line = _tok == 0 ? _line! : _line!.GetRange(_tok, _line.Count - _tok);
+            _line = null;
+            _tok = 0;
+            return line;
+        }
+    }
+
     /// <summary><c>0x142a18700</c>'s header: version, dictionary, unit size (x, then y before version 31, then the unit
     /// overlap after version 21), size in units, tag ("specialchance…" takes a number), uniqueness, the random monster
     /// flag (after version 15), the room's own key line, then the exits: door type index (0 = none; version 11 has a
@@ -194,49 +352,82 @@ sealed class DungeonRoomSet
     /// direction, the chirality (from version 21) and its override flag (after version 29).</summary>
     internal static DungeonRoom? Parse(TerrainCache files, string path, int weight, int mask)
     {
-        var lines = TerrainText.Lines(files.Text(path) ?? "").Select(TerrainText.Tokenize).Where(l => l.Count > 0).ToList();
-        if (lines.Count == 0) return null;
-        var tokens = lines.SelectMany((l, i) => l.Select(t => (Token: t, Line: i))).ToList();
-        int at = 0;
-        TerrainText.Token Next() => at < tokens.Count ? tokens[at++].Token : throw new InvalidDataException($"{path}: room ends early");
-        int Int() => Next().Int;
-        if (Next().Text != "version") throw new InvalidDataException($"{path}: Bad start of file");
-        int version = Int();
-        var dict = new List<string>();
-        int count = Int();
-        for (int i = 0; i < count; i++) dict.Add(Next().Text);
-        int unit = Int();
-        if (version < 0x1f && Int() != unit) throw new InvalidDataException($"{path}: Room unit sizes must be equal");
-        if (version > 0x15) Int();
-        int w = Int(), h = Int();
-        string tag = Next().Text;
-        if (tag.StartsWith("specialchance", StringComparison.Ordinal)) Int();
-        bool unique = Int() != 0;
-        if (version > 0xf) Int();
+        var text = files.ReadTextUncached(path);
+        if (string.IsNullOrEmpty(text)) return null;
+        var scan = new HeaderScanner(text);
+        if (!scan.HasNext) return null;
+        if (scan.Next(path).Text != "version") throw new InvalidDataException($"{path}: Bad start of file");
+        int version = scan.Int(path);
+        int count = scan.Int(path);
+        var dict = new string[count];
+        for (int i = 0; i < count; i++) dict[i] = scan.Next(path).Text;
+        int unit = scan.Int(path);
+        if (version < 0x1f && scan.Int(path) != unit) throw new InvalidDataException($"{path}: Room unit sizes must be equal");
+        if (version > 0x15) scan.Int(path);
+        int w = scan.Int(path), h = scan.Int(path);
+        string tag = scan.Next(path).Text;
+        if (tag.StartsWith("specialchance", StringComparison.Ordinal)) scan.Int(path);
+        bool unique = scan.Int(path) != 0;
+        if (version > 0xf) scan.Int(path);
+
         // The room's own key: one slot line (0x142a17600 reads any slot: "k", or "s" in shrine_1_1.arm).
-        if (at >= tokens.Count || tokens[at].Token.Text is not ("k" or "n" or "s" or "f" or "o")) throw new InvalidDataException($"{path}: no room key after the header");
-        int keyLine = tokens[at].Line;
-        while (at < tokens.Count && tokens[at].Line == keyLine) at++;
+        var keyTokens = scan.NextLineTokens();
+        if (keyTokens is null || keyTokens.Count == 0 || keyTokens[0].Text is not ("k" or "n" or "s" or "f" or "o"))
+            throw new InvalidDataException($"{path}: no room key after the header");
+
+        string? DictPath(int idx) => idx >= 1 && idx <= dict.Length && dict[idx - 1].Length > 0 ? dict[idx - 1] : null;
+        bool hasHeaderKey = false;
+        string? firstHeaderEdge = null;
+        bool headerUniformGround = false;
+        string? headerGround0 = null;
+        string keyKind = keyTokens[0].Text;
+        if (keyKind == "k" && keyTokens.Count > 18)
+        {
+            hasHeaderKey = true;
+            for (int i = 0; i < 4; i++)
+            {
+                if (firstHeaderEdge is null && keyTokens[3 + i].IsNumber)
+                    firstHeaderEdge = DictPath(keyTokens[3 + i].Int);
+            }
+            headerGround0 = keyTokens[15].IsNumber ? DictPath(keyTokens[15].Int) : null;
+            headerUniformGround = true;
+            for (int i = 1; i < 4; i++)
+            {
+                string? gi = keyTokens[15 + i].IsNumber ? DictPath(keyTokens[15 + i].Int) : null;
+                if (!string.Equals(gi, headerGround0, StringComparison.OrdinalIgnoreCase))
+                {
+                    headerUniformGround = false;
+                    break;
+                }
+            }
+        }
+        else if (keyKind is "s" || (keyKind == "f" && keyTokens.Count == 2 && keyTokens[1].IsNumber))
+        {
+            hasHeaderKey = true;
+            headerUniformGround = true;
+            headerGround0 = null;
+        }
+
         var exits = new RoomExit[2 * (w + h)];
         for (int i = 0; i < exits.Length; i++)
         {
             string? type;
-            if (version == 0xb) type = Int() != 0 ? Rooms : null;
+            if (version == 0xb) type = scan.Int(path) != 0 ? Rooms : null;
             else
             {
-                int index = Int();
+                int index = scan.Int(path);
                 type = index == 0 ? null : TerrainText.Resolve(path, dict[index - 1]);
             }
-            var height = (sbyte)Int();
+            var height = (sbyte)scan.Int(path);
             if (version == 0xb) { exits[i] = new RoomExit(type, height, false); continue; }
-            if (version > 0x1d) Int();
+            if (version > 0x1d) scan.Int(path);
             bool chirality = false;
-            bool directional = version >= 0x15 && type is not null && files.Edge(type) is { } et &&
-                EdgeSplitting.IsDirectional(et, t => files.Edge(t) ?? throw new FileNotFoundException(t));
-            if (directional) chirality = Int() != 0;
-            if (version > 0x1d && directional) Int();
+            bool directional = version >= 0x15 && type is not null && files.IsDirectional(type);
+            if (directional) chirality = scan.Int(path) != 0;
+            if (version > 0x1d && directional) scan.Int(path);
             exits[i] = new RoomExit(type, height, chirality);
         }
-        return new DungeonRoom(path, unit, w, h, tag, unique, exits, weight, mask, files.Room(path));
+        return new DungeonRoom(path, unit, w, h, tag, unique, exits, weight, mask, files,
+            hasHeaderKey, firstHeaderEdge, headerUniformGround, headerGround0);
     }
 }
