@@ -1110,6 +1110,8 @@ public static class SaveRows
 
     static List<ItemRow> ReadItems(SaveDatabase db, Owner owner, long id, long? inventory, int? maxStashTabs = null)
     {
+        if (owner == Owner.Stash && inventory is null && maxStashTabs is null)
+            throw new ArgumentException("Stash bulk reads require maxStashTabs.", nameof(maxStashTabs));
         bool singleInv = inventory is not null;
         long? secondArg = singleInv ? inventory : maxStashTabs;
         string skinsSql = owner == Owner.Character

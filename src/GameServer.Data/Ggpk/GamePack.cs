@@ -362,6 +362,9 @@ public sealed class GamePack : IDisposable
             if (eocdRel < 0) throw new InvalidDataException("End of Central Directory record could not be found.");
 
             long eocdFileOffset = tailStart + eocdRel;
+            ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(eocdRel + 4, 2));
+            ushort cdStartDisk = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(eocdRel + 6, 2));
+            ushort diskEntryCount = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(eocdRel + 8, 2));
             ushort count16 = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(eocdRel + 10, 2));
             uint size32 = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(eocdRel + 12, 4));
             uint offset32 = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(eocdRel + 16, 4));
@@ -369,24 +372,34 @@ public sealed class GamePack : IDisposable
             cdSize = size32;
             cdOffset = offset32;
 
-            bool needsZip64 = count16 == 0xFFFF || size32 == 0xFFFFFFFF || offset32 == 0xFFFFFFFF;
+            bool needsZip64 = diskNumber == 0xFFFF || cdStartDisk == 0xFFFF || diskEntryCount == 0xFFFF
+                || count16 == 0xFFFF || size32 == 0xFFFFFFFF || offset32 == 0xFFFFFFFF;
+            bool usedZip64 = false;
             if (eocdFileOffset >= 20 && (needsZip64 || (long)offset32 + size32 <= eocdFileOffset - 20))
             {
                 Span<byte> locator = stackalloc byte[20];
                 ReadExactlyAt(handle, locator, eocdFileOffset - 20);
                 if (BinaryPrimitives.ReadUInt32LittleEndian(locator) == Zip64EocdLocatorSig)
                 {
+                    uint z64EocdDisk = BinaryPrimitives.ReadUInt32LittleEndian(locator.Slice(4, 4));
                     long z64Offset = BinaryPrimitives.ReadInt64LittleEndian(locator.Slice(8, 8));
+                    uint totalDisks = BinaryPrimitives.ReadUInt32LittleEndian(locator.Slice(16, 4));
                     if (z64Offset >= 0 && z64Offset <= fileLength - 56)
                     {
                         Span<byte> z64 = stackalloc byte[56];
                         ReadExactlyAt(handle, z64, z64Offset);
                         if (BinaryPrimitives.ReadUInt32LittleEndian(z64) == Zip64EocdSig)
                         {
+                            uint z64DiskNumber = BinaryPrimitives.ReadUInt32LittleEndian(z64.Slice(16, 4));
+                            uint z64CdStartDisk = BinaryPrimitives.ReadUInt32LittleEndian(z64.Slice(20, 4));
+                            long z64DiskEntryCount = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(24, 8));
                             cdEntryCount = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(32, 8));
                             cdSize = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(40, 8));
                             cdOffset = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(48, 8));
+                            if (z64EocdDisk != 0 || totalDisks > 1 || z64DiskNumber != 0 || z64CdStartDisk != 0 || z64DiskEntryCount != cdEntryCount)
+                                throw new InvalidDataException("Split or spanned ZIP archives are not supported.");
                             needsZip64 = false;
+                            usedZip64 = true;
                         }
                         else if (needsZip64)
                         {
@@ -401,6 +414,8 @@ public sealed class GamePack : IDisposable
             }
             if (needsZip64)
                 throw new InvalidDataException("ZIP64 End of Central Directory record is missing.");
+            if (!usedZip64 && (diskNumber != 0 || cdStartDisk != 0 || diskEntryCount != count16))
+                throw new InvalidDataException("Split or spanned ZIP archives are not supported.");
         }
         finally { ArrayPool<byte>.Shared.Return(tail); }
 

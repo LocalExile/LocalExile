@@ -28,10 +28,9 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             GameEventOwners.AppliesTo(Owner, Rank, league, player, request);
     }
 
-    sealed class LeagueCache(LeagueRuntime league, long revision, (string Owner, T Run)[] pairs, T[] runs, bool hasOutside)
+    sealed class LeagueCache(LeagueRuntime league, (string Owner, T Run)[] pairs, T[] runs, bool hasOutside)
     {
         public readonly LeagueRuntime League = league;
-        public readonly long Revision = revision;
         public readonly (string Owner, T Run)[] PairsArray = pairs;
         public readonly ReadOnlyCollection<(string Owner, T Run)> Pairs = pairs.Length == 0
             ? ReadOnlyCollection<(string Owner, T Run)>.Empty : Array.AsReadOnly(pairs);
@@ -43,7 +42,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     sealed class CacheGeneration(long revision)
     {
         public readonly long Revision = revision;
-        public volatile LeagueCache? Last;
+        public WeakReference<LeagueCache>? Last;
         public readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, LeagueCache> Table = new();
     }
 
@@ -103,15 +102,15 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
         var gen = Volatile.Read(ref _cache);
         if (gen is not null && gen.Revision == rev)
         {
-            var last = gen.Last;
-            if (last is not null && ReferenceEquals(last.League, league))
+            var lastRef = Volatile.Read(ref gen.Last);
+            if (lastRef is not null && lastRef.TryGetTarget(out var last) && ReferenceEquals(last.League, league))
             {
                 if (last.HasOutside) GameEventOwners.Handed++;
                 return last;
             }
             if (gen.Table.TryGetValue(league, out var cached))
             {
-                gen.Last = cached;
+                Volatile.Write(ref gen.Last, new WeakReference<LeagueCache>(cached));
                 if (cached.HasOutside) GameEventOwners.Handed++;
                 return cached;
             }
@@ -152,7 +151,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             }
         }
 
-        var built = new LeagueCache(league, rev, pairs, runs, hasOutside);
+        var built = new LeagueCache(league, pairs, runs, hasOutside);
         if (Volatile.Read(ref _revision) == rev && _subscribers == subscribers)
         {
             if (gen is null || gen.Revision != rev)
@@ -162,7 +161,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
                 gen = prior is not null && prior.Revision == rev ? prior : next;
             }
             gen.Table.AddOrUpdate(league, built);
-            gen.Last = built;
+            Volatile.Write(ref gen.Last, new WeakReference<LeagueCache>(built));
             // If an invalidation raced after our check, clear this generation if it is still installed.
             if (Volatile.Read(ref _revision) != rev)
                 Interlocked.CompareExchange(ref _cache, null, gen);

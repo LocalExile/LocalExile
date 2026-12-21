@@ -30,7 +30,7 @@ public sealed class SaveDatabase : IDisposable
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
-    readonly Dictionary<string, SqliteCommand> _preparedCommands = new(StringComparer.Ordinal);
+    readonly Dictionary<(string Sql, System.Reflection.MethodInfo? Configurator), SqliteCommand> _preparedCommands = new();
     readonly Dictionary<SqliteCommand, PreparedCheckoutState> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
     bool _disposed;
 
@@ -375,9 +375,11 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
-    internal sealed class PreparedCheckoutState(string sql, SqliteCommand command, int configuredParameterCount)
+    internal sealed class PreparedCheckoutState(string sql, System.Reflection.MethodInfo? configurator, bool poolable, SqliteCommand command, int configuredParameterCount)
     {
         public readonly string Sql = sql;
+        public readonly System.Reflection.MethodInfo? Configurator = configurator;
+        public readonly bool Poolable = poolable;
         public readonly SqliteCommand Command = command;
         public readonly int ConfiguredParameterCount = configuredParameterCount;
         public volatile bool Returned;
@@ -420,8 +422,11 @@ public sealed class SaveDatabase : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureTransaction();
+            bool poolable = configureParameters is null || configureParameters.Target is null;
+            var configurator = configureParameters?.Method;
+            var key = (sql, configurator);
             SqliteCommand command;
-            if (_preparedCommands.Remove(sql, out var cached))
+            if (poolable && _preparedCommands.Remove(key, out var cached))
             {
                 command = cached;
             }
@@ -442,7 +447,7 @@ public sealed class SaveDatabase : IDisposable
                 }
             }
             command.Transaction = _tx;
-            var state = new PreparedCheckoutState(sql, command, command.Parameters.Count);
+            var state = new PreparedCheckoutState(sql, configurator, poolable, command, command.Parameters.Count);
             _checkedOutPrepared[command] = state;
             return new(this, state);
         }
@@ -459,11 +464,16 @@ public sealed class SaveDatabase : IDisposable
             var command = state.Command;
             command.Transaction = null;
             var parameters = command.Parameters;
-            while (parameters.Count > state.ConfiguredParameterCount)
-                parameters.RemoveAt(parameters.Count - 1);
-            for (int i = 0; i < parameters.Count; i++)
-                parameters[i].Value = DBNull.Value;
-            if (state.Discarded || _disposed || _preparedCommands.Count >= 64 || !_preparedCommands.TryAdd(state.Sql, command))
+            bool broken = parameters.Count < state.ConfiguredParameterCount;
+            if (!broken)
+            {
+                while (parameters.Count > state.ConfiguredParameterCount)
+                    parameters.RemoveAt(parameters.Count - 1);
+                for (int i = 0; i < parameters.Count; i++)
+                    parameters[i].Value = DBNull.Value;
+            }
+            if (broken || !state.Poolable || state.Discarded || _disposed || _preparedCommands.Count >= 64
+                || !_preparedCommands.TryAdd((state.Sql, state.Configurator), command))
                 command.Dispose();
         }
     }

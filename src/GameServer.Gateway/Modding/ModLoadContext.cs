@@ -120,6 +120,17 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
 
     /// <summary>Copies a binary (and optional .pdb) directly on disk into this context's immutable copy directory
     /// without allocating managed byte arrays.</summary>
+    static void ClearReadOnly(string path)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+        }
+        catch { }
+    }
+
     internal (string DllPath, string? PdbPath) CopyBinary(string sourceDll, string? sourcePdb = null)
     {
         lock (copyGate)
@@ -128,6 +139,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
             Hold();
             string copy = Path.Combine(CopyDirectory, Guid.NewGuid().ToString("N") + ".dll");
             File.Copy(sourceDll, copy);
+            ClearReadOnly(copy);
             string? copyPdb = null;
             string pdb = sourcePdb ?? Path.ChangeExtension(sourceDll, ".pdb");
             if (File.Exists(pdb))
@@ -136,6 +148,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
                 try
                 {
                     File.Copy(pdb, targetPdb);
+                    ClearReadOnly(targetPdb);
                     copyPdb = targetPdb;
                 }
                 catch (FileNotFoundException)

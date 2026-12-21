@@ -235,6 +235,7 @@ public static class SqlUpdater
             var fullPaths = new string[totalCount];
             var sizes = new long[totalCount];
             var mtimes = new long[totalCount];
+            var isSymlink = new bool[totalCount];
             var hashes = new string?[totalCount];
             var hashed = new bool[totalCount];
             var toHash = new List<int>();
@@ -246,11 +247,14 @@ public static class SqlUpdater
                 allScripts[i] = script;
                 string fullPath = System.IO.Path.GetFullPath(script.Path);
                 var info = new FileInfo(fullPath);
+                bool symlink = info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0;
                 fullPaths[i] = fullPath;
+                isSymlink[i] = symlink;
                 sizes[i] = info.Length;
                 mtimes[i] = info.LastWriteTimeUtc.Ticks;
 
-                if (recorded.TryGetValue(script.Name, out string? recordedHash)
+                if (!symlink
+                    && recorded.TryGetValue(script.Name, out string? recordedHash)
                     && verified.TryGetValue(script.Name, out var stamp)
                     && stamp.Hash == recordedHash
                     && stamp.Size == sizes[i]
@@ -368,7 +372,7 @@ public static class SqlUpdater
             long verifiedUtc = nowTicks;
             foreach (var (script, hash, index) in scripts)
             {
-                if (!hashed[index]) continue;
+                if (!hashed[index] || isSymlink[index]) continue;
                 var next = new VerifiedStamp(fullPaths[index], sizes[index], mtimes[index], hash, verifiedUtc);
                 if (!verified.TryGetValue(script.Name, out var prev)
                     || prev.Hash != next.Hash || prev.Size != next.Size || prev.MtimeTicks != next.MtimeTicks

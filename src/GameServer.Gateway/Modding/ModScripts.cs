@@ -237,9 +237,33 @@ public static class ModScripts
 
     internal static bool HasValidPeMetadata(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
-        return pe.HasMetadata;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
+            if (!pe.HasMetadata) return false;
+            long length = stream.Length;
+            int metadataStart = pe.PEHeaders.MetadataStartOffset;
+            int metadataSize = pe.PEHeaders.MetadataSize;
+            if (metadataStart < 0 || metadataSize <= 0 || (long)metadataStart + metadataSize > length)
+                return false;
+            var sections = pe.PEHeaders.SectionHeaders;
+            for (int i = 0; i < sections.Length; i++)
+            {
+                var s = sections[i];
+                if (s.PointerToRawData < 0 || s.SizeOfRawData < 0
+                    || (s.SizeOfRawData > 0 && (long)s.PointerToRawData + s.SizeOfRawData > length))
+                    return false;
+            }
+            var reader = pe.GetMetadataReader();
+            if (!reader.IsAssembly) return false;
+            _ = reader.GetAssemblyDefinition();
+            return true;
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Copies cached compiled script binaries into <paramref name="context"/>, compiling with Roslyn only on
