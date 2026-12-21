@@ -231,16 +231,14 @@ public static partial class Game
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
                         new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
                     // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
-                    {
-                        var ailments = added.IsZero ? defaultAilments : Ailments(basis);
-                        AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                            playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
-                            blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
-                            attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
-                        if (ailments.Ignite.Max > 0)
-                            IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
-                                default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
-                    }
+                    var ailments = added.IsZero ? defaultAilments : Ailments(basis);
+                    AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
+                        playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
+                        blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
+                        attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
+                    if (ailments.Ignite.Max > 0)
+                        IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
+                            default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
                     if (physical > 0 && !enemy.Ailments.Shattered)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
                             critical, now, reflect: false, playerOwned: false) ?? [])

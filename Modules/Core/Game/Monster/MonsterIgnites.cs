@@ -443,6 +443,8 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         bool igniteCrit = critical && !settings.NeverFromCrit;
+        bool killed = target.Dead || target.Life == 0;
+        double burning = killed ? target.Ignites.StrongestDamagePerSecond(now) : 0;
         if (!target.Ignites.TryApply(settings, critical, now,
                 AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
@@ -460,6 +462,9 @@ public static partial class Game
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
+        // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
+        if (killed && playerIgnite && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+            IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);

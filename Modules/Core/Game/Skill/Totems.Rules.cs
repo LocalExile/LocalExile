@@ -1616,12 +1616,6 @@ public static partial class Game
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
-            if (accepted.Life == 0 && m.Rarity != MonsterRarity.Unique
-                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
-            {
-                m.Ailments.Shatter();
-                m.RuleAilments.Clear();
-            }
             TotemKillLocked(m, accepted.Life);
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;

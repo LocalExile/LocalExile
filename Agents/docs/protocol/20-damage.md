@@ -1672,7 +1672,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   m of it, 20 cells that area of effect does not change, gets a new shock with the same effect and remaining duration
   (wiki Berek's Respite). No modifier changes it, only the receiving monster's immunity counts, and so it can chain
   to the next kill. The copy does not spread, as it comes from no skill (not verified for the player's own spread
-  stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`) is not read.
+  stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`, `IgniteOnKillProliferateLocked`)
+  spreads what the monster burned with, then the killing hit's own ignite if that is stronger (`IgniteOnHitLocked`).
 - **Shatter** (wiki Shatter, Freeze): a non-unique monster that a hit kills while frozen, the killing hit's own freeze
   included, leaves no corpse. The server ends its ailments, so it spreads nothing and gets no kill shock. A kill by
   damage over time (Righteous Fire) never shatters. In the kill frame the server removes the monster (`0x02bd`) and
@@ -1715,7 +1716,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   A monster that starts burning from it gets the ignited buff (0x1c1 row 0). A killing hit's ignite, bleed and poison
   land on the corpse like its chill, freeze and shock (wiki Ailment), so its ignite spreads from there; a killing hit
   that shatters leaves no corpse, so it inflicts none, but an ignite it would have inflicted still makes it an ignited
-  kill (`CreditShatteredIgniteLocked`, `DiedBurning`). Item and trigger hits poison the corpse the same way
+  kill (`CreditShatteredIgniteLocked`, `DiedBurning`). The corpse destruction of an ignited kill is decided at the
+  hit and taken at the kill, which counts that ignite (`UnhingedHitKillReceipt.DestroyIfIgnited`). Item and trigger hits poison the corpse the same way
   (`AcceptedHitPoisonLocked`, refreshing the death snapshot). This is the player's own hits, their totems, traps, mines,
   brands, mirages and memory slams included; of minions' only Minion Instability and Affliction ignite the corpse.
   A shattered or consumed corpse spreads nothing: its retained ignites retire (`MonsterIgnites.RetireCorpse`) and the
