@@ -51,6 +51,7 @@ public static class ShrineManager
         public readonly List<(ushort Row, ActiveBuff Buff)> BuffScratch = [];
         public readonly List<int> PendingKillShrineDurations = [];
         public readonly List<int> PendingKillScratch = [];
+        public int PendingKillShrineCount;
         public double NextAscendancyShrineAt;
         public string? LastAscendancyShrine;
         public double NextPeriodicShrineAt;
@@ -547,7 +548,10 @@ public static class ShrineManager
         if (centiseconds <= 0) return;
         var state = Of(player);
         lock (state.PendingKillShrineDurations)
+        {
             state.PendingKillShrineDurations.Add(Math.Max(1, centiseconds / 100));
+            Volatile.Write(ref state.PendingKillShrineCount, state.PendingKillShrineDurations.Count);
+        }
     }
 
     // ---- Per-tick, stats and cleanup ------------------------------------------------------------------------------
@@ -561,13 +565,23 @@ public static class ShrineManager
         entered.Clear();
         left.Clear();
         shared.Candidates.Clear();
-        area.Grid.Near(shrine.At, NearbyRadius + GameArea.WalkSlack, shared.Candidates);
-        foreach (var entity in shared.Candidates)
+        if (area.Driven && now >= area.Grid.HistoryStart)
         {
-            uint id = entity.Value;
-            if (area.Monsters.TryGetValue(id, out var m) && m is { Hostile: true, Dead: false, Life: > 0 }
-                && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
-                entered.Add(id);
+            area.Grid.NearWalkers(shrine.At, NearbyRadius + GameArea.WalkSlack, shared.Candidates);
+            for (int i = 0; i < shared.Candidates.Count; i++)
+            {
+                uint id = shared.Candidates[i].Value;
+                if (area.Monsters.TryGetValue(id, out var m) && m is { Hostile: true, Dead: false, Life: > 0 }
+                    && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
+                    entered.Add(id);
+            }
+        }
+        else
+        {
+            foreach (var (id, m) in area.Monsters)
+                if (m is { Hostile: true, Dead: false, Life: > 0 }
+                    && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
+                    entered.Add(id);
         }
         foreach (uint id in shrine.Nearby)
             if (!inside.Contains(id)) left.Add(id);
@@ -634,13 +648,14 @@ public static class ShrineManager
 
             if (player.PlayerLife > 0 && !InTown(player))
             {
-                if (state.PendingKillShrineDurations.Count > 0)
+                if (Volatile.Read(ref state.PendingKillShrineCount) > 0)
                 {
                     state.PendingKillScratch.Clear();
                     lock (state.PendingKillShrineDurations)
                     {
                         state.PendingKillScratch.AddRange(state.PendingKillShrineDurations);
                         state.PendingKillShrineDurations.Clear();
+                        Volatile.Write(ref state.PendingKillShrineCount, 0);
                     }
                     for (int i = 0; i < state.PendingKillScratch.Count; i++)
                         await GrantRandomShrine(player, ShrineCatalog.Standard, state.PendingKillScratch[i], ctx, upgrade: true, ascendancy: false);

@@ -118,31 +118,36 @@ public static partial class Game
             }
         }
 
-        public int ConsecratedRateAt((int X, int Y) pos, double now)
+        public int ConsecratedRateAt((int X, int Y) pos, double now, string? charName)
         {
-            if (ConsecratedChunks.Count == 0) return 0;
-            int r = (int)Math.Ceiling(MaxConsecratedRadius) + 1;
-            int cx0 = (pos.X - r) >> Shift, cx1 = (pos.X + r) >> Shift;
-            int cy0 = (pos.Y - r) >> Shift, cy1 = (pos.Y + r) >> Shift;
-            int best = 0;
-            for (int cx = cx0; cx <= cx1; cx++)
+            lock (Gate)
             {
-                long hi = (long)cx << 32;
-                for (int cy = cy0; cy <= cy1; cy++)
+                if (ConsecratedChunks.Count == 0) return 0;
+                int r = (int)Math.Ceiling(MaxConsecratedRadius) + 1;
+                int cx0 = (pos.X - r) >> Shift, cx1 = (pos.X + r) >> Shift;
+                int cy0 = (pos.Y - r) >> Shift, cy1 = (pos.Y + r) >> Shift;
+                int best = 0;
+                for (int cx = cx0; cx <= cx1; cx++)
                 {
-                    if (!ConsecratedChunks.TryGetValue(hi | (uint)cy, out var list)) continue;
-                    for (int i = 0; i < list.Count; i++)
+                    long hi = (long)cx << 32;
+                    for (int cy = cy0; cy <= cy1; cy++)
                     {
-                        var cg = list[i];
-                        if (now < cg.Until && Dist(pos, cg.At) <= cg.Radius)
+                        if (!ConsecratedChunks.TryGetValue(hi | (uint)cy, out var list)) continue;
+                        for (int i = 0; i < list.Count; i++)
                         {
-                            int rate = cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
-                            if (rate > best) best = rate;
+                            var cg = list[i];
+                            if (now < cg.Until
+                                && (charName is null || cg.CombatParticipants?.Contains(charName) != false)
+                                && Dist(pos, cg.At) <= cg.Radius)
+                            {
+                                int rate = cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
+                                if (rate > best) best = rate;
+                            }
                         }
                     }
                 }
+                return best;
             }
-            return best;
         }
 
         static long ChunkKey(int cx, int cy) => (long)cx << 32 | (uint)cy;
@@ -567,10 +572,10 @@ public static partial class Game
 
     internal static void StepConsecratedGroundRegen(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground> consecrated,
         double now, Action<uint, uint> onLifeChanged) =>
-        StepConsecratedGroundRegenCore(area, consecrated, null, now, onLifeChanged);
+        StepConsecratedGroundRegenCore(area, consecrated, null, null, now, onLifeChanged);
 
     static void StepConsecratedGroundRegenCore(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground>? extraConsecrated,
-        HostileGroundIndex? indexed, double now, Action<uint, uint> onLifeChanged)
+        HostileGroundIndex? indexed, string? charName, double now, Action<uint, uint> onLifeChanged)
     {
         bool hasExtra = extraConsecrated is { Count: > 0 };
         bool hasIndexed = indexed is { HasConsecrated: true };
@@ -598,7 +603,7 @@ public static partial class Game
                 || m.Effects[Stat.CannotRecoverLife] != 0
                 || PanelStats.ZealotsOath(key => m.Effects[key])) continue;
             var pos = m.Walk.Position(now);
-            int bestRate = hasIndexed ? indexed!.ConsecratedRateAt(pos, now) : 0;
+            int bestRate = hasIndexed ? indexed!.ConsecratedRateAt(pos, now, charName) : 0;
             if (hasExtra)
             {
                 for (int ci = 0; ci < extraConsecrated!.Count; ci++)
@@ -829,7 +834,8 @@ public static partial class Game
                         for (int fi = 0; fi < groundIndex.Fire.Count; fi++)
                         {
                             var fg = groundIndex.Fire[fi];
-                            if (grounds.TryGetValue(fg.Id, out var liveFg)) fg = liveFg;
+                            if (!grounds.TryGetValue(fg.Id, out var liveFg)) continue;
+                            fg = liveFg;
                             if (now >= fg.Until || fg.AttachedTo is { } src && MonsterDamageSuppressed(src, now)
                                 || fg.CombatParticipants?.Contains(charName) == false) continue;
                             if (exposure is null || !exposure.Area.TryGetTarget(out var current) || !ReferenceEquals(current, area))
@@ -931,7 +937,7 @@ public static partial class Game
                     },
                 };
             if (extraConsecrated is not null || groundIndex is { HasConsecrated: true })
-                StepConsecratedGroundRegenCore(area, extraConsecrated, groundIndex, now, (id, life) =>
+                StepConsecratedGroundRegenCore(area, extraConsecrated, groundIndex, CharacterName(player), now, (id, life) =>
                 {
                     if (area.Owned)
                         area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, life));

@@ -170,9 +170,9 @@ public static partial class Game
         return result;
     }
 
-    sealed record WeaponInCacheKey(int ClassRow, byte HandKind, int Level, int AttackMs, int Min, int Max, int Range);
-    sealed record WeaponInCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, LeagueRuntime? League,
-        WeaponInCacheKey Key, SkillCatalog.Unarmed Weapon);
+    sealed record WeaponInCacheKey(int ClassRow, byte HandKind, int Level, int AttackMs, int Min, int Max, int Range, int UnarmedRange);
+    sealed record WeaponInCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, long ConditionRevision,
+        LeagueRuntime? League, WeaponInCacheKey Key, SkillCatalog.Unarmed Weapon);
     static readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, WeaponInCacheEntry>> WeaponInCache = new();
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
@@ -180,18 +180,20 @@ public static partial class Game
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
-        byte handKind = mainHand ? (byte)1 : offHand ? (byte)2 : (byte)0;
+        byte handKind = (byte)((mainHand ? 1 : 0) | (offHand ? 2 : 0));
         var byItem = WeaponInCache.GetOrCreateValue(catalog.Mods);
         long modRev = catalog.Mods.Revision;
         long extraRev = GameEvents.ItemExtraMods.Revision;
         int qtyVer = Quantities.Version;
+        long condRev = StatConditions.TableRevision;
         LeagueRuntime? league = GameEvents.ItemExtraMods.Any
             ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
             : null;
-        var key = new WeaponInCacheKey(classRow, handKind, level, ms, min, max, range);
+        var key = new WeaponInCacheKey(classRow, handKind, level, ms, min, max, range, unarmed.Range);
         if (byItem.TryGetValue(item, out var cached)
             && cached.ModRevision == modRev && cached.ExtraRevision == extraRev
-            && cached.QuantityVersion == qtyVer && ReferenceEquals(cached.League, league)
+            && cached.QuantityVersion == qtyVer && cached.ConditionRevision == condRev
+            && ReferenceEquals(cached.League, league)
             && cached.Key == key)
             return cached.Weapon;
         var handSubject = new StatConditions.Subject(Value: mainHand ? MainHandCondition : offHand ? OffHandCondition : null);
@@ -208,7 +210,7 @@ public static partial class Game
             ItemClass = type.Class, UnlinkedSockets = SocketLayout.CountUnlinked(item),
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
-        byItem.AddOrUpdate(item, new WeaponInCacheEntry(modRev, extraRev, qtyVer, league, key, weapon));
+        byItem.AddOrUpdate(item, new WeaponInCacheEntry(modRev, extraRev, qtyVer, condRev, league, key, weapon));
         return weapon;
     }
 

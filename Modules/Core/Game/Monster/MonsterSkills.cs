@@ -373,23 +373,28 @@ public static partial class MonsterSkills
         readonly Stack<List<(uint Id, SpawnedMonster Corpse)>> pool = [];
         int syncedMonstersVersion = -1;
         long syncedMotionRevision = -1;
-        int syncedDeadCount = -1;
+        int syncedDeadRevision = -1;
+        double syncedAt = double.NaN;
+        double maxCorpseArrivesAt = double.NegativeInfinity;
 
         public void Sync(GameArea area, List<(uint Id, SpawnedMonster Monster)> dead, double now)
         {
             if (syncedMonstersVersion == area.MonstersVersion
                 && syncedMotionRevision == area.MonsterMotionRevision
-                && syncedDeadCount == dead.Count) return;
+                && syncedDeadRevision == area.DeadMonstersRevision
+                && !(maxCorpseArrivesAt > syncedAt && now != syncedAt)) return;
             foreach (var list in chunks.Values)
             {
                 list.Clear();
                 pool.Push(list);
             }
             chunks.Clear();
+            double latestArrival = double.NegativeInfinity;
             for (int i = 0; i < dead.Count; i++)
             {
                 var (id, corpse) = dead[i];
                 var at = corpse.Walk.Position(now);
+                if (corpse.Walk.ArrivesAt > latestArrival) latestArrival = corpse.Walk.ArrivesAt;
                 long key = ChunkKey(at.X >> Shift, at.Y >> Shift);
                 if (!chunks.TryGetValue(key, out var list))
                     chunks[key] = list = pool.Count > 0 ? pool.Pop() : [];
@@ -397,7 +402,9 @@ public static partial class MonsterSkills
             }
             syncedMonstersVersion = area.MonstersVersion;
             syncedMotionRevision = area.MonsterMotionRevision;
-            syncedDeadCount = dead.Count;
+            syncedDeadRevision = area.DeadMonstersRevision;
+            syncedAt = now;
+            maxCorpseArrivesAt = latestArrival;
         }
 
         public void Query((int X, int Y) center, double radius, List<(uint Id, SpawnedMonster Corpse)> output)
@@ -422,26 +429,23 @@ public static partial class MonsterSkills
     }
 
     static readonly RuleTable<GameArea, CorpseGrid> CorpseGrids = new();
-    [ThreadStatic] static List<(uint Id, SpawnedMonster Corpse)>? t_corpseCandidates;
 
-    internal static List<(uint Id, SpawnedMonster Corpse)> CollectCorpsesNear(GameArea area, (int X, int Y) center,
-        double radius, double now, bool livingAlreadySynced = false)
+    internal static void CollectCorpsesNear(GameArea area, (int X, int Y) center,
+        double radius, double now, List<(uint Id, SpawnedMonster Corpse)> output, bool livingAlreadySynced = false)
     {
-        var output = t_corpseCandidates ??= [];
         output.Clear();
         if (!livingAlreadySynced) area.SyncLivingMonsters();
-        if (!area.HasDeadMonsters) return output;
+        if (!area.HasDeadMonsters) return;
         var dead = area.SyncDeadMonsters(livingAlreadySynced: true);
-        if (dead.Count == 0) return output;
+        if (dead.Count == 0) return;
         if (dead.Count <= 24)
         {
             for (int i = 0; i < dead.Count; i++) output.Add(dead[i]);
-            return output;
+            return;
         }
         var grid = CorpseGrids.GetOrCreateValue(area);
         grid.Sync(area, dead, now);
         grid.Query(center, radius, output);
-        return output;
     }
 
     static bool IsCorpse(SpawnedMonster m) =>
@@ -458,7 +462,8 @@ public static partial class MonsterSkills
         if (a.Use is not { OnCorpse: true } use) return null;
         var here = m.Walk.Position(now);
         double maxSearch = Math.Max(a.Range, use.Reach);
-        var dead = CollectCorpsesNear(player.Area, here, maxSearch, now, livingAlreadySynced: cachedAreaLists);
+        var dead = new List<(uint Id, SpawnedMonster Corpse)>();
+        CollectCorpsesNear(player.Area, here, maxSearch, now, dead, livingAlreadySynced: cachedAreaLists);
         if (dead.Count == 0) return null;
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);

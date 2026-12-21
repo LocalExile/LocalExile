@@ -59,7 +59,8 @@ public static partial class Game
             if (player.Paused)
                 return IsMonsterRunner(player)
                     && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player));
-            if (player.FreezeShown != player.FreezeGeneration || player.HeldMove is not null) return true;
+            if (player.FreezeShown != player.FreezeGeneration || player.HeldMove is not null
+                || player.LockstepAttack is { Open: true }) return true;
             if (player.Area.Monsters.Count > 0 || player.Totems.All.Count > 0) return true;
             if (IsMonsterRunner(player)
                 && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player)))

@@ -1136,8 +1136,8 @@ public static partial class EffectRules
                     foreach (var term in sumTerms)
                         if (term.Key != 0) skillChanceStats.Add(term.Key);
             }
-            var byCarrier = rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray());
-            var nonCarrierRules = rules.Where(r => r.Carrier is null).ToArray();
+            var byCarrier = rules.Where(r => r.Carrier is not null && !r.Always).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray());
+            var nonCarrierRules = rules.Where(r => r.Always || r.Carrier is null).ToArray();
             var byCarrierStatRules = new Dictionary<string, Rule[]>(byCarrier.Count, StringComparer.Ordinal);
             var byCarrierSourceKey = new Dictionary<string, Dictionary<string, Rule[]>>(byCarrier.Count, StringComparer.Ordinal);
             var carrierSourceKeyFilter = new Dictionary<string, HashSet<string>?>(byCarrier.Count, StringComparer.Ordinal);

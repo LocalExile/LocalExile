@@ -91,56 +91,12 @@ public readonly record struct DamageRange(double Min, double Max)
 /// </summary>
 public readonly record struct DamageConversionPath(DamageType Type, DamageTypeHistory History, DamageRange Range);
 
-/// <summary>Stack-allocated 5-element rolled damage values for zero-allocation mitigation and ailment calculations.</summary>
-public readonly struct DamageValues(double physical, double lightning, double cold, double fire, double chaos)
-{
-    public readonly double Physical = physical;
-    public readonly double Lightning = lightning;
-    public readonly double Cold = cold;
-    public readonly double Fire = fire;
-    public readonly double Chaos = chaos;
-
-    public double this[DamageType type] => type switch
-    {
-        DamageType.Physical => Physical,
-        DamageType.Lightning => Lightning,
-        DamageType.Cold => Cold,
-        DamageType.Fire => Fire,
-        _ => Chaos,
-    };
-
-    public double Total => Physical + Lightning + Cold + Fire + Chaos;
-    public bool IsZero => Physical <= 0 && Lightning <= 0 && Cold <= 0 && Fire <= 0 && Chaos <= 0;
-
-    public DamageValues Scale(double factor) => factor <= 0 ? default
-        : new(Physical * factor, Lightning * factor, Cold * factor, Fire * factor, Chaos * factor);
-
-    public DamageValues Add(in DamageValues other) =>
-        new(Physical + other.Physical, Lightning + other.Lightning, Cold + other.Cold, Fire + other.Fire, Chaos + other.Chaos);
-
-    public DamagePacket ToPacket() => IsZero ? DamagePacket.Empty
-        : DamagePacket.FromValues(this);
-
-    public static DamageValues FromPacket(DamagePacket packet) => new(
-        packet[DamageType.Physical].Max, packet[DamageType.Lightning].Max,
-        packet[DamageType.Cold].Max, packet[DamageType.Fire].Max, packet[DamageType.Chaos].Max);
-}
-
 /// <summary>
 /// A hit's damage, split by type. This is the unit the conversion pipeline, added damage, increased/more modifiers,
 /// critical strikes and mitigation operate on. A packet is immutable; methods return a new packet.
 /// </summary>
 public sealed class DamagePacket
 {
-    internal static DamagePacket FromValues(in DamageValues v) => new(
-        new Ranges5
-        {
-            R0 = new(v.Physical, v.Physical),
-            R1 = new(v.Lightning, v.Lightning),
-            R2 = new(v.Cold, v.Cold),
-            R3 = new(v.Fire, v.Fire),
-            R4 = new(v.Chaos, v.Chaos),
-        }, null, default);
     private readonly DamageRange _r0, _r1, _r2, _r3, _r4;
     // Five physical-origin shares, followed when present by the pending chaos gain and its physical-origin share.
     private readonly DamageRange[]? _physicalOrigin;

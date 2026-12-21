@@ -69,7 +69,7 @@ public sealed class GemSupports
     public Effect? Of(int effect) => effect >= 0 && effect < _effects.Length ? _effects[effect] : null;
 
     sealed record CachedItemCandidates(long ModRevision, long ExtraRevision, LeagueRuntime? League, Candidate[] Candidates);
-    readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, CachedItemCandidates>> _itemCandidateCache = new();
+    readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, CachedItemCandidates>> _itemCandidateCache = new();
 
     /// <summary>Item supports apply to every compatible gem in this item, independently of links.
     /// Use the mod's actual granted effects, not a guessed effect based on its translated tooltip.</summary>

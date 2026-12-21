@@ -479,7 +479,11 @@ public static partial class Game
 
     static void UseAiView(Player player, PlayerUpdatesState updates)
     {
-        var guard = OutputGuardsByUpdates.GetValue(updates, u => () => PlayerUpdatesCurrent(player, u));
+        if (!OutputGuardsByUpdates.TryGetValue(updates, out var guard))
+        {
+            guard = () => PlayerUpdatesCurrent(player, updates);
+            OutputGuardsByUpdates.AddOrUpdate(updates, guard);
+        }
         if (!ReferenceEquals(AreaUpdateContext.Value, updates)) AreaUpdateContext.Value = updates;
         if (!ReferenceEquals(Program.ProjectileOutputGuard.Value, guard)) Program.ProjectileOutputGuard.Value = guard;
         if (!ReferenceEquals(Program.ActingPlayer.Value, player)) Program.ActingPlayer.Value = player;

@@ -118,6 +118,7 @@ public static class DeliriumVolatiles
         public int TotalAmbientSpawned { get; set; }
         public int TotalVanishesSpawned { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore] internal bool Ticking;
         [System.Text.Json.Serialization.JsonIgnore] internal readonly List<PodEntry> PodsScratch = [];
         [System.Text.Json.Serialization.JsonIgnore] internal readonly List<VanishEntry> VanishesScratch = [];
         [System.Text.Json.Serialization.JsonIgnore] internal readonly List<CoreEntry> CoresScratch = [];
@@ -525,6 +526,24 @@ public static class DeliriumVolatiles
         bool activeLifetime, Func<int, int, string, Task>? spawnPackAt = null)
     {
         if (!activeLifetime || !Current(player)) return;
+        lock (state)
+        {
+            if (state.Volatiles.Ticking || state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
+            state.Volatiles.Ticking = true;
+        }
+        try
+        {
+            await TickCore(player, state, now, step, spawnPackAt);
+        }
+        finally
+        {
+            lock (state) state.Volatiles.Ticking = false;
+        }
+    }
+
+    static async Task TickCore(Player player, DeliriumMirrorEncounter.MirrorState state, double now, float step,
+        Func<int, int, string, Task>? spawnPackAt)
+    {
         var alive = state.Volatiles.AliveScratch;
         alive.Clear();
         if (player.Instance is { } inst)

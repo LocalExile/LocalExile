@@ -1195,12 +1195,22 @@ public static partial class MapStrongboxes
             plans.Add((afarud[random.Next(afarud.Count)], x, y, MonsterRarity.Normal));
         }
         double now = AreaTime(player);
-        var nearby = new List<EntityId>();
-        player.Area.Grid.NearWalkers((box.X, box.Y), 48 + GameArea.WalkSlack, nearby);
-        var occupied = new List<(int X, int Y)>(nearby.Count + 1) { (box.X, box.Y) };
-        for (int i = 0; i < nearby.Count; i++)
-            if (player.Area.Monsters.TryGetValue(nearby[i].Value, out var m) && !m.Dead)
-                occupied.Add(m.Walk.Position(now));
+        List<(int X, int Y)> occupied;
+        if (player.Area.Driven && now >= player.Area.Grid.HistoryStart)
+        {
+            var nearby = new List<EntityId>();
+            player.Area.Grid.NearWalkers((box.X, box.Y), 48 + GameArea.WalkSlack, nearby);
+            occupied = new List<(int X, int Y)>(nearby.Count + 1) { (box.X, box.Y) };
+            for (int i = 0; i < nearby.Count; i++)
+                if (player.Area.Monsters.TryGetValue(nearby[i].Value, out var m) && !m.Dead)
+                    occupied.Add(m.Walk.Position(now));
+        }
+        else
+        {
+            occupied = new List<(int X, int Y)>(player.Area.Monsters.Count + 1) { (box.X, box.Y) };
+            foreach (var m in player.Area.Monsters.Values)
+                if (!m.Dead) occupied.Add(m.Walk.Position(now));
+        }
         var spawns = AreaPopulation.AtPacks(plans,
             (x, y) => player.Layout.WalkableFor(x, y, 1) && !player.Layout.InFeatureArea(x, y),
             row => Monsters.Find(row.ToString()) is { Supported: true }, random.Next(), MapModsOf(player)?.PackSizeFactor ?? 1, occupied);

@@ -2553,6 +2553,8 @@ public static partial class Game
                 return false;
         }
         if (!StandingAttributesMatch(cached.StandingAttributes, StandingAttributeInputs(player))) return false;
+        double conditionNow = AreaTime(player);
+        bool alive = player.PlayerLife > 0;
         uint auraMask = 0;
         if (player.Auras.Count > 0)
             foreach (var aura in player.Auras.Values)
@@ -2562,8 +2564,23 @@ public static partial class Game
             foreach (var aura in player.ReceivedAuras.Values)
                 if (aura.EffectId != "Vulnerability")
                     auraMask |= StatConditions.AuraBitOfEffect(aura.EffectId);
+        if (cached.Sources.GetValueOrDefault(SelfVulnerabilityLevel) > 0
+            || cached.Sources.GetValueOrDefault(Stat.CursedByVulnerability) != 0
+            || (cached.AuraMask & StatConditions.VulnerabilityAuraBit) != 0
+            || (MapModsOf(player) is { } vulnMap && vulnMap.Get(Stat.MapPlayerHasLevelXVulnerability) > 0)
+            || (DebuffsOf.TryGetValue(player, out var vulnDebuffs) && ReferenceEquals(vulnDebuffs.Area, player.Layout) && vulnDebuffs.ActiveCurses.Count > 0))
+        {
+            if (WitchbaneImmunityActive(player, conditionNow)
+                || ElementalWardingImmunityActive(player, conditionNow)
+                || KiaraImmunityAt(player, conditionNow)
+                || (MapModsOf(player) is { } m && m.Get(Stat.MapPlayerHasLevelXVulnerability) > 0)
+                || (DebuffsOf.TryGetValue(player, out var vd) && ReferenceEquals(vd.Area, player.Layout) && vd.ActiveCurses.Count > 0))
+                return false;
+            if (alive && cached.Sources.GetValueOrDefault(SelfVulnerabilityLevel) > 0
+                && !CurseImmunity(k => cached.Sources.GetValueOrDefault(k)))
+                auraMask |= StatConditions.VulnerabilityAuraBit;
+        }
         if (auraMask != cached.AuraMask) return false;
-        double conditionNow = AreaTime(player);
         long recentHistoryRev = player.RecentEvents.HistoryRevision;
         if (!player.RecentEvents.MatchesSnapshot(ck.Recent, conditionNow)) return false;
         if (cached.RecentDependencies is { } deps)
@@ -2583,7 +2600,6 @@ public static partial class Game
             && !readAmounts.TryReadSameWith(key => TryEvaluateFastAmount(player, key, conditionNow)))
             return false;
         double wardNow = ResourceEffectsTime(player);
-        bool alive = player.PlayerLife > 0;
         bool activeOwner = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired;
         return readFlags.TryValidateReads((flag, cachedVal) =>
             EvaluateFastConditionFlag(player, cached, conditionNow, wardNow, alive, activeOwner, flag, cachedVal));
@@ -2683,12 +2699,17 @@ public static partial class Game
             {
                 if (player.LeavingArea) return 0;
                 if (cached.HasElusiveStat) return -2;
-                if (!Elusives.TryGetValue(player, out var el)) return 0;
-                if (!alive || !activeOwner || !ReferenceEquals(el.Rules, CombatLifetime) || el.Epoch != player.ProjectileEpoch)
-                    return el.Effect(wardNow) > 0 ? -2 : 0;
-                bool running = el.Effect(wardNow) > 0;
-                player.ElusiveUntil = running ? wardNow + el.Remaining(wardNow) : 0;
-                return running ? 1 : 0;
+                if (alive && activeOwner)
+                {
+                    // Must requalify on area/epoch/rule change so ElusiveState.Epoch tracks the new area for Nightblade/Withering Step.
+                    if (!Elusives.TryGetValue(player, out var el) || !ReferenceEquals(el.Rules, CombatLifetime)
+                        || el.Epoch != player.ProjectileEpoch)
+                        return -2;
+                    bool running = el.Effect(wardNow) > 0;
+                    player.ElusiveUntil = running ? wardNow + el.Remaining(wardNow) : 0;
+                    return running ? 1 : 0;
+                }
+                return Elusives.TryGetValue(player, out var inactiveEl) && inactiveEl.Effect(wardNow) > 0 ? -2 : 0;
             }
             case "source_onslaught":
             {
@@ -2886,12 +2907,11 @@ public static partial class Game
             default: return -2;
         }
         if (!alive) return 0;
-        var state = ChargesOf(player).State;
-        int Get(uint k) => sources.TryGetValue(k, out int v) ? v : 0;
-        var limits = ChargeMaxima.LimitsOf(type, Get, state.Held(type));
-        int effective = state.Effective(type, limits);
-        bool converted = Get(Charges.ConversionFlag(type)) != 0;
-        bool countsAsMax = ChargeScaling.CountsAsMaximum(type, Get);
+        var charges = ChargesOf(player);
+        var limits = charges.Limits(type);
+        int effective = charges.Effective(type);
+        bool converted = charges.Converted(type);
+        bool countsAsMax = ChargeScaling.CountsAsMaximum(type, charges.ObservedStat);
         int standard = countsAsMax && limits.Maximum >= 0 ? limits.Maximum : (converted ? 0 : effective);
         return kind switch
         {

@@ -116,8 +116,10 @@ public static class MavenWitnessing
         public bool SpectatorSpawned;
     }
 
+    sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
     static readonly ConditionalWeakTable<InstanceState, MapWitnessState> MapStates = new();
     static readonly ConditionalWeakTable<InstanceState, CrucibleState> CrucibleStates = new();
+    static readonly RuleTable<Player, SpawnedSpectator> SpawnedSpectators = new();
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
@@ -484,19 +486,35 @@ public static class MavenWitnessing
 
     static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
     {
-        if (state.SpectatorSpawned) return;
-        bool hasObserver;
+        if (SpawnedSpectators.TryGetValue(player, out var shown)
+            && ReferenceEquals(shown.Area, player.Area) && shown.Epoch == player.ProjectileEpoch)
+        {
+            if (state.SpectatorId == 0) state.SpectatorId = shown.SpectatorId;
+            return;
+        }
+        uint existingId = 0;
         lock (player.Npcs)
-            hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
-        if (hasObserver) { state.SpectatorSpawned = true; return; }
+        {
+            foreach (var (id, npc) in player.Npcs)
+                if (string.Equals(npc.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal)) { existingId = id; break; }
+        }
+        if (existingId != 0)
+        {
+            state.SpectatorId = existingId;
+            state.SpectatorSpawned = true;
+            SpawnedSpectators.AddOrUpdate(player, new SpawnedSpectator(player.Area, player.ProjectileEpoch, existingId));
+            return;
+        }
         if (global::Game.Npcs.Find(MavenObserverNpcId) is not { Supported: true } observer) return;
         var boss = player.Area.Monsters.Values.FirstOrDefault(m => !m.Dead && m.Rarity == MonsterRarity.Unique);
         var at = boss is not null
             ? player.Layout.Near((boss.Walk.Position(global::Game.AreaTime(player)).X + 6,
                 boss.Walk.Position(global::Game.AreaTime(player)).Y - 6))
             : player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
-        state.SpectatorId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
+        uint spawnedId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
+        state.SpectatorId = spawnedId;
         state.SpectatorSpawned = true;
+        SpawnedSpectators.AddOrUpdate(player, new SpawnedSpectator(player.Area, player.ProjectileEpoch, spawnedId));
     }
 
     /// <summary>Scales Destructive Play's 1–3 summoned bosses inversely with remaining monsters in the map.</summary>

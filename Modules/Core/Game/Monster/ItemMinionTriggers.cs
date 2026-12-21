@@ -72,12 +72,11 @@ public static partial class Game
         SummonCatalog.Definition Definition, (int X, int Y) From, int Epoch, GameServer.Modding.IModuleLifetime? Rules,
         PassiveGrantedSkills.Grant? Passive = null);
 
-    sealed class EquippedItemMinionCache
-    {
-        public IReadOnlyList<WornGrantedSkills.Grant>? Grants;
-        public WornGrantedSkills.Grant CorpseWalk;
-        public bool HasKill, HasWolfCrit, HasFlask, HasCorpse, HasVoidSpawn, HasSpectralSpirit, HasArbalist, HasCeaselessFlesh;
-    }
+    sealed record EquippedItemMinionCache(
+        IReadOnlyList<WornGrantedSkills.Grant> Grants,
+        WornGrantedSkills.Grant CorpseWalk,
+        bool HasKill, bool HasWolfCrit, bool HasFlask, bool HasCorpse,
+        bool HasVoidSpawn, bool HasSpectralSpirit, bool HasArbalist, bool HasCeaselessFlesh);
 
     static readonly RuleTable<Player, Queue<ItemMinionTrigger>> WeaponMinionTriggers = new();
     static readonly RuleTable<Player, EquippedItemMinionCache> EquippedItemMinionCaches = new();
@@ -85,27 +84,29 @@ public static partial class Game
     static EquippedItemMinionCache EquippedItemMinionsOf(Player player)
     {
         var worn = AllWornGrantedSkillsOf(player);
-        var cache = EquippedItemMinionCaches.GetOrCreateValue(player);
-        if (ReferenceEquals(cache.Grants, worn)) return cache;
-        cache.Grants = worn;
-        cache.CorpseWalk = default;
-        cache.HasKill = cache.HasWolfCrit = cache.HasFlask = cache.HasCorpse
-            = cache.HasVoidSpawn = cache.HasSpectralSpirit = cache.HasArbalist = cache.HasCeaselessFlesh = false;
+        if (EquippedItemMinionCaches.TryGetValue(player, out var cached) && ReferenceEquals(cached.Grants, worn))
+            return cached;
+        WornGrantedSkills.Grant corpseWalk = default;
+        bool hasKill = false, hasWolfCrit = false, hasFlask = false, hasCorpse = false;
+        bool hasVoidSpawn = false, hasSpectralSpirit = false, hasArbalist = false, hasCeaselessFlesh = false;
         for (int i = 0; i < worn.Count; i++)
         {
             var g = worn[i];
-            if (cache.CorpseWalk.Host == 0 && g.EffectId == "CorpseWalk") cache.CorpseWalk = g;
-            if (IsWolfKillMod(g.ModId) || IsSpiritKillMod(g.ModId) || g.ModId is SpiderKill or VolatileKill) cache.HasKill = true;
-            if (g.ModId == WolfCritical) cache.HasWolfCrit = true;
-            if (g.EffectId == ItemTauntingContraption.Id) cache.HasFlask = true;
+            if (corpseWalk.Host == 0 && g.EffectId == "CorpseWalk") corpseWalk = g;
+            if (IsWolfKillMod(g.ModId) || IsSpiritKillMod(g.ModId) || g.ModId is SpiderKill or VolatileKill) hasKill = true;
+            if (g.ModId == WolfCritical) hasWolfCrit = true;
+            if (g.EffectId == ItemTauntingContraption.Id) hasFlask = true;
             var def = TriggeredItemMinion(g);
-            if (def == ItemSoulwrestPhantasm) cache.HasCorpse = true;
-            else if (def == ItemVoidSpawn) cache.HasVoidSpawn = true;
-            else if (def == ItemSpectralSpirit) cache.HasSpectralSpirit = true;
-            else if (def == ItemArbalist) cache.HasArbalist = true;
-            else if (def == ItemCeaselessFlesh) cache.HasCeaselessFlesh = true;
+            if (def == ItemSoulwrestPhantasm) hasCorpse = true;
+            else if (def == ItemVoidSpawn) hasVoidSpawn = true;
+            else if (def == ItemSpectralSpirit) hasSpectralSpirit = true;
+            else if (def == ItemArbalist) hasArbalist = true;
+            else if (def == ItemCeaselessFlesh) hasCeaselessFlesh = true;
         }
-        return cache;
+        var built = new EquippedItemMinionCache(worn, corpseWalk, hasKill, hasWolfCrit, hasFlask, hasCorpse,
+            hasVoidSpawn, hasSpectralSpirit, hasArbalist, hasCeaselessFlesh);
+        EquippedItemMinionCaches.AddOrUpdate(player, built);
+        return built;
     }
 
     static bool IsPassiveSpectralCompanion(string effect) => effect is CompanionWolfEffect or CompanionTigerEffect;
@@ -144,7 +145,8 @@ public static partial class Game
 
     static (uint Id, SpawnedMonster Corpse)[] SpiderCorpses(Player player, (int X, int Y) from, double now, int count)
     {
-        var nearby = MonsterSkills.CollectCorpsesNear(player.Area, from, SpiderCorpseRadius, now);
+        var nearby = new List<(uint Id, SpawnedMonster Corpse)>();
+        MonsterSkills.CollectCorpsesNear(player.Area, from, SpiderCorpseRadius, now, nearby);
         if (nearby.Count == 0) return [];
         var matches = new List<(uint Id, SpawnedMonster Corpse, double Distance)>(nearby.Count);
         for (int i = 0; i < nearby.Count; i++)

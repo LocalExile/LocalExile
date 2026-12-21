@@ -468,7 +468,7 @@ public static partial class Game
                 if (val != 0) extra.Add((total, val));
             }
         }
-        if (HasItemChargeEffects(stats))
+        if (HasItemChargeEffects(stats) || Quantities.HasOverrides)
         {
             foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
                 (extra ??= new(8)).Add((stat, value));

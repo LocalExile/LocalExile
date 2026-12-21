@@ -47,7 +47,24 @@ public static partial class Game
     {
         var roster = AreaRemnantRosters.GetOrCreateValue(area);
         int ver = area.MonstersVersion;
-        if (!force && roster.Version == ver) return roster.Sources;
+        if (!force && roster.Version == ver)
+        {
+            if (roster.Sources.Count > 0)
+            {
+                int write = 0;
+                for (int i = 0; i < roster.Sources.Count; i++)
+                {
+                    var s = roster.Sources[i];
+                    if (!s.Monster.Dead && s.Monster.Life > 0)
+                    {
+                        if (write != i) roster.Sources[write] = s;
+                        write++;
+                    }
+                }
+                if (write < roster.Sources.Count) roster.Sources.RemoveRange(write, roster.Sources.Count - write);
+            }
+            return roster.Sources;
+        }
         roster.Version = ver;
         roster.Sources.Clear();
         if (RemnantAuraDefinition is not { } aura) return roster.Sources;
@@ -55,7 +72,7 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, monster) = living[i];
-            if (monster.Hostile && !monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
+            if (!monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
                 roster.Sources.Add(new(id, monster, aura));
         }
         return roster.Sources;

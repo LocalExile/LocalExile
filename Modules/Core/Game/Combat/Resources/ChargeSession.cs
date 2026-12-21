@@ -104,11 +104,13 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     }
 
     /// <summary>
-    /// The character's stats as they are now (<paramref name="get"/>: by Stats.dat Id): the limits of each type and
+    /// The character's stats as they are now (<paramref name="stats"/>: by Stats.dat Id): the limits of each type and
     /// the stats the session reads between events (the periodic gains, the gain-to-maximum chances, the duration
     /// stats), kept until the next observation.
     /// </summary>
-    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable = false)
+    public void Observe(IReadOnlyDictionary<uint, int> stats) => Observe(stats, immutable: false);
+
+    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable)
     {
         if (immutable && observedOnce && !Degeneration.Active
             && ReferenceEquals(lastObservedRef, stats)

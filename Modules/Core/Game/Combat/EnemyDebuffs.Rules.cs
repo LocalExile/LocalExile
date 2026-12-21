@@ -235,9 +235,12 @@ public static partial class Game
         public IReadOnlyList<PassiveBuffAuras.Aura>? CachedAuras;
         public bool CachedHardMode;
         public PlayerInventories? CachedItems;
-        public long CachedItemChanges = -1, CachedGemContent = -1, CachedGrantedPassivesRev = -1;
+        public long CachedItemChanges = -1, CachedItemMutations = -1, CachedGemContent = -1, CachedGrantedPassivesRev = -1;
+        public HashSet<uint>? CachedInactive;
+        public int CachedClassRow = -1;
+        public AscendancyIdentity? CachedMainAscSelection;
         public int CachedPassivesCount = -1, CachedAscCount = -1, CachedDescCount = -1, CachedClusterCount = -1;
-        public ushort CachedNodesChecksum;
+        public ulong CachedNodesHash1, CachedNodesHash2;
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
         // after the replacement has applied a new one for the same player.
         public readonly ulong ChillSource = 1UL << 63
@@ -858,33 +861,48 @@ public static partial class Game
         hash.Add(CurseLimit(player, stats));
     }
 
-    static ushort ComputePassivesChecksum(Player player)
+    static (ulong H1, ulong H2) ComputePassivesHash(Player player)
     {
-        uint sum = 0;
-        foreach (ushort id in player.Character.Passives) sum = (sum * 31u) ^ id;
-        foreach (ushort id in player.Character.MainAscendancy.Allocated) sum = (sum * 31u) ^ id;
-        foreach (ushort id in player.Character.DescendancyNodes) sum = (sum * 31u) ^ id;
-        foreach (ushort id in player.Character.ClusterPassives) sum = (sum * 31u) ^ id;
-        return (ushort)(sum ^ (sum >> 16));
+        ulong h1 = 14695981039346656037UL, h2 = 0x9e3779b97f4a7c15UL;
+        void Mix(ulong v)
+        {
+            h1 = (h1 ^ v) * 1099511628211UL;
+            h2 = ((h2 << 7) | (h2 >> 57)) ^ (v * 0xbf58476d1ce4e5b9UL);
+        }
+        Mix(0x101);
+        foreach (ushort id in player.Character.Passives) Mix(id);
+        Mix(0x202);
+        foreach (ushort id in player.Character.MainAscendancy.Allocated) Mix(id);
+        Mix(0x303);
+        foreach (ushort id in player.Character.DescendancyNodes) Mix(id);
+        Mix(0x404);
+        foreach (ushort id in player.Character.ClusterPassives) Mix(id);
+        return (h1, h2);
     }
 
     static (ushort[] Nodes, IReadOnlyList<PassiveBuffAuras.Aura> Auras) CachedEnemyAuraNodes(Player player, DebuffSteps steps, bool hardMode)
     {
         var c = player.Character;
         var items = ItemsOf(player);
-        long itemChanges = items.Changes, gemContent = items.GemContent, grantedRev = GameEvents.GrantedPassives.Revision;
-        ushort checksum = ComputePassivesChecksum(player);
+        long itemChanges = items.Changes, itemMutations = items.Mutations, gemContent = items.GemContent, grantedRev = GameEvents.GrantedPassives.Revision;
+        var inactive = player.StatSourcesCache?.Inactive;
+        var (h1, h2) = ComputePassivesHash(player);
         if (steps.CachedNodes is { } cachedNodes && steps.CachedAuras is { } cachedAuras
             && steps.CachedHardMode == hardMode
             && ReferenceEquals(steps.CachedItems, items)
             && steps.CachedItemChanges == itemChanges
+            && steps.CachedItemMutations == itemMutations
             && steps.CachedGemContent == gemContent
             && steps.CachedGrantedPassivesRev == grantedRev
+            && ReferenceEquals(steps.CachedInactive, inactive)
+            && steps.CachedClassRow == c.ClassRow
+            && steps.CachedMainAscSelection == c.MainAscendancy.Selection
             && steps.CachedPassivesCount == c.Passives.Count
             && steps.CachedAscCount == c.MainAscendancy.Allocated.Count
             && steps.CachedDescCount == c.DescendancyNodes.Count
             && steps.CachedClusterCount == c.ClusterPassives.Count
-            && steps.CachedNodesChecksum == checksum)
+            && steps.CachedNodesHash1 == h1
+            && steps.CachedNodesHash2 == h2)
             return (cachedNodes, cachedAuras);
 
         ushort[] nodes = [.. c.Passives, .. c.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
@@ -896,13 +914,18 @@ public static partial class Game
         steps.CachedHardMode = hardMode;
         steps.CachedItems = items;
         steps.CachedItemChanges = itemChanges;
+        steps.CachedItemMutations = itemMutations;
         steps.CachedGemContent = gemContent;
         steps.CachedGrantedPassivesRev = grantedRev;
+        steps.CachedInactive = inactive;
+        steps.CachedClassRow = c.ClassRow;
+        steps.CachedMainAscSelection = c.MainAscendancy.Selection;
         steps.CachedPassivesCount = c.Passives.Count;
         steps.CachedAscCount = c.MainAscendancy.Allocated.Count;
         steps.CachedDescCount = c.DescendancyNodes.Count;
         steps.CachedClusterCount = c.ClusterPassives.Count;
-        steps.CachedNodesChecksum = checksum;
+        steps.CachedNodesHash1 = h1;
+        steps.CachedNodesHash2 = h2;
         return (nodes, auras);
     }
 
@@ -1285,8 +1308,7 @@ public static partial class Game
             {
                 if (player.Area.Monsters.TryGetValue(id, out var m))
                 {
-                    StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
-                    if (!m.Dead && m.Life > 0 && (m.PlayerAuras.Count > 0 || m.HasCurses || m.HasSourceValues))
+                    if (StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts))
                         steps.Touched.Add(id);
                     else
                         steps.Touched.Remove(id);
@@ -1319,7 +1341,8 @@ public static partial class Game
     }
 
     // One monster's share of the player's debuffs (see DebuffSteps), and its next wake.
-    static void StepMonsterDebuffsLocked(Player player, EnemyDebuffScope scope, DebuffSteps steps, uint id, SpawnedMonster m, double now,
+    // Returns whether this monster retains any zone-bound debuff from this player and must stay in DebuffSteps.Touched.
+    static bool StepMonsterDebuffsLocked(Player player, EnemyDebuffScope scope, DebuffSteps steps, uint id, SpawnedMonster m, double now,
         List<byte> bytes, int[] counts)
     {
         bool In(uint key) => InZone(player, player.Id, EnemyAuraZones, key, id);
@@ -1380,6 +1403,7 @@ public static partial class Game
                     steps.NearbyFlaskShocks.Remove(id);
             }
         }
+        bool anyExposure = false;
         for (int i = 0; i < ExposureTypes.Length; i++)
         {
             int val = i switch
@@ -1391,12 +1415,15 @@ public static partial class Game
             int covered = living && val < 0 && In(NearbyExposureZones[i]) ? val : 0;
             if (i == 0 && living && scope.SolarisExposure < 0 && In(SolarisExposureZone))
                 covered = Math.Min(covered, scope.SolarisExposure);
+            if (covered < 0) anyExposure = true;
             if (SetNearbyExposure(m, i, player.Id, covered, out bool newlyApplied)
                 && newlyApplied)
                 player.RecentEvents.Record("inflicted_exposure", now);
         }
-        SetNearbyAsh(m, player.Id, living && scope.SettlingAsh && In(SettlingAshZone));
-        if (living && scope.ChampionTauntRadius > 0 && In(ChampionTauntZone)
+        bool anyAsh = living && scope.SettlingAsh && In(SettlingAshZone);
+        SetNearbyAsh(m, player.Id, anyAsh);
+        bool anyChampionTaunt = living && scope.ChampionTauntRadius > 0 && In(ChampionTauntZone);
+        if (anyChampionTaunt
             && (m.TauntingPlayerId != player.Id || m.TauntedUntil <= now))
             ApplyPlayerTauntLocked(player, m, now, 3);
         // One timed debuff: its buff shown for the time left, shown again when that changes, taken off when it ends or
@@ -1581,8 +1608,8 @@ public static partial class Game
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;
         int flesh = living && scope.FleshPhysical > 0 && In(FleshZone) ? scope.FleshPhysical : 0;
         StepPhysicalEnemyAuras(m, player, now, prideBuff, scope.PrideValues, flesh, scope.FleshRadius);
-        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living,
-            living && scope.Maddening && In(MaddeningPresenceZone));
+        bool anyMadness = living && scope.Maddening && In(MaddeningPresenceZone);
+        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living, anyMadness);
         // Doryani's Prototype: the monsters in its zone keep his lightning resistance until they leave it, he dies or
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,
@@ -1615,8 +1642,9 @@ public static partial class Game
             SetPlayerTakenDebuffs(m, player.Id, elemental, consecrated, out int maxElemental, out int maxConsecrated);
             m.TakenFromPlayer = (tauntedTaken + maxConsecrated, maxElemental, m.TakenFromPlayer.Physical);
         }
-        m.StepPresence(player.Id, now, scope.TrackPresence && living
-            && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
+        bool anyPresence = scope.TrackPresence && living
+            && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone);
+        m.StepPresence(player.Id, now, anyPresence);
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
         // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
         if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
@@ -1659,10 +1687,17 @@ public static partial class Game
         if (scope.Impurities is not null)
             foreach (var (row, until) in scope.Impurities)
                 if (In(row)) Next(until);
-        if (!double.IsFinite(wake)) return;
+        bool hasZoneDebuff = !m.Dead && m.Life > 0 && (m.PlayerAuras.Count > 0 || m.HasCurses || m.HasSourceValues
+            || steps.NearbyChills.ContainsKey(id) || steps.NearbyFlaskShocks.ContainsKey(id)
+            || anyExposure || anyAsh || anyChampionTaunt
+            || prideBuff.HasValue || flesh > 0 || anyMadness
+            || (living && (elemental != 0 || consecrated != 0))
+            || anyPresence
+            || (MalignantMadness.TryGetValue(m, out var mmState) && (mmState.NearbyPresence.Contains(player) || mmState.ReadyAt.Count > 0)));
+        if (!double.IsFinite(wake)) return hasZoneDebuff;
         lock (steps.Gate)
         {
-            if (steps.Wakes.TryGetValue(id, out double asked) && asked > now && asked <= wake) return;
+            if (steps.Wakes.TryGetValue(id, out double asked) && asked > now && asked <= wake) return hasZoneDebuff;
             steps.Wakes[id] = wake;
         }
         AfterSeconds(player, wake - now + 1e-6, () =>
@@ -1670,6 +1705,7 @@ public static partial class Game
             lock (steps.Gate) if (steps.Wakes.GetValueOrDefault(id) == wake) steps.Wakes.Remove(id);
             MonsterDebuffsChanged(player, id);
         });
+        return hasZoneDebuff;
     }
 
     static void PresentTimedIntimidateLocked(GameArea area, uint id, SpawnedMonster m, double now, int[] counts)

@@ -184,18 +184,30 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
         int magnitude = cold ? 10 : 15;
         if (!standing)
         {
+            bool useGrid = player.Area.Driven && now >= player.Area.Grid.HistoryStart;
             for (int g = 0; g < grounds.Count; g++)
             {
                 var ground = grounds[g];
-                groundScratch.Clear();
-                player.Area.Grid.NearWalkers(ground.At, ground.Radius + GameArea.WalkSlack, groundScratch);
-                for (int i = 0; i < groundScratch.Count; i++)
+                if (useGrid)
                 {
-                    if (!player.Area.Monsters.TryGetValue(groundScratch[i].Value, out var monster)) continue;
-                    if (monster is { Hostile: true, Dead: false, Life: > 0 }
-                        && Dist(ground.At, monster.Walk.Position(now)) <= ground.Radius
-                        && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
-                        monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
+                    groundScratch.Clear();
+                    player.Area.Grid.NearWalkers(ground.At, ground.Radius + GameArea.WalkSlack, groundScratch);
+                    for (int i = 0; i < groundScratch.Count; i++)
+                    {
+                        if (!player.Area.Monsters.TryGetValue(groundScratch[i].Value, out var monster)) continue;
+                        if (monster is { Hostile: true, Dead: false, Life: > 0 }
+                            && Dist(ground.At, monster.Walk.Position(now)) <= ground.Radius
+                            && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
+                            monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
+                    }
+                }
+                else
+                {
+                    foreach (var monster in player.Area.Monsters.Values)
+                        if (monster is { Hostile: true, Dead: false, Life: > 0 }
+                            && Dist(ground.At, monster.Walk.Position(now)) <= ground.Radius
+                            && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
+                            monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
                 }
             }
             groundScratch.Clear();

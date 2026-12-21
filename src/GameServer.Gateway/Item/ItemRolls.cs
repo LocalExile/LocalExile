@@ -45,6 +45,7 @@ public sealed class ItemRolls
         public readonly long[] CumSuffix;
         public readonly Dictionary<int, int[]> FamilyMembers;
         public readonly Dictionary<ushort, int> IndexByHash;
+        public readonly Dictionary<ushort, int[]>? CollidingHashes;
         public readonly bool HasGenerationWeights;
 
         public CompiledPool((ModCatalog.Mod Mod, int Weight)[] entries)
@@ -55,6 +56,7 @@ public sealed class ItemRolls
             CumPrefix = new long[n];
             CumSuffix = new long[n];
             IndexByHash = new Dictionary<ushort, int>(n);
+            Dictionary<ushort, List<int>>? collisions = null;
             var famLists = new Dictionary<int, List<int>>(n / 3 + 4);
             long sumAll = 0, sumPre = 0, sumSuf = 0;
             bool hasGen = false;
@@ -67,7 +69,13 @@ public sealed class ItemRolls
                 CumAll[i] = sumAll;
                 CumPrefix[i] = sumPre;
                 CumSuffix[i] = sumSuf;
-                IndexByHash.TryAdd(mod.Hash, i);
+                if (!IndexByHash.TryAdd(mod.Hash, i))
+                {
+                    collisions ??= [];
+                    if (!collisions.TryGetValue(mod.Hash, out var list))
+                        collisions[mod.Hash] = list = [IndexByHash[mod.Hash]];
+                    list.Add(i);
+                }
                 if (mod.GenerationWeights.Count > 0) hasGen = true;
                 var fams = mod.Families;
                 for (int f = 0; f < fams.Count; f++)
@@ -76,6 +84,11 @@ public sealed class ItemRolls
                     if (!famLists.TryGetValue(fid, out var list)) famLists[fid] = list = new List<int>(6);
                     list.Add(i);
                 }
+            }
+            if (collisions is not null)
+            {
+                CollidingHashes = new Dictionary<ushort, int[]>(collisions.Count);
+                foreach (var (h, list) in collisions) CollidingHashes[h] = [.. list];
             }
             HasGenerationWeights = hasGen;
             FamilyMembers = new Dictionary<int, int[]>(famLists.Count);
@@ -98,9 +111,15 @@ public sealed class ItemRolls
                 return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;
 
             // Gather excluded indices from the small set of used families + used hashes.
-            int needed = usedHashes.Count;
+            int needed = 0;
             foreach (int fam in usedFamilies)
                 if (FamilyMembers.TryGetValue(fam, out var members)) needed += members.Length;
+            foreach (uint h in usedHashes)
+            {
+                ushort key = (ushort)h;
+                if (CollidingHashes is not null && CollidingHashes.TryGetValue(key, out var allIdx)) needed += allIdx.Length;
+                else if (IndexByHash.ContainsKey(key)) needed++;
+            }
             if (needed == 0)
                 return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;
 
@@ -113,7 +132,15 @@ public sealed class ItemRolls
             }
             foreach (uint h in usedHashes)
             {
-                if (IndexByHash.TryGetValue((ushort)h, out int idx)) excluded[exCount++] = idx;
+                ushort key = (ushort)h;
+                if (CollidingHashes is not null && CollidingHashes.TryGetValue(key, out var allIdx))
+                {
+                    for (int i = 0; i < allIdx.Length; i++) excluded[exCount++] = allIdx[i];
+                }
+                else if (IndexByHash.TryGetValue(key, out int idx))
+                {
+                    excluded[exCount++] = idx;
+                }
             }
             if (exCount == 0)
                 return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;

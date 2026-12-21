@@ -431,28 +431,24 @@ public static class BlightTowers
         _ => 1.00,
     };
 
-    sealed class CachedRingAnoints
-    {
-        public IReadOnlyDictionary<uint, int>? Source;
-        public IReadOnlyDictionary<uint, int> Stats = EmptyRingStats;
-    }
+    sealed record CachedRingAnoints(IReadOnlyDictionary<uint, int> Source, IReadOnlyDictionary<uint, int> Stats);
 
     static readonly RuleTable<Player, CachedRingAnoints> RingAnointCache = new();
 
     static IReadOnlyDictionary<uint, int> RingAnointStatsOf(Player member, IReadOnlySet<uint> ringIds)
     {
         var ps = PlayerStatValues(member);
-        var entry = RingAnointCache.GetOrCreateValue(member);
-        if (ReferenceEquals(entry.Source, ps)) return entry.Stats;
+        if (RingAnointCache.TryGetValue(member, out var entry) && ReferenceEquals(entry.Source, ps))
+            return entry.Stats;
         Dictionary<uint, int>? found = null;
         foreach (uint key in ringIds)
         {
             if (ps.TryGetValue(key, out int value) && value != 0)
                 (found ??= new Dictionary<uint, int>())[key] = value;
         }
-        entry.Source = ps;
-        entry.Stats = found ?? EmptyRingStats;
-        return entry.Stats;
+        var result = found ?? EmptyRingStats;
+        RingAnointCache.AddOrUpdate(member, new CachedRingAnoints(ps, result));
+        return result;
     }
 
     /// <summary>Aggregates all Blight Ring Anoint stats (<c>BlightEnchantment*</c>, dynamically loaded from all 91 recipes)
@@ -606,6 +602,7 @@ public static class BlightTowers
         }
         _playerAuras.Clear();
         MonsterZoneAuras.Clear();
+        RingAnointCache.Clear();
     }
 
     // Aura visuals and zones use the party's strongest anoints. An attacking tower uses its

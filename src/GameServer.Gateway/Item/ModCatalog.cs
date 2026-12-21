@@ -24,8 +24,6 @@ internal static class ModTagRegistry
         });
     }
 
-    public static bool TryGetId(string tag, out ushort id) => Ids.TryGetValue(tag, out id);
-
     public static ModTagBits Build(IReadOnlySet<string> tags)
     {
         if (tags.Count == 0) return ModTagBits.Empty;
@@ -333,32 +331,51 @@ public sealed class ModCatalog
         public ModRangeProvider? Ranges { get; init; }
         public int MaxLevel { get; init; } = 100;
         public IReadOnlyList<int> Families { get; init; } = [];
-        public IReadOnlyList<(string Tag, int Weight)> SpawnWeights { get; init; } = [];
-        public IReadOnlyList<(string Tag, int Weight)> GenerationWeights { get; init; } = [];
+        IReadOnlyList<(string Tag, int Weight)> _spawnWeights = [];
+        IReadOnlyList<(string Tag, int Weight)> _generationWeights = [];
+        IReadOnlySet<string> _addedTags = EmptyTags;
+        (ushort TagId, int Weight)[] _compiledSpawnWeights = [];
+        (ushort TagId, int Weight)[] _compiledGenerationWeights = [];
+        ModTagBits _compiledAddedTags = ModTagBits.Empty;
+
+        public IReadOnlyList<(string Tag, int Weight)> SpawnWeights
+        {
+            get => _spawnWeights;
+            init { _spawnWeights = value; _compiledSpawnWeights = CompileWeights(value); }
+        }
+        public IReadOnlyList<(string Tag, int Weight)> GenerationWeights
+        {
+            get => _generationWeights;
+            init { _generationWeights = value; _compiledGenerationWeights = CompileWeights(value); }
+        }
         public bool EssenceOnly { get; init; }
         /// <summary>ModType.dat's Name for ModTypeKey: the Harvest conversion groups (ColdResistance, FireDamage …).</summary>
         public string ModType { get; init; } = "";
         public IReadOnlySet<string> Tags { get; init; } = EmptyTags;
         /// <summary>The tags this mod gives the item it is on (Mods.dat TagsKeys alone): MapZanaInfluenced gives a map
         /// uber_tier_map and zana_influenced_map, which open the tier-17 affix pool.</summary>
-        public IReadOnlySet<string> AddedTags { get; init; } = EmptyTags;
-        internal (ushort TagId, int Weight)[]? _compiledSpawnWeights;
-        internal (ushort TagId, int Weight)[]? _compiledGenerationWeights;
-        internal ModTagBits _compiledAddedTags;
-        internal bool _hasCompiledAddedTags;
-
-        internal (ushort TagId, int Weight)[] CompiledSpawnWeights => _compiledSpawnWeights ??= CompileWeights(SpawnWeights);
-        internal (ushort TagId, int Weight)[] CompiledGenerationWeights => _compiledGenerationWeights ??= CompileWeights(GenerationWeights);
-
-        internal ModTagBits CompiledAddedTags
+        public IReadOnlySet<string> AddedTags
         {
-            get
-            {
-                if (_hasCompiledAddedTags) return _compiledAddedTags;
-                _compiledAddedTags = AddedTags.Count == 0 ? ModTagBits.Empty : ModTagRegistry.Build(AddedTags);
-                _hasCompiledAddedTags = true;
-                return _compiledAddedTags;
-            }
+            get => _addedTags;
+            init { _addedTags = value; _compiledAddedTags = value.Count == 0 ? ModTagBits.Empty : ModTagRegistry.Build(value); }
+        }
+
+        internal (ushort TagId, int Weight)[] CompiledSpawnWeights => _compiledSpawnWeights;
+        internal (ushort TagId, int Weight)[] CompiledGenerationWeights => _compiledGenerationWeights;
+        internal ModTagBits CompiledAddedTags => _compiledAddedTags;
+
+        // Used exclusively by ModCatalog.Load before publishing a Mod row to reuse pre-indexed tagIds without re-hashing.
+        internal void InitPrecomputed(
+            IReadOnlyList<(string Tag, int Weight)> spawnWeights, (ushort TagId, int Weight)[] compiledSpawn,
+            IReadOnlyList<(string Tag, int Weight)> genWeights, (ushort TagId, int Weight)[] compiledGen,
+            IReadOnlySet<string> addedTags, ModTagBits compiledAdded)
+        {
+            _spawnWeights = spawnWeights;
+            _compiledSpawnWeights = compiledSpawn;
+            _generationWeights = genWeights;
+            _compiledGenerationWeights = compiledGen;
+            _addedTags = addedTags;
+            _compiledAddedTags = compiledAdded;
         }
 
         static (ushort TagId, int Weight)[] CompileWeights(IReadOnlyList<(string Tag, int Weight)> source)
@@ -735,8 +752,6 @@ public sealed class ModCatalog
                 // MovementVelocity2Royale and three speed suffixes, carry normal item spawn weights but have a lower
                 // level and higher maximum rolls than the normal mods (up to 25% movement speed at level 5). They get
                 // no spawn weights, so no rolling path picks them; an item that already has one still reads it by hash.
-                SpawnWeights = spawnWeights,
-                GenerationWeights = genWeights,
                 EssenceOnly = r.Bool("IsEssenceOnlyModifier"),
                 Unscalable = r.BoolOrNull("IsUnscalable") == true,
                 ModType = r.IntOrNull("ModTypeKey") is int mt && mt >= 0 && mt < modTypes.Count ? modTypes[mt] : "",
@@ -746,12 +761,8 @@ public sealed class ModCatalog
                 GrantedEffectLevels = grantedLevels.Length == 0 ? [] : grantedLevels,
                 RuthlessGrantedEffectLevels = ruthlessLevels.Length == 0 ? [] : ruthlessLevels,
                 Tags = allTagSet,
-                AddedTags = addedTagSet,
             };
-            mod._compiledSpawnWeights = compiledSpawn;
-            mod._compiledGenerationWeights = compiledGen;
-            mod._compiledAddedTags = addedBits;
-            mod._hasCompiledAddedTags = true;
+            mod.InitPrecomputed(spawnWeights, compiledSpawn, genWeights, compiledGen, addedTagSet, addedBits);
             rows.Add(mod);
         }
         var byHash = new Dictionary<ushort, Mod>(rows.Count);

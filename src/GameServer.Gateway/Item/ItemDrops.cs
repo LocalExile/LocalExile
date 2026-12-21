@@ -884,16 +884,18 @@ public sealed class ItemDrops
             var items = new List<ItemCatalog.BaseType>();
             var cum = new List<double>();
             double sum = 0;
+            bool anyPublished = false;
             for (int i = 0; i < types.Count; i++)
             {
                 var t = types[i];
                 if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
-                double clamped = Math.Max(0, w);
-                sum += clamped;
+                anyPublished = true;
+                if (!(w > 0) || !double.IsFinite(w)) continue;
+                sum += w;
                 items.Add(t);
                 cum.Add(sum);
             }
-            if (items.Count > 0)
+            if (anyPublished)
                 return new([.. items], [.. cum], sum, IsUniform: false);
             diag.Fallback(category, level, "no published weight covers an eligible type");
         }

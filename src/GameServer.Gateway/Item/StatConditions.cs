@@ -262,7 +262,7 @@ public static class StatConditions
 
     public static string? PlainOf(uint statId, string name)
     {
-        if (statId < FastStatIdLimit)
+        if (statId > 0 && statId < FastStatIdLimit)
         {
             if (Volatile.Read(ref PlainByIdState[statId]) != 0) return PlainById[statId];
             string? parsed = PlainOf(name);
@@ -1165,7 +1165,7 @@ public static class StatConditions
     public static State Of(uint statId, string name, in Subject subject)
     {
         var set = ActiveConditions();
-        if (statId < FastStatIdLimit)
+        if (statId > 0 && statId < FastStatIdLimit)
         {
             var fn = Volatile.Read(ref set.ById[statId]);
             if (fn is null)

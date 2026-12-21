@@ -484,6 +484,7 @@ public sealed class DeliriumMirrorEncounter
     void SaveLocked(InstanceState instance, MirrorState state)
     {
         if (unloaded || state.Retired) return;
+        state.DirtyVersion++;
         instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
         state.FlushedVersion = state.DirtyVersion;
     }
@@ -501,9 +502,9 @@ public sealed class DeliriumMirrorEncounter
         string text = JsonSerializer.Serialize(snapshot, _json);
         lock (state)
         {
-            if (unloaded || state.Retired) return;
+            if (unloaded || state.Retired || state.DirtyVersion != version || state.FlushedVersion >= version) return;
             instance.ContentState[StateKey] = text;
-            if (state.DirtyVersion == version) state.FlushedVersion = version;
+            state.FlushedVersion = version;
         }
     }
 

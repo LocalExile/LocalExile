@@ -833,7 +833,7 @@ public static partial class MapHarbinger
     sealed record CurseEmitter(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos,
         double Radius, Dictionary<uint, int> Stats);
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog,
+    static readonly RuleTable<SkillCatalog,
         System.Collections.Concurrent.ConcurrentDictionary<(string VarietyId, byte Level), CurseEmitterSpec[]>> CurseEmitterCache = new();
 
     static async Task SyncPlayerCurses(Player player, Area area, Player[] members, (int X, int Y)[] positions)

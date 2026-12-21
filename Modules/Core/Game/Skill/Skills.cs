@@ -248,6 +248,7 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
             || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
+        int ownAuraRestriction = OwnAuraRestrictionValue(player, frame.Outputs.Sources ?? state.RawSources);
         // CanUpdateSkills validated the equipment. A new inventory revision can leave that equipment identical,
         // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
         if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
@@ -258,7 +259,7 @@ public static partial class Game
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
             ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, itemChanges, gemContent,
-                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
+                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity, ownAuraRestriction));
             return;
         }
         Dictionary<ushort, SupportedGem>? changed = null;
@@ -273,9 +274,9 @@ public static partial class Game
         }
         if (ReferenceEquals(set.Values, graph.Values) && changed is null
             && ReferenceEquals(set.Dynamic, dynamic) && set.DynamicRevision == dynamicRevision
-            && set.DynamicValidity == validity) return;
+            && set.DynamicValidity == validity && set.OwnAuraRestrictionVal == ownAuraRestriction) return;
         ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, final, finalMap, finalChanged,
-            changed, preserveCaches, dynamic, dynamicRevision, validity));
+            changed, preserveCaches, dynamic, dynamicRevision, validity, ownAuraRestriction));
     }
 
     // The stat phase's cache-hit path: the ActiveSkillSet keeps current for server uses, even before its first build in

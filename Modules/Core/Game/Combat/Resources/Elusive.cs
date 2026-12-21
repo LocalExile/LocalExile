@@ -365,11 +365,11 @@ public static partial class Game
         double now = ResourceEffectsTime(player);
         if (ElusiveFactor(player) <= 0)
         {
-            if (state.LastDisplayedActive || ReferenceEquals(state.LastDisplayedArea, player.Area))
+            if (state.LastDisplayedActive || state.LastDisplayedArea is null || !ReferenceEquals(state.LastDisplayedArea, player.Area))
             {
                 state.LastDisplayedActive = false;
                 state.LastDisplayedPercent = int.MinValue;
-                state.LastDisplayedArea = null;
+                state.LastDisplayedArea = player.Area;
                 player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
             }
         }

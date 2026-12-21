@@ -270,20 +270,24 @@ public static partial class Game
             if (inAreaFrame)
             {
                 if (bytes.Length == 0) return Task.CompletedTask;
-                var output = player.Connection.WorldOutput;
-                if (player.Closed || player.LeavingArea || output.Closed) return Task.CompletedTask;
-                if (Program.GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return Task.CompletedTask;
-                if (Program.ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
-                var framedTarget = output.PublishedObject(id);
-                if (framedTarget.State == WorldObject.BirthState.Retired || framedTarget.RemovalRequested) return Task.CompletedTask;
-                var order = RecordOrder(bytes, id);
-                var delta = player.Area.Delta;
-                var payload = owned ? bytes : (byte[])bytes.Clone();
-                delta.Add(new(id, payload, log, order, AreaDelta.Kind.World,
-                    Only: Program.ViewOf.Value ?? delta.ViewerOf(id, player)));
-                return Task.CompletedTask;
+                ushort opcode = bytes.Length >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : (ushort)0;
+                if (opcode is not (InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId))
+                {
+                    var output = player.Connection.WorldOutput;
+                    if (player.Closed || player.LeavingArea || output.Closed) return Task.CompletedTask;
+                    if (Program.GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return Task.CompletedTask;
+                    if (Program.ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
+                    var framedTarget = output.PublishedObject(id);
+                    if (framedTarget.State == WorldObject.BirthState.Retired || framedTarget.RemovalRequested) return Task.CompletedTask;
+                    var order = RecordOrder(bytes, id);
+                    var delta = player.Area.Delta;
+                    var payload = owned ? bytes : (byte[])bytes.Clone();
+                    delta.Add(new(id, payload, log, order, AreaDelta.Kind.World,
+                        Only: Program.ViewOf.Value ?? delta.ViewerOf(id, player)));
+                    return Task.CompletedTask;
+                }
             }
-            if ((player.Connection.LockstepFrame is null || bytes.Length < 21
+            else if ((player.Connection.LockstepFrame is null || bytes.Length < 21
                 || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool))
             {
                 if (Program.TrySendLockstepWorldInBatch(player, id, bytes, log, owned) is { } batched)

@@ -289,15 +289,29 @@ public static partial class Game
             // position or life, so refill the scratch lists before each explosion.
             burst.Nearby.Clear();
             burst.Contacts.Clear();
-            player.Area.Grid.Near(at, (int)Math.Ceiling(radius) + GameArea.WalkSlack, burst.Nearby);
-            foreach (var entity in burst.Nearby)
+            if (player.Area.Driven && now >= player.Area.Grid.HistoryStart)
             {
-                uint id = entity.Value;
-                if (!player.Area.Monsters.TryGetValue(id, out var monster) || !Available(id, monster)) continue;
-                var position = monster.Walk.Position(now);
-                double distance = Dist(position, at);
-                if (distance <= radius && MeleeArcSight(player, at, position))
-                    burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+                player.Area.Grid.NearWalkers(at, (int)Math.Ceiling(radius) + GameArea.WalkSlack, burst.Nearby);
+                for (int i = 0; i < burst.Nearby.Count; i++)
+                {
+                    uint id = burst.Nearby[i].Value;
+                    if (!player.Area.Monsters.TryGetValue(id, out var monster) || !Available(id, monster)) continue;
+                    var position = monster.Walk.Position(now);
+                    double distance = Dist(position, at);
+                    if (distance <= radius && MeleeArcSight(player, at, position))
+                        burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+                }
+            }
+            else
+            {
+                foreach (var (id, monster) in player.Area.Monsters)
+                {
+                    if (!Available(id, monster)) continue;
+                    var position = monster.Walk.Position(now);
+                    double distance = Dist(position, at);
+                    if (distance <= radius && MeleeArcSight(player, at, position))
+                        burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+                }
             }
             if (burst.Contacts.Count == 0) return false;
             burst.Contacts.Sort(static (a, b) =>

@@ -223,7 +223,8 @@ public static partial class Game
             if (!CurrentGameRules || player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0)
                 return 0;
             double now = ProjectileWorldTime(player);
-            var corpsePool = MonsterSkills.CollectCorpsesNear(player.Area, at, radius, now);
+            var corpsePool = new List<(uint Id, SpawnedMonster Corpse)>();
+            MonsterSkills.CollectCorpsesNear(player.Area, at, radius, now, corpsePool);
             var nearbyCorpses = new List<(uint Key, SpawnedMonster Monster, (int X, int Y) At)>();
             for (int ci = 0; ci < corpsePool.Count; ci++)
             {

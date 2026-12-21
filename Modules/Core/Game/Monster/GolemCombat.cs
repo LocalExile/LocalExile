@@ -539,7 +539,8 @@ public static partial class Game
         if (pairedCannibal && g.Abilities.FirstOrDefault(a => a.Effect == CannibalCremation) is { } cremation
             && GolemReady(g, cremation, now))
         {
-            var nearbyCorpses = MonsterSkills.CollectCorpsesNear(player.Area, here, cremation.Attack.Range, now);
+            var nearbyCorpses = new List<(uint Id, SpawnedMonster Corpse)>();
+            MonsterSkills.CollectCorpsesNear(player.Area, here, cremation.Attack.Range, now, nearbyCorpses);
             double bestCorpseDist = double.MaxValue;
             uint bestCorpseId = uint.MaxValue;
             for (int ci = 0; ci < nearbyCorpses.Count; ci++)

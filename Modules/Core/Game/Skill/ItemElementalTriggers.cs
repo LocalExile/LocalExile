@@ -179,26 +179,18 @@ public static partial class Game
         OnKill = 64,
     }
 
-    sealed class WornElementalTriggerCache
-    {
-        public PlayerInventories? Items;
-        public long Changes = -1;
-        public long GemContent = -1;
-        public WornElementalTriggerMask Mask;
-    }
+    sealed record WornElementalTriggerCache(IReadOnlyList<WornGrantedSkills.Grant> Grants, long ModRevision, WornElementalTriggerMask Mask);
 
     static readonly RuleTable<Player, WornElementalTriggerCache> WornElementalTriggerCaches = new();
 
     static WornElementalTriggerMask WornElementalMaskOf(Player player)
     {
-        var items = ItemsOf(player);
-        var cache = WornElementalTriggerCaches.GetOrCreateValue(player);
-        if (ReferenceEquals(cache.Items, items) && cache.Changes == items.Changes
-            && cache.GemContent == items.GemContent
-            && !GameEvents.ItemExtraMods.Any)
+        var worn = AllWornGrantedSkillsOf(player);
+        long modRev = ItemsFor(player).Mods.Revision;
+        if (WornElementalTriggerCaches.TryGetValue(player, out var cache)
+            && ReferenceEquals(cache.Grants, worn) && cache.ModRevision == modRev)
             return cache.Mask;
         WornElementalTriggerMask mask = WornElementalTriggerMask.None;
-        var worn = AllWornGrantedSkillsOf(player);
         for (int i = 0; i < worn.Count; i++)
         {
             switch (worn[i].EffectId)
@@ -232,10 +224,7 @@ public static partial class Game
                     break;
             }
         }
-        cache.Items = items;
-        cache.Changes = items.Changes;
-        cache.GemContent = items.GemContent;
-        cache.Mask = mask;
+        WornElementalTriggerCaches.AddOrUpdate(player, new WornElementalTriggerCache(worn, modRev, mask));
         return mask;
     }
 

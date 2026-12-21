@@ -12,9 +12,11 @@ public static partial class Game
     sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, GemEligibility eligibility, PlayerInventories items, long itemChanges, long gemContent,
         long skillHooksRevision, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems,
         Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final,
-        SkillDynamicSnapshot dynamic, long dynamicRevision, SkillDynamicValidity dynamicValidity)
+        SkillDynamicSnapshot dynamic, long dynamicRevision, SkillDynamicValidity dynamicValidity,
+        int ownAuraRestrictionVal = 0)
     {
         public readonly IReadOnlyDictionary<uint, int> Values = values;
+        public readonly int OwnAuraRestrictionVal = ownAuraRestrictionVal;
         public readonly PlayerInventories Items = items;
         public readonly long ItemChanges = itemChanges;
         public readonly long GemContent = gemContent;
@@ -60,18 +62,42 @@ public static partial class Game
             return skill;
         }
 
+        static (string Family, uint Key)[]? s_actorDisabledSublimeRef;
+        static HashSet<uint>? s_actorDisabledStats;
+
+        static HashSet<uint> ActorDisabledStatIds()
+        {
+            var sublime = SublimeRestrictions;
+            var cached = Volatile.Read(ref s_actorDisabledStats);
+            if (cached is not null && ReferenceEquals(Volatile.Read(ref s_actorDisabledSublimeRef), sublime))
+                return cached;
+            var set = new HashSet<uint>
+            {
+                Stat.YourWarcrySkillsAreDisabled,
+                Stat.YourSpellsAreDisabled,
+                OwnAuraRestriction.BaseDisabled,
+                OwnAuraRestriction.HeraldOfDoom,
+                OwnAuraRestriction.Disabled,
+                Stat.DisableBlessingSkillsAndDisplaySocketedAuraGemsReserveNoMana,
+                Stat.YouCannotHaveNonGolemMinions,
+                Stat.YouCannotHaveNonSpectreMinions,
+                Stat.YouCannotHaveNonAnimatedMinions,
+                Stat.MaximumNumberOfXMinionTypeDoubled,
+            };
+            if (sublime is not null)
+                for (int i = 0; i < sublime.Length; i++)
+                    set.Add(sublime[i].Key);
+            Volatile.Write(ref s_actorDisabledSublimeRef, sublime);
+            Volatile.Write(ref s_actorDisabledStats, set);
+            return set;
+        }
+
         static bool AffectsActorDisabled(HashSet<uint>? finalChanged)
         {
             if (finalChanged is null) return true;
+            var set = ActorDisabledStatIds();
             foreach (uint id in finalChanged)
-            {
-                if (id == Stat.YourWarcrySkillsAreDisabled || id == Stat.YourSpellsAreDisabled
-                    || id == OwnAuraRestriction.BaseDisabled || id == OwnAuraRestriction.HeraldOfDoom
-                    || id == Stat.DisableBlessingSkillsAndDisplaySocketedAuraGemsReserveNoMana
-                    || id == Stat.YouCannotHaveNonGolemMinions || id == Stat.YouCannotHaveNonSpectreMinions
-                    || id == Stat.YouCannotHaveNonAnimatedMinions)
-                    return true;
-            }
+                if (set.Contains(id)) return true;
             return false;
         }
         // The same gems with the stats of a later step (a build that found its skills unchanged).
@@ -79,10 +105,11 @@ public static partial class Game
             IReadOnlyList<(uint, int)>? final = null, Dictionary<uint, int>? finalMap = null,
             HashSet<uint>? finalChanged = null, Dictionary<ushort, SupportedGem>? supported = null,
             bool preserveCaches = false, SkillDynamicSnapshot? dynamic = null, long? dynamicRevision = null,
-            SkillDynamicValidity? dynamicValidity = null)
+            SkillDynamicValidity? dynamicValidity = null, int? ownAuraRestrictionVal = null)
         {
+            int nextRestriction = ownAuraRestrictionVal ?? OwnAuraRestrictionVal;
             var later = new ActiveSkillSet(next, eligibility, Items, ItemChanges, GemContent, SkillHooksRevision, Gems, supported ?? Supported, final,
-                dynamic ?? Dynamic, dynamicRevision ?? DynamicRevision, dynamicValidity ?? DynamicValidity)
+                dynamic ?? Dynamic, dynamicRevision ?? DynamicRevision, dynamicValidity ?? DynamicValidity, nextRestriction)
             {
                 Sources = Sources,
                 PassiveMoltenBurst = PassiveMoltenBurst,
@@ -102,7 +129,7 @@ public static partial class Game
             if (preserveCaches)
             {
                 foreach (var (gem, reason) in Requirements) later.Requirements[gem] = reason;
-                if (supported is null && !AffectsActorDisabled(finalChanged))
+                if (supported is null && nextRestriction == OwnAuraRestrictionVal && !AffectsActorDisabled(finalChanged))
                     foreach (var (key, reason) in ActorDisabled) later.ActorDisabled[key] = reason;
             }
             return later;

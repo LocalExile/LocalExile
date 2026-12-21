@@ -159,6 +159,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
         return livingMonsters;
     }
 
+    /// <summary>Bumped whenever <see cref="SyncDeadMonsters"/> observes a dead-membership change.</summary>
+    public int DeadMonstersRevision;
+
     /// <summary>Dead monsters (corpses) in ascending object id order. Returns empty in O(1) when
     /// <see cref="HasDeadMonsters"/> is false; otherwise rebuilt lazily when monster count, version, or living count changes.</summary>
     public List<(uint Id, SpawnedMonster Monster)> SyncDeadMonsters(bool livingAlreadySynced = false)
@@ -168,7 +171,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
         int livingCount = livingMonsters.Count;
         if (count <= livingCount)
         {
-            deadMonsters.Clear();
+            if (deadMonsters.Count > 0)
+            {
+                deadMonsters.Clear();
+                DeadMonstersRevision++;
+            }
             deadSyncedCount = count;
             deadSyncedVersion = MonstersVersion;
             deadSyncedLivingCount = livingCount;
@@ -194,6 +201,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             deadSyncedCount = count;
             deadSyncedVersion = version;
             deadSyncedLivingCount = livingCount;
+            DeadMonstersRevision++;
             return deadMonsters;
         }
         // Compact out any corpse whose public Dead field was cleared directly (or whose life was restored).
@@ -213,7 +221,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 transitionalMonsters.Add(m);
             }
         }
-        if (write < n) deadMonsters.RemoveRange(write, n - write);
+        if (write < n)
+        {
+            deadMonsters.RemoveRange(write, n - write);
+            DeadMonstersRevision++;
+        }
         return deadMonsters;
     }
     /// <summary>Where the walkers stand, by grid cell (AreaGrid): set by the movement phase each frame, and a monster as it
