@@ -207,6 +207,11 @@ public static class BlightAnointing
         // Retail Corrupted / Mirrored gating (ClientStrings BlightAnointError*):
         if (target.Mirrored)
         {
+            if (target.Corrupted)
+            {
+                error = "This item cannot be anointed.";
+                return false;
+            }
             if (reflectiveCount != 1 || taintedCount != 0)
             {
                 error = "This Mirrored item requires a Reflective Oil to anoint.";

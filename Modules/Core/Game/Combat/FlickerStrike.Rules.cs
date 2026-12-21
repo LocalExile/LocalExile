@@ -45,11 +45,12 @@ public static partial class Game
         var stats = SupportedSkill(player, skillId).Stats;
         int range = FlickerStrike.Range(GolemStat(stats, Stat.FlickerStrikeTeleportRangePlusPct),
             GolemStat(stats, Stat.ApplyCutDebuffOnHit) != 0);
-        var monsters = new List<(uint Id, (int X, int Y) At, int Size, bool Hostile)>();
-        foreach (var (id, m) in player.Area.Monsters)
+        // Borrow only the storage. Each swing needs fresh positions, in object-id order for aim ties and repeat rolls.
+        var search = FlickerSearches.GetOrCreateValue(player);
+        var monsters = Interlocked.Exchange(ref search.Candidates, null) ?? [];
+        foreach (var (id, m) in player.Area.SyncLivingMonsters())
         {
-            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || m.WorldHidden || MonsterAsleep(player, id)
-                || player.Instance is not null && !MonsterShown(player, id)) continue;
+            if (m.OwnerId is not null || m.WorldHidden || m.Asleep) continue;
             var effects = m.Effects;
             if (effects[Stat.BaseCannotBeDamaged] > 0
                 || effects[Stat.IgnoredByEnemyTargetSelection] != 0
@@ -65,8 +66,7 @@ public static partial class Game
                 var direct = MovementLanding(player, effect, playerAt, at);
                 return TryFlickerLandingAround(player, effect, stats, playerAt, id, at, direct, range, rng, ref detourBudget);
             }, out int blocked);
-        if (chosen is not null) return chosen;
-        if (!randomTarget)
+        if (chosen is null && !randomTarget)
         {
             double nearest = double.PositiveInfinity;
             foreach (var entry in monsters)
@@ -75,18 +75,25 @@ public static partial class Game
                 double d = Math.Max(0, Dist(playerAt, entry.At) - Math.Max(0, entry.Size));
                 if (d < nearest) nearest = d;
             }
-            string detail = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
-                : double.IsFinite(nearest) ? $" (nearest {nearest:0.1} > {range})" : " (no awake hostile)";
-            LastFlickerRefusalDetail.AddOrUpdate(player, detail);
+            search.Refusal = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
+                : double.IsFinite(nearest) ? $" (nearest {nearest:0.0} > {range})" : " (no awake hostile)";
         }
-        return null;
+        monsters.Clear();
+        search.Candidates = monsters;
+        return chosen;
     }
 
     internal const int FlickerMaxDetourSearches = 2;
 
     internal delegate (int X, int Y)? FlickerLandingResolver(uint id, (int X, int Y) at, ref int detourBudget);
 
-    static readonly Store<Player, string> LastFlickerRefusalDetail = new();
+    // A held skill can be refused every frame. Register the player with the store once, not once per refusal.
+    sealed class FlickerSearch
+    {
+        public List<(uint Id, (int X, int Y) At, int Size, bool Hostile)>? Candidates;
+        public string? Refusal;
+    }
+    static readonly Store<Player, FlickerSearch> FlickerSearches = new();
 
     /// <summary>A uniformly random hostile monster in range (for Multistrike repeat auto-targeting), or null when none is in range.</summary>
     internal static (uint Id, (int X, int Y) At)? PickRandomFlickerTarget(
@@ -335,8 +342,8 @@ public static partial class Game
         string skill, (int X, int Y)? playerAt = null)
     {
         string where = playerAt is { } p ? $" from ({p.X}, {p.Y})" : "";
-        string detail = LastFlickerRefusalDetail.TryGetValue(player, out var d) ? d : "";
-        LastFlickerRefusalDetail.Remove(player);
+        string? detail = FlickerSearches.TryGetValue(player, out var search)
+            ? Interlocked.Exchange(ref search.Refusal, null) : null;
         Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range{where}{detail}");
         return SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} ({skill} refused, cost back)");
     }
