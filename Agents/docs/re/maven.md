@@ -343,14 +343,14 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
   - 取消 45 s 自动过期与 8 个上限（安全上限 `OrbMaxCount = 48`）；爆炸/清场才移除；`MavenEncounter.ClearOrbs` 统一用于 Brain Blast、Nucleus Intermission、两处 OnCleanup，并无条件清 `PendingFrostOrbs`。
 - 触发源变更：贤主轮转里的 `Collapse Volatiles`（11761）不再自动施放（`nextCollapse` 移除），只保留为 `MavenDebug` 的 `collapse` 调试入口（唤醒全部绕场球）；#4 追踪的主触发是新的冰霜弹幕。
 - 调试：`MavenDebug` 新增 `frost-volley`（放一波 16 发冰霜弹幕）与 `awaken-orbs`（唤醒全部绕场球）；`volatiles` 改为直接在场地边缘生成 3 个绕场球。`Trace` 下输出 `[MavenBrain] frost volley: 16 shots, woke N orb(s)`、`[MavenOrb] spawned/detonated`。
-- 未做/边界：球爆炸的 2600–3900 仍是开发值（视频只说「小额冰霜伤害」）；球体视觉初版沿用 `MavenBrainOrbitDaemon`（后改为 `TheMavenMapChillOrb` 圆形冰球，见下）；视频提到的全局 1.7× 编年史倍率与 130% 暴伤系数未并入这些开发值。
+- 未做/边界：球爆炸的 2600–3900 仍是开发值（视频只说「小额冰霜伤害」）；球体视觉沿用 `MavenBrainOrbitDaemon` 自身 ACT（见下）；视频提到的全局 1.7× 编年史倍率与 130% 暴伤系数未并入这些开发值。
 
 #### 冰霜绕场球最终行为修正（2026-12-20 七轮，用户实机纠正）
 
 - 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
 - 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 84`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 58`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
 - 落点必须精确：`SpawnFrostOrb` 用 `MonsterPlacement.Established` 直接按坐标生成，不走 `Layout.Near()`。`Near` 会把非东西楔形方向的外轨落点吸附到可行走地面边缘（约 r≈90）导致扎堆，看起来像另一条内轨。
-- 球体外观：`MavenNucleus.OrbVariety` 改为 `Metadata/Monsters/MavenBoss/TheMavenMapChillOrb`（ACT `TheCollectorMapOrb.act` → `buffs/buffing_orbs/buff_orbs.ao` 的 `idle`：圆形蓝色凝冰球 + 环绕光环，对应参考图的圆球）。旧的 `MavenBrainOrbitDaemon`（`sml_projectile.ao`）渲染成带长尾的蓝色彗星/火团，不是参考图的球形，已弃用。
+- 球体外观：沿用 `MavenNucleus.OrbVariety = Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon`（Volatile Core，ACT `TheCollectorBrainOrbitDaemon.act` → `brain/projectiles/sml_projectile.ao` 的 `idle`：圆形蓝电球 + 电弧 + orb trail，与参考图一致）。曾试改为 `TheMavenMapChillOrb`（`buff_orbs.ao` 的六边环水晶球）被用户否决，已换回。
 - 半径按用户对照参考图实机迭代收小：外轨 131 → 110 → 100 → **84**，内轨 86 → 72 → **58**（内/外比保持约 0.7）。100/72 时实机截图中外轨球已落到外平台环带上、内轨仍偏外，因此两条轨道都收进可行走地面（战斗圆盘半径约 84–90）：外轨贴地面边缘，内轨在地面环带中部。
 
 #### 竞技场环平台与旋转机制（2026-12-20 八轮，十轮修正）
