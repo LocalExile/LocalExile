@@ -507,7 +507,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MavenArena.SetOuterPlatforms`;
   `MavenPlatform_01.ao`'s hull leaves the east/west wedges open, `_02` closes the full ring) instead of the ruleset
   events; `OnPlatform` mirrors those wedges. The Memory Game's pink circle keeps the 18,846/s tri-element DoT (no
-  penetration) and a wrong step now multiplies the expansion speed by 2.5 (cap 6.0, `MemoryWrongSpeedup`) so green/red
+  penetration) and each wrong step now multiplies the expansion speed by 2.5 with no cap (stacking, `MemoryWrongSpeedup`) so green/red
   farming is no longer viable. Live verification is pending. The Volatile Orb chain follows the video: the
   Nucleus fires a 16-projectile piercing cold volley (11729, `always_pierce`, `epic_barrage_01`) every 35 s; a
   projectile that reaches the arena edge leaves an orb on one of two counter-rotating tracks (outer r 84
@@ -518,9 +518,22 @@ Part of [Status](../Status.md); what to build next in this area is in
   gets an explicit `0x1b2` idle clip (index 4, `OrbIdleClip`) on spawn and on bind because the AO starts on
   its `projectile` default. Orbs do not chase on their own; when a frost volley has fully landed the Maven casts
   Collapse Volatiles ("Mine!") and wakes every non-detonating orb (enraged clip) to chase for 5 s, fast to slow,
-  exploding for lightning (7908-11863 at 84; +7% and 20% penetration at 85) in the same 7-cell radius.
+  exploding for lightning (7908-11863 at 84; +7% and 20% penetration at 85) in the same 7-cell radius; the
+  5 s chase ends in a self-destruct at the orb's current cell (no return to track), contact delay 0.5 s, the
+  purple clip re-sent after every slide.
   `Collapse Volatiles` (11761) is now only a debug entry; orb state persists with the encounter and `ClearOrbs`
   covers every cleanup path. Live verification is pending.
+  Skill pass 2 (in game): the Large Projectile Barrage (11728, Maven body only, 20 s) fires five 375-speed
+  lightning balls 0.6 s apart, each re-aimed, bursting on player/terrain/range into a 10.5-cell lightning AoE
+  (84: 3954-11863, 85: +7%, 5%/20% penetration, always shocks); the final phase's five counter-clockwise beams
+  (pi/16 rad/s) carry one gap per beam sliding at 8 cells/s with staggered phases and hit 30 times/s for 13-19
+  physical plus 207-310 of each element (5%/20% penetration, no ailments, Maven's Punishment) and stay on during
+  the Memory Game; the Nucleus break phase only summons (a 29-cell Gravity Well under the centre, thin beams
+  only) and the collapsed core stays at the centre in the final phase while the Maven fights on the outer ring;
+  Circle Slam (7 s cooldown) uses one `aoe.ao` cage and explodes once for the reference card; the Brain Blast
+  channel lives in `Ticks` with a 1.5 s Nucleus glide; the Tri-Beam Claws hang each lash from its own fixed high
+  pivot collinear through the Maven across the cast aim axis and sweep 180 cells (the arena diameter) in 3.75 s.
+  Live verification is pending.
   `Config/maven-debug.json` drives the per-skill test harness (`scripts/dev/maven_iterate.ps1`).
   Existing suites pass
   (50/570/47). Infinite Hunger has its drown swamp; Black Star its astral polarity; Eater its energising orbs; Exarch

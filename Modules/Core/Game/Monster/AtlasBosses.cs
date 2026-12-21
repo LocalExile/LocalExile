@@ -379,15 +379,21 @@ static class AtlasBosses
         new("Metadata/Projectiles/MavenCannonColdProjectile", 1500, false, 4)
         { Pierce = -1, AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo MavenSuperFireShot { get; } =
-        new(MavenSuperFireProjectile, 750, false, 4) { AnimationKey = "SpellProjectileFire" };
+        new(MavenSuperFireProjectile, 750, false, 8) { AnimationKey = "SpellProjectileFire" };
     // The sequential counts come from BossMoves.Barrages (Cascade 5, Ball Lightning 5, Decelerating 3): each release
     // carries one projectile and the server re-aims the following ones, so Count stays 1 here.
     internal static SkillCatalog.MonsterProjectileInfo BrainBlastShot { get; } =
         new("Metadata/Projectiles/MavenBrainProjectileBlast", 750, false, 2) { AnimationKey = "SpellProjectileCold" };
     internal static SkillCatalog.MonsterProjectileInfo BrainLargeShot { get; } =
-        new("Metadata/Projectiles/MavenBrainLargeProjectileBarrage", 300, false, 3) { AnimationKey = "SpellProjectile" };
+        new("Metadata/Projectiles/MavenBrainLargeProjectileBarrage", 375, false, 3) { AnimationKey = "SpellProjectile" };
     internal static SkillCatalog.MonsterProjectileInfo BrainSmallShot { get; } =
         new("Metadata/Projectiles/MavenBrainSmallProjectileBarrage", 750, false, 3) { AnimationKey = "SpellProjectile" };
+    /// <summary>The Large Projectile Barrage's contact/terrain/range explosion: the big white-blue lightning burst
+    /// (brain/projectile2/big_projectile_impact.ao, its default `impact` animation) and an AoE 1.5x the lightning
+    /// chaser's 7-cell blast (10.5 cells).</summary>
+    internal const string MavenLargeBarrageImpactArt =
+        "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/projectile2/big_projectile_impact.ao";
+    internal const double MavenLargeBarrageImpactRadius = 10.5;
     internal static SkillCatalog.MonsterProjectileInfo BrainDecelShot { get; } =
         new("Metadata/Projectiles/MavenBrainDeceleratingProjectile", 750, false, 3) { AnimationKey = "SpellProjectileCold" };
     internal static SkillCatalog.MonsterProjectileInfo NeglectReflectedShot { get; } =
@@ -688,7 +694,9 @@ static class AtlasBosses
         BrainChargeBeamEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(94, 140)),
         BrainBeamBlastEffect => DamagePacket.Of(DamageType.Physical, new DamageRange(3450, 5176)),
         BrainProjBlastCastEffect or BrainProjBlastEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(3722, 5583)),
-        BrainLargeBarrageCastEffect or BrainLargeBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(2326, 6978)),
+        // Large Projectile Barrage (11728/11731) reference card: 84 = 3954-11863 lightning with 5% penetration;
+        // 85 about +7% (4231-12693) with 20% penetration; always shocks. The controller scales 85 itself.
+        BrainLargeBarrageCastEffect or BrainLargeBarrageEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(3954, 11863)),
         // 11729 MavenBrainSmallProjectileBarrage carries cold base damage 0.8-1.2 at effectiveness 1.2 (half the
         // decelerating projectile's 2.4, whose table-resolved Cold is 3722-5583): a small cold hit, the video's
         // "small cold damage + chill". Dev estimate scaled from that row; the video gives no exact numbers.

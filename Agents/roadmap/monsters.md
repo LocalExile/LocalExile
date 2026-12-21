@@ -55,8 +55,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Fear's Orb Fire values and late arrivals in the memory ([status](../status/monsters.md#partly-working)).
   The Maven has per-skill visual samples, not complete mechanics verification: Tri-Beam still needs its six-target
   release/movement chain, marker transforms and dedicated damage source restored ([maven](../docs/re/maven.md) §8.2);
-  Also open are the brain-beam gap geometry, the Gravity Well lifetime and the Uber variant
-  ([maven](../docs/re/maven.md) §8.1).
+  Also open are the Gravity Well lifetime (20 s dev), the 85/Uber pass and the final beams' missing pink tint and
+  continuous lightning refresh art ([maven](../docs/re/maven.md) §8.1).
   Hits can make monsters flee ([11](../docs/protocol/11-skills.md) §6); a live check should settle the flee distance
   and whether the real server walks a fleeing monster with Monster.ot's `Flee` action instead of Move.
   Inherited Life corpse/sinking flags and the source eligibility predicate are implemented for ordinary creation

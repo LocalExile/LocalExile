@@ -18,21 +18,24 @@ sealed partial class MavenFight
     const double TriBeamClipSeconds = 5.5;          // TheCollector rig.amd: carpet_bomb_01 once / 5500 ms
     const double TriBeamCastRecordSeconds = 5.0;    // GrantedEffects[11739].CastTime
     const double TriBeamMarkerSeconds = 1.5;        // TheCollector.ao md1..md6, all at 1.5 s in the clip
-    const double TriBeamSweepEndSeconds = 4.5;      // dev window: 3 s sweep after the marker (the clip has no end event)
+    const double TriBeamSweepEndSeconds = 5.25;     // dev window: 3.75 s sweep after the marker = 48 cells/s (mean of the old 16 and over-fast 82)
     const double TriBeamHitInterval = .1;           // Lvanb BV1R142147ts measured 0.1 s spell hits
     const int TriBeamImpactEffect = 1872;           // MavenLaserBeamImpacts
     const ushort TriBeamArtRow = 422;               // MiscBeams MavenSweepBeam -> MiscAnimated 5247 MavenMassLaser
     const ushort TriBeamPunishmentBuff = 1786;      // GeometryAttack Id 948 BuffDefinition maven_cutter_beam_debuff
     const double TriBeamFallbackRadius = 14;        // GeometryAttack Id 590/948 __col6
     // Development motion values: the client's MoveDaemon rows 78-83 are not decoded yet.
-    const double TriBeamStartLateral = 58;          // each three-ball group starts this far to its side of the aim line
+    const double TriBeamStartLateral = 24;          // lateral distance of each group from the central axis (cells)
+    const double TriBeamSweepRange = 90;            // travel +-90 cells along the axis: the whole arena diameter (180)
     const double TriBeamLaneSpacing = 8;            // spacing between the three parallel balls inside one group
     const double TriBeamLineCells = 72;             // length of the line pulling each ball, ahead in its motion direction
     const double TriBeamLineHalfWidth = 3;          // hit half-width along the pulling line
 
-    sealed class FlyingLasers(int generation, double started, (int X, int Y) origin,
+    sealed class FlyingLasers(int generation, double started, (int X, int Y) origin, double axis,
         bool punish, double punishSeconds, ushort punishBuff, double radius, MonsterAttack hit)
     {
+        /// <summary>Cast-time aim angle (Maven -> player): the symmetry axis of the two three-beam groups.</summary>
+        public readonly double Axis = axis;
         public readonly int Generation = generation;
         public readonly double Starts = started + TriBeamMarkerSeconds;
         public readonly double Ends = started + TriBeamSweepEndSeconds;
@@ -43,6 +46,10 @@ sealed partial class MavenFight
         public readonly double Radius = radius;
         public readonly MonsterAttack Hit = hit;
         public readonly uint[] Balls = new uint[6], Beams = new uint[6];
+        /// <summary>Invisible effect objects fixed high above the arena: one pendulum pivot per lane (each lane of a
+        /// group hangs from its own point so the three beams of a group stay parallel; the two groups mirror each
+        /// other across the central axis through the Maven).</summary>
+        public readonly uint[] Anchors = new uint[6];
         public double NextVisual, NextHit;
     }
 
@@ -81,8 +88,12 @@ sealed partial class MavenFight
                     Effect = TriBeamImpactEffect,
                     Ailments = NeverAilments,
                 };
-                pendingFlyingLasers = new(generation, started, origin, punishes, punishSeconds, punishBuff, radius, hit);
-                busyUntil = Math.Max(busyUntil, started + TriBeamClipSeconds + .2);
+                // The central axis is the Maven's facing direction: she turns toward her target when casting, so the
+                // axis runs from the Maven toward the player at cast; the lashes travel parallel to it.
+                var aimAt = target.Walk.Position(started);
+                double aimAxis = Math.Atan2(aimAt.Y - origin.Y, aimAt.X - origin.X);
+                pendingFlyingLasers = new(generation, started, origin, aimAxis, punishes, punishSeconds, punishBuff, radius, hit);
+                busyUntil = Math.Max(busyUntil, started + TriBeamSweepEndSeconds + .2);
                 SendAfter(target, .01, async () =>
                 {
                     if (!boss.Dead && boss.ActionGeneration == generation)
@@ -104,24 +115,70 @@ sealed partial class MavenFight
     // on how far the player stood at cast. They sweep toward, across and past each other and swap sides. Not a
     // six-spoke fan around the caster, not six collinear blobs, and not a claimed decoding of the MoveDaemon
     // columns or the source-bone binding.
-    static (int X, int Y) TriBeamPoint(FlyingLasers cast, double forward, double lateral) =>
-        (cast.Origin.X + (int)Math.Round(lateral), cast.Origin.Y + (int)Math.Round(forward));
+    // Local frame: forward is along the cast-time aim axis (Maven -> player, downward in the sketch), lateral is
+    // perpendicular to it. For an aim pointing down, positive lateral points to the screen's left, so group 0
+    // (side +1) sits on the LEFT of the axis and sails forward (down); group 1 (side -1) sits on the RIGHT and
+    // sails backward (up). The three lanes of a group are offset laterally, so they are parallel vertical beams.
+    static (int X, int Y) TriBeamPoint(FlyingLasers cast, double forward, double lateral)
+    {
+        double fx = Math.Cos(cast.Axis), fy = Math.Sin(cast.Axis);
+        double lx = -fy, ly = fx;
+        return (cast.Origin.X + (int)Math.Round(fx * forward + lx * lateral),
+            cast.Origin.Y + (int)Math.Round(fy * forward + ly * lateral));
+    }
 
     static ((int X, int Y) Lead, (int X, int Y) Ball) TriBeamSegment(FlyingLasers cast, int lane, double progress)
     {
         int group = lane / 3, index = lane % 3;
-        double side = group == 0 ? -1 : 1;
-        // Group 0 starts on the world-left and moves right; group 1 starts on the world-right and moves left.
-        double ballLateral = side * TriBeamStartLateral * (1 - 2 * progress);
-        double motion = -side; // +1: rightward, -1: leftward
-        double leadLateral = ballLateral + motion * TriBeamLineCells;
-        double forward = (index - 1) * TriBeamLaneSpacing;
-        return (TriBeamPoint(cast, forward, leadLateral), TriBeamPoint(cast, forward, ballLateral));
+        double side = group == 0 ? 1 : -1; // group 0 = left of the axis (positive lateral when the aim points down)
+        // The three lanes of a group sit side by side laterally; the whole group slides along the aim axis: the
+        // left group forward/down (Maven -> player), the right group backward/up.
+        double lateral = side * TriBeamStartLateral + (index - 1) * TriBeamLaneSpacing;
+        double ballForward = -side * TriBeamSweepRange * (1 - 2 * progress);
+        double motion = side; // left group moves +forward (along Maven's facing), right group -forward
+        double leadForward = ballForward + motion * TriBeamLineCells;
+        return (TriBeamPoint(cast, leadForward, lateral), TriBeamPoint(cast, ballForward, lateral));
     }
 
-    BeamEffectObject TriBeamObject(FlyingLasers cast, int lane, (int X, int Y) lead, (int X, int Y) ball) =>
-        new(lead.X, lead.Y, 0, ball.X * BeamEffectObject.WorldPerCell, ball.Y * BeamEffectObject.WorldPerCell,
+    // Each lane hangs from its own fixed pivot at forward 0 (the Maven's forward position) and the same lateral
+    // coordinate as its ground ball: so the left pivots, the Maven and the right pivots are collinear on a straight
+    // line through the Maven perpendicular to the central axis (each side's three pivots offset laterally by the
+    // lane spacing), and each beam from pivot to ball stays parallel to the central axis as the ball slides along it.
+    static (int X, int Y) TriBeamAnchorPoint(FlyingLasers cast, int lane)
+    {
+        int group = lane / 3, index = lane % 3;
+        double side = group == 0 ? 1 : -1;
+        double lateral = side * TriBeamStartLateral + (index - 1) * TriBeamLaneSpacing;
+        return TriBeamPoint(cast, 0, lateral);
+    }
+
+    BeamEffectObject TriBeamObject(FlyingLasers cast, int lane, (int X, int Y) anchor, (int X, int Y) ball)
+    {
+        return new(anchor.X, anchor.Y, cast.Anchors[lane],
+            ball.X * BeamEffectObject.WorldPerCell, ball.Y * BeamEffectObject.WorldPerCell,
             cast.Balls[lane], TriBeamArtRow);
+    }
+
+    const string TriBeamAnchorArt = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/rotating_fbb/orb.ao";
+    const double TriBeamAnchorHeightCells = 45;
+
+    static readonly (int Steps, float Z) TriBeamAnchorHeight =
+        BlobWriter.FixedHeight((float)(-TriBeamAnchorHeightCells * 10));
+
+    async Task<uint> CreateTriBeamAnchor(Player player, FlyingLasers cast, int lane, (int X, int Y) at, double now)
+    {
+        uint id = player.TakeObjectId();
+        // Invisible tiny effect held high above the arena at fixed height (world z points down, 10 units per cell).
+        var obj = new EffectObject(at.X, at.Y, TriBeamAnchorArt)
+        {
+            Scale = 0.01f, Flags0 = 0x04, AnimationWord = (uint)TriBeamAnchorHeight.Steps, AnimationValue = TriBeamAnchorHeight.Z,
+        };
+        var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
+        effects.Add((id, now + (cast.Ends - now) + 2));
+        await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, id, () => create,
+            still: () => true, wake: true, awaitBirth: false));
+        return id;
+    }
 
     async Task TickBeams(Player player, double now)
     {
@@ -144,7 +201,14 @@ sealed partial class MavenFight
             cast.NextVisual = now + .05;
             for (int lane = 0; lane < 6; lane++)
             {
+                if (cast.Anchors[lane] != 0) continue;
+                cast.Anchors[lane] = await CreateTriBeamAnchor(player, cast, lane, TriBeamAnchorPoint(cast, lane), now);
+                if (!ReferenceEquals(cast, flyingLasers)) return;
+            }
+            for (int lane = 0; lane < 6; lane++)
+            {
                 var (lead, ball) = TriBeamSegment(cast, lane, progress);
+                var anchorAt = TriBeamAnchorPoint(cast, lane);
                 if (cast.Balls[lane] == 0)
                 {
                     cast.Balls[lane] = await Effect(player, ball, EyeLaserAoeArt, Math.Max(.1, cast.Ends - now) + 2);
@@ -152,7 +216,7 @@ sealed partial class MavenFight
                     uint beam = player.TakeObjectId();
                     cast.Beams[lane] = beam;
                     await All(InstanceEntities.CreateObject(beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
-                        TriBeamObject(cast, lane, lead, ball).Blob()));
+                        TriBeamObject(cast, lane, anchorAt, ball).Blob()));
                     await All(InstanceProtocol.EnterWakeZone(beam));
                     effects.Add((beam, cast.Ends + 1));
                     // MoveTo's last parameter is the leg duration in seconds (not cells/second). Send each ball one
@@ -164,7 +228,7 @@ sealed partial class MavenFight
                 }
                 else
                 {
-                    await All(InstanceEntities.BeamUpdate(cast.Beams[lane], TriBeamObject(cast, lane, lead, ball)));
+                    await All(InstanceEntities.BeamUpdate(cast.Beams[lane], TriBeamObject(cast, lane, anchorAt, ball)));
                 }
             }
         }
@@ -199,5 +263,6 @@ sealed partial class MavenFight
         if (cast is null) return;
         foreach (uint beam in cast.Beams) if (beam != 0) await RemoveEffect(beam);
         foreach (uint ball in cast.Balls) if (ball != 0) await RemoveEffect(ball);
+        foreach (uint anchor in cast.Anchors) if (anchor != 0) await RemoveEffect(anchor);
     }
 }

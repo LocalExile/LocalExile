@@ -50,8 +50,8 @@ public static partial class BossMoves
         ["MavenBrainProjectileBlast"] = (5, .25),
         // Small barrage (11729) — the wiki gives no count; the server's old BrainSmallShot used 6 and keeps it.
         ["MavenBrainSmallProjectileBarrage"] = (6, .15),
-        // Large barrage (11728).
-        ["MavenBrainLargeProjectileBarrage"] = (8, .25),
+        // Large barrage (11728), the five big slow lightning balls: five shots 0.8 s apart, each re-aimed.
+        ["MavenBrainLargeProjectileBarrage"] = (5, .60),
         // Decelerating Projectiles: three (wiki; 11752..11754, number_of_projectiles_override 1 each).
         ["MavenBrainDeceleratingProjectile"] = (3, .30),
     };

@@ -859,6 +859,31 @@ public static partial class Game
         // Well its OnEnd hook leaves.
         if (nativeEffect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754)
             (profile, presentation) = MavenDeceleratingProjectile.Shape(profile, presentation, player, session, origin, aim);
+
+        // The Maven's Large Projectile Barrage (11728/11731): the big slow blue-white lightning balls. A contact with
+        // a player, terrain or the end of its range bursts into the big lightning AoE (MavenLargeBarrageImpactRadius,
+        // 1.5x the lightning chaser's blast) with the impact effect big_projectile_impact.ao.
+        if (nativeEffect is AtlasBosses.BrainLargeBarrageCastEffect or AtlasBosses.BrainLargeBarrageEffect)
+        {
+            profile = profile with
+            {
+                DirectDamage = true, StopOnEnemy = true,
+                EndArea = new("maven-large-lightning-impact", AtlasBosses.MavenLargeBarrageImpactRadius)
+                    { ReplacesDirectContact = true },
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Enemy, ProjectileEndReason.Terrain,
+                    ProjectileEndReason.Distance, ProjectileEndReason.Lifetime,
+                },
+            };
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.End
+                    ? AtlasBosses.MavenLargeBarrageImpactArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.4),
+            };
+        }
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
