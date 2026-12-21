@@ -554,7 +554,7 @@ public static partial class Game
         var set = golem.Monster.Ignites;
         ShowDot(player, golem.Id, ref set.Buff, ref set.BuffSource, new Buff(IgnitedBuffRow, source, Stacks: 1,
             U68: Buff.Seconds(set.RemainingBase(now))) { ExpiryRate = set.ExpiryRate });
-        (set.BuffUntil, set.BuffVisual) = (set.Until, null);
+        (set.BuffUntil, set.BuffRate, set.BuffVisual) = (set.Until, set.ExpiryRate, null);
     }
 
     /// <summary>Shows the moved sets once on their new actor, using only their remaining absolute lifetimes.</summary>
@@ -630,7 +630,6 @@ public static partial class Game
         if (!ignites.Add(now, damagePerSecond, seconds)) return;
         if (WatchesItemEvent(golem, GearCondition.BeenIgnited))
             MinionItemEvents.GetOrCreateValue(golem).Record(StatConditions.BeenIgnited, now);
-        ignites.BuffSource = attacker;
         ShowGolemIgniteLocked(player, golem, attacker, now);
     }
 

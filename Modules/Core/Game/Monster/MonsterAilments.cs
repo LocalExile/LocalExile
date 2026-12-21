@@ -1151,7 +1151,7 @@ public static partial class Game
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
-            // A minion's ignite names no owner: its monster's buff has the minion's player.
+            // A minion's ignite names no owner: take whom its monster's buff names.
             var by = best.Value.Owner ?? (area.Monsters.TryGetValue(from, out var burning)
                 ? AreaPlayer(player, burning.Ignites.BuffSource) : null) ?? player;
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by);

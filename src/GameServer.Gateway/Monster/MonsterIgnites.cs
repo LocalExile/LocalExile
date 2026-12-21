@@ -475,6 +475,9 @@ public sealed class MonsterIgnites
     /// <summary>When the shown buff's timer runs out, on the area's clock.</summary>
     public double BuffUntil;
 
+    /// <summary>The <see cref="ExpiryRate"/> the shown buff went with (the client counts at the current one).</summary>
+    public double BuffRate = 1;
+
     /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
     public ushort? BuffVisual;
 
@@ -581,7 +584,15 @@ public sealed class MonsterIgnites
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
 
     /// <summary>When the last of its ignites ends.</summary>
-    public double Until => active.Count == 0 ? 0 : active.Max(i => i.Until);
+    public double Until
+    {
+        get
+        {
+            double until = active.Count == 0 ? 0 : double.MinValue;
+            foreach (var ignite in active) until = Math.Max(until, ignite.Until);
+            return until;
+        }
+    }
 
     /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
     public int DamageTaken(double now)

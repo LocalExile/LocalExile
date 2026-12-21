@@ -121,21 +121,20 @@ public static partial class Game
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
             Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura), ExpiryRate = set.ExpiryRate });
         set.BuffAura = aura;
-        set.BuffUntil = set.Until;
+        (set.BuffUntil, set.BuffRate) = (set.Until, set.ExpiryRate);
         set.BuffVisual = visual;
     }
 
     /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
-    /// started or ran out under a longer one), so the aura art follows it, and when its timer is about to run out before
-    /// the burn does (a copy that burns longer came while it was showing). The buff keeps the source and art it was
-    /// shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied: their ends count.</summary>
+    /// started or ran out under a longer one), so the aura art follows it, and when its timer is off (a copy that burns
+    /// longer came while it was showing, or the monster's debuff expiry rate changed). The buff keeps the source and art it
+    /// was shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied: their ends count.</summary>
     static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         var set = m.Ignites;
         if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
-        // Until reads every ignite, so only near the timer's end.
-        bool endsEarly = set.BuffUntil - now < 1 && MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.Until, now);
-        if (!endsEarly && set.AuraRadius(now) == set.BuffAura) return;
+        if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.Until, now)
+            && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
     }
 

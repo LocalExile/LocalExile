@@ -1715,15 +1715,17 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   "largest" follows the shock calculator (not verified). Every living hostile monster that can be ignited, in reach of
   one (corpses included, `MonsterIgnites.Spreads`), burns with the strongest at its damage per second until it ends
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
-  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner (a minion's: its
-  player). The buff is sent again when its radius changes, and within a second of its timer's end when the monster burns
-  on past it. A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
+  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner (a minion's
+  names none: from whom its monster's buff names). The buff is sent again when its radius or the monster's debuff expiry
+  rate changes, and when the monster burns on past its timer (by over 1 s, or by 0.25 s in the timer's last second).
+  A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
   (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
 effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude or its proliferation
-radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes, or when a freeze outlasts the
-timer it was shown with (within a second of that timer's end); a change of source alone is not sent. It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
+radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes, or when a freeze's timer is
+off as the ignited buff's above; a change of source alone is not sent.
+It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
 inflicted it as source. `AreaBuffs` keys a buff by entity, row, source and aura source or not, and picks its wire instance:
 - Same key (a new magnitude, or a radius 20 → 10): the clear and the set in one frame become one 0x1c1 on the existing
   instance, no 0x1c2.
@@ -1737,7 +1739,7 @@ already being removed). 0x1c2 removes a buff at expiry, so a pause cannot desync
 +0x82 ([11](11-skills.md) §12); chilled and shocked are `IsRecovery` and carry their one GrantedStats value
 (`action_speed_-%_from_chill`, `base_damage_taken_+%_from_shock`), the magnitude. The buff shows that value increased
 by +0x82 percent (15 with +0x82 15 showed 17%, live 2026-11-03), so the Gateway sends 0 there. The player's own
-chill, freeze and shock use the same rows and instances on the player
+chill, freeze and shock use the same rows on the player
 (`PlayerAilmentBuffs`, sent by the player tick when its ailments change), so they show in the buff bar. The chill is also sent as 0x1b3 `virtual_action_speed_+%` (−chill), which the native
 walk `0x141e827a0` and the action clips read; network stats run no calculators ([04](04-player-entity.md) §4.1a). A
 freeze is not sent there (−100 would divide the native clip by zero); the server stops the monster instead.
