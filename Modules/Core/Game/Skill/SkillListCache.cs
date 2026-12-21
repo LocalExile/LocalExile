@@ -27,15 +27,17 @@ public static partial class Game
         public SkillStatTracker? Deps;
         public SkillStatOp[]? Log;
         public HashSet<uint>? LocalKeys;
+        public SkillStatOverlay? Overlay;
         public SupportedGem? Supported;
 
         public SkillListEntry(GemSkillInfo gem, GrantedSkill record, SkillStatTracker deps, SkillStatOp[] log,
-            HashSet<uint> localKeys, SupportedGem? supported) : this(SkillListEntryKind.Gem, record)
+            HashSet<uint> localKeys, SkillStatOverlay? overlay, SupportedGem? supported) : this(SkillListEntryKind.Gem, record)
         {
             Gem = gem;
             Deps = deps;
             Log = log;
             LocalKeys = localKeys;
+            Overlay = overlay;
             Supported = supported;
         }
     }
@@ -47,6 +49,7 @@ public static partial class Game
         public required Dictionary<uint, int> CharacterStats;
         public required Dictionary<uint, int> FinalStats;
         public required IReadOnlyList<(uint, int)> FinalList;
+        public SkillBaseStats? BaseStats;
         public required List<SkillListEntry> Entries;
         public required long DynamicRevision;
         public void AdvanceDynamicRevision(long revision)

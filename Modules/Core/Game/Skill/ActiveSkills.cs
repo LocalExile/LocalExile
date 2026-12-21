@@ -34,7 +34,7 @@ public static partial class Game
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
         // first use when the build did not leave them.
         public IReadOnlyList<(uint, int)>? Final = final;
-        public Dictionary<uint, int>? AreaStats;
+        public IReadOnlyDictionary<uint, int>? AreaStats;
         // Why the actor may not use a skill now (ActorSkillDisabledCore), by effect and skill: the client's usable flag.
         public readonly Dictionary<(int Effect, ushort? Skill), string?> ActorDisabled = [];
         // A cast time without a skill (SpellTimingFor of an effect alone), by effect; a skill's is its graph's.
@@ -56,8 +56,23 @@ public static partial class Game
             if (!Graphs.TryGetValue(skillId, out var skill) || !ReferenceEquals(skill.Supported, supported) || skill.Channelled != channelled)
                 Graphs[skillId] = skill = new(owner, supported, channelled);
             var final = FinalPlayerStatMap(owner, this);
-            skill.Step(final, AreaStats ??= SkillArea.WithoutPlayerBase(new(final), SkillArea.BaseIncreased), SkillCostMore(owner, supported.Stats));
+            skill.Step(final, AreaStats ??= WithoutKeyStatView.Of(final, SkillArea.BaseIncreased), SkillCostMore(owner, supported.Stats));
             return skill;
+        }
+
+        static bool AffectsActorDisabled(HashSet<uint>? finalChanged)
+        {
+            if (finalChanged is null) return true;
+            foreach (uint id in finalChanged)
+            {
+                if (id == Stat.YourWarcrySkillsAreDisabled || id == Stat.YourSpellsAreDisabled
+                    || id == OwnAuraRestriction.BaseDisabled || id == OwnAuraRestriction.HeraldOfDoom
+                    || id == Stat.DisableBlessingSkillsAndDisplaySocketedAuraGemsReserveNoMana
+                    || id == Stat.YouCannotHaveNonGolemMinions || id == Stat.YouCannotHaveNonSpectreMinions
+                    || id == Stat.YouCannotHaveNonAnimatedMinions)
+                    return true;
+            }
+            return false;
         }
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next,
@@ -77,7 +92,7 @@ public static partial class Game
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
-            later.FinalMap = finalMap is null ? FinalMap : new Dictionary<uint, int>(finalMap);
+            later.FinalMap = finalMap ?? FinalMap;
             if (finalMap is not null && final is not null)
             {
                 later.FinalMapOf = final;
@@ -85,7 +100,11 @@ public static partial class Game
                     foreach (var graph in later.Graphs.Values) graph.Changed(finalChanged);
             }
             if (preserveCaches)
+            {
                 foreach (var (gem, reason) in Requirements) later.Requirements[gem] = reason;
+                if (supported is null && !AffectsActorDisabled(finalChanged))
+                    foreach (var (key, reason) in ActorDisabled) later.ActorDisabled[key] = reason;
+            }
             return later;
         }
     }
@@ -113,7 +132,7 @@ public static partial class Game
         uint cooldownWard = uint.MaxValue;
         IReadOnlyDictionary<uint, int> player = new Dictionary<uint, int>(), areaPlayer = new Dictionary<uint, int>();
         Dictionary<uint, int> areaWritten = [];
-        SkillStatValues? stats, areaStats;
+        IReadOnlyDictionary<uint, int>? stats, areaStats;
         public SingleUseCooldown? Cooldown { get; private set; }
         public SpellCastTiming? Timing { get; private set; }
 
@@ -158,7 +177,11 @@ public static partial class Game
         }
 
         /// <summary>The player stats that changed (the player graph's step): the rules run again for those they read.</summary>
-        public void Changed(IEnumerable<uint> ids) { foreach (uint id in ids) graph.MarkInput((int)id); }
+        public void Changed(IEnumerable<uint> ids)
+        {
+            foreach (uint id in ids)
+                if (graph.HasInputReader((int)id)) graph.MarkInput((int)id);
+        }
 
         public void Step(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> areaPlayerStats, double cost)
         {
@@ -190,13 +213,37 @@ public static partial class Game
                 cooldownWard = owner.Pools.Ward;
                 graph.MarkRule(cooldown);
             }
-            if (graph.Step() || stats is null || !ReferenceEquals(stats.Player, playerStats)) stats = new(graph.Values, playerStats);
-            if (areaStats is null || !ReferenceEquals(areaStats.Player, areaPlayerStats) || !ReferenceEquals(areaStats.Own, areaWritten))
-                areaStats = new(areaWritten, areaPlayerStats);
+            if (graph.Step() || stats is null || (stats is SkillStatValues ssv ? !ReferenceEquals(ssv.Player, playerStats) : !ReferenceEquals(stats, playerStats)))
+                stats = graph.Values.Count == 0 ? playerStats : new SkillStatValues(graph.Values, playerStats);
+            if (areaStats is null || (areaStats is SkillStatValues asv ? !ReferenceEquals(asv.Player, areaPlayerStats) || !ReferenceEquals(asv.Own, areaWritten) : areaWritten.Count > 0 || !ReferenceEquals(areaStats, areaPlayerStats)))
+                areaStats = areaWritten.Count == 0 ? areaPlayerStats : new SkillStatValues(areaWritten, areaPlayerStats);
         }
 
         public IReadOnlyDictionary<uint, int> Stats => stats!;
         public IReadOnlyDictionary<uint, int> AreaStats => areaStats!;
+    }
+
+    sealed class WithoutKeyStatView(IReadOnlyDictionary<uint, int> inner, uint omitted) : IReadOnlyDictionary<uint, int>
+    {
+        public static IReadOnlyDictionary<uint, int> Of(IReadOnlyDictionary<uint, int> inner, uint omitted) =>
+            inner.ContainsKey(omitted) ? new WithoutKeyStatView(inner, omitted) : inner;
+
+        public int this[uint key] => key == omitted ? throw new KeyNotFoundException() : inner[key];
+        public bool TryGetValue(uint key, out int value)
+        {
+            if (key == omitted) { value = 0; return false; }
+            return inner.TryGetValue(key, out value);
+        }
+        public bool ContainsKey(uint key) => key != omitted && inner.ContainsKey(key);
+        public int Count => inner.ContainsKey(omitted) ? inner.Count - 1 : inner.Count;
+        public IEnumerable<uint> Keys => inner.Keys.Where(k => k != omitted);
+        public IEnumerable<int> Values => this.Select(p => p.Value);
+        public IEnumerator<KeyValuePair<uint, int>> GetEnumerator()
+        {
+            foreach (var pair in inner)
+                if (pair.Key != omitted) yield return pair;
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>A stat map whose reads are a skill graph rule's inputs (StatGraph.ReadInput); a rule that enumerates it reads
@@ -438,14 +485,17 @@ public static partial class Game
     {
         if (CurrentActiveSkills(player) is not { } set) return;
         PlayerSkillSourcesLocked(player);
-        foreach (var gem in set.Gems)
+        var skills = SkillsFor(player);
+        var gems = set.Gems;
+        for (int i = 0; i < gems.Length; i++)
         {
+            var gem = gems[i];
             ActorSkillInstanceDisabled(player, gem.Effect, gem.Id);
             GemRequirementsUnmet(player, SupportedSkill(player, gem.Id).SourceGem);
             SupportedStats(player, gem.Id);
             CooldownForSkill(player, gem.Id);
             SkillArtVariation(player, gem.Gem);
-            if (SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect)) CastMs(player, gem.Effect, gem.Id);
+            if (skills.IsSpell(gem.Effect) && !skills.IsAttack(gem.Effect)) CastMs(player, gem.Effect, gem.Id);
         }
     }
 
@@ -454,7 +504,7 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int> AreaPlayerStatValues(Player player)
     {
         if (CurrentActiveSkills(player) is not { } set) return AreaPlayerStats(player);
-        return set.AreaStats ??= SkillArea.WithoutPlayerBase(new(FinalPlayerStatMap(player, set)), SkillArea.BaseIncreased);
+        return set.AreaStats ??= WithoutKeyStatView.Of(FinalPlayerStatMap(player, set), SkillArea.BaseIncreased);
     }
 
     /// <summary>A skill's own stats over the area stats (AreaPlayerStatValues), not to be changed: what its area and
