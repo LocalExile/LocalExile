@@ -85,6 +85,35 @@ public sealed record TileDef(string Path, string Tag, TileKey Key)
         var (w, h) = Orientation.Size(code, Width, Height);
         return Orientation.MapVertex(InverseCode[Math.Min(code, 8)], u, v, w, h);
     }
+
+    public bool Equals(TileDef? other) =>
+        other is not null
+        && EqualityComparer<string>.Default.Equals(Path, other.Path)
+        && EqualityComparer<string>.Default.Equals(Tag, other.Tag)
+        && EqualityComparer<TileKey>.Default.Equals(Key, other.Key)
+        && EqualityComparer<string?[]>.Default.Equals(VertexGrounds, other.VertexGrounds)
+        && EqualityComparer<sbyte[]>.Default.Equals(VertexHeights, other.VertexHeights)
+        && EqualityComparer<string?[]?>.Default.Equals(RawGrounds, other.RawGrounds)
+        && EqualityComparer<string?>.Default.Equals(Mesh, other.Mesh)
+        && EqualityComparer<string?>.Default.Equals(ObjectsFile, other.ObjectsFile)
+        && NoMeshObjects == other.NoMeshObjects
+        && Restriction == other.Restriction;
+
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Path);
+        hc.Add(Tag);
+        hc.Add(Key);
+        hc.Add(VertexGrounds);
+        hc.Add(VertexHeights);
+        hc.Add(RawGrounds);
+        hc.Add(Mesh);
+        hc.Add(ObjectsFile);
+        hc.Add(NoMeshObjects);
+        hc.Add(Restriction);
+        return hc.ToHashCode();
+    }
 }
 
 /// <summary>An edge type (.et, parser <c>0x142a00c50</c>, built by <c>0x141d7ea40</c> / <c>0x141d7ec00</c> /
@@ -125,6 +154,19 @@ public sealed record RoomSlot(char Kind, int Column, int Row, TileKey? Key, stri
 
     public int ShiftX => Key is null || Corner % 3 == 0 ? 0 : 1 - Key.Width;
     public int ShiftY => Key is null || Corner <= 1 ? 0 : 1 - Key.Height;
+
+    public bool Equals(RoomSlot? other) =>
+        other is not null
+        && Kind == other.Kind
+        && Column == other.Column
+        && Row == other.Row
+        && EqualityComparer<TileKey?>.Default.Equals(Key, other.Key)
+        && EqualityComparer<string>.Default.Equals(Tag, other.Tag)
+        && Height == other.Height
+        && Corner == other.Corner;
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Kind, Column, Row, Key, Tag, Height, Corner);
 }
 
 /// <summary>A room (.arm): its tag, its own key (the first "k" line: size in tiles, outer edges, corners) and slot grid.</summary>
@@ -170,6 +212,37 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
 
     public int Width => Key.Width;
     public int Height => Key.Height;
+
+    public bool Equals(RoomDef? other) =>
+        other is not null
+        && EqualityComparer<string>.Default.Equals(Path, other.Path)
+        && EqualityComparer<string>.Default.Equals(Tag, other.Tag)
+        && EqualityComparer<TileKey>.Default.Equals(Key, other.Key)
+        && EqualityComparer<RoomSlot[,]>.Default.Equals(Slots, other.Slots)
+        && PointCount == other.PointCount
+        && Overlap == other.Overlap
+        && EqualityComparer<string?[]>.Default.Equals(VertexGrounds, other.VertexGrounds)
+        && EqualityComparer<IReadOnlyList<RoomDoodad>>.Default.Equals(Doodads, other.Doodads)
+        && EqualityComparer<IReadOnlyList<NamedPoint>>.Default.Equals(Points, other.Points)
+        && PointsLoaded == other.PointsLoaded
+        && EqualityComparer<IReadOnlyList<RoomLink>>.Default.Equals(Links, other.Links);
+
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Path);
+        hc.Add(Tag);
+        hc.Add(Key);
+        hc.Add(Slots);
+        hc.Add(PointCount);
+        hc.Add(Overlap);
+        hc.Add(VertexGrounds);
+        hc.Add(Doodads);
+        hc.Add(Points);
+        hc.Add(PointsLoaded);
+        hc.Add(Links);
+        return hc.ToHashCode();
+    }
 }
 
 /// <summary>Reads and caches the terrain files the generator needs from any file source (the GGPK, or an
@@ -207,7 +280,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     readonly Dictionary<string, bool> _transitionTiles = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, bool> _transitionTypes = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, IReadOnlyList<TileObject>?> _objectFiles = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<(string Path, string TdtPath, string Reskin), IReadOnlyList<TileObject>?> _reskinObjects = new();
+    readonly Dictionary<(string Path, string TdtPath, string Reskin), IReadOnlyList<TileObject>?> _reskinObjects = new(ReskinKeyComparer.Instance);
     readonly Dictionary<string, TileStore> _tileStores = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, DungeonRoomSet> _dungeonRoomSets = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, RoomSetIndex> _roomSetIndices = new(StringComparer.OrdinalIgnoreCase);
@@ -225,6 +298,20 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             StringComparer.OrdinalIgnoreCase.Equals(x.A, y.A) && StringComparer.OrdinalIgnoreCase.Equals(x.B, y.B);
         public int GetHashCode((string A, string B) obj) =>
             HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.A), StringComparer.OrdinalIgnoreCase.GetHashCode(obj.B));
+    }
+
+    sealed class ReskinKeyComparer : IEqualityComparer<(string Path, string TdtPath, string Reskin)>
+    {
+        public static readonly ReskinKeyComparer Instance = new();
+        public bool Equals((string Path, string TdtPath, string Reskin) x, (string Path, string TdtPath, string Reskin) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Path, y.Path)
+            && StringComparer.OrdinalIgnoreCase.Equals(x.TdtPath, y.TdtPath)
+            && StringComparer.Ordinal.Equals(x.Reskin, y.Reskin);
+        public int GetHashCode((string Path, string TdtPath, string Reskin) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.TdtPath),
+                StringComparer.Ordinal.GetHashCode(obj.Reskin));
     }
 
     /// <summary>Decodes a text file without pinning its raw string in <see cref="_texts"/>.</summary>
@@ -332,20 +419,37 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         var data = read(path);
         if (data is null) { _tdts[path] = null; return null; }
 
-        int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
-        int flagsAt = TileWalk.FlagsAt(data, out var baseTile, out byte own);
-        int tileFlags = 0;
-        if (flagsAt + 2 <= data.Length) tileFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(flagsAt));
-        if (version < 14) tileFlags &= ~0x100;
-        if (version < 13) tileFlags &= ~0x200;
+        int tileFlags = 0, walkFlags = 0;
+        TileWalk? walk = null;
+        if (data.Length >= 8)
+        {
+            try
+            {
+                int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
+                int flagsAt = TileWalk.FlagsAt(data, out var baseTile, out byte own);
+                if (flagsAt >= 0 && flagsAt + 2 <= data.Length)
+                    tileFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(flagsAt));
+                if (version < 14) tileFlags &= ~0x100;
+                if (version < 13) tileFlags &= ~0x200;
 
-        int walkFlags = baseTile is not null && (own & 0x10) == 0 ? WalkFlags(baseTile) : tileFlags;
-        var walk = TileWalk.Parse(data) ?? (flagsAt > 0 && baseTile is not null ? Walk(baseTile) : null);
+                walkFlags = baseTile is not null && (own & 0x10) == 0 ? WalkFlags(baseTile) : tileFlags;
+                walk = TileWalk.Parse(data) ?? (flagsAt > 0 && baseTile is not null ? Walk(baseTile) : null);
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException)
+            {
+                tileFlags = 0;
+                walkFlags = 0;
+                walk = null;
+            }
+        }
 
         TileDef? tile = null;
         Exception? tileError = null;
         try { tile = ParseTile(path, data); }
-        catch (Exception ex) when (ex is NotSupportedException or FileNotFoundException) { tileError = ex; }
+        catch (Exception ex) when (ex is NotSupportedException or FileNotFoundException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            tileError = ex;
+        }
 
         var rec = new TdtRecord
         {

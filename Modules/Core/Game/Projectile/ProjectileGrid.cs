@@ -24,6 +24,7 @@ public static class ProjectileGrid
         public readonly Area? Area = area;
     }
 
+    const int MaxAreaCache = 32;
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), Grid?> Loaded = new();
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), ResolvedArea> AreaCache = new();
     static volatile ResolvedArea? _last;
@@ -88,15 +89,12 @@ public static class ProjectileGrid
             area = level.WalkGrid is { } wg ? new(wg) : new(level.Width, level.Height, level.Projectile);
         else area = null;
 
-        int newVer = ServerLevels.CacheVersion;
-        if (newVer != ver)
+        // Only cache when no concurrent invalidation or eviction changed the version while resolving.
+        if (LabyrinthDay.DifficultyOf(areaId) is null
+            && ServerLevels.CacheVersion == ver
+            && Volatile.Read(ref _cacheVersion) == ver)
         {
-            AreaCache.Clear();
-            Volatile.Write(ref _cacheVersion, newVer);
-            ver = newVer;
-        }
-        if (LabyrinthDay.NodeFor(areaId, seed) is null)
-        {
+            if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
             var entry = new ResolvedArea(areaId, seed, ver, area);
             AreaCache[key] = entry;
             _last = entry;

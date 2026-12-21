@@ -10,9 +10,10 @@ public readonly record struct RoomExit(string? Type, sbyte Height, bool Chiralit
 public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, string Tag, bool Unique, RoomExit[] Exits,
     int Weight, int Mask, RoomDef? Def)
 {
-    readonly TerrainCache? _files;
+    TerrainCache? _files;
     RoomDef? _def = Def;
     bool _defLoaded = Def is not null;
+    string? _defPath = Def is not null ? Path : null;
     RoomExit[]?[]? _turnedExits;
 
     internal DungeonRoom(string path, int unit, int width, int height, string tag, bool unique, RoomExit[] exits,
@@ -21,6 +22,7 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
     {
         _files = files;
         _defLoaded = false;
+        _defPath = null;
         HasHeaderKey = hasHeaderKey;
         FirstHeaderEdge = firstHeaderEdge;
         HeaderUniformGround = headerUniformGround;
@@ -31,14 +33,17 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
     {
         get
         {
-            if (_defLoaded) return _def;
+            if (_defLoaded && (_files is null || ReferenceEquals(_defPath, Path))) return _def;
             _def = _files?.Room(Path);
+            _defPath = Path;
             _defLoaded = true;
             return _def;
         }
         init
         {
+            _files = null;
             _def = value;
+            _defPath = null;
             _defLoaded = true;
         }
     }
@@ -50,10 +55,48 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
 
     internal RoomExit[] TurnedExits(int orientation, Func<string, bool> directional)
     {
-        int o = Math.Min(orientation, 8);
-        if (o == 0 || o >= 8) return Exits;
-        var cache = _turnedExits ??= new RoomExit[]?[8];
-        return cache[o] ??= DungeonRoomSet.TurnExits(Exits, Width, Height, o, directional);
+        if (orientation is <= 0 or >= 8) return Exits;
+        var cache = _turnedExits;
+        if (cache is null || !ReferenceEquals(cache[0], Exits))
+        {
+            cache = new RoomExit[]?[8];
+            cache[0] = Exits;
+            _turnedExits = cache;
+        }
+        return cache[orientation] ??= DungeonRoomSet.TurnExits(Exits, Width, Height, orientation, directional);
+    }
+
+    public bool Equals(DungeonRoom? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        if (!EqualityComparer<string>.Default.Equals(Path, other.Path)
+            || Unit != other.Unit
+            || Width != other.Width
+            || Height != other.Height
+            || !EqualityComparer<string>.Default.Equals(Tag, other.Tag)
+            || Unique != other.Unique
+            || !EqualityComparer<RoomExit[]>.Default.Equals(Exits, other.Exits)
+            || Weight != other.Weight
+            || Mask != other.Mask)
+            return false;
+        if (_files is not null && ReferenceEquals(_files, other._files)) return true;
+        return EqualityComparer<RoomDef?>.Default.Equals(Def, other.Def);
+    }
+
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Path);
+        hc.Add(Unit);
+        hc.Add(Width);
+        hc.Add(Height);
+        hc.Add(Tag);
+        hc.Add(Unique);
+        hc.Add(Exits);
+        hc.Add(Weight);
+        hc.Add(Mask);
+        return hc.ToHashCode();
     }
 
     /// <summary>The .arm reader's special flag (room data +8, <c>0x142a18700</c>): the tag starts with "special".</summary>

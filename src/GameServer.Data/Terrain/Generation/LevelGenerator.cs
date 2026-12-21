@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using GameServer.Data.Ggpk;
 
@@ -72,7 +71,6 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
 
     static readonly ConditionalWeakTable<GamePack, Catalog> PackCatalogs = new();
     static readonly ConditionalWeakTable<TerrainCache, Catalog> CacheCatalogs = new();
-    static readonly ConditionalWeakTable<MethodInfo, Catalog> ToolCatalogs = new();
 
     sealed class Catalog
     {
@@ -80,7 +78,6 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         readonly ConcurrentDictionary<string, RawDat> _tables = new(StringComparer.Ordinal);
         readonly RawDat _areas, _topologies, _leagues, _hideouts;
         readonly RawDat? _plugins, _azmeriRooms;
-        readonly Lazy<RawDat> _chances;
         readonly Dictionary<string, int> _areaById;
         readonly Dictionary<int, int> _hideoutByArea;
         readonly Dictionary<ushort, string>? _pluginById;
@@ -102,7 +99,6 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             _topologies = Dat("Topologies");
             _leagues = Dat("CoreLeagues");
             _hideouts = Dat("Hideouts");
-            _chances = new(() => Dat("WorldAreaLeagueChances"));
 
             _areaById = new(_areas.Count, StringComparer.Ordinal);
             for (int r = 0; r < _areas.Count; r++)
@@ -163,7 +159,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             if (chancesRow < 0) return null;
             return _chancesByRow.GetOrAdd(chancesRow, cr =>
             {
-                var table = _chances.Value;
+                var table = Dat("WorldAreaLeagueChances");
                 return at => table.I32(cr, at);
             });
         }
@@ -201,12 +197,10 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// <summary>The area's row and the rows it points to, from the game's tables.</summary>
     public static AreaInfo Load(Func<string, byte[]?> read, string areaId, int level)
     {
-        if (read.Target is GamePack pack)
+        if (read.Target is GamePack pack && read.Method.DeclaringType == typeof(GamePack) && read.Method.Name == nameof(GamePack.TryRead))
             return PackCatalogs.GetValue(pack, static p => new Catalog(p.TryRead)).Load(areaId, level);
-        if (read.Target is TerrainCache cache)
+        if (read.Target is TerrainCache cache && read.Method.DeclaringType == typeof(TerrainCache) && read.Method.Name == nameof(TerrainCache.Raw))
             return CacheCatalogs.GetValue(cache, static c => new Catalog(c.Raw)).Load(areaId, level);
-        if (read.Target is null && read.Method.DeclaringType?.FullName == "LevelGenTool.Shared")
-            return ToolCatalogs.GetValue(read.Method, _ => new Catalog(read)).Load(areaId, level);
         return LoadUncached(read, areaId, level);
     }
 
@@ -2667,6 +2661,7 @@ sealed class TileStore
             PostUnique.Add((tile, mask));
             return;
         }
+        if ((mask & 0xff) == 0) return;
         _tags.Add(tile.Tag);
         for (int o = 0; o < 8; o++)
         {

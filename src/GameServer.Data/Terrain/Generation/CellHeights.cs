@@ -19,7 +19,6 @@ public sealed class HeightMap
     public int TileHeight { get; }
     public int Width => TileWidth * 23;
     public int Height => TileHeight * 23;
-    public HeightRectangle[] Rectangles => _rectangles;
 
     internal HeightMap(int tileWidth, int tileHeight, HeightTile[] tiles, HeightRectangle[] rectangles)
     {
@@ -102,14 +101,6 @@ public sealed class HeightMap
     public int? TryAt(int x, int y)
     {
         if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) return null;
-        return AtUnchecked(x, y);
-    }
-
-    /// <summary>Height in steps at (<paramref name="x"/>, <paramref name="y"/>), or 0 outside the map.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public short At(int x, int y)
-    {
-        if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) return 0;
         return AtUnchecked(x, y);
     }
 
@@ -229,7 +220,7 @@ public sealed class HeightMap
                         break;
                 }
             }
-        if (_rectangles.Length > 0) CellHeights.Apply(heights, w, _rectangles);
+        if (_rectangles.Length > 0 && w > 0 && h > 0) CellHeights.Apply(heights, w, _rectangles);
         return heights;
     }
 }
@@ -266,6 +257,7 @@ public static class CellHeights
     /// <summary>Resolve all +0x130 rectangles before replacing the natural grid. A rectangle can also lower terrain.</summary>
     public static void Apply(short[] heights, int width, IEnumerable<HeightRectangle> rectangles)
     {
+        if (width <= 0 || heights.Length == 0) return;
         int height = heights.Length / width;
         var covered = new HashSet<int>();
         foreach (var r in rectangles)

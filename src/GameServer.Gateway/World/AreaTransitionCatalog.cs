@@ -243,7 +243,7 @@ public static class AreaTransitionCatalog
             string? source = Quests.Everything.SourceOf(portal);
             if (ReplacePointExits(placed, to, source) > 0) notes.Add($"quest portal {portal.Type.Split('/')[^1]} replaces the exit without a model to {portal.To}");
             var (x, y) = itself ? (at.X, at.Y)
-                : ServerLevels.For(id, seed) is { } level ? PortalCell(level.Walk, level.Width, level.Height, at.X, at.Y, at.Rotation)
+                : ServerLevels.For(id, seed) is { } level ? PortalCell(level, at.X, at.Y, at.Rotation)
                 : (at.X + PortalOffset, at.Y);
             var portalType = Resolve(portal.Type, $"{portal.Type.Split('/')[^1]} at {portal.AtObject.Split('/')[^1]}", notes, out var portalSm);
             placed.Add(new AreaTransitionObject(x, y, to, itself ? at.Model : null, Rotation: at.Rotation,
@@ -261,9 +261,14 @@ public static class AreaTransitionCatalog
     /// else the nearest direction round it that has such floor, else a little nearer or farther. The floor reached from the
     /// walkable cells within reach of the object (walk value 2 and up, 8 neighbours, as the exit audit reads it) without
     /// going farther than twice the offset; the cell and its 8 neighbours must all be floor. Without any, +X as before.</summary>
-    public static (int X, int Y) PortalCell(byte[] walk, int width, int height, int x, int y, float rotation)
+    public static (int X, int Y) PortalCell(byte[] walk, int width, int height, int x, int y, float rotation) =>
+        PortalCell((cx, cy) => (uint)cx < (uint)width && (uint)cy < (uint)height && walk[cy * width + cx] >= 2, x, y, rotation);
+
+    internal static (int X, int Y) PortalCell(ServerLevels.Level level, int x, int y, float rotation) =>
+        PortalCell((cx, cy) => (uint)cx < (uint)level.Width && (uint)cy < (uint)level.Height && level.WalkAt(cx, cy) >= 2, x, y, rotation);
+
+    static (int X, int Y) PortalCell(Func<int, int, bool> Floor, int x, int y, float rotation)
     {
-        bool Floor(int cx, int cy) => cx >= 0 && cy >= 0 && cx < width && cy < height && walk[cy * width + cx] >= 2;
         const int Reach = 6, Range = PortalOffset * 2;
         var seen = new HashSet<(int, int)>();
         var queue = new Queue<(int X, int Y)>();
@@ -464,7 +469,9 @@ public static class AreaTransitionCatalog
         if (prePlaced.Count > 0) placed.InsertRange(0, prePlaced);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
-            .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
+            .Where(o => level.WalkGrid is { } wg && level.DirectWalk is null
+                ? ServerLevels.WithinReach(wg, o.X, o.Y, 13)
+                : ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
         AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed);
         return placed;
     }

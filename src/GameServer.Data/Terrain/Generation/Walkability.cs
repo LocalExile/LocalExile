@@ -54,6 +54,19 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
         _decompressedHull = result;
         return result;
     }
+
+    public bool Equals(SubTileWalk? other) =>
+        other is not null
+        && F == other.F
+        && G == other.G
+        && EqualityComparer<byte[]?>.Default.Equals(Hull, other.Hull)
+        && Mesh == other.Mesh
+        && Code == other.Code
+        && ObjectHeight == other.ObjectHeight
+        && EqualityComparer<byte[]>.Default.Equals(Heights, other.Heights);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(F, G, Hull, Mesh, Code, ObjectHeight, Heights);
 }
 
 /// <summary>A tile's walkability data (<c>0x1429fc500</c>): the hull plane masks (tile data +0x172 count − 1, +0x173
@@ -191,6 +204,8 @@ public sealed class WalkGrid
 
     public WalkGrid(int tileWidth, int tileHeight)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(tileWidth);
+        ArgumentOutOfRangeException.ThrowIfNegative(tileHeight);
         TileWidth = tileWidth;
         TileHeight = tileHeight;
         Width = tileWidth * 23;
@@ -201,52 +216,16 @@ public sealed class WalkGrid
         _tiles = new byte[count][];
     }
 
-    /// <summary>Packs existing dense walk and projectile grids into a compact <see cref="WalkGrid"/>.</summary>
-    public static WalkGrid FromDense(int width, int height, byte[] walk, byte[] projectile)
-    {
-        int tw = (width + 22) / 23, th = (height + 22) / 23;
-        var grid = new WalkGrid(tw, th);
-        for (int ty = 0; ty < th; ty++)
-            for (int tx = 0; tx < tw; tx++)
-            {
-                int bx = tx * 23, by = ty * 23;
-                byte first = (byte)(((by < height && bx < width ? projectile[by * width + bx] : 0) << 4)
-                    | (by < height && bx < width ? walk[by * width + bx] : 0));
-                bool uniform = true;
-                for (int y = 0; y < 23 && uniform; y++)
-                {
-                    int gy = by + y;
-                    for (int x = 0; x < 23; x++)
-                    {
-                        int gx = bx + x;
-                        byte v = gx < width && gy < height
-                            ? (byte)((projectile[gy * width + gx] << 4) | (walk[gy * width + gx] & 0x0f))
-                            : (byte)0;
-                        if (v != first) { uniform = false; break; }
-                    }
-                }
-                int ti = ty * tw + tx;
-                if (uniform) { grid._uniform[ti] = first; continue; }
-                var block = new byte[529];
-                for (int y = 0; y < 23; y++)
-                {
-                    int gy = by + y;
-                    for (int x = 0; x < 23; x++)
-                    {
-                        int gx = bx + x;
-                        block[y * 23 + x] = gx < width && gy < height
-                            ? (byte)((projectile[gy * width + gx] << 4) | (walk[gy * width + gx] & 0x0f))
-                            : (byte)0;
-                    }
-                }
-                grid._tiles[ti] = block;
-            }
-        return grid;
-    }
-
     /// <summary>Raw packed byte (<c>(projectile &lt;&lt; 4) | walk</c>) at valid cell (<paramref name="x"/>, <paramref name="y"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public byte RawAt(int x, int y)
+    {
+        if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) throw new IndexOutOfRangeException();
+        return RawAtUnchecked(x, y);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    byte RawAtUnchecked(int x, int y)
     {
         int tx = x / 23, ty = y / 23;
         int ti = ty * TileWidth + tx;
@@ -312,11 +291,11 @@ public sealed class WalkGrid
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int WalkOrZero(int x, int y) =>
-        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAt(x, y) & 0x0f : 0;
+        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAtUnchecked(x, y) & 0x0f : 0;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ProjectileOrZero(int x, int y) =>
-        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAt(x, y) >> 4 : 0;
+        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAtUnchecked(x, y) >> 4 : 0;
 
     /// <summary>Tile-level fast read for bulk scans (e.g. reachability/depth): returns the 529-byte block or null if uniform.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -325,18 +304,6 @@ public sealed class WalkGrid
         int ti = ty * TileWidth + tx;
         uniform = _uniform[ti];
         return _tiles[ti];
-    }
-
-    /// <summary>Approximate retained memory of this grid in bytes (for diagnostics).</summary>
-    public long EstimatedBytes
-    {
-        get
-        {
-            long bytes = _uniform.Length + (long)_tiles.Length * IntPtr.Size;
-            for (int i = 0; i < _tiles.Length; i++)
-                if (_tiles[i] is not null) bytes += 529 + 24;
-            return bytes;
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -501,10 +468,7 @@ public sealed partial class Walkability
     public byte[] Projectile => _projCache ??= Grid.UnpackProjectile();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public byte WalkAt(int x, int y) => Grid.WalkAt(x, y);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public byte ProjectileAt(int x, int y) => Grid.ProjectileAt(x, y);
+    internal byte WalkAt(int x, int y) => Grid.WalkAt(x, y);
 
     Walkability(int tw, int th) => Grid = new WalkGrid(tw, th);
 

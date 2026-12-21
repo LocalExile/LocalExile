@@ -67,8 +67,12 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                 roomsList.Add(new Choice(null, files.Room(path) ?? throw new FileNotFoundException(path), o, weight));
             else
             {
-                tiles.Add(new Choice(files.Tile(path) ?? throw new FileNotFoundException(path), null, o, weight));
-                tilesTotal += weight;
+                var tile = files.Tile(path) ?? throw new FileNotFoundException(path);
+                if (weight != 0)
+                {
+                    tiles.Add(new Choice(tile, null, o, weight));
+                    tilesTotal += weight;
+                }
             }
         }
         var resolved = new ResolvedGroup([.. tiles], [.. roomsList], tilesTotal);
@@ -126,21 +130,24 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
         {
             var arr = group.Tiles;
             int total = group.TilesTotal;
-            var c = Pick(arr, (int)rng.Next((uint)total));
-            o = TileOrientation(c, x, y);
-            if (o == 8)
+            if (arr.Length > 0 && total > 0)
             {
-                var list = new List<Choice>(arr);
-                Without(list, c, ref total);
-                while (list.Count > 0)
+                var c = Pick(arr, (int)rng.Next((uint)total));
+                o = TileOrientation(c, x, y);
+                if (o == 8)
                 {
-                    c = Pick(list, (int)rng.Next((uint)total));
-                    o = TileOrientation(c, x, y);
-                    if (o != 8) break;
+                    var list = new List<Choice>(arr);
                     Without(list, c, ref total);
+                    while (list.Count > 0 && total > 0)
+                    {
+                        c = Pick(list, (int)rng.Next((uint)total));
+                        o = TileOrientation(c, x, y);
+                        if (o != 8) break;
+                        Without(list, c, ref total);
+                    }
                 }
+                if (o != 8) chosen = c;
             }
-            if (o != 8) chosen = c;
         }
         else
         {
@@ -203,19 +210,22 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
         {
             var arr = group.Tiles;
             int total = group.TilesTotal;
-            var c = Pick(arr, (int)rng.Next((uint)total));
-            o = TileOrientation(c, x, y, side);
-            if (o != 8) chosen = c;
-            else
+            if (arr.Length > 0 && total > 0)
             {
-                var list = new List<Choice>(arr);
-                Without(list, c, ref total);
-                while (list.Count > 0)
+                var c = Pick(arr, (int)rng.Next((uint)total));
+                o = TileOrientation(c, x, y, side);
+                if (o != 8) chosen = c;
+                else
                 {
-                    c = Pick(list, (int)rng.Next((uint)total));
-                    o = TileOrientation(c, x, y, side);
-                    if (o != 8) { chosen = c; break; }
+                    var list = new List<Choice>(arr);
                     Without(list, c, ref total);
+                    while (list.Count > 0 && total > 0)
+                    {
+                        c = Pick(list, (int)rng.Next((uint)total));
+                        o = TileOrientation(c, x, y, side);
+                        if (o != 8) { chosen = c; break; }
+                        Without(list, c, ref total);
+                    }
                 }
             }
         }

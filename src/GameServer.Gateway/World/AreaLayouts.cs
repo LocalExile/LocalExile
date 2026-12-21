@@ -32,20 +32,29 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     /// (<see cref="AreaTransitionCatalog.EntrancePoint"/>), preferring the room's authored entrance slot.</summary>
     public Func<ushort, int?, (int X, int Y, bool NamedPoint)?>? EntranceFrom { get; init; }
 
+    readonly short[]? _cellHeights;
+
     /// <summary>Every cell's ground height, row by row (GridW × GridH), when the Gateway generated the layout itself
     /// (<see cref="ServerLevels"/>); null for a capture.</summary>
-    public short[]? CellHeights { get; init; }
+    public short[]? CellHeights
+    {
+        get => _cellHeights ?? Level?.Heights;
+        init => _cellHeights = value;
+    }
+
+    internal short[]? DirectCellHeights => _cellHeights;
 
     /// <summary>The level the Gateway generated this layout from (<see cref="ServerLevels"/>); holding it keeps it
     /// available to the projectile and height lookups for as long as a connection plays the layout.</summary>
     public ServerLevels.Level? Level { get; init; }
 
     /// <summary>Whether the Gateway generated this layout from the seed (<see cref="ServerLevels"/>).</summary>
-    public bool ServerGenerated => CellHeights is not null || Level?.HeightMap is not null;
+    public bool ServerGenerated => _cellHeights is not null || Level?.HeightMap is not null || Level?.DirectHeights is not null;
 
     /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
     public int? SurfaceSteps(int x, int y) =>
-        CellHeights is { } h ? ((uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
+        _cellHeights is { } h ? ((uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
+        : Level?.DirectHeights is { } lh ? ((uint)x < (uint)Level.Width && (uint)y < (uint)Level.Height ? lh[y * Level.Width + x] : null)
         : Level?.HeightMap is { } hm ? hm.TryAt(x, y) : null;
 
     /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>

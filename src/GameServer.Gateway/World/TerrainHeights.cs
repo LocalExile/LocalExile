@@ -21,19 +21,22 @@ public static class TerrainHeights
         }
     }
 
-    sealed class ResolvedArea(string areaId, uint seed, int version, int forgotten, Area? area)
+    sealed class ResolvedArea(string areaId, uint seed, long generation, Area? area)
     {
         public readonly string AreaId = areaId;
         public readonly uint Seed = seed;
-        public readonly int Version = version;
-        public readonly int Forgotten = forgotten;
+        public readonly long Generation = generation;
         public readonly Area? Area = area;
     }
 
+    const int MaxAreaCache = 32;
     static readonly ConcurrentDictionary<(string AreaId, uint Seed, bool Surface), Grid?> Loaded = new();
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), ResolvedArea> AreaCache = new();
     static volatile ResolvedArea? _last;
-    static int _cacheGeneration;
+    static long _cacheGeneration;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static long PackGen(int ver, int fg) => ((long)fg << 32) | (uint)ver;
 
     /// <summary>The height at a cell in the area, before objects specific to a player's view.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -60,25 +63,23 @@ public static class TerrainHeights
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Area? AreaOf(string areaId, uint seed)
     {
-        int ver = ServerLevels.CacheVersion;
-        int fg = Volatile.Read(ref forgotten);
+        long gen = PackGen(ServerLevels.CacheVersion, Volatile.Read(ref forgotten));
         var last = _last;
-        if (last is not null && last.Seed == seed && last.Version == ver && last.Forgotten == fg
+        if (last is not null && last.Seed == seed && last.Generation == gen
             && (ReferenceEquals(last.AreaId, areaId) || string.Equals(last.AreaId, areaId, StringComparison.Ordinal)))
             return last.Area;
-        return AreaOfSlow(areaId, seed, ver, fg);
+        return AreaOfSlow(areaId, seed, gen);
     }
 
-    static Area? AreaOfSlow(string areaId, uint seed, int ver, int fg)
+    static Area? AreaOfSlow(string areaId, uint seed, long gen)
     {
-        int gen = ver ^ (fg * 397);
         if (Volatile.Read(ref _cacheGeneration) != gen)
         {
             AreaCache.Clear();
             Volatile.Write(ref _cacheGeneration, gen);
         }
         var key = (areaId, seed);
-        if (AreaCache.TryGetValue(key, out var hit) && hit.Version == ver && hit.Forgotten == fg)
+        if (AreaCache.TryGetValue(key, out var hit) && hit.Generation == gen)
         {
             _last = hit;
             return hit.Area;
@@ -86,20 +87,18 @@ public static class TerrainHeights
         var level = ServerLevels.For(areaId, seed);
         Area? area = level is null
             ? Resolve(areaId, seed, null, null)
-            : level.HeightMap is { } hm
-                ? Resolve(areaId, seed, null, hm)
-                : Resolve(areaId, seed, new Grid(level.Width, level.Height, level.Heights), null);
-        // Re-read version after ServerLevels.For in case it just generated a level.
-        ver = ServerLevels.CacheVersion;
-        int newGen = ver ^ (fg * 397);
-        if (newGen != gen)
+            : level.DirectHeights is { } directHeights
+                ? Resolve(areaId, seed, new Grid(level.Width, level.Height, directHeights), null)
+                : level.HeightMap is { } hm
+                    ? Resolve(areaId, seed, null, hm)
+                    : Resolve(areaId, seed, new Grid(level.Width, level.Height, level.Heights), null);
+        // Only cache when no concurrent invalidation or eviction changed the generation while resolving.
+        if (LabyrinthDay.DifficultyOf(areaId) is null
+            && PackGen(ServerLevels.CacheVersion, Volatile.Read(ref forgotten)) == gen
+            && Volatile.Read(ref _cacheGeneration) == gen)
         {
-            AreaCache.Clear();
-            Volatile.Write(ref _cacheGeneration, newGen);
-        }
-        if (LabyrinthDay.NodeFor(areaId, seed) is null)
-        {
-            var entry = new ResolvedArea(areaId, seed, ver, fg, area);
+            if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
+            var entry = new ResolvedArea(areaId, seed, gen, area);
             AreaCache[key] = entry;
             _last = entry;
         }
@@ -108,8 +107,10 @@ public static class TerrainHeights
 
     internal static Area? AreaOf(AreaLayout layout, uint seed)
     {
-        if (layout.CellHeights is { } cells)
+        if (layout.DirectCellHeights is { } cells)
             return Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, cells), null);
+        if (layout.Level?.DirectHeights is { } levelCells)
+            return Resolve(layout.Id, seed, new Grid(layout.Level.Width, layout.Level.Height, levelCells), null);
         if (layout.Level?.HeightMap is { } hm)
             return Resolve(layout.Id, seed, null, hm);
         return Resolve(layout.Id, seed, null, null);
@@ -155,8 +156,8 @@ public static class TerrainHeights
     {
         Loaded.TryRemove((areaId, seed, false), out _);
         Loaded.TryRemove((areaId, seed, true), out _);
+        Interlocked.Increment(ref forgotten);
         AreaCache.TryRemove((areaId, seed), out _);
         _last = null;
-        Interlocked.Increment(ref forgotten);
     }
 }

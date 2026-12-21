@@ -37,7 +37,7 @@ sealed class Overlays
     // The graph record's +0x90 bit 0 (a .dgr): every position is a spot, not only every third.
     readonly bool _dungeon;
     // The rooms placed so far, per room (.arm) across the groups its orientations went to (0x14200aa00).
-    readonly Dictionary<RoomDef, int> _placed = [];
+    readonly Dictionary<RoomDef, int> _placed = new(ReferenceEqualityComparer.Instance);
 
     public Overlays(TerrainCache files, LevelRandom rng, List<string> notes, TileGrid grid, int offsetX, int offsetY, int width, int height,
         RoomTiler tiler, IReadOnlyList<PlacedRoom> rooms, int roomOverlap, IEnumerable<(int X0, int Y0, int X1, int Y1)>? extraFeatures = null,
@@ -156,7 +156,7 @@ sealed class Overlays
                 throw new NotSupportedException($"overlay room argument \"{word}\" (required=, conditions) is not ported");
             }
             if (mask == 0) mask = 0xff;
-            if (weight == 0) continue;
+            if (weight <= 0) continue;
             for (int o = 0; o < 8; o++)
             {
                 if ((mask & (1 << o)) == 0) continue;
@@ -326,6 +326,7 @@ sealed class Overlays
         var weights = new List<int>();
         for (int remaining = n; remaining > 0; remaining--)
         {
+            if (total <= 0) break;
             int r = (int)_rng.Next((uint)total);
             int pos = 0, rem = r;
             for (int step = highestPow2; step > 0; step >>= 1)
@@ -337,6 +338,7 @@ sealed class Overlays
                     pos = next;
                 }
             }
+            if (pos >= n) pos = n - 1;
             var spot = spots[pos];
             int sw = spot.Weight;
             total -= sw;
@@ -347,13 +349,13 @@ sealed class Overlays
             for (int gi = 0; gi < spot.Groups.Count; gi++)
             {
                 var g = spot.Groups[gi];
-                if (g.Weight != 0 && Fits(g, spot.X, spot.Y, g.Flags))
+                if (g.Weight > 0 && Fits(g, spot.X, spot.Y, g.Flags))
                 {
                     fits.Add(g);
                     fitsTotal += g.Weight;
                 }
             }
-            if (fits.Count == 0) continue;
+            if (fits.Count == 0 || fitsTotal <= 0) continue;
             int gr = (int)_rng.Next((uint)fitsTotal);
             var group = fits[^1];
             for (int gi = 0; gi < fits.Count; gi++)
@@ -371,7 +373,7 @@ sealed class Overlays
                 if (room.Limit != 0 && _placed.GetValueOrDefault(room.Room) >= room.Limit) continue;
                 if (room.Requires.Count != 0 && !HasTags(room.Requires, spot.X, spot.Y, kw, kh)) continue;
                 if ((group.Flags & 0x40) != 0) throw new NotSupportedException("MatchAllTileKeys overlays (0x1420077b0) are not ported");
-                if (room.Weight != 0) { rooms.Add(room); weights.Add(room.Weight); sum += room.Weight; }
+                if (room.Weight > 0) { rooms.Add(room); weights.Add(room.Weight); sum += room.Weight; }
             }
             if (rooms.Count == 0) continue;
             if (sum < 100) { rooms.Add(null); weights.Add(100 - sum); sum = 100; }

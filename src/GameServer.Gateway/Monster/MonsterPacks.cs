@@ -1438,7 +1438,19 @@ public static class AreaPopulation
         public readonly IReadOnlyList<(int X, int Y)> Source = source;
         public readonly SpatialPoints Grid = grid;
         public int Count;
-        public (int X, int Y) First, Last;
+        public ulong Checksum;
+    }
+
+    static ulong TakenChecksum(IReadOnlyList<(int X, int Y)> taken, int count)
+    {
+        ulong hash = 0xcbf29ce484222325UL;
+        for (int i = 0; i < count; i++)
+        {
+            var p = taken[i];
+            hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+            hash *= 0x100000001b3UL;
+        }
+        return hash;
     }
 
     sealed class EncounterSites(List<(int X, int Y)> candidates, List<(int X, int Y)> nearArrival)
@@ -1527,24 +1539,36 @@ public static class AreaPopulation
             if (sites.TakenBySpacing.TryGetValue(spacing, out var cached)
                 && ReferenceEquals(cached.Source, taken)
                 && taken.Count >= cached.Count
-                && (cached.Count == 0 || (taken[0] == cached.First && taken[cached.Count - 1] == cached.Last)))
+                && TakenChecksum(taken, cached.Count) == cached.Checksum)
             {
                 takenGrid = cached.Grid;
-                for (int i = cached.Count; i < taken.Count; i++) takenGrid.Add(taken[i]);
-                if (taken.Count > 0)
+                ulong hash = cached.Checksum;
+                for (int i = cached.Count; i < taken.Count; i++)
                 {
-                    if (cached.Count == 0) cached.First = taken[0];
-                    cached.Last = taken[taken.Count - 1];
+                    var p = taken[i];
+                    takenGrid.Add(p);
+                    hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+                    hash *= 0x100000001b3UL;
                 }
                 cached.Count = taken.Count;
+                cached.Checksum = hash;
             }
             else
             {
                 takenGrid = new SpatialPoints(spacing);
-                for (int i = 0; i < taken.Count; i++) takenGrid.Add(taken[i]);
-                var entry = new CachedTaken(taken, takenGrid) { Count = taken.Count };
-                if (taken.Count > 0) { entry.First = taken[0]; entry.Last = taken[taken.Count - 1]; }
-                sites.TakenBySpacing[spacing] = entry;
+                ulong hash = 0xcbf29ce484222325UL;
+                for (int i = 0; i < taken.Count; i++)
+                {
+                    var p = taken[i];
+                    takenGrid.Add(p);
+                    hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+                    hash *= 0x100000001b3UL;
+                }
+                sites.TakenBySpacing[spacing] = new CachedTaken(taken, takenGrid)
+                {
+                    Count = taken.Count,
+                    Checksum = hash,
+                };
             }
             for (int i = 0; i < candidates.Count; i++)
                 if (!takenGrid.AnyNear(candidates[i])) return candidates[i];
@@ -1798,7 +1822,7 @@ public static class AreaPopulation
                 {
                     int cur = q[head++];
                     int x, y, i;
-                    if (packXY) { x = cur & 0xffff; y = cur >> 16; i = y * w + x; }
+                    if (packXY) { x = cur & 0xffff; y = cur >>> 16; i = y * w + x; }
                     else { i = cur; x = i % w; y = i / w; }
 
                     if (gates is not null && gates.TryGetValue(i, out var destinations))

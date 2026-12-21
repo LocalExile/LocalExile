@@ -63,8 +63,9 @@ public sealed class RawDat
 
     string StringAt(ulong offset)
     {
+        if (_varAt < 0 || _varAt >= _data.Length || offset >= (ulong)(_data.Length - _varAt)) return "";
         int start = _varAt + (int)offset;
-        if (start < 0 || start + 1 >= _data.Length) return "";
+        if (start + 1 >= _data.Length) return "";
         if (BitConverter.IsLittleEndian)
         {
             var chars = MemoryMarshal.Cast<byte, char>(_data.AsSpan(start));
