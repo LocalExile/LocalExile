@@ -111,8 +111,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 ## Encounter-only uniques without an encounter source (E4.3, 2026-12-11)
 
 `unique_items.encounter_only = 1` keeps a unique out of the global pool, Orb of Chance, Ritual, Ultimatum and Deepwater,
-so it drops only where an encounter names it. Counted on world.db plus the pending updates: 668 names in 683 rows (the
-2026-12-11 audit below still sums 632). A source is an
+so it drops only where an encounter names it. Counted on world.db built from `sql/` plus the pending updates: 755 names
+in 769 rows (the 2026-12-11 audit below still sums 632). A source is an
 enabled row in `drop_boss_pools`, `drop_boss_items` or `drop_reward_pools`, a `valdo_box_outcomes` or
 `encounter_jewel_drop_overrides` row, or an enabled divination card's reward (`divination_card_rewards`, or a member of
 its pool in `divination_reward_members`); `heist_curio_rewards` is unread and does not count. 462 names have one, 176
@@ -144,3 +144,44 @@ the Delve city bosses nor Kurgal spawn yet). Eight uniques that drop
 anywhere in 3.29 were `encounter_only` (the five Harbinger uniques of 3.28.0, Storm's Gift, Dead Reckoning, Unending
 Hunger) and are back in the global pool, at their tier's weight; Doryani's Catalyst returned to `encounter_only = 1`
 as an Atziri boss drop.
+
+## Pending world SQL scope and checks
+
+Stock/opt-in split (2026-12-20). Three `sql/updates/pending_world/` scripts are part of this change; all three are built by
+`.github/scripts/check-sql.py --base upstream/main` and read at startup into the `DropDataProvider` snapshot.
+`2_quality_currency_drop_weights.sql` was removed from stock: the owner-directed weight change and the other
+owner-directed policies live in the opt-in `legacydrops` mod (LocalExile-Mods#205), not in world.db.
+
+| Script | Scope | Ordinary vs Blighted maps; Harvest/shipping/corruption |
+|---|---|---|
+| `1_volatile_vaal_orb_sources.sql` | Disables the estimated ordinary Beyond `drop_currency_sources` row and tightens the `beyond_tainted_currency` pool note. | Volatile Vaal Orb remains a Sanctum deferred reward from floor 3+ or a Beyond boss in a Mirage (`MapBeyond.Drops`, recreated-area flag); ordinary Beyond monsters/bosses, campaign, Blighted map chests and Court of Chaos troves exclude it. Probe on the built tree: ordinary boss 0/9,003 and rare 0/1,000; Mirage boss 431/9,028; pool raw 440/10,000 vs filtered 0/10,000; Sanctum deferred category 36 floor 2+ only. |
+| `3_heist_marker_map_drops.sql` | Moves the hardcoded Rogue's Marker map-monster rate and stack curve into `loot_constants` (`heist.marker.map_monster.*`), still server estimates. | `HeistRewards.MonsterLoot` drops Markers only from level-48+ map monsters when the instance has the `smugglers-cache` content (`GameEvents.AreaHasContent`), so campaign, non-map areas and maps without a Smuggler's Cache do not drop them; Blighted/Blight-ravaged maps are maps and follow the same cache check. Heist mission areas keep their own path, and Harvest/shipping paths do not add map Markers. |
+| `4_unique_drop_source_audit.sql` | Moves 79 audited unique names to `unique_items.encounter_only = 1` (23 corrupt-only jewels, 2 Vaal upgrade results, 54 restricted/league/legacy rows) and adds only substantiated 3.29 boss/content/reward-pool rows: Twilight Temple guaranteed drops (Invictus Solaris/Vix Lunaris), Harvest T4 seed bosses (their exclusive uniques Bear's Girdle/Plume of Pursuit/The Felbog Fang; the Sacred Blossom rows already exist), Gorgon's Gaze on Talin, and Kingsmarch shipping port-quota rows (Tawhoa's Felling/Kaom's Command); global `unique_weight_overrides` / `unique_weights` are untouched. | Removes those 79 from ordinary and Blighted-map global monster uniques, Orb of Chance, Ritual, Ultimatum and Deepwater. Blight reward chests roll only their explicit `BlightUniqueNames` (Sporeguard, The Stampede, Breathstealer and the three Cowls); stock has no Rotting Legion roll. Harvest T4 bosses roll Bear's Girdle / Plume of Pursuit / The Felbog Fang once through `ItemDrops.EncounterJewels` (`drop_boss_items` rows), while `HarvestLifeforce` rolls the separate Sacred Blossom row (the three legacy T4 `drop_boss_pools` Blossom rows are deleted); Oshabi's guaranteed weighted unique rolls once through `OshabiEncounter.Drops` (skipped by `EncounterJewels`); shipping rolls the stock `settlers_shipping_special_uniques` rows through `VillageShippingService.AddSpecialShippingRewards` (mod `RewardPool` callbacks run outside the town lock/transaction); Vaal corruption keeps the 23 corrupt-only jewels in `CorruptedUniqueJewelPool` and Blood of Corruption / Malachai's Vision through `UniqueTransforms`. |
+
+Evidence and custom-rule split for the unique audit:
+
+- **3.29 / historical source changes:** Harvest T4 bosses (poewiki/poedb Ersi, Janaar, Namharim); Twilight Temple
+  guaranteed drops (Helial/Selenia); Gorgon's Gaze on Talin, Faithbreaker in Pillars of Arun (poewiki/PoEDB);
+  Grand Heist Curio Display for Font of Thunder (existing `heist_curio_rewards`); Kingsmarch shipping
+  port-quota rows for Tawhoa's Felling / Kaom's Command (3.25/3.28). Full per-item sources and evidence live in
+  `artifacts/unique-audit-final-summary.md`, `artifacts/unique-boss-drop-research-2026-12-19.md`,
+  `artifacts/research-batch-restricted-bosses.md` and `artifacts/research-batch-league-misc.md`.
+- **LocalExile custom policies (not retail 3.29; opt-in mod):** all moved out of stock world.db into the optional
+  `legacydrops` mod in LocalExile-Mods#205 (`mods/legacydrops/`, runtime `GameEvents.Drops` / `RewardPool` /
+  `ChestDrops` hooks and drop-pool overlays; no SQL rows remain): Atziri's Mirror (retired in 3.17.0, poewiki) on
+  Uber Atziri only at half Atziri's Reflection weight; the legacy/drop-disabled boss assignments; Delve Primordial
+  Might/Harmony/Eminence mapped to Aul, the Crystal King (Delve city chests are not simulated); Mirage Coin of
+  Restoration substitutes mapped to Ridan, Afarud Commander (Fleshrender/Skysunder) and Saresh, of the Weeping Black
+  (its uniques; Coin UI is not modelled); Honoured Alliance / Warrior's Tale / Serle's Masterwork shipping
+  assignments; Rotting Legion on Blight reward chests only in Blighted/Blight-ravaged maps (never ordinary maps); and
+  Armourer's Scrap / Blacksmith's Whetstone monster-kill weights x0.5 (stock keeps 220/180). The stock
+  `unique_items.encounter_only = 1` rows still keep these names out of the global pool.
+- **Integrity and check references:** the save/stash integrity files in this PR are
+  `src/GameServer.Gateway/Saves/AccountStash.cs` and `AccountStash.Breach.cs` (with `AccountStash.Unique.cs` as the
+  sibling page API); `PlayerInventories.cs` is not touched by the fixes (the stale PR-body reference to it is removed).
+  Checks: SQL style and clean from-scratch build for all three scripts; stock world.db built from sql/ has the stock
+  36 `drop_currency_weights` rows (Armourer's Scrap 220, Blacksmith's Whetstone 180), no custom boss/shipping/reward-pool
+  rows, and Rotting Legion encounter-only with no stock source; opt-in mod helpers and `GameEvents` hooks tested
+  separately; in-memory migration check counting the 79 distinct removed names; Data, Core and Gateway suites; focused
+  probes for Harvest/shipping/corruption and ordinary vs Blighted unique pools recorded in
+  `artifacts/pr2524-review2-harness-2026-12-20.log`.
