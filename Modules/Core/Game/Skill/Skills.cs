@@ -969,10 +969,10 @@ public static partial class Game
         }
         else if (IsRighteousFireEffect(effect))
         {
-            double PoolDamage(uint pool, uint rate) => (double)stats.GetValueOrDefault(pool) * own.GetValueOrDefault(rate);
-            double basis = (PoolDamage(Stat.MaximumLife, Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute)
-                + PoolDamage(Stat.MaximumEnergyShield, Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute)
-                + PoolDamage(Stat.MaximumMana, Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute)) / 6000d;
+            var rates = RighteousFireDamageRates(stats, effect == "RighteousFireAltX");
+            double basis = ((double)stats.GetValueOrDefault(Stat.MaximumLife) * rates.Life
+                + (double)stats.GetValueOrDefault(Stat.MaximumEnergyShield) * rates.Shield
+                + (double)stats.GetValueOrDefault(Stat.MaximumMana) * rates.Mana) / 6000d;
             double scaled = RighteousFireEnemyDps(player, basis, caster, own) * FireDotSupportFactor(player, now, own);
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, scaled, 1)).DamagePerSecond;
         }

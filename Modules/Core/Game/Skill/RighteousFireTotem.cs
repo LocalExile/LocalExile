@@ -14,9 +14,8 @@ public static partial class Game
         var caster = TotemCasterStats(owner);
         caster[Stat.DamagePlusPct] = ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.DamagePlusPct)
             + caster.GetValueOrDefault(Stat.TotemDamagePlusPct));
-        int lifePct = own.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, 4200);
-        int shieldPct = own.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, 4200);
-        double basis = (maxLife * (double)lifePct + maxShield * (double)shieldPct) / 6000d;
+        var rates = RighteousFireDamageRates(own, scalesWithMana: false);
+        double basis = (maxLife * (double)rates.Life + maxShield * (double)rates.Shield) / 6000d;
         double dps = ScaleRighteousFireDps(basis, caster, own) * TotemDotSupportMore(own);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds));
         return (damage, caster);
