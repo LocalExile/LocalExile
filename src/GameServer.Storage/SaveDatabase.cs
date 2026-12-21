@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Diagnostics;
 using Microsoft.Data.Sqlite;
 
@@ -30,7 +33,8 @@ public sealed class SaveDatabase : IDisposable
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
-    readonly Dictionary<(string Sql, System.Reflection.MethodInfo? Configurator), SqliteCommand> _preparedCommands = new();
+    static readonly ConcurrentDictionary<Type, bool> StatelessConfiguratorTargets = new();
+    readonly Dictionary<(string Sql, MethodInfo? Configurator), SqliteCommand> _preparedCommands = new();
     readonly Dictionary<SqliteCommand, PreparedCheckoutState> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
     bool _disposed;
 
@@ -414,6 +418,19 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
+    static bool IsStatelessConfigurator(Action<SqliteCommand>? configureParameters)
+    {
+        if (configureParameters is null) return true;
+        if (!configureParameters.HasSingleTarget) return false;
+        if (configureParameters.Target is null) return true;
+        var type = configureParameters.Target.GetType();
+        return StatelessConfiguratorTargets.GetOrAdd(type, static t =>
+            t.IsSealed
+            && t.BaseType == typeof(object)
+            && Attribute.IsDefined(t, typeof(CompilerGeneratedAttribute), inherit: false)
+            && t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0);
+    }
+
     /// <summary>Checks out a prepared <see cref="SqliteCommand"/> for <paramref name="sql"/>, preparing it once per
     /// connection and caching it on dispose. Must be called under <see cref="Read{T}"/> or <see cref="Atomically{T}"/>.</summary>
     public PreparedCommandHandle PreparedCommand(string sql, Action<SqliteCommand>? configureParameters = null)
@@ -422,7 +439,7 @@ public sealed class SaveDatabase : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureTransaction();
-            bool poolable = configureParameters is null || configureParameters.Target is null;
+            bool poolable = IsStatelessConfigurator(configureParameters);
             var configurator = configureParameters?.Method;
             var key = (sql, configurator);
             SqliteCommand command;

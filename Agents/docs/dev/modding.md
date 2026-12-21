@@ -114,7 +114,7 @@ Mods/Binaries/<id>/
 ## Scripts
 
 Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn and cached on disk by
-content and reference fingerprint (falling back to an in-memory copy when the cache directory is unwritable), so unchanged
+content and reference fingerprint (falling back to a private temporary disk copy when the cache directory is unwritable), so unchanged
 scripts load without recompiling and saving one reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a
 second or two on a cache miss).
 

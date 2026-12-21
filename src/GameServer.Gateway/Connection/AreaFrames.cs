@@ -630,10 +630,14 @@ public sealed class AreaFrames
                         pausedStep = Stopwatch.GetTimestamp();
                         // Keep AreaFrames.Time pinned to the last frame boundary while paused so walkers never step
                         // a fractional mid-frame interval while no lockstep frame ended.
-                        var dueNow = BeginStep(double.IsNaN(Time) ? watch.Elapsed.TotalSeconds : Time, dueScratch);
-                        OnFrame(() => Step(dueNow));
-                        Pump();
-                        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        try
+                        {
+                            var dueNow = BeginStep(double.IsNaN(Time) ? watch.Elapsed.TotalSeconds : Time, dueScratch);
+                            OnFrame(() => Step(dueNow));
+                            Pump();
+                            lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        }
+                        finally { dueScratch.Clear(); }
                     }
                     continue;
                 }
@@ -766,18 +770,22 @@ public sealed class AreaFrames
                     }
                     long t3 = Stopwatch.GetTimestamp();
                     // The frame's time first: the area's systems and the loops then see the same Now.
-                    var due = BeginStep(boundary, dueScratch);
-                    await Pumping(StepArea(boundary));
-                    long t4 = Stopwatch.GetTimestamp();
-                    OnFrame(() => Step(due));
-                    Pump();
-                    lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
-                    // A frame whose steps took 100 ms or more, by stage: what the client waited for.
-                    if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= 100)
-                        Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
-                            $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
-                            $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
-                            (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                    try
+                    {
+                        var due = BeginStep(boundary, dueScratch);
+                        await Pumping(StepArea(boundary));
+                        long t4 = Stopwatch.GetTimestamp();
+                        OnFrame(() => Step(due));
+                        Pump();
+                        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        // A frame whose steps took 100 ms or more, by stage: what the client waited for.
+                        if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= 100)
+                            Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
+                                $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
+                                $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
+                                (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                    }
+                    finally { dueScratch.Clear(); }
                 }
                 if (next <= now && !IsPaused()) await Task.Yield();
             }
@@ -1102,23 +1110,16 @@ public sealed class AreaFrames
     /// <summary>Completes the frame's due waits here, in order: each loop's continuation runs inline up to its next await.</summary>
     void Step(List<Waiter> due)
     {
-        try
+        foreach (var w in due)
         {
-            foreach (var w in due)
-            {
-                w.Cancel.Dispose();
-                // Runs the loop's continuation here, up to its next await.
-                long from = Stopwatch.GetTimestamp();
-                w.TrySetResult();
-                double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
-                lock (gate) roleMs[(int)w.Role] += ms;
-            }
-            lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+            w.Cancel.Dispose();
+            // Runs the loop's continuation here, up to its next await.
+            long from = Stopwatch.GetTimestamp();
+            w.TrySetResult();
+            double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+            lock (gate) roleMs[(int)w.Role] += ms;
         }
-        finally
-        {
-            due.Clear();
-        }
+        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
     }
 
     /// <summary>The area's world steps the coming frame (its players first follow the members), and what it wrote for each

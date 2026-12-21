@@ -50,14 +50,26 @@ public static class SaveRows
         return true;
     });
 
+    static void ConfigureUpdateCharacterExp(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$xp", SqliteType.Integer);
+        cmd.Parameters.Add("$name", SqliteType.Text);
+    }
+
+    static void ConfigureNameParam(SqliteCommand cmd) => cmd.Parameters.Add("$name", SqliteType.Text);
+    static void ConfigureIdParam(SqliteCommand cmd) => cmd.Parameters.Add("$id", SqliteType.Integer);
+    static void ConfigureAccountParam(SqliteCommand cmd) => cmd.Parameters.Add("$a", SqliteType.Text);
+
+    static void ConfigureUpdateStashGold(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$g", SqliteType.Integer);
+        cmd.Parameters.Add("$a", SqliteType.Text);
+    }
+
     /// <summary>Updates only a character's experience column. Returns false when the character has no save row.</summary>
     public static bool WriteCharacterExperience(SaveDatabase db, string name, uint experience) => db.Atomically(() =>
     {
-        using var h = db.PreparedCommand(UpdateCharacterExpSql, static cmd =>
-        {
-            cmd.Parameters.Add("$xp", SqliteType.Integer);
-            cmd.Parameters.Add("$name", SqliteType.Text);
-        });
+        using var h = db.PreparedCommand(UpdateCharacterExpSql, ConfigureUpdateCharacterExp);
         try
         {
             var c = h.Command;
@@ -72,10 +84,7 @@ public static class SaveRows
     /// same row and value <see cref="LoadCharacter"/> gives, without its items, mods and lists.</summary>
     public static (bool Saved, uint? Experience) CharacterExperience(SaveDatabase db, string name) => db.Read(() =>
     {
-        using var h = db.PreparedCommand(SelectCharacterExpSql, static cmd =>
-        {
-            cmd.Parameters.Add("$name", SqliteType.Text);
-        });
+        using var h = db.PreparedCommand(SelectCharacterExpSql, ConfigureNameParam);
         try
         {
             h.Command.Parameters[0].Value = name;
@@ -87,10 +96,7 @@ public static class SaveRows
 
     static long? CharacterId(SaveDatabase db, string name)
     {
-        using var h = db.PreparedCommand(SelectCharacterIdSql, static cmd =>
-        {
-            cmd.Parameters.Add("$name", SqliteType.Text);
-        });
+        using var h = db.PreparedCommand(SelectCharacterIdSql, ConfigureNameParam);
         try
         {
             h.Command.Parameters[0].Value = name;
@@ -237,7 +243,7 @@ public static class SaveRows
     static Save ReadCharacter(SaveDatabase db, long id)
     {
         Row row;
-        using (var h = db.PreparedCommand(SelectCharacterSql, static cmd => cmd.Parameters.Add("$id", SqliteType.Integer)))
+        using (var h = db.PreparedCommand(SelectCharacterSql, ConfigureIdParam))
         {
             try
             {
@@ -318,7 +324,7 @@ public static class SaveRows
     public static AccountStash.Save? LoadStash(SaveDatabase db, string account) => db.Read(() =>
     {
         Row row;
-        using (var h = db.PreparedCommand(SelectStashSql, static cmd => cmd.Parameters.Add("$a", SqliteType.Text)))
+        using (var h = db.PreparedCommand(SelectStashSql, ConfigureAccountParam))
         {
             try
             {
@@ -349,11 +355,7 @@ public static class SaveRows
 
     internal static bool WriteStashGold(SaveDatabase db, string account, uint gold)
     {
-        using var h = db.PreparedCommand(UpdateStashGoldSql, static cmd =>
-        {
-            cmd.Parameters.Add("$g", SqliteType.Integer);
-            cmd.Parameters.Add("$a", SqliteType.Text);
-        });
+        using var h = db.PreparedCommand(UpdateStashGoldSql, ConfigureUpdateStashGold);
         try
         {
             h.Command.Parameters[0].Value = BoxLong(gold);
@@ -569,7 +571,7 @@ public static class SaveRows
 
     static long? StashId(SaveDatabase db, string account)
     {
-        using var h = db.PreparedCommand(SelectStashIdSql, static cmd => cmd.Parameters.Add("$a", SqliteType.Text));
+        using var h = db.PreparedCommand(SelectStashIdSql, ConfigureAccountParam);
         try
         {
             h.Command.Parameters[0].Value = account;

@@ -16,7 +16,7 @@ using GameServer.Modding;
 public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLoadContext> dependencies)
     : AssemblyLoadContext($"mod {id}", isCollectible: false)
 {
-    static readonly string CopyRoot = Path.Combine(Path.GetTempPath(), "localexile-mod-copy");
+    static readonly string CopyRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "localexile-mod-copy"));
     /// <summary>Only Windows refuses to delete a loaded assembly. Elsewhere this file, locked for as long as a copy is in
     /// use, is what keeps <see cref="DeleteOldCopies"/> from it; the system releases it however the process ends.</summary>
     const string InUseFile = "in-use";
@@ -75,7 +75,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
     static bool TryDeleteCopy(string directory)
     {
         string full = Path.GetFullPath(directory);
-        if (!string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(CopyRoot), StringComparison.OrdinalIgnoreCase)
+        if (!string.Equals(Path.GetDirectoryName(full), CopyRoot, StringComparison.OrdinalIgnoreCase)
             || !Guid.TryParseExact(Path.GetFileName(full), "N", out _)) return false;
         if (!OperatingSystem.IsWindows() && Holding.TryRemove(full, out var held)) held.Dispose();
         try { if (Directory.Exists(full)) Directory.Delete(full, recursive: true); return true; }
@@ -99,7 +99,11 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         }
     }
 
-    internal void ReleaseUnusedCopy() => TryDeleteCopy(CopyDirectory);
+    internal void ReleaseUnusedCopy()
+    {
+        lock (copyGate)
+            if (!Assemblies.Any()) TryDeleteCopy(CopyDirectory);
+    }
 
     /// <summary>Loads what a mod's files or its compiled scripts were read into, by the same private disk copy as
     /// <see cref="LoadCopy"/>: never from a stream.</summary>

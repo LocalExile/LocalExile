@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Emit;
 
 /// <summary>
 /// A mod's loose <c>.cs</c> files (Agents/docs/dev/modding.md), compiled into one assembly and cached on disk by a
-/// content-and-reference SHA-256 fingerprint (with in-memory copy fallback when the cache directory is unwritable).
+/// content-and-reference SHA-256 fingerprint (falling back to a private temporary disk copy when the cache directory is unwritable).
 /// They see the framework, GameServer.Modding, the assemblies in their folder and those of the mods they depend on; the
 /// server's other assemblies are not offered to the compiler, as <see cref="ModLoadContext"/> does not offer them at run time.
 /// </summary>
@@ -74,6 +74,13 @@ public static class ModScripts
                 for (int i = 0; i < excess; i++)
                     TryDeleteCacheEntry(entries[i].Dll);
             }
+            foreach (string pdb in Directory.EnumerateFiles(ScriptCacheDir, "*.pdb"))
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(pdb) < tmpCutoff && !File.Exists(Path.ChangeExtension(pdb, ".dll")))
+                        File.Delete(pdb);
+                }
+                catch { }
         }
         catch { }
     }
@@ -267,17 +274,16 @@ public static class ModScripts
     }
 
     /// <summary>Copies cached compiled script binaries into <paramref name="context"/>, compiling with Roslyn only on
-    /// cache miss (falling back to an in-memory context copy if the script cache directory is unwritable).</summary>
+    /// cache miss (falling back to the load context's private temp copy if the script cache directory is unwritable).</summary>
     internal static (string DllPath, string? PdbPath) LoadOrCompile(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths,
-        ModLoadContext context, string? cacheDirOverride = null)
+        ModLoadContext context)
     {
-        string cacheDir = cacheDirOverride ?? ScriptCacheDir;
-        if (cacheDirOverride is null && Interlocked.Exchange(ref _cachePruned, 1) == 0)
+        if (Interlocked.Exchange(ref _cachePruned, 1) == 0)
             PruneCache();
         var sources = ReadSources(files);
         string fingerprint = Fingerprint(id, sources, referencePaths);
-        string dll = Path.Combine(cacheDir, fingerprint + ".dll");
-        string pdb = Path.Combine(cacheDir, fingerprint + ".pdb");
+        string dll = Path.Combine(ScriptCacheDir, fingerprint + ".dll");
+        string pdb = Path.Combine(ScriptCacheDir, fingerprint + ".pdb");
         if (File.Exists(dll))
         {
             try
@@ -306,7 +312,7 @@ public static class ModScripts
         var compiled = CompileFromSources(id, sources, referencePaths);
         try
         {
-            Directory.CreateDirectory(cacheDir);
+            Directory.CreateDirectory(ScriptCacheDir);
             WriteAtomic(pdb, compiled.Pdb);
             WriteAtomic(dll, compiled.Dll);
         }

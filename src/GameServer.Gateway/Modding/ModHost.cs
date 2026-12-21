@@ -800,7 +800,6 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         var mod = new LoadedMod(manifest, Path.GetFullPath(dir), context);
         ImmutableInterlocked.Update(ref _hosts, h => h.Add(this));
         ImmutableInterlocked.Update(ref _running, r => r.SetItem(id, RankFor(manifest)));
-        bool anyAssemblyLoaded = false;
         try
         {
             var preloaded = pending?.StartWarmup().GetAwaiter().GetResult();
@@ -810,7 +809,6 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             {
                 loadedImages = preloaded.Images;
                 assemblies = preloaded.Assemblies;
-                anyAssemblyLoaded = assemblies.Count > 0;
             }
             else if (images is not null)
             {
@@ -833,20 +831,14 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 }
                 assemblies = new List<Assembly>(loadedImages.Assemblies.Count);
                 foreach (var a in loadedImages.Assemblies)
-                {
                     assemblies.Add(context.LoadFromAssemblyPath(a.DllPath));
-                    anyAssemblyLoaded = true;
-                }
             }
             else
             {
                 loadedImages = ReadImages(manifest, mod.Folder, context);
                 assemblies = new List<Assembly>(loadedImages.Assemblies.Count);
                 foreach (var a in loadedImages.Assemblies)
-                {
                     assemblies.Add(context.LoadFromAssemblyPath(a.DllPath));
-                    anyAssemblyLoaded = true;
-                }
             }
             mod.Images = loadedImages;
             mod.ScriptDllPath = loadedImages.ScriptDllPath;
@@ -872,7 +864,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         catch (Exception ex)
         {
-            if (!anyAssemblyLoaded) context.ReleaseUnusedCopy();
+            context.ReleaseUnusedCopy();
             ImmutableInterlocked.Update(ref _running, r => r.Remove(id));
             mod.Unloaded = true;
             mod.Lifetime.Stop(error => Failed(mod, "Stop", error));
