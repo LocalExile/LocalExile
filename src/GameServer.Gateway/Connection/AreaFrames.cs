@@ -247,7 +247,7 @@ public sealed class AreaFrames
                     var c = cachedPlayers[i];
                     if (c.Closed || c.LeavingArea || c.Connection.WorldOutput.Closed) { valid = false; break; }
                 }
-                if (valid) return cachedPlayers;
+                if (valid) return cachedPlayers.Length == 0 ? [] : (Player[])cachedPlayers.Clone();
             }
             int framedCount = 0;
             for (int i = 0; i < members.Count; i++)
@@ -257,7 +257,7 @@ public sealed class AreaFrames
                 cachedPlayers = [];
                 cachedPlayersVersion = membersVersion;
                 cachedPlayersHasExcluded = false;
-                return cachedPlayers;
+                return [];
             }
             List<Player>? list = null;
             bool excluded = false;
@@ -274,7 +274,7 @@ public sealed class AreaFrames
             cachedPlayers = list is null ? [] : [.. list];
             cachedPlayersVersion = membersVersion;
             cachedPlayersHasExcluded = excluded;
-            return cachedPlayers;
+            return cachedPlayers.Length == 0 ? [] : (Player[])cachedPlayers.Clone();
         }
     }
 
@@ -943,7 +943,15 @@ public sealed class AreaFrames
                 members.Remove(m);
                 players.Remove(new EntityId(m.Player.Id));
             }
-            if (gone.Length > 0) membersVersion++;
+            if (gone.Length > 0)
+            {
+                membersVersion++;
+                cachedSnapshot = [];
+                cachedSnapshotVersion = -1;
+                cachedPlayers = [];
+                cachedPlayersVersion = -1;
+                cachedPlayersHasExcluded = false;
+            }
             if (gone.Length == 0)
             {
                 if (members.Count == 0)
@@ -1094,16 +1102,23 @@ public sealed class AreaFrames
     /// <summary>Completes the frame's due waits here, in order: each loop's continuation runs inline up to its next await.</summary>
     void Step(List<Waiter> due)
     {
-        foreach (var w in due)
+        try
         {
-            w.Cancel.Dispose();
-            // Runs the loop's continuation here, up to its next await.
-            long from = Stopwatch.GetTimestamp();
-            w.TrySetResult();
-            double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
-            lock (gate) roleMs[(int)w.Role] += ms;
+            foreach (var w in due)
+            {
+                w.Cancel.Dispose();
+                // Runs the loop's continuation here, up to its next await.
+                long from = Stopwatch.GetTimestamp();
+                w.TrySetResult();
+                double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+                lock (gate) roleMs[(int)w.Role] += ms;
+            }
+            lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
         }
-        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+        finally
+        {
+            due.Clear();
+        }
     }
 
     /// <summary>The area's world steps the coming frame (its players first follow the members), and what it wrote for each

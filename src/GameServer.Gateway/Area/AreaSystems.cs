@@ -18,7 +18,7 @@ public sealed class AreaSystems
     }
 
     readonly List<AreaSystem> systems = [];
-    AreaSystem[] snapshot = [];
+    volatile AreaSystem[] snapshot = [];
     long seq;
 
     public IReadOnlyList<AreaSystem> All => systems;

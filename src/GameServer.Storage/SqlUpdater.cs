@@ -364,7 +364,8 @@ public static class SqlUpdater
             }
 
             List<(string Name, VerifiedStamp Stamp)>? stampsToWrite = null;
-            long verifiedUtc = DateTime.UtcNow.Ticks;
+            // Use the timestamp captured before statting/hashing so files edited in-place during the run stay racy.
+            long verifiedUtc = nowTicks;
             foreach (var (script, hash, index) in scripts)
             {
                 if (!hashed[index]) continue;

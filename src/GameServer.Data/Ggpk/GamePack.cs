@@ -218,6 +218,7 @@ public sealed class GamePack : IDisposable
                     int dataRel = 30 + localNameLen + localExtraLen;
                     if (entry.UncompressedSize == 0)
                     {
+                        ValidateEmptyEntry(entry);
                         data = [];
                         return true;
                     }
@@ -234,6 +235,7 @@ public sealed class GamePack : IDisposable
                 }
                 if (entry.UncompressedSize == 0)
                 {
+                    ValidateEmptyEntry(entry);
                     data = [];
                     return true;
                 }
@@ -265,11 +267,25 @@ public sealed class GamePack : IDisposable
         finally { ArrayPool<byte>.Shared.Return(nameBytes); }
         if (entry.UncompressedSize == 0)
         {
+            ValidateEmptyEntry(entry);
             data = [];
             return true;
         }
         data = ReadPayload(entry, entry.LocalHeaderOffset + 30L + nameLen + extraLen);
         return true;
+    }
+
+    static void ValidateEmptyEntry(in ZipEntry entry)
+    {
+        if (entry.Method == MethodStored)
+        {
+            if (entry.CompressedSize != 0)
+                throw new InvalidDataException("Stored ZIP entry size mismatch.");
+        }
+        else if (entry.Method != MethodDeflate)
+        {
+            throw new InvalidDataException($"Unsupported ZIP compression method {entry.Method}.");
+        }
     }
 
     byte[] ReadPayload(in ZipEntry entry, long payloadOffset)
@@ -351,7 +367,7 @@ public sealed class GamePack : IDisposable
                 if (BinaryPrimitives.ReadUInt32LittleEndian(locator) == Zip64EocdLocatorSig)
                 {
                     long z64Offset = BinaryPrimitives.ReadInt64LittleEndian(locator.Slice(8, 8));
-                    if (z64Offset < 0 || z64Offset + 56 > fileLength)
+                    if (z64Offset < 0 || z64Offset > fileLength - 56)
                         throw new InvalidDataException("Invalid ZIP64 End of Central Directory offset.");
                     Span<byte> z64 = stackalloc byte[56];
                     ReadExactlyAt(handle, z64, z64Offset);
@@ -368,7 +384,8 @@ public sealed class GamePack : IDisposable
         }
         finally { ArrayPool<byte>.Shared.Return(tail); }
 
-        if (cdEntryCount < 0 || cdEntryCount > int.MaxValue || cdSize < 0 || cdOffset < 0 || cdOffset + cdSize > fileLength)
+        if (cdEntryCount < 0 || cdSize < 0 || cdOffset < 0 || cdOffset > fileLength || cdSize > fileLength - cdOffset
+            || cdEntryCount > cdSize / 46 || cdEntryCount > int.MaxValue)
             throw new InvalidDataException("Invalid ZIP Central Directory bounds.");
         if (cdEntryCount == 0) return [];
 
@@ -430,11 +447,13 @@ public sealed class GamePack : IDisposable
                 long localOff = localOff32;
                 if (uncomp32 == 0xFFFFFFFF || comp32 == 0xFFFFFFFF || localOff32 == 0xFFFFFFFF)
                 {
-                    ParseZip64Extra(buf.AsSpan(offset + 46 + nameLen, extraLen),
+                    if (!ParseZip64Extra(buf.AsSpan(offset + 46 + nameLen, extraLen),
                         uncomp32 == 0xFFFFFFFF, comp32 == 0xFFFFFFFF, localOff32 == 0xFFFFFFFF,
-                        ref uncompSize, ref compSize, ref localOff);
+                        ref uncompSize, ref compSize, ref localOff))
+                        throw new InvalidDataException("Missing or truncated ZIP64 extra field.");
                 }
-                if (compSize < 0 || compSize > uint.MaxValue || uncompSize < 0 || uncompSize > int.MaxValue || localOff < 0 || localOff >= fileLength)
+                if (compSize < 0 || compSize > Array.MaxLength || uncompSize < 0 || uncompSize > Array.MaxLength
+                    || localOff < 0 || localOff > fileLength - 30 || compSize > fileLength - localOff)
                     throw new InvalidDataException("ZIP entry size or offset out of range.");
 
                 ulong hash = HashUtf8Path(buf.AsSpan(offset + 46, nameLen));
@@ -460,7 +479,7 @@ public sealed class GamePack : IDisposable
         return entries;
     }
 
-    static void ParseZip64Extra(ReadOnlySpan<byte> extra, bool needUncomp, bool needComp, bool needOffset,
+    static bool ParseZip64Extra(ReadOnlySpan<byte> extra, bool needUncomp, bool needComp, bool needOffset,
         ref long uncompSize, ref long compSize, ref long localOffset)
     {
         int i = 0;
@@ -473,13 +492,29 @@ public sealed class GamePack : IDisposable
             if (id == 0x0001)
             {
                 int p = i;
-                if (needUncomp && p + 8 <= i + len) { uncompSize = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8)); p += 8; }
-                if (needComp && p + 8 <= i + len) { compSize = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8)); p += 8; }
-                if (needOffset && p + 8 <= i + len) { localOffset = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8)); }
-                return;
+                int end = i + len;
+                if (needUncomp)
+                {
+                    if (p + 8 > end) return false;
+                    uncompSize = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8));
+                    p += 8;
+                }
+                if (needComp)
+                {
+                    if (p + 8 > end) return false;
+                    compSize = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8));
+                    p += 8;
+                }
+                if (needOffset)
+                {
+                    if (p + 8 > end) return false;
+                    localOffset = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8));
+                }
+                return true;
             }
             i += len;
         }
+        return false;
     }
 
     static int LowerBound(ZipEntry[] entries, ulong hash)
@@ -529,7 +564,7 @@ public sealed class GamePack : IDisposable
             char c = path[i];
             if (c >= 0x80)
             {
-                byte[] normalized = Encoding.UTF8.GetBytes(path.Replace('\\', '/').ToLowerInvariant());
+                byte[] normalized = Encoding.UTF8.GetBytes(path.Replace('\\', '/').ToUpperInvariant());
                 hash = FnvOffsetBasis;
                 for (int j = 0; j < normalized.Length; j++)
                 {

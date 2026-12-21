@@ -530,7 +530,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         ModManifest manifest;
         Images images;
-        ModLoadContext nextContext;
+        ModLoadContext? nextContext = null;
         try
         {
             string manifestPath = Path.Combine(old.Folder, Manifest);
@@ -539,9 +539,14 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             nextContext = NewContext(manifest, old.Folder);
             images = ReadImages(manifest, old.Folder, nextContext);
         }
-        catch (Exception ex) when (ex is IOException and not FileNotFoundException or UnauthorizedAccessException) { return true; }
+        catch (Exception ex) when (ex is IOException and not FileNotFoundException or UnauthorizedAccessException)
+        {
+            nextContext?.ReleaseUnusedCopy();
+            return true;
+        }
         catch (Exception ex) when (ex is JsonException or FormatException or FileNotFoundException or ModScripts.CompileException)
         {
+            nextContext?.ReleaseUnusedCopy();
             Tell($"{Tag} {id} keeps running, the new files are not usable: {ex.Message}");
             return false;
         }
@@ -697,14 +702,15 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         {
             string assemblyId = manifest.Id.Replace(' ', '_');
             string cacheFile = Path.Combine(binaries, "league.cache");
-            string fingerprint = ModScripts.Fingerprint(assemblyId, scripts, []);
+            var sources = ModScripts.ReadSources(scripts);
+            string fingerprint = ModScripts.Fingerprint(assemblyId, sources, []);
             if (File.Exists(dll) && File.Exists(cacheFile)
                 && string.Equals(File.ReadAllText(cacheFile).Trim(), fingerprint, StringComparison.Ordinal))
             {
                 var cached = context.CopyBinary(dll, File.Exists(pdb) ? pdb : null);
                 return new([cached], cached.DllPath);
             }
-            var compiled = ModScripts.CompileFromPaths(assemblyId, scripts, []);
+            var compiled = ModScripts.CompileFromSources(assemblyId, sources, []);
             Directory.CreateDirectory(binaries);
             try
             {
@@ -714,7 +720,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 var copied = context.CopyBinary(dll, pdb);
                 return new([copied], copied.DllPath);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 string fallbackDll = context.CopyImage(compiled.Dll, compiled.Pdb);
                 string fallbackPdb = Path.ChangeExtension(fallbackDll, ".pdb");
@@ -738,11 +744,13 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             if (!HasProject(dir) && ModScripts.Sources(dir).Length != 0) return null;
             string path = Path.Combine(dir, manifest.Assembly);
             if (!File.Exists(path)) return null;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var pe = new PEReader(stream, PEStreamOptions.LeaveOpen))
+            {
+                // PrepareMethod can execute a module initializer. Leave global methods to the ordered loader.
+                if (pe.GetMetadataReader().GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)).GetMethods().Count != 0) return null;
+            }
             var copied = context.CopyBinary(path);
-            using var stream = new FileStream(copied.DllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
-            // PrepareMethod can execute a module initializer. Leave global methods to the ordered loader.
-            if (pe.GetMetadataReader().GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)).GetMethods().Count != 0) return null;
             return new Images([copied], null);
         });
         return new(context, copy);

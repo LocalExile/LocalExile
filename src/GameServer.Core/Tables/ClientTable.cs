@@ -581,6 +581,8 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             if (stock.Find(colName) is { } stockCol)
             {
                 bool inFields = fields.Contains(colName);
+                // Matches TakeDecoded: stock-only columns (!inFields) keep stock values for all i < stock.Count
+                // regardless of modifiedColumns, and are null only for appended rows (i >= stock.Count).
                 bool anyModifiedInStock = false;
                 if (inFields)
                 {
@@ -592,7 +594,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     {
                         foreach (var (rowIdx, cols) in modifiedColumns)
                         {
-                            if (rowIdx < stockLimit && (cols.Count == 0 || cols.Contains(colName)))
+                            if (rowIdx >= 0 && rowIdx < stockLimit && (cols.Count == 0 || cols.Contains(colName)))
                             {
                                 anyModifiedInStock = true;
                                 break;
@@ -612,7 +614,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 // values directly without boxing to object[]/JSON and re-parsing.
                 if (modifiedColumns is not null || !inFields)
                 {
-                    if (TryMergeWithStockColumn(name, colName, count, stockCol, inFields, modifiedColumns, decoded, pool) is { } merged)
+                    if (TryMergeWithStockColumn(name, colName, count, stock.Count, stockCol, inFields, modifiedColumns, decoded, pool) is { } merged)
                     {
                         resultColumns[k] = merged;
                         continue;
@@ -638,18 +640,11 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
         _ => false,
     };
 
-    static Column? TryMergeWithStockColumn(string tableName, string colName, int count, Column stockCol,
+    static Column? TryMergeWithStockColumn(string tableName, string colName, int count, int stockRowCount, Column stockCol,
         bool inFields, IReadOnlyDictionary<int, IReadOnlySet<string>>? modifiedColumns,
         Func<int, string, object?> decoded, StringPool pool)
     {
-        int stockCount = Math.Min(count, stockCol.Kind switch
-        {
-            Kind.Boolean => stockCol.Bools!.Length,
-            Kind.Integer => stockCol.Ints?.Length ?? stockCol.Longs!.Length,
-            Kind.Real => stockCol.Reals!.Length,
-            Kind.Text => stockCol.Texts!.Length,
-            _ => stockCol.ItemKind == Items.Json ? stockCol.Texts!.Length : stockCol.Starts!.Length - 1,
-        });
+        int stockCount = Math.Min(count, stockRowCount);
 
         Dictionary<int, object?>? overrides = null;
         if (inFields && modifiedColumns is not null)
@@ -770,6 +765,7 @@ internal sealed class StringPool
 {
     const int ShardCount = 64;
     const int ShardMask = ShardCount - 1;
+    const int MaxCachedBufferChars = 65536;
 
     sealed class Shard
     {
@@ -810,17 +806,34 @@ internal sealed class StringPool
         if (decoded is not null) return Intern(decoded);
         if (utf8.IsEmpty) return "";
         int max = Encoding.UTF8.GetMaxCharCount(utf8.Length);
-        char[]? buf = t_buffer;
-        if (buf is null || buf.Length < max)
-            t_buffer = buf = new char[Math.Max(max, buf is null ? 256 : buf.Length * 2)];
-        var chars = buf.AsSpan(0, Encoding.UTF8.GetChars(utf8, buf));
-        var shard = shards[string.GetHashCode(chars) & ShardMask];
-        lock (shard.Gate)
+        char[]? rented = null;
+        char[] buf;
+        if (max <= MaxCachedBufferChars)
         {
-            if (shard.Lookup.TryGetValue(chars, out var known)) return known;
-            string s = new(chars);
-            shard.Strings[s] = s;
-            return s;
+            buf = t_buffer!;
+            if (buf is null || buf.Length < max)
+                t_buffer = buf = new char[Math.Min(MaxCachedBufferChars, Math.Max(max, buf is null ? 256 : buf.Length * 2))];
+        }
+        else
+        {
+            rented = System.Buffers.ArrayPool<char>.Shared.Rent(max);
+            buf = rented;
+        }
+        try
+        {
+            var chars = buf.AsSpan(0, Encoding.UTF8.GetChars(utf8, buf));
+            var shard = shards[string.GetHashCode(chars) & ShardMask];
+            lock (shard.Gate)
+            {
+                if (shard.Lookup.TryGetValue(chars, out var known)) return known;
+                string s = new(chars);
+                shard.Strings[s] = s;
+                return s;
+            }
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
         }
     }
 

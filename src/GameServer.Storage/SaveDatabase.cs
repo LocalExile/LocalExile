@@ -31,6 +31,7 @@ public sealed class SaveDatabase : IDisposable
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
     readonly Dictionary<string, SqliteCommand> _preparedCommands = new(StringComparer.Ordinal);
+    readonly HashSet<SqliteCommand> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
     bool _disposed;
 
     /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
@@ -375,47 +376,81 @@ public sealed class SaveDatabase : IDisposable
     }
 
     /// <summary>A checked-out prepared command that returns to its connection's cache on dispose.</summary>
-    public readonly struct PreparedCommandHandle(SaveDatabase owner, string sql, SqliteCommand command) : IDisposable
+    public struct PreparedCommandHandle : IDisposable
     {
-        public SqliteCommand Command => command;
-        public void Dispose() => owner.ReturnPrepared(sql, command);
+        SaveDatabase? _owner;
+        readonly string _sql;
+        readonly SqliteCommand? _command;
+        bool _discard;
+
+        internal PreparedCommandHandle(SaveDatabase owner, string sql, SqliteCommand command)
+        {
+            _owner = owner;
+            _sql = sql;
+            _command = command;
+        }
+
+        public readonly SqliteCommand Command => _command ?? throw new ObjectDisposedException(nameof(PreparedCommandHandle));
+
+        /// <summary>Marks the checked-out command to be disposed instead of returned to the cache.</summary>
+        public void Discard() => _discard = true;
+
+        public void Dispose()
+        {
+            var owner = _owner;
+            if (owner is null || _command is null) return;
+            _owner = null;
+            owner.ReturnPrepared(_sql, _command, _discard);
+        }
     }
 
     /// <summary>Checks out a prepared <see cref="SqliteCommand"/> for <paramref name="sql"/>, preparing it once per
     /// connection and caching it on dispose. Must be called under <see cref="Read{T}"/> or <see cref="Atomically{T}"/>.</summary>
     public PreparedCommandHandle PreparedCommand(string sql, Action<SqliteCommand>? configureParameters = null)
     {
-        EnsureTransaction();
-        SqliteCommand command;
-        if (_preparedCommands.Remove(sql, out var cached))
+        lock (_gate)
         {
-            command = cached;
-        }
-        else
-        {
-            command = _db.CreateCommand();
-            try
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureTransaction();
+            SqliteCommand command;
+            if (_preparedCommands.Remove(sql, out var cached))
             {
-                command.CommandText = sql;
-                command.Transaction = _tx;
-                configureParameters?.Invoke(command);
-                command.Prepare();
+                command = cached;
             }
-            catch
+            else
             {
-                command.Dispose();
-                throw;
+                command = _db.CreateCommand();
+                try
+                {
+                    command.CommandText = sql;
+                    command.Transaction = _tx;
+                    configureParameters?.Invoke(command);
+                    command.Prepare();
+                }
+                catch
+                {
+                    command.Dispose();
+                    throw;
+                }
             }
+            command.Transaction = _tx;
+            _checkedOutPrepared.Add(command);
+            return new(this, sql, command);
         }
-        command.Transaction = _tx;
-        return new(this, sql, command);
     }
 
-    void ReturnPrepared(string sql, SqliteCommand command)
+    void ReturnPrepared(string sql, SqliteCommand command, bool discard)
     {
-        command.Transaction = null;
-        if (_disposed || _preparedCommands.Count >= 64 || !_preparedCommands.TryAdd(sql, command))
-            command.Dispose();
+        lock (_gate)
+        {
+            if (!_checkedOutPrepared.Remove(command)) return;
+            command.Transaction = null;
+            var parameters = command.Parameters;
+            for (int i = 0; i < parameters.Count; i++)
+                parameters[i].Value = DBNull.Value;
+            if (discard || _disposed || _preparedCommands.Count >= 64 || !_preparedCommands.TryAdd(sql, command))
+                command.Dispose();
+        }
     }
 
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or

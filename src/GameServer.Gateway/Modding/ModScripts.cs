@@ -27,8 +27,66 @@ public static class ModScripts
         global using GameServer.Modding;
         """;
 
-    const string CacheFormatVersion = "modscripts-v1";
-    static readonly string ScriptCacheDir = Path.Combine(Path.GetTempPath(), "localexile-script-cache");
+    const string CacheFormatVersion = "modscripts-v2";
+    const int MaxCachedScriptAssemblies = 128;
+    static readonly TimeSpan MaxScriptCacheAge = TimeSpan.FromDays(14);
+    static readonly string ScriptCacheDir = ResolveScriptCacheDir();
+    static int _cachePruned;
+
+    static string ResolveScriptCacheDir()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrEmpty(localAppData))
+            return Path.Combine(localAppData, "LocalExile", "script-cache");
+        string user = Environment.UserName;
+        string safeUser = string.IsNullOrEmpty(user) ? "user" : string.Concat(user.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        return Path.Combine(Path.GetTempPath(), $"localexile-script-cache-{safeUser}");
+    }
+
+    internal static void PruneCache()
+    {
+        if (!Directory.Exists(ScriptCacheDir)) return;
+        try
+        {
+            DateTime now = DateTime.UtcNow;
+            DateTime tmpCutoff = now - TimeSpan.FromMinutes(10);
+            foreach (string tmp in Directory.EnumerateFiles(ScriptCacheDir, "*.tmp"))
+                try { if (File.GetLastWriteTimeUtc(tmp) < tmpCutoff) File.Delete(tmp); } catch { }
+
+            DateTime oldCutoff = now - MaxScriptCacheAge;
+            var entries = new List<(string Dll, DateTime LastWriteUtc)>();
+            foreach (string dll in Directory.EnumerateFiles(ScriptCacheDir, "*.dll"))
+            {
+                DateTime mtime;
+                try { mtime = File.GetLastWriteTimeUtc(dll); } catch { continue; }
+                if (mtime < oldCutoff)
+                {
+                    TryDeleteCacheEntry(dll);
+                    continue;
+                }
+                entries.Add((dll, mtime));
+            }
+            if (entries.Count > MaxCachedScriptAssemblies)
+            {
+                entries.Sort(static (a, b) => a.LastWriteUtc.CompareTo(b.LastWriteUtc));
+                int excess = entries.Count - MaxCachedScriptAssemblies;
+                for (int i = 0; i < excess; i++)
+                    TryDeleteCacheEntry(entries[i].Dll);
+            }
+        }
+        catch { }
+    }
+
+    static void TryDeleteCacheEntry(string dllPath)
+    {
+        try { File.Delete(dllPath); } catch { }
+        try
+        {
+            string pdb = Path.ChangeExtension(dllPath, ".pdb");
+            if (File.Exists(pdb)) File.Delete(pdb);
+        }
+        catch { }
+    }
 
     /// <summary>The compiler's errors, as <c>file(line,column): CS0000 text</c>.</summary>
     public sealed class CompileException(string message) : Exception(message);
@@ -69,9 +127,20 @@ public static class ModScripts
         catch (BadImageFormatException) { return false; }
     }
 
-    /// <summary>Computes a content-addressed SHA-256 fingerprint for a set of script files, references, and host assemblies
-    /// without initializing Roslyn.</summary>
-    internal static string Fingerprint(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    internal static (string FullPath, string Content)[] ReadSources(IReadOnlyList<string> files)
+    {
+        var sources = new (string FullPath, string Content)[files.Count];
+        for (int i = 0; i < files.Count; i++)
+        {
+            string full = Path.GetFullPath(files[i]);
+            sources[i] = (full, File.ReadAllText(full, Encoding.UTF8));
+        }
+        return sources;
+    }
+
+    /// <summary>Computes a content-addressed SHA-256 fingerprint for already-read script sources, references, and host
+    /// assemblies without initializing Roslyn.</summary>
+    internal static string Fingerprint(string id, IReadOnlyList<(string FullPath, string Content)> sources, IReadOnlyList<string> referencePaths)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AppendString(sha, CacheFormatVersion);
@@ -83,31 +152,26 @@ public static class ModScripts
         AppendGuid(sha, typeof(GameEvents).Assembly.ManifestModule.ModuleVersionId);
         AppendGuid(sha, typeof(GameServer.Core.Protocol.Instance.Item).Assembly.ManifestModule.ModuleVersionId);
 
-        AppendInt(sha, files.Count);
-        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16384);
-        try
+        AppendInt(sha, sources.Count);
+        for (int i = 0; i < sources.Count; i++)
         {
-            for (int i = 0; i < files.Count; i++)
-            {
-                string full = Path.GetFullPath(files[i]);
-                AppendString(sha, full);
-                using var stream = File.OpenRead(full);
-                AppendLong(sha, stream.Length);
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-                    sha.AppendData(buffer.AsSpan(0, read));
-            }
-            AppendInt(sha, referencePaths.Count);
-            for (int i = 0; i < referencePaths.Count; i++)
-            {
-                string refPath = referencePaths[i];
-                AppendString(sha, Path.GetFileName(refPath));
-                AppendAssemblyIdentity(sha, refPath, buffer);
-            }
+            AppendString(sha, sources[i].FullPath);
+            AppendString(sha, sources[i].Content);
         }
-        finally
+
+        AppendInt(sha, referencePaths.Count);
+        if (referencePaths.Count > 0)
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16384);
+            try
+            {
+                for (int i = 0; i < referencePaths.Count; i++)
+                    AppendAssemblyIdentity(sha, referencePaths[i], buffer);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
@@ -125,12 +189,17 @@ public static class ModScripts
             if (pe.HasMetadata)
             {
                 var reader = pe.GetMetadataReader();
+                string name = reader.IsAssembly
+                    ? reader.GetString(reader.GetAssemblyDefinition().Name)
+                    : reader.GetString(reader.GetModuleDefinition().Name);
                 var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+                AppendString(sha, name);
                 AppendGuid(sha, mvid);
                 return;
             }
         }
         catch (BadImageFormatException) { }
+        AppendString(sha, Path.GetFileName(path));
         stream.Position = 0;
         int read;
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
@@ -168,20 +237,23 @@ public static class ModScripts
     /// <summary>Returns cached compiled DLL/PDB paths for loose script files, compiling with Roslyn only on cache miss.</summary>
     internal static (string DllPath, string? PdbPath) CompileCached(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
     {
-        string fingerprint = Fingerprint(id, files, referencePaths);
+        if (Interlocked.Exchange(ref _cachePruned, 1) == 0)
+            PruneCache();
+        var sources = ReadSources(files);
+        string fingerprint = Fingerprint(id, sources, referencePaths);
         string dll = Path.Combine(ScriptCacheDir, fingerprint + ".dll");
         string pdb = Path.Combine(ScriptCacheDir, fingerprint + ".pdb");
         if (File.Exists(dll))
             return (dll, File.Exists(pdb) ? pdb : null);
 
-        var compiled = CompileFromPaths(id, files, referencePaths);
+        var compiled = CompileFromSources(id, sources, referencePaths);
         Directory.CreateDirectory(ScriptCacheDir);
         try
         {
             WriteAtomic(pdb, compiled.Pdb);
             WriteAtomic(dll, compiled.Dll);
         }
-        catch (IOException) when (File.Exists(dll))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && File.Exists(dll))
         {
             // Another process compiled the exact same content-addressed script concurrently.
         }
@@ -191,16 +263,24 @@ public static class ModScripts
     internal static void WriteAtomic(string path, byte[] bytes)
     {
         string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, path, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
     /// <summary>Compiles the files; <paramref name="references"/> are the images of the other assemblies they may use.</summary>
     public static (byte[] Dll, byte[] Pdb) Compile(string id, IReadOnlyList<string> files, IEnumerable<byte[]> references) =>
-        CompileCore(id, files, [.. Platform.Value, .. references.Select(image => MetadataReference.CreateFromImage(image))]);
+        CompileCore(id, ReadSources(files), [.. Platform.Value, .. references.Select(image => MetadataReference.CreateFromImage(image))]);
 
-    /// <summary>Compiles the files against assembly reference paths without retaining raw DLL byte arrays in memory.</summary>
-    internal static (byte[] Dll, byte[] Pdb) CompileFromPaths(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    /// <summary>Compiles already-read script sources against assembly reference paths without retaining raw DLL byte arrays in memory.</summary>
+    internal static (byte[] Dll, byte[] Pdb) CompileFromSources(string id, IReadOnlyList<(string FullPath, string Content)> sources, IReadOnlyList<string> referencePaths)
     {
         var refs = new List<MetadataReference>(Platform.Value.Length + referencePaths.Count);
         refs.AddRange(Platform.Value);
@@ -209,13 +289,13 @@ public static class ModScripts
             using var stream = new FileStream(referencePaths[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             refs.Add(MetadataReference.CreateFromStream(stream));
         }
-        return CompileCore(id, files, refs);
+        return CompileCore(id, sources, refs);
     }
 
-    static (byte[] Dll, byte[] Pdb) CompileCore(string id, IReadOnlyList<string> files, IEnumerable<MetadataReference> references)
+    static (byte[] Dll, byte[] Pdb) CompileCore(string id, IReadOnlyList<(string FullPath, string Content)> sources, IEnumerable<MetadataReference> references)
     {
         var options = new CSharpParseOptions(LanguageVersion.Latest);
-        var trees = files.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, path, Encoding.UTF8))
+        var trees = sources.Select(src => CSharpSyntaxTree.ParseText(src.Content, options, src.FullPath, Encoding.UTF8))
             .Append(CSharpSyntaxTree.ParseText(Usings, options)).ToList();
         var compilation = CSharpCompilation.Create(id + ".scripts", trees, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable,

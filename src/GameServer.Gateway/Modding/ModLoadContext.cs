@@ -87,6 +87,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
     /// loaded is skipped: its assembly cannot be deleted on Windows, and elsewhere it is held. Recent ones may be a starting Gateway's, before it loaded them.</summary>
     public static void DeleteOldCopies()
     {
+        ModScripts.PruneCache();
         if (!Directory.Exists(CopyRoot)) return;
         var before = DateTime.UtcNow - TimeSpan.FromMinutes(10);
         foreach (string directory in Directory.GetDirectories(CopyRoot))
@@ -97,6 +98,8 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
             TryDeleteCopy(directory);
         }
     }
+
+    internal void ReleaseUnusedCopy() => TryDeleteCopy(CopyDirectory);
 
     /// <summary>Loads what a mod's files or its compiled scripts were read into, by the same private disk copy as
     /// <see cref="LoadCopy"/>: never from a stream.</summary>
@@ -122,6 +125,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         lock (copyGate)
         {
             Directory.CreateDirectory(CopyDirectory);
+            Hold();
             string copy = Path.Combine(CopyDirectory, Guid.NewGuid().ToString("N") + ".dll");
             File.Copy(sourceDll, copy);
             string? copyPdb = null;
@@ -131,7 +135,6 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
                 copyPdb = Path.ChangeExtension(copy, ".pdb");
                 File.Copy(pdb, copyPdb);
             }
-            Hold();
             return (copy, copyPdb);
         }
     }
