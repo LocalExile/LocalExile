@@ -620,10 +620,14 @@ public sealed partial class DelveModule : IModule
                     && Available()) await OpenChart(module, PlayerOf(player));
                 return true;
             }
-            if (state.MineNodes.ContainsKey(use.TargetId))
+            if (ChartTarget(state, use.TargetId) is { } cell)
             {
-                var node = state.MineNodes[use.TargetId];
-                if (await world.WalkUpTo(node.X, node.Y, ObjectReach, at))
+                // The walk can outlive the node's scene or a Crawler replacement.
+                var instance = player.Instance;
+                if (await world.WalkUpTo(cell.X, cell.Y, ObjectReach, at)
+                    && Current(player) && player.PlayerLife > 0 && ReferenceEquals(player.Instance, instance)
+                    && _states.TryGetValue(PlayerOf(player), out var current) && ReferenceEquals(current, state)
+                    && ChartTarget(state, use.TargetId) == cell)
                     await OpenChart(module, PlayerOf(player));
                 return true;
             }
@@ -633,12 +637,6 @@ public sealed partial class DelveModule : IModule
                     && await world.WalkUpTo(vault.Cell.X, vault.Cell.Y, ObjectReach, at)
                     && ReferenceEquals(state.Vault, vault) && vault.Current())
                     vault.Started.TrySetResult(true);
-                return true;
-            }
-            if (state.Checkpoints.TryGetValue(use.TargetId, out var checkpoint))
-            {
-                if (await world.WalkUpTo(checkpoint.X, checkpoint.Y, ObjectReach, at))
-                    await OpenChart(module, PlayerOf(player));
                 return true;
             }
             if (state.Generator != 0 && use.TargetId == state.Generator)
@@ -652,13 +650,6 @@ public sealed partial class DelveModule : IModule
                     await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
                 }
-                return true;
-            }
-            if (state.Crawler != 0 && use.TargetId == state.Crawler)
-            {
-                // Walk there, then the Subterranean Chart (S→C 0x7b kind 0x1c with 1).
-                if (await world.WalkUpTo(state.CrawlerCell.X, state.CrawlerCell.Y, ObjectReach, at))
-                    await OpenChart(module, PlayerOf(player));
                 return true;
             }
             return false;
@@ -905,6 +896,13 @@ public sealed partial class DelveModule : IModule
         if (minimapIconComponent is byte mi)
             await global::Game.SendWorldRecord(modPlayer, id, InstanceEntities.HideMinimapIcon(id, mi));
         await global::Game.SendWorldRemoval(player, id);
+    }
+
+    static (int X, int Y)? ChartTarget(State state, uint id)
+    {
+        if (state.MineNodes.TryGetValue(id, out var node)) return (node.X, node.Y);
+        if (state.Checkpoints.TryGetValue(id, out var checkpoint)) return checkpoint;
+        return id != 0 && id == state.Crawler ? state.CrawlerCell : null;
     }
 
     async Task OpenChart(IModuleContext module, IPlayer player)
