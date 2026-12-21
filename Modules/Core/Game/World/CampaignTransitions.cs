@@ -50,12 +50,54 @@ public static partial class Game
         return fallback;
     }
 
+    // Non-campaign transitions whose .ot uses Transitionable state 1 as visible/open. Keeping their native type keeps the
+    // client's icon, animation and targetable scripts instead of collapsing them to a plain AreaTransition.
+    static readonly HashSet<string> VisibleTransitionableTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn",
+        "Metadata/MiscellaneousObjects/PortalToggleableReverse",
+        "Metadata/MiscellaneousObjects/PortalToggleableReverseSmall",
+        "Metadata/MiscellaneousObjects/AreaTransitionToggleable",
+        "Metadata/Terrain/Mountain/Belly/Objects/BellyArenaTransition",
+        "Metadata/Terrain/EndGame/MapTribunal/Objects/BossRoomPortal1",
+        "Metadata/Terrain/EndGame/MapTribunal/Objects/BossRoomPortal3",
+    };
+
     internal static bool KeepsCampaignTransitionableType(string? type)
     {
         if (type is null) return false;
+        if (VisibleTransitionableTypes.Contains(type)) return true;
         foreach (var spec in CampaignTransitionSpecs)
             if (string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
+    }
+
+    /// <summary>MinimapIcons override (row + 1) for transition types created as the plain AreaTransition fallback, whose
+    /// own .ot type (when registered) carries the icon or sets it in a client-only script.</summary>
+    static ushort CampaignTransitionMinimapIcon(string? type)
+    {
+        if (type is null) return 0;
+        string? iconId = type switch
+        {
+            "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverse"
+                or "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn" => "HarvestPortal",
+            "Metadata/QuestObjects/Labyrinth/LabyrinthTrialPortal"
+                or "Metadata/Terrain/Labyrinth/Objects/MapLabyrinthTrialReturnPortal"
+                or "Metadata/MiscellaneousObjects/PortalToggleable"
+                or "Metadata/MiscellaneousObjects/PortalToggleableSmall"
+                or "Metadata/MiscellaneousObjects/PortalToggleableReverseSmall"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_BossEntrance"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair1"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair2"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair3"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair4" => "EntrancePortal",
+            _ => null,
+        };
+        if (iconId is null) return 0;
+        foreach (var row in GameServer.Core.ClientTables.TableOrEmpty("MinimapIcons"))
+            if (string.Equals(row.TextOrNull("Id"), iconId, StringComparison.Ordinal))
+                return (ushort)(row.Index + 1);
+        return 0;
     }
 
     internal static bool AllowsCampaignCustomComponentOrder(string? type)
@@ -71,7 +113,8 @@ public static partial class Game
         object token = new();
         var hooks = AreaTransitionCatalog.HandOverTransitionablePolicy(
             type => { _ = token; return KeepsCampaignTransitionableType(type); },
-            type => { _ = token; return AllowsCampaignCustomComponentOrder(type); });
+            type => { _ = token; return AllowsCampaignCustomComponentOrder(type); },
+            type => { _ = token; return CampaignTransitionMinimapIcon(type); });
         var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
             HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
         return new CompositeCampaignTransitionRegistration(hooks, tick);
@@ -190,7 +233,8 @@ public static partial class Game
     static byte InitialCampaignTransitionState(Player player, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
-        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec) return 2;
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec)
+            return transition.TransitionState is byte existing ? existing : (byte)1;
         if (spec.Flag is null || !HasQuestObjectsModule(player)) return spec.OpenState;
         if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
             return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
