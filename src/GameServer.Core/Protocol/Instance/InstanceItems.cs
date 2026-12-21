@@ -1347,9 +1347,11 @@ public static class InstanceItems
     public const int UseItemTypeOnLength = 23;
 
     /// <summary>
-    /// C→S 0x72 (23 bytes, live 2026-10-21): the held currency used again with Shift (the client keeps it on the cursor
-    /// while the inventory has more). It names the currency by its BaseItemTypes HASH32, not by item: u32 type, then u32
-    /// inventory id and u32 item id of the target, all big-endian; then u8 0, u32 BE source inventory and u16 BE cell x, y
+    /// C→S 0x72 (23 bytes, live 2026-10-21): a currency used by type rather than item id: Shift repeats the picked-up
+    /// stack (the client keeps it on the cursor while the inventory has more), and Alt-click swaps the held currency
+    /// for its alternative (e.g. Orb of Alchemy on a rare item becomes Orb of Scouring) with an unset source cell
+    /// (0xffff, 0xffff). It names the currency by its BaseItemTypes HASH32: u32 type, then u32 inventory id and u32
+    /// item id of the target, all big-endian; then u8 0, u32 BE source inventory and u16 BE cell x, y
     /// of the stack the client picked up (3.30 capture: 39/39 uses joined to S→C 0x263 by type, inventory and item).
     /// Fusing capture: 00 00000001 0006 0000; Chromatic: 00 00000001 0007 0002; Alteration (live 2026-12-11):
     /// 00 00000001 0009 0002.

@@ -40,7 +40,12 @@ public static partial class Game
 
     // Called synchronously under XP -> combat lock. The outbox contains notifications of committed results.
     public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
-        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun)
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun) =>
+        CommitProjectileHit(session, contact, target, hit, damage, shot, critical, stun, playerStats: null);
+
+    public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
         var player = session.Player;
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
@@ -134,7 +139,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (charges.Pending)
         {
-            var final = CharacterPlayerStats(player);
+            var final = playerStats ?? CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
             charges.Observe(Get);
             var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
