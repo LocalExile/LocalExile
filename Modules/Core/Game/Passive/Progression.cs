@@ -2350,7 +2350,7 @@ public static partial class Game
             foreach (var (key, _) in r)
             {
                 var (supported, theirs) = evaluator(key);
-                if (!supported || !values.TryGetValue(key, out long mine) || mine != theirs) return false;
+                if (!supported || values.GetValueOrDefault(key) != theirs) return false;
             }
             return true;
         }
@@ -2685,6 +2685,17 @@ public static partial class Game
             case "_while_no_gems_in_boots":
             case "_while_no_gems_in_gloves":
             case "_while_no_gems_in_helmet":
+            case NoOtherLifeModifiersCondition:
+            case AllPiecesHaveArmour:
+            case AllPiecesHaveEvasion:
+            case ArmourAndEnergyShieldCondition:
+            case HelmetEvasionCondition:
+            case HelmetArmourCondition:
+            case NoBodyLifeModifiersCondition:
+            case StaffRedBlueCondition:
+            case MainHandRedGreenCondition:
+            case RingsEvasionCondition:
+            case AmuletEvasionCondition:
             case "_while_unencumbered":
             case "_while_wielding_two_different_weapon_types":
             case "_while_do_not_have_iron_reflexes":

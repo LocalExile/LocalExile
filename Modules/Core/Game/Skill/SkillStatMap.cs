@@ -387,11 +387,19 @@ public static partial class Game
             return pairs;
         }
 
-        public (uint Key, int Value) this[int index] => (_materialized ??= Materialize())[index];
+        (uint Key, int Value)[] GetOrMaterialize()
+        {
+            if (Volatile.Read(ref _materialized) is { } cached) return cached;
+            var arr = Materialize();
+            Volatile.Write(ref _materialized, arr);
+            return arr;
+        }
+
+        public (uint Key, int Value) this[int index] => GetOrMaterialize()[index];
 
         public IEnumerator<(uint Key, int Value)> GetEnumerator()
         {
-            if (_materialized is { } arr)
+            if (Volatile.Read(ref _materialized) is { } arr)
             {
                 for (int i = 0; i < arr.Length; i++) yield return arr[i];
                 yield break;

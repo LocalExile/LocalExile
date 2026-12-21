@@ -556,8 +556,9 @@ public static class ShrineManager
 
     // ---- Per-tick, stats and cleanup ------------------------------------------------------------------------------
 
-    static (List<uint> Entered, List<uint> Left) Proximity(GameArea area, SharedArea shared, ShrineInstance shrine, double now)
+    static (List<uint> Entered, List<uint> Left) Proximity(Player player, SharedArea shared, ShrineInstance shrine, double now)
     {
+        var area = player.Area;
         var inside = shared.Inside;
         var entered = shared.Entered;
         var left = shared.Left;
@@ -565,23 +566,26 @@ public static class ShrineManager
         entered.Clear();
         left.Clear();
         shared.Candidates.Clear();
-        if (area.Driven && now >= area.Grid.HistoryStart)
+        using (ProjectileMutation(player, advance: false))
         {
-            area.Grid.NearWalkers(shrine.At, NearbyRadius + GameArea.WalkSlack, shared.Candidates);
-            for (int i = 0; i < shared.Candidates.Count; i++)
+            if (area.Driven && now >= area.Grid.HistoryStart)
             {
-                uint id = shared.Candidates[i].Value;
-                if (area.Monsters.TryGetValue(id, out var m) && m is { Hostile: true, Dead: false, Life: > 0 }
-                    && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
-                    entered.Add(id);
+                area.Grid.NearWalkers(shrine.At, NearbyRadius + GameArea.WalkSlack, shared.Candidates);
+                for (int i = 0; i < shared.Candidates.Count; i++)
+                {
+                    uint id = shared.Candidates[i].Value;
+                    if (area.Monsters.TryGetValue(id, out var m) && m is { Hostile: true, Dead: false, Life: > 0 }
+                        && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
+                        entered.Add(id);
+                }
             }
-        }
-        else
-        {
-            foreach (var (id, m) in area.Monsters)
-                if (m is { Hostile: true, Dead: false, Life: > 0 }
-                    && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
-                    entered.Add(id);
+            else
+            {
+                foreach (var (id, m) in area.Monsters)
+                    if (m is { Hostile: true, Dead: false, Life: > 0 }
+                        && Dist(m.Walk.Position(now), shrine.At) <= NearbyRadius && inside.Add(id) && !shrine.Nearby.Contains(id))
+                        entered.Add(id);
+            }
         }
         foreach (uint id in shrine.Nearby)
             if (!inside.Contains(id)) left.Add(id);
@@ -624,7 +628,7 @@ public static class ShrineManager
                     foreach (var shrine in state.Instances.Values)
                     {
                         if (shrine.State != ShrineState.Inactive) continue;
-                        var (entered, left) = Proximity(player.Area, state.Area, shrine, now);
+                        var (entered, left) = Proximity(player, state.Area, shrine, now);
                         foreach (var effect in shrine.Before)
                         {
                             foreach (uint id in entered) await effect.OnNearbyMonsterEnter(ctx, shrine, id);

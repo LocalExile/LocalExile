@@ -186,7 +186,7 @@ public sealed class ModCatalog
 
         public long LocalRevision { get; } = localRevision;
         public long SharedRevision { get; } = sharedRevision;
-        public bool HasAny => _all is not null ? _all.Count > 0 : (stockRows!.Count > 0 || (deltaByRow is { Count: > 0 }));
+        public bool HasAny => Volatile.Read(ref _all) is { } all ? all.Count > 0 : (stockRows!.Count > 0 || (deltaByRow is { Count: > 0 }));
 
         public Mod? GetRow(int row)
         {

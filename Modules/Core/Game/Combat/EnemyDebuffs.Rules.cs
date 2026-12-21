@@ -231,7 +231,7 @@ public static partial class Game
             ushort[] Nodes, IReadOnlyList<PassiveBuffAuras.Aura> Auras,
             bool HardMode, PlayerInventories Items,
             long ItemChanges, long ItemMutations, long GemContent, long GrantedPassivesRev,
-            int TattooRevision, int GameDataRevision, long ModsRevision,
+            int TattooRevision, int GameDataRevision, long ModsRevision, long ExtraModsRevision,
             HashSet<uint>? Inactive, int ClassRow, AscendancyIdentity? MainAscSelection,
             int PassivesCount, int AscCount, int DescCount, int ClusterCount,
             ulong Hash1, ulong Hash2);
@@ -887,7 +887,8 @@ public static partial class Game
         var c = player.Character;
         var items = ItemsOf(player);
         long itemChanges = items.Changes, itemMutations = items.Mutations, gemContent = items.GemContent,
-            grantedRev = GameEvents.GrantedPassives.Revision, modsRev = ItemsFor(player).Mods.Revision;
+            grantedRev = GameEvents.GrantedPassives.Revision, modsRev = ItemsFor(player).Mods.Revision,
+            extraModsRev = GameEvents.ItemExtraMods.Revision;
         int tattooRev = c.TattooRevision, dataRev = GameData.Current.Revision;
         var inactive = player.StatSourcesCache?.Inactive;
         var (h1, h2) = ComputePassivesHash(player);
@@ -902,6 +903,7 @@ public static partial class Game
             && cached.TattooRevision == tattooRev
             && cached.GameDataRevision == dataRev
             && cached.ModsRevision == modsRev
+            && cached.ExtraModsRevision == extraModsRev
             && ReferenceEquals(cached.Inactive, inactive)
             && cached.ClassRow == c.ClassRow
             && cached.MainAscSelection == c.MainAscendancy.Selection
@@ -920,7 +922,7 @@ public static partial class Game
         Volatile.Write(ref steps.CachedAura, new DebuffSteps.CachedAuraSnapshot(
             nodes, auras, hardMode, items,
             itemChanges, itemMutations, gemContent, grantedRev,
-            tattooRev, dataRev, modsRev,
+            tattooRev, dataRev, modsRev, extraModsRev,
             inactive, c.ClassRow, c.MainAscendancy.Selection,
             c.Passives.Count, c.MainAscendancy.Allocated.Count, c.DescendancyNodes.Count, c.ClusterPassives.Count,
             h1, h2));

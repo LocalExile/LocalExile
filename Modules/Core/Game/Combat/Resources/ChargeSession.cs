@@ -455,25 +455,41 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             return;
         }
         IReadOnlyList<ChargeGains.Rule> rules;
-        if (ItemEffectRules.Enabled && activeRules is not null)
+        bool usedSkillBuffer = false;
+        try
         {
-            var eventSkill = e switch
+            if (ItemEffectRules.Enabled && activeRules is not null)
             {
-                ChargeEvent.Hit h => h.Skill,
-                ChargeEvent.Kill k => k.Skill,
-                ChargeEvent.Stun s => s.Skill,
-                _ => null,
-            };
-            rules = eventSkill is null ? activeRules.For(e) : activeRules.ForWithSkill(e, eventSkill, skillRuleBuffer);
-            if (rules.Count == 0
-                && e is not (ChargeEvent.Grant or ChargeEvent.Spend or ChargeEvent.Hit { Primary: true, SkillEffect: "Frenzy" })
-                && !(e is ChargeEvent.SkillUse { Spell: true } && stats(Stat.GainXPowerChargesOnCastingASpell) > 0))
-                return;
+                var eventSkill = e switch
+                {
+                    ChargeEvent.Hit h => h.Skill,
+                    ChargeEvent.Kill k => k.Skill,
+                    ChargeEvent.Stun s => s.Skill,
+                    _ => null,
+                };
+                if (eventSkill is null)
+                {
+                    rules = activeRules.For(e);
+                }
+                else
+                {
+                    usedSkillBuffer = true;
+                    rules = activeRules.ForWithSkill(e, eventSkill, skillRuleBuffer);
+                }
+                if (rules.Count == 0
+                    && e is not (ChargeEvent.Grant or ChargeEvent.Spend or ChargeEvent.Hit { Primary: true, SkillEffect: "Frenzy" })
+                    && !(e is ChargeEvent.SkillUse { Spell: true } && stats(Stat.GainXPowerChargesOnCastingASpell) > 0))
+                    return;
+            }
+            else rules = ItemEffectRules.Enabled ? ItemEffectRules.For(Owner).PlayerCharges(e) : ChargeGains.LegacyRules(e);
+            rollBuffer.Clear();
+            ChargeGains.RollInto(e, stats, weapon(), rng, rules, rollBuffer);
+            for (int i = 0; i < rollBuffer.Count; i++) Apply(rollBuffer[i], now, rng, ref log);
         }
-        else rules = ItemEffectRules.Enabled ? ItemEffectRules.For(Owner).PlayerCharges(e) : ChargeGains.LegacyRules(e);
-        rollBuffer.Clear();
-        ChargeGains.RollInto(e, stats, weapon(), rng, rules, rollBuffer);
-        for (int i = 0; i < rollBuffer.Count; i++) Apply(rollBuffer[i], now, rng, ref log);
+        finally
+        {
+            if (usedSkillBuffer) skillRuleBuffer.Clear();
+        }
     }
 
     void FrenzyOfOnslaughtHit(double now, int perCharge, Random rng, ref List<string>? log)

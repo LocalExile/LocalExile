@@ -411,13 +411,26 @@ public static partial class MonsterSkills
         {
             output.Clear();
             if (chunks.Count == 0) return;
-            int r = (int)Math.Ceiling(Math.Max(0, radius)) + 4;
-            int cx0 = (center.X - r) >> Shift, cx1 = (center.X + r) >> Shift;
-            int cy0 = (center.Y - r) >> Shift, cy1 = (center.Y + r) >> Shift;
-            for (int cx = cx0; cx <= cx1; cx++)
+            if (!double.IsFinite(radius) || radius >= int.MaxValue - 4)
+            {
+                foreach (var list in chunks.Values)
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                return;
+            }
+            long r = (long)Math.Ceiling(Math.Max(0, radius)) + 4;
+            long cx0 = ((long)center.X - r) >> Shift, cx1 = ((long)center.X + r) >> Shift;
+            long cy0 = ((long)center.Y - r) >> Shift, cy1 = ((long)center.Y + r) >> Shift;
+            long spanX = cx1 - cx0 + 1, spanY = cy1 - cy0 + 1;
+            if (spanX > chunks.Count || spanY > chunks.Count || spanX * spanY > chunks.Count)
+            {
+                foreach (var list in chunks.Values)
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                return;
+            }
+            for (int cx = (int)cx0; cx <= (int)cx1; cx++)
             {
                 long hi = (long)cx << 32;
-                for (int cy = cy0; cy <= cy1; cy++)
+                for (int cy = (int)cy0; cy <= (int)cy1; cy++)
                 {
                     if (!chunks.TryGetValue(hi | (uint)cy, out var list)) continue;
                     for (int i = 0; i < list.Count; i++) output.Add(list[i]);

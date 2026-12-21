@@ -639,7 +639,7 @@ public sealed class ItemRolls
         var (prefix, suffix) = SmallAffixClass(type.Class)
             ? (_settings.RareJewelMaxPrefixes, _settings.RareJewelMaxSuffixes)
             : (_settings.RareMaxPrefixes, _settings.RareMaxSuffixes);
-        if (item.Mods.Count == 0)
+        if (item.Mods.Count == 0 && !GameEvents.ItemExtraMods.Any)
             return (Math.Max(0, prefix), Math.Max(0, suffix));
         var local = ItemModStats.LocalReadOnly(item, catalog.Mods);
         return (Math.Max(0, prefix + local.GetValueOrDefault(Stat.LocalMaximumPrefixesAllowedPlus)),

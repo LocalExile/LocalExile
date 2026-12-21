@@ -29,9 +29,10 @@ public sealed partial class UniqueCatalog
         Dictionary<(uint BaseHash, uint WordHash), Definition> ByBaseAndWord,
         Dictionary<uint, Definition[]> ByWordHash);
 
+    sealed record StockNameIndex(long Revision, HashSet<string> Names);
+
     static readonly Lock _stockNameLock = new();
-    static long _stockNameRev = -1;
-    static HashSet<string> _stockNameKeys = new(StringComparer.OrdinalIgnoreCase);
+    static StockNameIndex? _stockNames;
 
     static ImmutableArray<RegisteredOverlay> _sharedOverlays = [];
     static long _sharedNextId;
@@ -362,21 +363,24 @@ public sealed partial class UniqueCatalog
     internal bool HasStockDefinition(string name)
     {
         long rev = GameDataCatalog.Revision;
-        if (Volatile.Read(ref _stockNameRev) != rev)
+        var current = Volatile.Read(ref _stockNames);
+        if (current is null || current.Revision != rev)
         {
             lock (_stockNameLock)
             {
-                if (_stockNameRev != rev)
+                rev = GameDataCatalog.Revision;
+                current = _stockNames;
+                if (current is null || current.Revision != rev)
                 {
                     var stock = GameDataCatalog.Uniques;
                     var set = new HashSet<string>(stock.Length, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < stock.Length; i++) set.Add(NameKey(stock[i].Name));
-                    _stockNameKeys = set;
-                    Volatile.Write(ref _stockNameRev, rev);
+                    current = new StockNameIndex(rev, set);
+                    Volatile.Write(ref _stockNames, current);
                 }
             }
         }
-        return _stockNameKeys.Contains(NameKey(name));
+        return current.Names.Contains(NameKey(name));
     }
 
     internal Definition? FindExactByNameKey(string nameKey) =>

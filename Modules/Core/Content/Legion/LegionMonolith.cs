@@ -685,6 +685,10 @@ static partial class LegionMonolith
             double now = global::Game.AreaTime(player);
             double endsAt = e.AlertMode ? double.PositiveInfinity : now + ChargeSeconds + seconds;
             (e.Phase, e.StageAt, e.ChargeEnd, e.EndsAt) = (Phase.Charging, now, now + ChargeSeconds, endsAt);
+            e.SpawnComplete = false;
+            e.SpawnCursor = 0;
+            e.RevealStarted = false;
+            e.GeneralLinked = false;
             Keep(player, e);
         }
         if (player.Layout.Id is "1_1_6" or "1_4_2")
@@ -1053,7 +1057,7 @@ static partial class LegionMonolith
             e.Spawning = true;
             e.SpawnComplete = false;
             e.SpawnCursor = 0;
-            e.RevealStarted = false;
+            if (phase == Phase.Charging) e.RevealStarted = false;
             e.GeneralLinked = false;
         }
         var staged = CreateStagedArmy(module, player, e, plan, startCursor: 0);

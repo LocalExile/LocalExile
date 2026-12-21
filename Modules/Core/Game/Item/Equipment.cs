@@ -187,7 +187,7 @@ public static partial class Game
         long extraRev = GameEvents.ItemExtraMods.Revision;
         int qtyVer = Quantities.Version;
         long condRev = StatConditions.TableRevision;
-        LeagueRuntime? league = GameEvents.ItemExtraMods.Any
+        LeagueRuntime? league = (GameEvents.ItemExtraMods.Any || Quantities.HasOverrides || StatConditions.HasOverlays)
             ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
             : null;
         var key = new WeaponInCacheKey(classRow, handKind, level, ms, min, max, range, unarmed.Range);
