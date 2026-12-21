@@ -1704,7 +1704,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   as inflicting, and goes as soon as the monster is out of range or the source ends. A monster whose chill, freeze,
   shock or ignite spreads gets that buff as an aura source (0x1c1 flags bit0, radius in cells), which makes the client
   draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (live 2026-12-19: drawn on spreading ignites,
-  chills and shocks). A corpse's ignite spreads without the buff, which goes at death. The receiving monster's immunity
+  chills and shocks). A worn art variation without EPKFiles2 (`SkillArt.HasAuraArt`: ignite_zana, sirius_shock, the
+  Spirit Chains chill and freeze) would draw nothing there, so the row's own goes instead. A corpse's ignite spreads without the buff, which goes at death. The receiving monster's immunity
   to the kind counts; its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
   copy (not verified). A spread chill keeps Glacial Wave's effects, as the wiki says effects built into an ailment
   spread with it (not verified for Glacial Wave). A reflected ailment spreading from the player is not modelled.
@@ -1715,9 +1716,10 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   "largest" follows the shock calculator (not verified). Every living hostile monster that can be ignited, in reach of
   one (corpses included, `MonsterIgnites.Spreads`), burns with the strongest at its damage per second until it ends
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
-  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner (a minion's
-  names none: from whom its monster's buff names). The buff is sent again when its radius or the monster's debuff expiry
-  rate changes, and when its timer is off (by over 1 s, or by 0.25 s in the last second).
+  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner. A minion's ignite
+  records none: the copy then names the source shown on the monster it spreads from, or else the player driving the
+  tick. The buff is sent again when its radius or the monster's debuff expiry rate changes, and when its timer is off
+  (by over 1 s, or by 0.25 s in the last second).
   A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
   (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
 

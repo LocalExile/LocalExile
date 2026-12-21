@@ -2253,7 +2253,7 @@ public static partial class Game
     {
         player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
         player.Area.Buffs.Set(id, new Buff((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
-            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: visual, AuraSource: spread > 0)
+            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: spread > 0 ? AuraVisual(visual) : visual, AuraSource: spread > 0)
             { AuraRadius = AuraRadiusByte(spread), ExpiryRate = expiryRate });
     }
 

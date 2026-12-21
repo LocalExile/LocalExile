@@ -552,7 +552,7 @@ public static partial class Game
     static void ShowGolemIgniteLocked(Player player, GolemState.Golem golem, uint source, double now)
     {
         var set = golem.Monster.Ignites;
-        ShowDot(player, golem.Id, ref set.Buff, ref set.BuffSource, new Buff(IgnitedBuffRow, source, Stacks: 1,
+        ShowDot(player, golem.Id, ref set.Buff, ref set.BuffSource, new Buff(IgnitedBuffRow, source,
             U68: Buff.Seconds(set.RemainingBase(now))) { ExpiryRate = set.ExpiryRate });
         (set.BuffUntil, set.BuffRate, set.BuffVisual) = (set.Until, set.ExpiryRate, null);
     }

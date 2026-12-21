@@ -112,6 +112,10 @@ public static partial class Game
                 ? AilmentArtVisual(by, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
                 : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(by, "bleed") : null, now);
 
+    /// <summary>The visual a spreading ailment's buff goes with: a variation without aura art would draw nothing, so the
+    /// row's own (the Elemental Proliferation art) stands in for it.</summary>
+    static ushort? AuraVisual(ushort? visual) => visual is ushort row && Art?.HasAuraArt(row) == false ? null : visual;
+
     static void SendDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, uint source, ushort? visual, double now)
     {
         int aura = row == IgnitedBuffRow ? set.AuraRadius(now) : 0;
@@ -119,7 +123,7 @@ public static partial class Game
         if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != source)))
             player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
-            Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura),
+            Visual: aura > 0 ? AuraVisual(visual) : visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura),
                 // Only an ignite's timer is corrected when the rate changes (RefreshIgniteAuraLocked).
                 ExpiryRate = row == IgnitedBuffRow ? set.ExpiryRate : 1 });
         set.BuffAura = aura;
