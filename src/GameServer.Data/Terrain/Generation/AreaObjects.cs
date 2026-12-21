@@ -11,7 +11,9 @@ public sealed record PlacedTileObject(string Type, string Model, int X, int Y, f
     public PlacedRoom? SourceRoom { get; init; }
 
     /// <summary>A reflected room or tile and the object's own reflection cancel each other.</summary>
-    public bool Mirrored => (Code is >= 4 and < 8) != Flip;
+    public bool Mirrored => IsMirrored(Code, Flip);
+
+    public static bool IsMirrored(int code, bool flip) => (code is >= 4 and < 8) != flip;
 }
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
