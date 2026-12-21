@@ -978,6 +978,7 @@ public static partial class Game
         }
         else
         {
+            if (!HasPlacedBurn(own)) return;
             var proxy = TotemCasterStats(caster);
             double skitterMore = Math.Max(0, 1 + proxy.GetValueOrDefault(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
             bool mine = PlacedKind(gem).Mine;
