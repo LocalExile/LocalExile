@@ -137,10 +137,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   A normal Storm Call totem places and retires its own markers.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Player skill art combines the skill's own variation with the worn effect's offset. Docs: [23](../docs/protocol/23-microtransactions.md) §3.
+- Poisonous Concoction's worn effects select its own art family: the skill carries its GrantedEffects `SkillID` as
+  `skill_behaviour_variation`. Docs: [23](../docs/protocol/23-microtransactions.md).
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
   out-of-range uses are refused and cost nothing.
+  Each swing checks the area's living monsters in object ID order.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
