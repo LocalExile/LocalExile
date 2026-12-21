@@ -820,6 +820,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     The mine entrance pad uses the opened cell's state so it can be targeted after Niko's Crawler instructions.
     Opened pads stay complete on return trips, including after a reload.
     Walking to a pad, checkpoint or Crawler rechecks the target before opening the chart.
+    A single opened destination on the chart uses completed links back to the saved checkpoint.
     Repeated creation is idempotent; client/server blockers follow relocation and chart use checks walk-up range.
     Hub wheel meshes and the powered torch use the original body bones; explicit looping idle runs the engine.
     The user confirmed the engine animation after restarting the client.
