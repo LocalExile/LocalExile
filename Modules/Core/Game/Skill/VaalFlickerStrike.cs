@@ -39,6 +39,11 @@ public static partial class Game
         return Math.Max(TickSeconds, attack * (repeats + 1));
     }
 
+    /// <summary>What a stored cut applies when the wounds open. A release the target survives applies all of each cut
+    /// at once. A killing one is one kill by all of them: every cut's elemental ailments first, the last also resolving
+    /// the kill (shatter, on-kill gains) once, then every cut's poison, ignite and bleed on the corpse that is left.</summary>
+    enum CutPart { Survived, KillElemental, KillResolve, KillDamaging }
+
     sealed class VaalFlickerCuts(Player player, ushort skill, int action)
     {
         readonly ushort tag = unchecked((ushort)action);
@@ -53,11 +58,11 @@ public static partial class Game
             public byte HitCode;
             public bool Critical;
             public Cull Cull;
-            public readonly List<Action<double, bool>> Effects = [];
+            public readonly List<Action<double, CutPart>> Effects = [];
         }
 
         public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, Action<double, bool> effects)
+            Cull cull, Action<double, CutPart> effects)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
@@ -195,9 +200,13 @@ public static partial class Game
                     CommitBossStage(player, wound.Id, target, now);
                     applied = applied with { StageStarts = false };
                 }
-                foreach (var effect in wound.Effects) effect(now, applied.Life > 0);
-                if (applied.Life == 0)
+                if (applied.Life > 0)
+                    foreach (var effect in wound.Effects) effect(now, CutPart.Survived);
+                else
                 {
+                    for (int i = 0; i < wound.Effects.Count; i++)
+                        wound.Effects[i](now, i < wound.Effects.Count - 1 ? CutPart.KillElemental : CutPart.KillResolve);
+                    foreach (var effect in wound.Effects) effect(now, CutPart.KillDamaging);
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
                         true, target.Hostile, target.Walk.Position(now), now);
                     DevourOnKill(player, target, source.Stats);

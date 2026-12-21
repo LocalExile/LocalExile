@@ -2489,25 +2489,23 @@ public static partial class Game
         else if (totem is not null) TotemKillLocked(m, applied.Life);
         else OwnedKillLocked(m, applied.Life);
 
-        if (!m.Dead)
+        // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+        var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
+        if (ailmentMore != 1.0)
+            poison = poison.ScaleDamage(ailmentMore);
+        AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
+            AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
+            blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
+            decay: totem is not null ? new(DecayActor.Totem)
+                : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
+        var ignite = SupportedIgnite(player, skillId, spell: true, playerStats,
+            additionalIncreased: vsBlinded + contact.AilmentIncrease + igniteIncreased, capturedInputs: inputs);
+        if (ignite.Max > 0)
         {
-            var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
             if (ailmentMore != 1.0)
-                poison = poison.ScaleDamage(ailmentMore);
-            AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
-                AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
-                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
-                decay: totem is not null ? new(DecayActor.Totem)
-                    : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
-            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats,
-                additionalIncreased: vsBlinded + contact.AilmentIncrease + igniteIncreased, capturedInputs: inputs);
-            if (ignite.Max > 0)
-            {
-                if (ailmentMore != 1.0)
-                    ignite = ignite.ScaleDamage(ailmentMore);
-                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
-                    player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
-            }
+                ignite = ignite.ScaleDamage(ailmentMore);
+            foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
+                player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
         }
         if (playerHit && applied.Life == 0)
         {
@@ -2516,8 +2514,6 @@ public static partial class Game
             var leech = LeechOf(player);
             leech.InstantLifeChanged |= previousLife != player.PlayerLife;
             leech.InstantManaChanged |= previousMana != player.PlayerMana;
-            // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
-            GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
             m.KilledWithItemRarityPct = gem.Stats.GetValueOrDefault(Stat.BaseKilledMonsterDroppedItemRarityPlusPct);
             SetAcceptedKillSkill(player, gem.Stats);
         }

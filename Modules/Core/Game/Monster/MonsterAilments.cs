@@ -1274,7 +1274,7 @@ public static partial class Game
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
         bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false, uint? witherAttacker = null,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
-        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
+        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null, bool resolvesKill = true)
     {
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
@@ -1344,7 +1344,7 @@ public static partial class Game
         bool preCursed = m.HasCurses && m.Curses.HasActive(now);
         if (context?.HitEventsNeeded != false)
             HitLandedLocked(player, m, critical, spell, skill, who ?? (playerHit ? CombatActors.Self : CombatActors.Trap), sourceSkill, now,
-                mitigated, playerStats, targetId, wasNotChilledBefore: !chilledBeforeHit);
+                mitigated, playerStats, targetId, null, !chilledBeforeHit, killing: resolvesKill && (m.Dead || m.Life == 0));
         long sapChilling = 0, coldSnapSap = 0, extraSapChance = 0;
         bool allColdSkillDamageCanSap = false;
         if (context?.SapPossible != false)
@@ -1385,7 +1385,7 @@ public static partial class Game
             TriggerWindburstLocked(player, sourceSkill, sourceEffect, m.Walk.Position(now), now, movementMetres, playerStats);
         if (sourceSkill != 0 && player.PlayerLife != 0 && m.Hostile
             && (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique || m.Dead || m.Life == 0))
-            PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill);
+            PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill, killingBlow: resolvesKill);
         if (context?.CurseOnHit != false)
             CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random, meleeStrike,
                 secondaryHit: secondaryHit, capturedHitHexes: context?.SocketedHitHexes);
@@ -1409,7 +1409,7 @@ public static partial class Game
             if (m.Mods.Mods.Count != 0) QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
             if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
                 TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
-                    killingBlow: m.Life == 0 || m.Dead, now, random);
+                    killingBlow: resolvesKill && (m.Life == 0 || m.Dead), now, random);
         }
         if (playerHit && critical && context?.ArcaneSurgeOnCritPossible != false)
             ArcaneSurgeOnCritLocked(player, playerStats, now, random);
@@ -1679,12 +1679,12 @@ public static partial class Game
             }
         }
         // A killing hit still inflicts its ailments: chill, freeze, shock and the alternates above, its poison below
-        // (KillingHitPoison), and the callers' ignite and bleed. The corpse keeps them, so they spread and count for
+        // (HitPoisonLocked), and the callers' ignite and bleed. The corpse keeps them, so they spread and count for
         // "enemies you kill while ignited/poisoned/bleeding".
-        bool killingHit = false;
         if (m.Dead || m.Life == 0)
         {
             CountKillingHitAilmentsLocked(m, now);
+            if (!resolvesKill) return froze;
             if (owned) RecordKilledByCriticalStrike(m, critical);
             if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
             if (ownMeleeHit && m.Hostile
@@ -1702,35 +1702,12 @@ public static partial class Game
             if (playerHit && Player(Stat.ExplodeOnKillPctFireDamageToDeal) > 0
                 && (spell || sourceSkill != 0 && SkillsFor(player).IsAttack(SupportedSkill(player, sourceSkill).Effect)))
                 CaptureEquippedHitExplosionLocked(m, playerStats);
-            // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
-            // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            bool shatterByState = Skill(Stat.ShatterOnKillingBlow) != 0
-                || (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
-                    && m.Bleeds.IgnitedAt(now)
-                || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
-                    && m.Poisons.Stacks(now) > 0
-                || (ownHit ?? playerHit) && chillsCauseShattering
-                    && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
-            bool canGainShatterSoul = (ownHit ?? playerHit) && !m.Ailments.Shattered;
-            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
-            {
-                bool newlyShattered = !m.Ailments.Shattered;
-                m.Ailments.Shatter();
-                if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
-                    && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
-                    && SkillsFor(player).EffectId(sourceEffect) is "GlacialHammer" or "GlacialHammerAltX" or "GlacialHammerAltY" or VaalGlacialHammerEffect)
-                    m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
-                if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
-                m.RuleAilments.Clear();
-                if (ownHit ?? playerHit) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
-                if (newlyShattered && owned && m.Hostile
-                    && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
-                    CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
-            }
-            else ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
-            if (m.Ailments.Shattered) return froze;
-            killingHit = true;
-            goto KillingHitPoison;
+            if (!ShatterKilledLocked(player, targetId, m, playerStats, skill, now, random, owned, sourceEffect, chillsCauseShattering))
+                ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
+            HitPoisonLocked(player, targetId, m, mitigated, spell, critical, playerStats, skill, now, random, poison, poisonSkill,
+                sourceEffect, sourceSkill, playerHit, owned, playerAilmentOwned, preCursed, needPreChill ? !chilledBeforeHit : null,
+                context, playerGet, sourceTotem);
+            return froze;
         }
         if (context?.SkillDecayPossible != false)
             ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
@@ -1828,7 +1805,93 @@ public static partial class Game
                 if (RandomRolls.Chance(chance, 100, random)) GrantTimedUnholyMightLocked(player, now, 4);
             }
         }
-    KillingHitPoison:
+        HitPoisonLocked(player, targetId, m, mitigated, spell, critical, playerStats, skill, now, random, poison, poisonSkill,
+            sourceEffect, sourceSkill, playerHit, owned, playerAilmentOwned, preCursed, needPreChill ? !chilledBeforeHit : null,
+            context, playerGet, sourceTotem);
+        if (context?.FleePossible != false)
+        {
+            int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);
+            if (owned && m.Bleeds.IgnitedAt(now))
+                fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
+            if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
+                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+            if (fleeChance > 0 && TryFleeFromHitLocked(player, m, hitOrigin ?? player.Walk.Position(now), fleeChance, now))
+            {
+                // Which hit made it run, and from what chance: the stat sources are not logged by the panel, and a fleeing
+                // monster reads as broken AI (reported live 2026-11-23).
+                Console.WriteLine($"[gateway] monster 0x{targetId:x} ({m.Label}) flees from a {(spell ? "spell" : "hit")} " +
+                    $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
+            }
+        }
+        else if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
+            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
+        bool directReflect = (ownHit ?? playerHit) && context?.PlayerDirectReflectPossible != false
+            && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+                || Player(Stat.ElementalAilmentsReflectedToSelf) != 0);
+        int monsterReflectChance = m.Effects[Stat.ReflectNonDamagingAilmentsPctChance];
+        if (directReflect || monsterReflectChance > 0 && RandomRolls.Chance(monsterReflectChance, 100, random))
+        {
+            // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
+            ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random);
+        }
+        else
+        {
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random, individualOnly: true);
+            if (context?.PlayerFilterReflectPossible == false || !FilterReflectedElementalAilments(added, playerStats, owned))
+                return froze;
+        }
+        if (added.Count == 0) return froze;
+        if (reflected is not null) reflected.AddRange(added);
+        else ReflectAilmentsLocked(player, added, now, playerStats, random);
+        return froze;
+    }
+
+    /// <summary>The shatter decision of a killing hit (wiki Shatter, Freeze), for every hit that kills, before its ignite,
+    /// bleed and poison: a non-unique monster killed while frozen, the killing hit's own freeze included, leaves no corpse,
+    /// so nothing spreads from it and the kill's shock has nothing to land on. True when it shattered now.</summary>
+    static bool ShatterKilledLocked(Player player, uint targetId, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, double now, Random random, bool owned, int sourceEffect,
+        bool chillsCauseShattering)
+    {
+        if (m.Rarity == MonsterRarity.Unique) return false;
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Skill(uint key) => skill?.GetValueOrDefault(key) ?? 0;
+        bool shatterByState = Skill(Stat.ShatterOnKillingBlow) != 0
+            || (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+                && m.Bleeds.IgnitedAt(now)
+            || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
+                && m.Poisons.Stacks(now) > 0
+            || owned && chillsCauseShattering
+                && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        if (!shatterByState && m.Ailments.Magnitude(Kind.Freeze, now) <= 0) return false;
+        bool newlyShattered = !m.Ailments.Shattered;
+        m.Ailments.Shatter();
+        if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
+            && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
+            && SkillsFor(player).EffectId(sourceEffect) is "GlacialHammer" or "GlacialHammerAltX" or "GlacialHammerAltY" or VaalGlacialHammerEffect)
+            m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
+        if (newlyShattered && owned) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
+        m.RuleAilments.Clear();
+        if (owned) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+        if (newlyShattered && owned && m.Hostile
+            && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+            CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
+        return true;
+    }
+
+    // A hit's poison, a killing one's on the corpse it leaves included: a shattered monster has none.
+    static void HitPoisonLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell, bool critical,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, double now, Random random,
+        MonsterPoisons.Settings poison, SkillPoisonStats poisonSkill, int sourceEffect, ushort sourceSkill, bool playerHit,
+        bool owned, bool playerAilmentOwned, bool preCursed, bool? notChilledBefore, HitAilmentContext? context,
+        Func<uint, int> playerGet, TotemState.Totem? sourceTotem = null)
+    {
+        bool killingHit = m.Dead || m.Life == 0;
+        if (killingHit && m.Ailments.Shattered) return;
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Skill(uint key) => skill?.GetValueOrDefault(key) ?? 0;
         bool poisonPossible = poison.Seconds > 0 || poison.RecentDuration is not null;
         int poisonStacksBefore = poisonPossible ? m.Poisons.Stacks(now) : 0;
         if (poisonPossible)
@@ -1912,19 +1975,18 @@ public static partial class Game
             }
         }
         int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
-            : (ownHit ?? playerHit) && sourceEffect >= 0
+            : owned && sourceEffect >= 0
                 && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
                 && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
         List<double>? reflectedPoison = reflectionCap > 0 ? [] : null;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
                 elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
-                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null, killingHit: killingHit))
+                 wasNotChilledBefore: notChilledBefore, killingHit: killingHit))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
                 ReservationPoisonLocked(player, now, thunderPoison: true);
-            player.Area.ActivePoisonMonsters.Add(targetId);
             // The death was captured before this hit's poison landed (CaptureLethalStateLocked): count it in.
             if (killingHit) m.Poisons.RememberDeath(now);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
@@ -1945,45 +2007,6 @@ public static partial class Game
             }
         }
         }
-        if (killingHit) return froze;
-        if (context?.FleePossible != false)
-        {
-            int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);
-            if (owned && m.Bleeds.IgnitedAt(now))
-                fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
-            if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
-            if (fleeChance > 0 && TryFleeFromHitLocked(player, m, hitOrigin ?? player.Walk.Position(now), fleeChance, now))
-            {
-                // Which hit made it run, and from what chance: the stat sources are not logged by the panel, and a fleeing
-                // monster reads as broken AI (reported live 2026-11-23).
-                Console.WriteLine($"[gateway] monster 0x{targetId:x} ({m.Label}) flees from a {(spell ? "spell" : "hit")} " +
-                    $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
-            }
-        }
-        else if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
-        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
-        bool directReflect = (ownHit ?? playerHit) && context?.PlayerDirectReflectPossible != false
-            && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
-                || Player(Stat.ElementalAilmentsReflectedToSelf) != 0);
-        int monsterReflectChance = m.Effects[Stat.ReflectNonDamagingAilmentsPctChance];
-        if (directReflect || monsterReflectChance > 0 && RandomRolls.Chance(monsterReflectChance, 100, random))
-        {
-            // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
-            ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random);
-        }
-        else
-        {
-            if (owned && alternate.Count > 0)
-                ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random, individualOnly: true);
-            if (context?.PlayerFilterReflectPossible == false || !FilterReflectedElementalAilments(added, playerStats, owned))
-                return froze;
-        }
-        if (added.Count == 0) return froze;
-        if (reflected is not null) reflected.AddRange(added);
-        else ReflectAilmentsLocked(player, added, now, playerStats, random);
-        return froze;
     }
 
     static bool TryFleeFromHitLocked(Player player, SpawnedMonster monster, (int X, int Y) from, int chance, double now)

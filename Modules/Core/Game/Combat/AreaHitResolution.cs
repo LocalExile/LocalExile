@@ -1105,22 +1105,32 @@ public static partial class Game
                     var attackGains = snap.SweepAttackGains;
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
+                    bool cursed = false;
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, alive) =>
+                        (when, part) =>
                         {
-                            LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
-                            if (!alive) return;
-                            bool cursed = m.HasCurses && m.Curses.HasActive(when);
-                            AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
-                                ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
-                                sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                meleeStrike: true);
+                            if (part != CutPart.KillDamaging)
+                            {
+                                LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
+                                cursed = m.HasCurses && m.Curses.HasActive(when);
+                                AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
+                                    ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect,
+                                    poison: part == CutPart.Survived ? captured.Poison : default,
+                                    sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental);
+                                if (part != CutPart.Survived) return;
+                            }
+                            else
+                                HitPoisonLocked(player, id, m, mitigated, spell: false, critical, playerStats, ailmentStats,
+                                    when, AreaRng(player), captured.Poison, default, gem.Effect, skillId, playerHit: true,
+                                    owned: true, playerAilmentOwned: true, cursed, notChilledBefore: null, context: null,
+                                    playerStats.GetValueOrDefault);
                             if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
                                 playerIgnite: true, ownIgnite: true, playerStats: playerStats,
                                 skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
                                 foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
                             bool physical = rolled[DamageType.Physical].Max > 0;
-                            if ((physical || CanAggravateBleed(captured.Bleed))
+                            if (!m.Ailments.Shattered && (physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
                                     playerOwned: true, playerStats: playerStats, skillStats: skillStats,
                                     cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)

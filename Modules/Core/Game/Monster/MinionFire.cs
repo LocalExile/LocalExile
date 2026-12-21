@@ -317,16 +317,20 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
             if (damage <= 0 || !CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
-                impale: impale, critical: critical, breakdown: mitigated)) continue;
+                impale: impale, critical: critical, breakdown: mitigated, onAccepted: Ignite)) continue;
             FeedingFrenzyOnHitLocked(player, minion, now);
-            bool alive = target.Life > 0 && !target.Dead;
-            if (alive) WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
+            if (target.Life > 0 && !target.Dead)
+                WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
+
             // A killing hit ignites the corpse too, unless it shattered.
-            if (ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
-                    playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
-                foreach (var packet in ignitePackets)
-                    player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
+            void Ignite()
+            {
+                if (ignite.Max > 0
+                    && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
+                        playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
+                    foreach (var packet in ignitePackets)
+                        player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
+            }
         }
         return true;
     }
@@ -372,7 +376,7 @@ public static partial class Game
 
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
         (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default,
-        ImpaleContact? impale = null, DamagePacket? breakdown = null, bool critical = false)
+        ImpaleContact? impale = null, DamagePacket? breakdown = null, bool critical = false, Action? onAccepted = null)
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
@@ -384,6 +388,11 @@ public static partial class Game
             CommitBossStage(player, id, target, now);
             hit = hit with { StageStarts = false };
         }
+        else if (hit.Life == 0)
+            ShatterKilledLocked(player, id, target, Act9To10Encounters.EmptyStats, minion.Own, now, AreaRng(player),
+                owned: false, sourceEffect: -1, chillsCauseShattering: false);
+        // Before the kill is committed: a kill credited to the player (Gravebind) reads the corpse's ailments there.
+        onAccepted?.Invoke();
         CommitMinionHitLocked(player, id, target, hit, damage, now, effect, source: minion.Monster, skill: minion.Own, fighter: minion, secondary: true);
         return true;
     }

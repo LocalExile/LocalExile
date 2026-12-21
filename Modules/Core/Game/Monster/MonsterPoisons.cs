@@ -145,7 +145,7 @@ public static partial class Game
     /// <summary>The poison of a hit already dealt and accepted (<paramref name="accepted"/>, an item or trigger skill's).
     /// A killing hit poisons the corpse too, unless it shattered, and the death snapshot (CaptureLethalStateLocked, taken
     /// before this poison) is refreshed to count it, as AilmentsOnHitLocked does for skill hits.</summary>
-    static bool AcceptedHitPoisonLocked(Player player, SpawnedMonster target, MonsterHit accepted, DamagePacket mitigated,
+    static bool AcceptedHitPoisonLocked(Player player, uint id, SpawnedMonster target, MonsterHit accepted, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random)
     {
@@ -156,6 +156,7 @@ public static partial class Game
                 killingHit: killingHit))
             return false;
         if (killingHit) target.Poisons.RememberDeath(now);
+        ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
         return true;
     }
 
@@ -175,9 +176,12 @@ public static partial class Game
         double duration = playerOwned && settings.RecentDuration is { } recent
             ? recent.Seconds(RecentPoisonDurationPct(player, recent.PerPoison, now)) : settings.Seconds;
         if (duration <= 0) return false;
-        return TryPoisonOnHitLockedCore(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+        if (!TryPoisonOnHitLockedCore(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
             poisonSkill, duration, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance, ownHit,
-            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly);
+            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly)) return false;
+        // Here for every hit: a poison whose monster is not listed never ticks (TickPoisons), nor is its corpse's cleared.
+        if (MonsterIdOf(player, target) is > 0 and var id) player.Area.ActivePoisonMonsters.Add(id);
+        return true;
     }
 
     static bool TryPoisonOnHitLockedCore(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell, bool critical,

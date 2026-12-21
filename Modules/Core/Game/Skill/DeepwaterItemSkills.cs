@@ -367,7 +367,7 @@ public static partial class Game
                     out bool critical, out var resisted, out _, out _, blockedPct: blockedPct) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
-                    AcceptedHitPoisonLocked(player, monster, accepted, resisted, false, critical, playerStats, own, poison, now, rng);
+                    AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, false, critical, playerStats, own, poison, now, rng);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);

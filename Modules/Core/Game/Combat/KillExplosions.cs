@@ -276,7 +276,6 @@ public static partial class Game
     {
         if (!TryPoisonOnHitLocked(player, target, mitigated, spell: false, critical, stats, null, poison, now, rng,
             out _, out _)) return;
-        player.Area.ActivePoisonMonsters.Add(id);
         ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
     }
 
@@ -373,28 +372,26 @@ public static partial class Game
                     if (source.PlayerOwned && source.SkillId is { } skillId)
                         CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
                 }
-                if (hit.Life > 0)
+                // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+                var poison = default(MonsterPoisons.Settings);
+                if (canPoison)
                 {
-                    var poison = default(MonsterPoisons.Settings);
-                    if (canPoison)
-                    {
-                        poison = added.IsZero
-                            ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
-                            : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
-                        if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
-                    }
-                    targetIgnite = ignite.Seconds > 0 ? ignite
-                        : added.IsZero
-                            ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
-                                ownerStats, source?.Skill)
-                            : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
-                                ownerStats, source?.Skill);
-                    if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
-                        targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
-                    ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
-                        ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
-                        playerHit: hitOwned, playerAilmentOwned: hitOwned);
+                    poison = added.IsZero
+                        ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
+                        : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
+                    if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
                 }
+                targetIgnite = ignite.Seconds > 0 ? ignite
+                    : added.IsZero
+                        ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
+                            ownerStats, source?.Skill)
+                        : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
+                            ownerStats, source?.Skill);
+                if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
+                    targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
+                ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
+                    ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
+                    playerHit: hitOwned, playerAilmentOwned: hitOwned);
                 stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
                 {
@@ -414,7 +411,7 @@ public static partial class Game
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
-            if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
+            if (damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
             if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, rng, playerKill: hitOwned,
