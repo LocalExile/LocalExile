@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using GameServer.Modding;
@@ -114,25 +115,79 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         }
     }
 
-    /// <summary>Compiles every method of a version's assemblies before any of it runs: a no-op for what was precompiled,
-    /// the whole compile for what was not (a mod built without it, compiled scripts), so no first call compiles in game.
-    /// Generic methods compile per type argument, at their first use.</summary>
+    /// <summary>Copies a binary (and optional .pdb) directly on disk into this context's immutable copy directory
+    /// without allocating managed byte arrays.</summary>
+    internal (string DllPath, string? PdbPath) CopyBinary(string sourceDll, string? sourcePdb = null)
+    {
+        lock (copyGate)
+        {
+            Directory.CreateDirectory(CopyDirectory);
+            string copy = Path.Combine(CopyDirectory, Guid.NewGuid().ToString("N") + ".dll");
+            File.Copy(sourceDll, copy);
+            string? copyPdb = null;
+            string pdb = sourcePdb ?? Path.ChangeExtension(sourceDll, ".pdb");
+            if (File.Exists(pdb))
+            {
+                copyPdb = Path.ChangeExtension(copy, ".pdb");
+                File.Copy(pdb, copyPdb);
+            }
+            Hold();
+            return (copy, copyPdb);
+        }
+    }
+
+    /// <summary>Compiles every method of a version's assemblies before any of it runs: skipped for ReadyToRun-compiled
+    /// assemblies (whose methods are already native in the image), full prepare for non-R2R assemblies (a mod built
+    /// without R2R, or compiled scripts), so no first call compiles in game. Generic methods compile per type argument,
+    /// at their first use.</summary>
     public static (int Methods, TimeSpan Took) Precompile(IEnumerable<Assembly> assemblies)
     {
         long start = Stopwatch.GetTimestamp();
         int methods = 0;
         const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-        foreach (var type in assemblies.SelectMany(Types))
+        foreach (var assembly in assemblies)
         {
-            if (type.ContainsGenericParameters) continue;
-            foreach (MethodBase method in type.GetMethods(Declared).Concat<MethodBase>(type.GetConstructors(Declared)))
+            if (IsReadyToRun(assembly)) continue;
+            foreach (var type in Types(assembly))
             {
-                if (method.IsAbstract || method.ContainsGenericParameters || method.GetMethodBody() is null) continue;
-                RuntimeHelpers.PrepareMethod(method.MethodHandle);
-                methods++;
+                if (type.ContainsGenericParameters) continue;
+                foreach (MethodBase method in type.GetMethods(Declared))
+                {
+                    if (!CanPrepare(method)) continue;
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                    methods++;
+                }
+                foreach (MethodBase ctor in type.GetConstructors(Declared))
+                {
+                    if (!CanPrepare(ctor)) continue;
+                    RuntimeHelpers.PrepareMethod(ctor.MethodHandle);
+                    methods++;
+                }
             }
         }
         return (methods, Stopwatch.GetElapsedTime(start));
+    }
+
+    static bool CanPrepare(MethodBase method) =>
+        !method.IsAbstract
+        && !method.ContainsGenericParameters
+        && (method.Attributes & MethodAttributes.PinvokeImpl) == 0
+        && (method.MethodImplementationFlags & (MethodImplAttributes.Runtime | MethodImplAttributes.InternalCall | MethodImplAttributes.Native | MethodImplAttributes.Unmanaged)) == 0;
+
+    static bool IsReadyToRun(Assembly assembly)
+    {
+        string location = assembly.Location;
+        if (location.Length == 0) return false;
+        try
+        {
+            using var stream = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
+            return pe.PEHeaders.CorHeader?.ManagedNativeHeaderDirectory.Size > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            return false;
+        }
     }
 
     static Type[] Types(Assembly assembly)

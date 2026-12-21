@@ -1,5 +1,8 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using GameServer.Modding;
 using Microsoft.CodeAnalysis;
@@ -23,6 +26,9 @@ public static class ModScripts
         global using System.Threading.Tasks;
         global using GameServer.Modding;
         """;
+
+    const string CacheFormatVersion = "modscripts-v1";
+    static readonly string ScriptCacheDir = Path.Combine(Path.GetTempPath(), "localexile-script-cache");
 
     /// <summary>The compiler's errors, as <c>file(line,column): CS0000 text</c>.</summary>
     public sealed class CompileException(string message) : Exception(message);
@@ -63,14 +69,155 @@ public static class ModScripts
         catch (BadImageFormatException) { return false; }
     }
 
+    /// <summary>Computes a content-addressed SHA-256 fingerprint for a set of script files, references, and host assemblies
+    /// without initializing Roslyn.</summary>
+    internal static string Fingerprint(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendString(sha, CacheFormatVersion);
+        AppendString(sha, id);
+        AppendString(sha, Usings);
+        AppendString(sha, RuntimeInformation.FrameworkDescription);
+        AppendGuid(sha, typeof(object).Assembly.ManifestModule.ModuleVersionId);
+        AppendGuid(sha, typeof(IMod).Assembly.ManifestModule.ModuleVersionId);
+        AppendGuid(sha, typeof(GameEvents).Assembly.ManifestModule.ModuleVersionId);
+        AppendGuid(sha, typeof(GameServer.Core.Protocol.Instance.Item).Assembly.ManifestModule.ModuleVersionId);
+
+        AppendInt(sha, files.Count);
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16384);
+        try
+        {
+            for (int i = 0; i < files.Count; i++)
+            {
+                string full = Path.GetFullPath(files[i]);
+                AppendString(sha, full);
+                using var stream = File.OpenRead(full);
+                AppendLong(sha, stream.Length);
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    sha.AppendData(buffer.AsSpan(0, read));
+            }
+            AppendInt(sha, referencePaths.Count);
+            for (int i = 0; i < referencePaths.Count; i++)
+            {
+                string refPath = referencePaths[i];
+                AppendString(sha, Path.GetFileName(refPath));
+                AppendAssemblyIdentity(sha, refPath, buffer);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        sha.GetHashAndReset(digest);
+        return Convert.ToHexStringLower(digest);
+    }
+
+    static void AppendAssemblyIdentity(IncrementalHash sha, string path, byte[] buffer)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        AppendLong(sha, stream.Length);
+        try
+        {
+            using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
+            if (pe.HasMetadata)
+            {
+                var reader = pe.GetMetadataReader();
+                var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+                AppendGuid(sha, mvid);
+                return;
+            }
+        }
+        catch (BadImageFormatException) { }
+        stream.Position = 0;
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            sha.AppendData(buffer.AsSpan(0, read));
+    }
+
+    static void AppendString(IncrementalHash sha, string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        AppendInt(sha, bytes.Length);
+        sha.AppendData(bytes);
+    }
+
+    static void AppendInt(IncrementalHash sha, int value)
+    {
+        Span<byte> b = stackalloc byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(b, value);
+        sha.AppendData(b);
+    }
+
+    static void AppendLong(IncrementalHash sha, long value)
+    {
+        Span<byte> b = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(b, value);
+        sha.AppendData(b);
+    }
+
+    static void AppendGuid(IncrementalHash sha, Guid value)
+    {
+        Span<byte> b = stackalloc byte[16];
+        value.TryWriteBytes(b);
+        sha.AppendData(b);
+    }
+
+    /// <summary>Returns cached compiled DLL/PDB paths for loose script files, compiling with Roslyn only on cache miss.</summary>
+    internal static (string DllPath, string? PdbPath) CompileCached(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    {
+        string fingerprint = Fingerprint(id, files, referencePaths);
+        string dll = Path.Combine(ScriptCacheDir, fingerprint + ".dll");
+        string pdb = Path.Combine(ScriptCacheDir, fingerprint + ".pdb");
+        if (File.Exists(dll))
+            return (dll, File.Exists(pdb) ? pdb : null);
+
+        var compiled = CompileFromPaths(id, files, referencePaths);
+        Directory.CreateDirectory(ScriptCacheDir);
+        try
+        {
+            WriteAtomic(pdb, compiled.Pdb);
+            WriteAtomic(dll, compiled.Dll);
+        }
+        catch (IOException) when (File.Exists(dll))
+        {
+            // Another process compiled the exact same content-addressed script concurrently.
+        }
+        return (dll, File.Exists(pdb) ? pdb : null);
+    }
+
+    internal static void WriteAtomic(string path, byte[] bytes)
+    {
+        string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        File.Move(tmp, path, overwrite: true);
+    }
+
     /// <summary>Compiles the files; <paramref name="references"/> are the images of the other assemblies they may use.</summary>
-    public static (byte[] Dll, byte[] Pdb) Compile(string id, IReadOnlyList<string> files, IEnumerable<byte[]> references)
+    public static (byte[] Dll, byte[] Pdb) Compile(string id, IReadOnlyList<string> files, IEnumerable<byte[]> references) =>
+        CompileCore(id, files, [.. Platform.Value, .. references.Select(image => MetadataReference.CreateFromImage(image))]);
+
+    /// <summary>Compiles the files against assembly reference paths without retaining raw DLL byte arrays in memory.</summary>
+    internal static (byte[] Dll, byte[] Pdb) CompileFromPaths(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    {
+        var refs = new List<MetadataReference>(Platform.Value.Length + referencePaths.Count);
+        refs.AddRange(Platform.Value);
+        for (int i = 0; i < referencePaths.Count; i++)
+        {
+            using var stream = new FileStream(referencePaths[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            refs.Add(MetadataReference.CreateFromStream(stream));
+        }
+        return CompileCore(id, files, refs);
+    }
+
+    static (byte[] Dll, byte[] Pdb) CompileCore(string id, IReadOnlyList<string> files, IEnumerable<MetadataReference> references)
     {
         var options = new CSharpParseOptions(LanguageVersion.Latest);
         var trees = files.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, path, Encoding.UTF8))
             .Append(CSharpSyntaxTree.ParseText(Usings, options)).ToList();
-        var compilation = CSharpCompilation.Create(id + ".scripts", trees,
-            [.. Platform.Value, .. references.Select(image => MetadataReference.CreateFromImage(image))],
+        var compilation = CSharpCompilation.Create(id + ".scripts", trees, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable,
                 optimizationLevel: OptimizationLevel.Debug));
         using var dll = new MemoryStream();

@@ -139,10 +139,13 @@ public sealed class MtxCatalog
 
     static List<InstanceMicrotransactions.Record> Load()
     {
-        var resolvable = Hashes("MtxTypeGameSpecific");
+        var resolvableList = Hashes("MtxTypeGameSpecific");
         var types = Hashes("MtxTypes");
-        if (resolvable is null || types is null) return [];
-        var list = new List<InstanceMicrotransactions.Record>();
+        if (resolvableList is null || types is null) return [];
+        var resolvable = new HashSet<uint>(resolvableList.Count);
+        for (int i = 0; i < resolvableList.Count; i++)
+            if (resolvableList[i] is uint rh) resolvable.Add(rh);
+        var list = new List<InstanceMicrotransactions.Record>(types.Count);
         for (int row = 0; row < types.Count; row++)
             if (types[row] is uint h && resolvable.Contains(h))
                 list.Add(new InstanceMicrotransactions.Record(h, (uint)row + 1));

@@ -76,6 +76,10 @@ public static class SqlUpdater
 
     const int DefaultBusyTimeoutMs = 10_000;
     const int UpdateBusyTimeoutMs = 600_000;
+    // Mirror git's racy-file guard: never trust an mtime stamp written within 2 seconds of the file's mtime.
+    const long RacyMarginTicks = 2 * TimeSpan.TicksPerSecond;
+
+    readonly record struct VerifiedStamp(string Path, long Size, long MtimeTicks, string Hash, long VerifiedUtc);
 
     /// <summary>The text a file's hash and run use: line ends as LF, so a checkout with CRLF hashes the same.</summary>
     public static string Text(string path) => File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n");
@@ -215,59 +219,166 @@ public static class SqlUpdater
         root ??= Root;
         var baseScripts = Scripts(database, root);
         var modScripts = ModUpdates(database, mods ?? []);
-        var scripts = new List<(Script Script, string Hash)>(baseScripts.Count + modScripts.Count);
-        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
-        try
-        {
-            using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-            // The hashes only: a file's text is read again when it has to run (the client database's files are 300 MB).
-            foreach (var script in baseScripts)
-            {
-                string hash = HashFile(script.Path, sha1, buffer);
-                scripts.Add((script, hash));
-                if (!script.Base) texts.TryAdd(hash, script.Name);
-            }
-            // A mod's file with the text of a file already here (the repository's own first) is that file, not a second
-            // one: while a file moves between the two, a server may see both.
-            foreach (var script in modScripts)
-            {
-                string hash = HashFile(script.Path, sha1, buffer);
-                if (texts.TryAdd(hash, script.Name)) scripts.Add((script, hash));
-                else log($"[sql] {database}: {script.Name} has the text of {texts[hash]}: not run beside it");
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-        var present = scripts.Select(s => s.Script.Name).ToHashSet(StringComparer.Ordinal);
-        // A large update may hold the write lock a while; raise busy_timeout before DDL/reads so another process waits.
+        int totalCount = baseScripts.Count + modScripts.Count;
+
+        // A large update may hold the write lock a while; raise busy_timeout before reads/DDL so another process waits.
         Execute(db, $"PRAGMA busy_timeout={UpdateBusyTimeoutMs}");
         int ran = 0;
         try
         {
-            Execute(db, """
-                CREATE TABLE IF NOT EXISTS updates (
-                    name TEXT PRIMARY KEY,
-                    hash TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK (state IN ('BASE', 'UPDATE', 'PENDING')),
-                    applied_utc TEXT NOT NULL,
-                    speed_ms INTEGER NOT NULL
-                ) STRICT
-                """);
-            var recorded = Recorded(db);
-            foreach (var (script, hash) in scripts)
+            bool hasUpdatesTable = TableExists(db, "updates");
+            var recorded = hasUpdatesTable ? Recorded(db) : new Dictionary<string, string>(StringComparer.Ordinal);
+            bool hasVerifiedTable = TableExists(db, "updates_verified");
+            var verified = hasVerifiedTable ? LoadVerified(db) : new Dictionary<string, VerifiedStamp>(StringComparer.Ordinal);
+
+            var allScripts = new Script[totalCount];
+            var fullPaths = new string[totalCount];
+            var sizes = new long[totalCount];
+            var mtimes = new long[totalCount];
+            var hashes = new string?[totalCount];
+            var hashed = new bool[totalCount];
+            var toHash = new List<int>();
+            long nowTicks = DateTime.UtcNow.Ticks;
+
+            for (int i = 0; i < totalCount; i++)
             {
+                var script = i < baseScripts.Count ? baseScripts[i] : modScripts[i - baseScripts.Count];
+                allScripts[i] = script;
+                string fullPath = System.IO.Path.GetFullPath(script.Path);
+                var info = new FileInfo(fullPath);
+                fullPaths[i] = fullPath;
+                sizes[i] = info.Length;
+                mtimes[i] = info.LastWriteTimeUtc.Ticks;
+
+                if (recorded.TryGetValue(script.Name, out string? recordedHash)
+                    && verified.TryGetValue(script.Name, out var stamp)
+                    && stamp.Hash == recordedHash
+                    && stamp.Size == sizes[i]
+                    && stamp.MtimeTicks == mtimes[i]
+                    && string.Equals(stamp.Path, fullPath, StringComparison.Ordinal)
+                    && mtimes[i] <= stamp.VerifiedUtc - RacyMarginTicks
+                    && nowTicks - mtimes[i] >= RacyMarginTicks)
+                {
+                    hashes[i] = stamp.Hash;
+                }
+                else
+                {
+                    toHash.Add(i);
+                }
+            }
+
+            if (toHash.Count >= 16)
+            {
+                Parallel.ForEach(toHash,
+                    () => (Sha1: IncrementalHash.CreateHash(HashAlgorithmName.SHA1), Buffer: ArrayPool<byte>.Shared.Rent(65536)),
+                    (index, _, local) =>
+                    {
+                        hashes[index] = HashFile(allScripts[index].Path, local.Sha1, local.Buffer);
+                        hashed[index] = true;
+                        return local;
+                    },
+                    local =>
+                    {
+                        local.Sha1.Dispose();
+                        ArrayPool<byte>.Shared.Return(local.Buffer);
+                    });
+            }
+            else if (toHash.Count > 0)
+            {
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+                try
+                {
+                    using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+                    foreach (int index in toHash)
+                    {
+                        hashes[index] = HashFile(allScripts[index].Path, sha1, buffer);
+                        hashed[index] = true;
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+
+            var scripts = new List<(Script Script, string Hash, int Index)>(totalCount);
+            var texts = new Dictionary<string, string>(baseScripts.Count, StringComparer.Ordinal);
+            for (int i = 0; i < baseScripts.Count; i++)
+            {
+                var script = allScripts[i];
+                string hash = hashes[i]!;
+                scripts.Add((script, hash, i));
+                if (!script.Base) texts.TryAdd(hash, script.Name);
+            }
+            // A mod's file with the text of a file already here (the repository's own first) is that file, not a second
+            // one: while a file moves between the two, a server may see both.
+            for (int i = baseScripts.Count; i < totalCount; i++)
+            {
+                var script = allScripts[i];
+                string hash = hashes[i]!;
+                if (texts.TryAdd(hash, script.Name)) scripts.Add((script, hash, i));
+                else log($"[sql] {database}: {script.Name} has the text of {texts[hash]}: not run beside it");
+            }
+
+            bool needsApply = false;
+            for (int i = 0; i < scripts.Count; i++)
+            {
+                var (script, hash, _) = scripts[i];
                 if (recorded.TryGetValue(script.Name, out string? had))
                 {
                     if (had != hash) throw Changed(database, script);
-                    continue;
                 }
-                string text = Text(script.Path);
-                if (Apply(db, database, root, script, text, Hash(text), log, present)) ran++;
-                recorded[script.Name] = hash;
+                else
+                {
+                    needsApply = true;
+                }
             }
+
+            if (!hasUpdatesTable || needsApply)
+            {
+                if (!hasUpdatesTable)
+                {
+                    Execute(db, """
+                        CREATE TABLE IF NOT EXISTS updates (
+                            name TEXT PRIMARY KEY,
+                            hash TEXT NOT NULL,
+                            state TEXT NOT NULL CHECK (state IN ('BASE', 'UPDATE', 'PENDING')),
+                            applied_utc TEXT NOT NULL,
+                            speed_ms INTEGER NOT NULL
+                        ) STRICT
+                        """);
+                    recorded = Recorded(db);
+                }
+                var present = scripts.Select(s => s.Script.Name).ToHashSet(StringComparer.Ordinal);
+                foreach (var (script, hash, _) in scripts)
+                {
+                    if (recorded.TryGetValue(script.Name, out string? had))
+                    {
+                        if (had != hash) throw Changed(database, script);
+                        continue;
+                    }
+                    string text = Text(script.Path);
+                    if (Apply(db, database, root, script, text, Hash(text), log, present)) ran++;
+                    recorded[script.Name] = hash;
+                }
+            }
+
+            List<(string Name, VerifiedStamp Stamp)>? stampsToWrite = null;
+            long verifiedUtc = DateTime.UtcNow.Ticks;
+            foreach (var (script, hash, index) in scripts)
+            {
+                if (!hashed[index]) continue;
+                var next = new VerifiedStamp(fullPaths[index], sizes[index], mtimes[index], hash, verifiedUtc);
+                if (!verified.TryGetValue(script.Name, out var prev)
+                    || prev.Hash != next.Hash || prev.Size != next.Size || prev.MtimeTicks != next.MtimeTicks
+                    || !string.Equals(prev.Path, next.Path, StringComparison.Ordinal)
+                    || prev.MtimeTicks > prev.VerifiedUtc - RacyMarginTicks)
+                {
+                    (stampsToWrite ??= []).Add((script.Name, next));
+                }
+            }
+            if (stampsToWrite is { Count: > 0 })
+                SaveVerified(db, hasVerifiedTable, stampsToWrite);
         }
         finally
         {
@@ -275,6 +386,67 @@ public static class SqlUpdater
         }
         if (ran > 0) log($"[sql] {database}: {ran} file(s) applied");
         return ran;
+    }
+
+    static bool TableExists(SqliteConnection db, string tableName)
+    {
+        using var c = db.CreateCommand();
+        c.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name";
+        c.Parameters.AddWithValue("$name", tableName);
+        return c.ExecuteScalar() is not null;
+    }
+
+    static Dictionary<string, VerifiedStamp> LoadVerified(SqliteConnection db)
+    {
+        using var c = db.CreateCommand();
+        c.CommandText = "SELECT name, path, size, mtime_ticks, hash, verified_utc FROM updates_verified";
+        using var r = c.ExecuteReader();
+        var result = new Dictionary<string, VerifiedStamp>(StringComparer.Ordinal);
+        while (r.Read())
+            result[r.GetString(0)] = new(r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetString(4), r.GetInt64(5));
+        return result;
+    }
+
+    static void SaveVerified(SqliteConnection db, bool hasTable, List<(string Name, VerifiedStamp Stamp)> stamps)
+    {
+        if (!hasTable)
+        {
+            Execute(db, """
+                CREATE TABLE IF NOT EXISTS updates_verified (
+                    name TEXT PRIMARY KEY,
+                    path TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    mtime_ticks INTEGER NOT NULL,
+                    hash TEXT NOT NULL,
+                    verified_utc INTEGER NOT NULL
+                ) STRICT
+                """);
+        }
+        using var tx = db.BeginTransaction(deferred: false);
+        using var c = db.CreateCommand();
+        c.Transaction = tx;
+        c.CommandText = """
+            INSERT OR REPLACE INTO updates_verified (name, path, size, mtime_ticks, hash, verified_utc)
+            VALUES ($name, $path, $size, $mtime, $hash, $verified)
+            """;
+        var pName = c.Parameters.Add("$name", SqliteType.Text);
+        var pPath = c.Parameters.Add("$path", SqliteType.Text);
+        var pSize = c.Parameters.Add("$size", SqliteType.Integer);
+        var pMtime = c.Parameters.Add("$mtime", SqliteType.Integer);
+        var pHash = c.Parameters.Add("$hash", SqliteType.Text);
+        var pVerified = c.Parameters.Add("$verified", SqliteType.Integer);
+        c.Prepare();
+        foreach (var (name, stamp) in stamps)
+        {
+            pName.Value = name;
+            pPath.Value = stamp.Path;
+            pSize.Value = stamp.Size;
+            pMtime.Value = stamp.MtimeTicks;
+            pHash.Value = stamp.Hash;
+            pVerified.Value = stamp.VerifiedUtc;
+            c.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     /// <summary>Whether <see cref="Update(SqliteConnection, string, string?, Action{string}?, IEnumerable{string}?)"/>

@@ -75,18 +75,16 @@ public static class ClientTables
         var watch = Stopwatch.StartNew();
         var store = Current() ?? throw new FileNotFoundException($"{DefaultPath} is missing (the servers build it from sql/ at startup)", DefaultPath);
         workers = workers > 0 ? workers : Math.Clamp(Environment.ProcessorCount, 1, 8);
-        var order = store.RowCounts().OrderByDescending(e => e.Value).Select(e => e.Key).Where(n => !store.IsLoaded(n)).ToList();
-        var queue = new ConcurrentQueue<string>(order);
-        var pools = new ConcurrentBag<StringPool>();
+        var order = store.RowCounts().OrderByDescending(e => e.Value).Where(e => !store.IsLoaded(e.Key)).ToList();
+        var queue = new ConcurrentQueue<(string Name, int Count)>(order.Select(e => (e.Key, checked((int)e.Value))));
+        var pool = new StringPool();
         var failures = new ConcurrentQueue<Exception>();
         var threads = Enumerable.Range(0, Math.Min(workers, Math.Max(1, order.Count))).Select(_ => new Thread(() =>
         {
-            var pool = new StringPool();
-            pools.Add(pool);
             try
             {
                 using var db = OpenReadOnly(store.Path);
-                while (queue.TryDequeue(out var name)) store.Put(name, ClientTable.Read(db, name, pool));
+                while (queue.TryDequeue(out var item)) store.Put(item.Name, ClientTable.Read(db, item.Name, pool, item.Count));
             }
             catch (Exception ex) { failures.Enqueue(ex); }
         }, 16 << 20) { Name = "client tables load", IsBackground = true }).ToList();
@@ -95,7 +93,7 @@ public static class ClientTables
         if (!failures.IsEmpty) throw new AggregateException("client tables could not be loaded", failures);
         store.CloseConnection();
         long rows = store.Names.Sum(n => (long)store.Get(n).Count);
-        return new LoadResult(store.Names.Count, rows, pools.Sum(p => p.Count), watch.Elapsed);
+        return new LoadResult(store.Names.Count, rows, pool.Count, watch.Elapsed);
     }
 
     /// <summary>Until disposed, this async flow (a test) reads these tables instead of client.db's.</summary>
@@ -210,6 +208,7 @@ public static class ClientTables
             {
                 connection?.Dispose();
                 connection = null;
+                strings.Clear();
             }
         }
     }

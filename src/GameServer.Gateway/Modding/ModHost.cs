@@ -530,12 +530,14 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         ModManifest manifest;
         Images images;
+        ModLoadContext nextContext;
         try
         {
             string manifestPath = Path.Combine(old.Folder, Manifest);
             // Scripts need no manifest.
             manifest = File.Exists(manifestPath) ? ReadManifest(id, File.ReadAllText(manifestPath)) : old.Manifest;
-            images = ReadImages(manifest, old.Folder);
+            nextContext = NewContext(manifest, old.Folder);
+            images = ReadImages(manifest, old.Folder, nextContext);
         }
         catch (Exception ex) when (ex is IOException and not FileNotFoundException or UnauthorizedAccessException) { return true; }
         catch (Exception ex) when (ex is JsonException or FormatException or FileNotFoundException or ModScripts.CompileException)
@@ -547,7 +549,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         var before = affected.Select(a => _loaded[a]).ToList();
         batch.Begin(before);
         foreach (string a in affected) Unload(a, notifications);
-        if (!Load(manifest, old.Folder, images, notifications: notifications))
+        if (!Load(manifest, old.Folder, images, notifications: notifications, existingContext: nextContext))
         {
             string why = _failed.GetValueOrDefault(id, "");
             Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
@@ -633,8 +635,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         && (Directory.GetFiles(dir, "*.csproj").Length > 0
             || (Directory.Exists(Path.Combine(dir, "Server")) && Directory.GetFiles(Path.Combine(dir, "Server"), "*.csproj").Length > 0));
 
-    // What a mod is made of, read into memory: its assembly (with symbols), its compiled scripts (last).
-    sealed record Images(IReadOnlyList<(byte[] Dll, byte[]? Pdb)> Assemblies, byte[]? Scripts);
+    // What a mod is made of, stored as immutable disk copies in its ModLoadContext.CopyDirectory (no retained byte[]s).
+    sealed record Images(IReadOnlyList<(string DllPath, string? PdbPath)> Assemblies, string? ScriptDllPath);
 
     static ImmutableArray<Func<string, bool>> _dataModProbes = [];
 
@@ -666,9 +668,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
     }
 
-    Images ReadImages(ModManifest manifest, string dir)
+    Images ReadImages(ModManifest manifest, string dir, ModLoadContext context)
     {
-        if (leagues) return ReadLeagueImages(manifest, dir);
+        if (leagues) return ReadLeagueImages(manifest, dir, context);
         string path = Path.Combine(dir, manifest.Assembly);
         string[] scripts = modules && HasProject(dir) ? [] : ModScripts.Sources(dir);
         if (!File.Exists(path) && scripts.Length == 0)
@@ -676,35 +678,51 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             if (!modules && HasDataModContent(dir)) return new([], null);
             throw new FileNotFoundException($"no {manifest.Assembly} in the {Noun}'s folder (built yet?)");
         }
-        List<(byte[], byte[]?)> assemblies = [];
-        if (File.Exists(path)) assemblies.Add(ReadBinary(path));
+        List<(string DllPath, string? PdbPath)> assemblies = [];
+        if (File.Exists(path)) assemblies.Add(context.CopyBinary(path));
         if (scripts.Length == 0) return new(assemblies, null);
-        var compiled = ModScripts.Compile(manifest.Id, scripts, ScriptReferences(manifest, dir));
-        assemblies.Add(compiled);
-        return new(assemblies, compiled.Dll);
+        var (cachedDll, cachedPdb) = ModScripts.CompileCached(manifest.Id, scripts, ScriptReferencePaths(manifest, dir));
+        var copiedScript = context.CopyBinary(cachedDll, cachedPdb);
+        assemblies.Add(copiedScript);
+        return new(assemblies, copiedScript.DllPath);
     }
 
-    // A league's Source/ compiles into its Binaries/; with no Source, its Binaries/ are what it is.
-    Images ReadLeagueImages(ModManifest manifest, string dir)
+    // A league's Source/ compiles into its Binaries/ (reused when unchanged without initializing Roslyn);
+    // with no Source, its Binaries/ are what it is.
+    Images ReadLeagueImages(ModManifest manifest, string dir, ModLoadContext context)
     {
         string source = Path.Combine(dir, "Source"), binaries = Path.Combine(dir, "Binaries"), dll = Path.Combine(binaries, "league.dll"), pdb = Path.ChangeExtension(dll, ".pdb");
         string[] scripts = Directory.Exists(source) ? ModScripts.Sources(source) : [];
         if (scripts.Length > 0)
         {
-            var compiled = ModScripts.Compile(manifest.Id.Replace(' ', '_'), scripts, []);
+            string assemblyId = manifest.Id.Replace(' ', '_');
+            string cacheFile = Path.Combine(binaries, "league.cache");
+            string fingerprint = ModScripts.Fingerprint(assemblyId, scripts, []);
+            if (File.Exists(dll) && File.Exists(cacheFile)
+                && string.Equals(File.ReadAllText(cacheFile).Trim(), fingerprint, StringComparison.Ordinal))
+            {
+                var cached = context.CopyBinary(dll, File.Exists(pdb) ? pdb : null);
+                return new([cached], cached.DllPath);
+            }
+            var compiled = ModScripts.CompileFromPaths(assemblyId, scripts, []);
             Directory.CreateDirectory(binaries);
-            File.WriteAllBytes(dll, compiled.Dll);
-            File.WriteAllBytes(pdb, compiled.Pdb);
-            return new([compiled], compiled.Dll);
+            try
+            {
+                ModScripts.WriteAtomic(pdb, compiled.Pdb);
+                ModScripts.WriteAtomic(dll, compiled.Dll);
+                ModScripts.WriteAtomic(cacheFile, System.Text.Encoding.UTF8.GetBytes(fingerprint));
+                var copied = context.CopyBinary(dll, pdb);
+                return new([copied], copied.DllPath);
+            }
+            catch (IOException)
+            {
+                string fallbackDll = context.CopyImage(compiled.Dll, compiled.Pdb);
+                string fallbackPdb = Path.ChangeExtension(fallbackDll, ".pdb");
+                return new([(fallbackDll, File.Exists(fallbackPdb) ? fallbackPdb : null)], fallbackDll);
+            }
         }
         if (!File.Exists(dll)) throw new FileNotFoundException($"no Source or Binaries in the league's folder");
-        return new([(File.ReadAllBytes(dll), File.Exists(pdb) ? File.ReadAllBytes(pdb) : null)], null);
-    }
-
-    static (byte[] Dll, byte[]? Pdb) ReadBinary(string path)
-    {
-        string pdb = Path.ChangeExtension(path, ".pdb");
-        return (File.ReadAllBytes(path), File.Exists(pdb) ? File.ReadAllBytes(pdb) : null);
+        return new([context.CopyBinary(dll, File.Exists(pdb) ? pdb : null)], null);
     }
 
     sealed record Preloaded(Images Images, List<Assembly> Assemblies, (int Methods, TimeSpan Took)? Compiled);
@@ -715,22 +733,22 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     Preparation PreloadBinary(ModManifest manifest, string dir)
     {
         var context = NewContext(manifest, dir);
-        var copy = Task.Run<(Images Images, string Path)?>(() =>
+        var copy = Task.Run<Images?>(() =>
         {
             if (!HasProject(dir) && ModScripts.Sources(dir).Length != 0) return null;
             string path = Path.Combine(dir, manifest.Assembly);
             if (!File.Exists(path)) return null;
-            var image = ReadBinary(path);
-            using var stream = new MemoryStream(image.Dll, writable: false);
-            using var pe = new PEReader(stream);
+            var copied = context.CopyBinary(path);
+            using var stream = new FileStream(copied.DllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
             // PrepareMethod can execute a module initializer. Leave global methods to the ordered loader.
             if (pe.GetMetadataReader().GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)).GetMethods().Count != 0) return null;
-            return (new Images([image], null), context.CopyImage(image.Dll, image.Pdb));
+            return new Images([copied], null);
         });
         return new(context, copy);
     }
 
-    sealed class Preparation(ModLoadContext context, Task<(Images Images, string Path)?> copy)
+    sealed class Preparation(ModLoadContext context, Task<Images?> copy)
     {
         public ModLoadContext Context => context;
         Task<Preloaded?>? warmup;
@@ -741,9 +759,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         async Task<Preloaded?> Warm()
         {
             // Keep assembly binding and resolver callbacks on the host thread, including on a slow file copy.
-            if (copy.GetAwaiter().GetResult() is not { } file) return null;
-            var assembly = context.LoadFromAssemblyPath(file.Path);
-            var binary = new Preloaded(file.Images, [assembly], null);
+            if (copy.GetAwaiter().GetResult() is not { Assemblies: [var file] } images) return null;
+            var assembly = context.LoadFromAssemblyPath(file.DllPath);
+            var binary = new Preloaded(images, [assembly], null);
             foreach (var reference in assembly.GetReferencedAssemblies())
             {
                 try
@@ -760,19 +778,51 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
     }
 
-    bool Load(ModManifest manifest, string dir, Images? images = null, Preparation? pending = null, Preparation? following = null, List<Action>? notifications = null)
+    bool Load(ModManifest manifest, string dir, Images? images = null, Preparation? pending = null, Preparation? following = null, List<Action>? notifications = null, ModLoadContext? existingContext = null)
     {
         string id = manifest.Id;
-        var context = pending?.Context ?? NewContext(manifest, dir);
+        var context = pending?.Context ?? existingContext ?? NewContext(manifest, dir);
         var mod = new LoadedMod(manifest, Path.GetFullPath(dir), context);
         ImmutableInterlocked.Update(ref _hosts, h => h.Add(this));
         ImmutableInterlocked.Update(ref _running, r => r.SetItem(id, RankFor(manifest)));
         try
         {
             var preloaded = pending?.StartWarmup().GetAwaiter().GetResult();
-            mod.Images = preloaded?.Images ?? images ?? ReadImages(manifest, mod.Folder);
-            mod.ScriptImage = mod.Images.Scripts;
-            List<Assembly> assemblies = preloaded?.Assemblies ?? [.. mod.Images.Assemblies.Select(a => context.LoadImage(a.Dll, a.Pdb))];
+            Images loadedImages;
+            List<Assembly> assemblies;
+            if (preloaded is not null)
+            {
+                loadedImages = preloaded.Images;
+                assemblies = preloaded.Assemblies;
+            }
+            else if (images is not null)
+            {
+                if (existingContext is not null)
+                {
+                    loadedImages = images;
+                }
+                else
+                {
+                    var copiedAssemblies = new List<(string DllPath, string? PdbPath)>(images.Assemblies.Count);
+                    string? copiedScript = null;
+                    foreach (var (dllPath, pdbPath) in images.Assemblies)
+                    {
+                        var copied = context.CopyBinary(dllPath, pdbPath);
+                        copiedAssemblies.Add(copied);
+                        if (images.ScriptDllPath is not null && string.Equals(dllPath, images.ScriptDllPath, StringComparison.Ordinal))
+                            copiedScript = copied.DllPath;
+                    }
+                    loadedImages = new Images(copiedAssemblies, copiedScript);
+                }
+                assemblies = [.. loadedImages.Assemblies.Select(a => context.LoadFromAssemblyPath(a.DllPath))];
+            }
+            else
+            {
+                loadedImages = ReadImages(manifest, mod.Folder, context);
+                assemblies = [.. loadedImages.Assemblies.Select(a => context.LoadFromAssemblyPath(a.DllPath))];
+            }
+            mod.Images = loadedImages;
+            mod.ScriptDllPath = loadedImages.ScriptDllPath;
             var (methods, took) = preloaded?.Compiled ?? ModLoadContext.Precompile(assemblies);
             log($"{Tag} {id}: {methods} methods compiled in {took.TotalMilliseconds:0} ms");
             _ = following?.StartWarmup();
@@ -783,7 +833,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                     : typeof(IMod).IsAssignableFrom(t) || (typeof(IModule).IsAssignableFrom(t) && !typeof(League).IsAssignableFrom(t)))
                     && t is { IsClass: true, IsAbstract: false }).ToList();
             if (entries.Count == 0 && (modules || leagues || !HasDataModContent(mod.Folder)))
-                throw new InvalidOperationException($"{(mod.Images.Scripts is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
+                throw new InvalidOperationException($"{(mod.Images.ScriptDllPath is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
             var api = new Context(this, mod);
             foreach (var type in entries)
             {
@@ -846,16 +896,28 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     bool IsMod(string dir) => File.Exists(Path.Combine(dir, Manifest)) || (Directory.Exists(dir) && ModScripts.Sources(dir).Length > 0);
 
     // What a mod's scripts compile against, beyond the framework: its folder's assemblies and its dependencies'.
-    IEnumerable<byte[]> ScriptReferences(ModManifest manifest, string folder)
+    List<string> ScriptReferencePaths(ModManifest manifest, string folder)
     {
-        foreach (string dll in Directory.GetFiles(folder, "*.dll")) yield return File.ReadAllBytes(dll);
+        var paths = new List<string>();
+        var localDlls = Directory.GetFiles(folder, "*.dll");
+        Array.Sort(localDlls, StringComparer.Ordinal);
+        paths.AddRange(localDlls);
         foreach (string dependency in manifest.Depends)
         {
             if (Dependency(dependency) is not { } loaded) continue;
-            string path = Path.Combine(loaded.Folder, loaded.Manifest.Assembly);
-            if (File.Exists(path)) yield return File.ReadAllBytes(path);
-            if (loaded.ScriptImage is { } image) yield return image;
+            if (loaded.Images is { } depImages)
+            {
+                foreach (var (dllPath, _) in depImages.Assemblies)
+                    if (File.Exists(dllPath)) paths.Add(dllPath);
+            }
+            else
+            {
+                string path = Path.Combine(loaded.Folder, loaded.Manifest.Assembly);
+                if (File.Exists(path)) paths.Add(path);
+                if (loaded.ScriptDllPath is { } scriptPath && File.Exists(scriptPath)) paths.Add(scriptPath);
+            }
         }
+        return paths;
     }
 
     void Unload(string id, List<Action>? notifications = null)
@@ -988,9 +1050,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         public ModLoadContext? Context { get; } = context;
         public List<object> Entries { get; } = [];
         public bool ProvidesRules;
-        /// <summary>The compiled scripts, for the scripts of the mods that depend on this one.</summary>
-        public byte[]? ScriptImage;
-        /// <summary>What it was loaded from, to go back to when a module's new build does not load.</summary>
+        /// <summary>The compiled scripts' immutable copy path, for the scripts of the mods that depend on this one.</summary>
+        public string? ScriptDllPath;
+        /// <summary>The immutable disk copy paths it was loaded from, to go back to when a module's new build does not load.</summary>
         public Images? Images;
         public volatile bool Unloaded;
     }
