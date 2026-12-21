@@ -6,6 +6,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position. Targeted summons keep their aim.
+- Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.

@@ -7,6 +7,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ## 1. Quality of life
 
 - Compare minion spawn positions near obstacles during repeated casts and triggered summons.
+- Check the rise timing of alternate zombie and skeleton models with a second player.
 - Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
