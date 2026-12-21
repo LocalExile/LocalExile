@@ -124,6 +124,20 @@ public static partial class Game
                     new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
             }
         }
+        else if (a.Effect == 5127)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), 5127, m.Level);
+            int Get(uint key) => NativeMonsterStat(stats, key);
+            int variation = Get(Stat.GroundEffectVariation);
+            if (GroundKindOf("Fire", variation) is { ArtCells: > 0 } groundK
+                && Get(Stat.BaseSkillEffectDuration) is > 0 and var duration
+                && Get(Stat.BaseFireDamageToDealPerMinute) is > 0 and var damage)
+            {
+                double radius = SkillArea.Radius((int)Math.Round(groundK.ArtCells), Get, spell: true);
+                a = a with { Ground = new("Fire", variation,
+                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
+            }
+        }
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         // A shot released from an object of the monster's (its trap) leaves that object, not the monster's hand.
         var from = ProjectileSession.Vector(releasedFrom ?? m.Walk.Position(now));
