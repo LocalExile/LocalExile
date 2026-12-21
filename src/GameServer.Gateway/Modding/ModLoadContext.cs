@@ -210,8 +210,21 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         && method.GetMethodBody() is not null;
 
     static readonly bool ReadyToRunEnabled = IsReadyToRunEnvEnabled(
-        Environment.GetEnvironmentVariable("DOTNET_ReadyToRun"),
-        Environment.GetEnvironmentVariable("COMPlus_ReadyToRun"));
+        GetEnvironmentVariableIgnoreCase("DOTNET_ReadyToRun"),
+        GetEnvironmentVariableIgnoreCase("COMPlus_ReadyToRun"));
+
+    static string? GetEnvironmentVariableIgnoreCase(string name)
+    {
+        string? exact = Environment.GetEnvironmentVariable(name);
+        if (!string.IsNullOrWhiteSpace(exact) || OperatingSystem.IsWindows()) return exact;
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is string key && key.Equals(name, StringComparison.OrdinalIgnoreCase)
+                && entry.Value is string value && !string.IsNullOrWhiteSpace(value))
+                return value;
+        }
+        return exact;
+    }
 
     internal static bool IsReadyToRunEnvEnabled(string? dotnetValue, string? complusValue)
     {

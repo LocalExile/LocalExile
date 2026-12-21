@@ -501,7 +501,8 @@ public sealed class SaveDatabase : IDisposable
                     configureParameters?.Invoke(command);
                     if (poolable)
                     {
-                        if (!string.Equals(command.CommandText, sql, StringComparison.Ordinal)
+                        if (!ReferenceEquals(command.Connection, _db)
+                            || !string.Equals(command.CommandText, sql, StringComparison.Ordinal)
                             || command.CommandType != CommandType.Text
                             || command.CommandTimeout != _db.DefaultTimeout)
                         {
@@ -562,6 +563,7 @@ public sealed class SaveDatabase : IDisposable
             bool broken = !state.Poolable
                 || state.Discarded
                 || _disposed
+                || !ReferenceEquals(command.Connection, _db)
                 || command.CommandType != CommandType.Text
                 || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal)
                 || parameters.Count < configured.Length;
@@ -594,7 +596,8 @@ public sealed class SaveDatabase : IDisposable
             }
             if (!broken)
             {
-                command.CommandTimeout = _db.DefaultTimeout;
+                if (command.CommandTimeout != _db.DefaultTimeout)
+                    command.CommandTimeout = _db.DefaultTimeout;
                 while (parameters.Count > configured.Length)
                     parameters.RemoveAt(parameters.Count - 1);
             }

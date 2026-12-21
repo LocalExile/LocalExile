@@ -845,7 +845,6 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                     assemblies.Add(context.LoadFromAssemblyPath(a.DllPath));
             }
             mod.Images = loadedImages;
-            mod.ScriptDllPath = loadedImages.ScriptDllPath;
             var (methods, took) = preloaded?.Compiled ?? ModLoadContext.Precompile(assemblies);
             log($"{Tag} {id}: {methods} methods compiled in {took.TotalMilliseconds:0} ms");
             _ = following?.StartWarmup();
@@ -938,7 +937,6 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             {
                 string path = Path.Combine(loaded.Folder, loaded.Manifest.Assembly);
                 if (File.Exists(path)) paths.Add(path);
-                if (loaded.ScriptDllPath is { } scriptPath && File.Exists(scriptPath)) paths.Add(scriptPath);
             }
         }
         return paths;
@@ -1074,8 +1072,6 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         public ModLoadContext? Context { get; } = context;
         public List<object> Entries { get; } = [];
         public bool ProvidesRules;
-        /// <summary>The compiled scripts' immutable copy path, for the scripts of the mods that depend on this one.</summary>
-        public string? ScriptDllPath;
         /// <summary>The immutable disk copy paths it was loaded from, to go back to when a module's new build does not load.</summary>
         public Images? Images;
         public volatile bool Unloaded;

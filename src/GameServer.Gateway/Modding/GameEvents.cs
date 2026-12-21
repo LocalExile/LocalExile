@@ -28,15 +28,24 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             GameEventOwners.AppliesTo(Owner, Rank, league, player, request);
     }
 
-    sealed class LeagueCache(LeagueRuntime league, (string Owner, T Run)[] pairs, T[] runs, bool hasOutside)
+    sealed class LeagueCache
     {
-        public readonly LeagueRuntime League = league;
-        public readonly (string Owner, T Run)[] PairsArray = pairs;
-        public readonly ReadOnlyCollection<(string Owner, T Run)> Pairs = pairs.Length == 0
-            ? ReadOnlyCollection<(string Owner, T Run)>.Empty : Array.AsReadOnly(pairs);
-        public readonly ReadOnlyCollection<T> Runs = runs.Length == 0
-            ? ReadOnlyCollection<T>.Empty : Array.AsReadOnly(runs);
-        public readonly bool HasOutside = hasOutside;
+        public readonly LeagueRuntime League;
+        public readonly (string Owner, T Run)[] PairsArray;
+        public readonly ReadOnlyCollection<(string Owner, T Run)> Pairs;
+        public readonly ReadOnlyCollection<T> Runs;
+        public readonly bool HasOutside;
+        public readonly WeakReference<LeagueCache> Self;
+
+        public LeagueCache(LeagueRuntime league, (string Owner, T Run)[] pairs, T[] runs, bool hasOutside)
+        {
+            League = league;
+            PairsArray = pairs;
+            Pairs = pairs.Length == 0 ? ReadOnlyCollection<(string Owner, T Run)>.Empty : Array.AsReadOnly(pairs);
+            Runs = runs.Length == 0 ? ReadOnlyCollection<T>.Empty : Array.AsReadOnly(runs);
+            HasOutside = hasOutside;
+            Self = new(this);
+        }
     }
 
     sealed class CacheGeneration(long revision)
@@ -110,7 +119,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             }
             if (gen.Table.TryGetValue(league, out var cached))
             {
-                Volatile.Write(ref gen.Last, new WeakReference<LeagueCache>(cached));
+                Volatile.Write(ref gen.Last, cached.Self);
                 if (cached.HasOutside) GameEventOwners.Handed++;
                 return cached;
             }
@@ -161,7 +170,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
                 gen = prior is not null && prior.Revision == rev ? prior : next;
             }
             gen.Table.AddOrUpdate(league, built);
-            Volatile.Write(ref gen.Last, new WeakReference<LeagueCache>(built));
+            Volatile.Write(ref gen.Last, built.Self);
             // If an invalidation raced after our check, clear this generation if it is still installed.
             if (Volatile.Read(ref _revision) != rev)
                 Interlocked.CompareExchange(ref _cache, null, gen);
@@ -395,11 +404,10 @@ public static class GameEventOwners
         {
             task = run(state) ?? throw new NullReferenceException($"{owner} {name} returned a null Task.");
         }
-        catch (Exception ex) { Failed(owner, name, ex); return CompletedFalse; }
+        catch (Exception ex) { Failed(owner, name, ex); LogIfSlow(owner, name, started); return CompletedFalse; }
         if (task.IsCompletedSuccessfully)
         {
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= SlowMilliseconds) Console.WriteLine($"[events] {owner} {name} took {ms:0} ms");
+            LogIfSlow(owner, name, started);
             return CompletedTrue;
         }
         return AwaitGuardAsync(owner, name, task, started);
@@ -412,12 +420,17 @@ public static class GameEventOwners
         finally
         {
             // The events a message's handler awaits hold that client's next messages: a slow one names its owner.
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= SlowMilliseconds) Console.WriteLine($"[events] {owner} {name} took {ms:0} ms");
+            LogIfSlow(owner, name, started);
         }
     }
 
     internal const double SlowMilliseconds = 30;
+
+    internal static void LogIfSlow(string owner, string name, long started)
+    {
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ms >= SlowMilliseconds) Console.WriteLine($"[events] {owner} {name} took {ms:0} ms");
+    }
 
     internal static void Failed(string owner, string name, Exception ex) =>
         Console.WriteLine($"[events] {owner} {name} failed (skipped): {ex}");
@@ -1115,12 +1128,10 @@ public static class GameEvents
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Task task;
             try { task = run(player, seconds) ?? throw new NullReferenceException($"{owner} {nameof(AreaTick)} returned a null Task."); }
-            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(AreaTick), ex); continue; }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(AreaTick), ex); GameEventOwners.LogIfSlow(owner, nameof(AreaTick), started); continue; }
             if (!task.IsCompletedSuccessfully)
                 return RunAreaTickSlowAsync(work, player, seconds, i, owner, task, started);
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= GameEventOwners.SlowMilliseconds)
-                Console.WriteLine($"[events] {owner} {nameof(AreaTick)} took {ms:0} ms");
+            GameEventOwners.LogIfSlow(owner, nameof(AreaTick), started);
         }
         return Task.CompletedTask;
     }
@@ -1130,11 +1141,7 @@ public static class GameEvents
     {
         try { await firstTask; }
         catch (Exception ex) { GameEventOwners.Failed(firstOwner, nameof(AreaTick), ex); }
-        finally
-        {
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= GameEventOwners.SlowMilliseconds) Console.WriteLine($"[events] {firstOwner} {nameof(AreaTick)} took {ms:0} ms");
-        }
+        finally { GameEventOwners.LogIfSlow(firstOwner, nameof(AreaTick), started); }
         for (int i = index + 1; i < work.Count; i++)
         {
             var (owner, run) = work[i];
@@ -1277,12 +1284,10 @@ public static class GameEvents
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Task task;
             try { task = run(kill) ?? throw new NullReferenceException($"{owner} {nameof(MonsterKilled)} returned a null Task."); }
-            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(MonsterKilled), ex); continue; }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(MonsterKilled), ex); GameEventOwners.LogIfSlow(owner, nameof(MonsterKilled), started); continue; }
             if (!task.IsCompletedSuccessfully)
                 return RunMonsterKilledSlowAsync(subs, kill, i, owner, task, started);
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= GameEventOwners.SlowMilliseconds)
-                Console.WriteLine($"[events] {owner} {nameof(MonsterKilled)} took {ms:0} ms");
+            GameEventOwners.LogIfSlow(owner, nameof(MonsterKilled), started);
         }
         return Task.CompletedTask;
     }
@@ -1292,11 +1297,7 @@ public static class GameEvents
     {
         try { await firstTask; }
         catch (Exception ex) { GameEventOwners.Failed(firstOwner, nameof(MonsterKilled), ex); }
-        finally
-        {
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= GameEventOwners.SlowMilliseconds) Console.WriteLine($"[events] {firstOwner} {nameof(MonsterKilled)} took {ms:0} ms");
-        }
+        finally { GameEventOwners.LogIfSlow(firstOwner, nameof(MonsterKilled), started); }
         for (int i = index + 1; i < subs.Length; i++)
         {
             var (owner, run) = subs[i];
