@@ -20,6 +20,17 @@ public static partial class Game
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             var source = SupportedSkill(Player, gem.Id);
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
+            // The direct StormCloud action draws its opening ring 12 cells along the cast direction,
+            // even when the cursor is closer. Keep the persistent orb and its hits at that centre.
+            if (effect == "OrbOfStorms" && !sacrifice.Triggered)
+            {
+                var from = origin ?? Player.Walk.Position(AreaTime(Player));
+                if (aim != from)
+                {
+                    var at = RoundCell(Vector(from) + (Vector(aim) - Vector(from)).Unit * 12);
+                    aim = Player.Layout.WalkableFor(at.X, at.Y, 0) && !Player.Barrier.Contains(at) ? at : from;
+                }
+            }
             int suspendedArt = IsBladeVortex(effect) || (suspendExtraAreas is not null && !sacrifice.Triggered)
                 ? SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
                     ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem))

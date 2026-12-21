@@ -11,6 +11,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Compare Kinetic Rain orb retirement on burst and expiry from a second client.
 - Check Flame Wall visuals on slopes and at doors with a second player.
 - Compare the first Firestorm impact against alternate skill effects at high cast speed.
+- Check Orb of Storms placement at ledges and across moving terrain with a second client.
 - Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 

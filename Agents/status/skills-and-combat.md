@@ -10,6 +10,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
+- The standard self-cast Orb of Storms places its striking centre 12 cells along the cast direction on open ground.
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
