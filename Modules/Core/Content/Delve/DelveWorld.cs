@@ -320,7 +320,9 @@ public sealed partial class DelveModule
         if (terrain is null) return false;
         static bool InCell(int px, int py, (int X, int Y) origin) =>
             px >= origin.X && px < origin.X + 25 * 23 && py >= origin.Y && py < origin.Y + 25 * 23;
-        if (mine.Pending is { } pending
+        // Returning along an opened route leaves its pad complete in the loaded scene.
+        // A reload must only suppress the destination of a new encounter.
+        if (mine.Pending is { Reward: true } pending
             && DelveTerrain.CellOrigin(terrain, pending.To) is { } pendingOrigin
             && InCell(x, y, pendingOrigin))
             return false;
@@ -363,7 +365,7 @@ public sealed partial class DelveModule
                     feature = DelveTerrain.FeatureAt(terrain, target);
                 bool isNode = !atStart && feature != 0 && feature != 1;
                 bool completed = isNode
-                    ? mine.Pending is null && mine.Opened.Contains(target)
+                    ? mine.Pending is not { Reward: true } && mine.Opened.Contains(target)
                     : IsNodeCellCompleted(mine, terrain, point.X, point.Y);
                 byte complete = completed ? (byte)1 : (byte)0;
                 uint id = player.TakeObjectId();

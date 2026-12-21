@@ -512,7 +512,9 @@ public sealed partial class DelveModule
 
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
-        if (state.MineNodes.Where(n => n.Value.IsNode).OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y))).FirstOrDefault() is { Key: not 0 } nearest)
+        if (attempt.Plan.Reward && state.MineNodes.Where(n => n.Value.IsNode)
+            .OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y)))
+            .FirstOrDefault() is { Key: not 0 } nearest)
             await global::Game.SendWorldRecord(player, nearest.Key,
                 InstanceEntities.StateMachineUpdate(nearest.Key, 8, new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                 "0x02bc DelveNode encounter_complete=1", valid);
