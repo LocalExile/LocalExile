@@ -200,6 +200,8 @@ public static partial class Game
                 + SocketedGemBonuses.ColourQuality(host.Sockets[socket].Colour, gem, ItemsFor(player), local);
         }
         var candidates = new List<GemSupports.Candidate>();
+        int donor = ImbuedDonorSocket(host);
+        Item? linkedDonor = null;
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
@@ -217,14 +219,15 @@ public static partial class Game
                         or ArcanistBrandSupportEffect or "SupportIntuitiveLink" or BattlemagesCrySupport or AutomationSupport or AutoexertionSupport or SpellslingerSupport })
                     candidates.Add(new(variant.Effect2, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                         Quality(p.Socket, p.Gem), p.Socket));
+                if (p.Socket == donor && p.Socket != selected.Place.Socket)
+                    linkedDonor = p.Gem;
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
         // The item's imbued support: of the skill gem itself, or of the usable skill gem linked to it.
-        int donor = ImbuedDonorSocket(host);
-        foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId && p.Socket == donor
-            && GemSupports.LinkGroup(host, p.Socket) == group
-            && (p.Socket == selected.Place.Socket || LendsImbuedSupport(player, p.Gem, requirements))))
-            AddImbuedSupport(player, p.Gem, p.Socket, candidates);
+        if (donor == selected.Place.Socket)
+            AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
+        else if (linkedDonor is not null)
+            AddImbuedSupport(player, linkedDonor, donor, candidates);
         AddAscendancyItemSupports(player, selected.Place.Row, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
@@ -698,13 +701,6 @@ public static partial class Game
             if (host.Sockets[i].Gem is { SupportGemIndex: > 0 }) return i;
         return -1;
     }
-
-    /// <summary>Whether a skill gem linked to another skill lends it its imbued support: the gem's requirements are met and
-    /// its variant and base are usable in the league, as for a linked support gem.</summary>
-    static bool LendsImbuedSupport(Player player, Item gem, GemRequirementSnapshot? requirements) =>
-        gem.SupportGemIndex != 0 && GemRequirementsUnmetAt(player, gem, requirements) is null
-        && ItemsFor(player).ByHash(gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } info
-        && IsPlayableGemVariant(type, info, gem.GemVariant) && LeagueFor(player).Rules.AllowsGemBase(type.Id);
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> PearlSupportLog = new();
     static readonly (uint Slot, uint Index, uint Level)[] PearlRolls =

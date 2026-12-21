@@ -67,7 +67,10 @@ static partial class Game
         {
             // Current ignores sources when the skill has no source gem (item/passive grants).
             if (supported.SourceGem is null) return [];
-            var sockets = supported.Supports.Select(s => s.Gem.Socket).Where(s => s >= 0).ToHashSet();
+            var sockets = supported.Supports
+                .Select(s => s.Gem.Socket >= ImbuedSocketBase ? s.Gem.Socket - ImbuedSocketBase : s.Gem.Socket)
+                .Where(s => s >= 0 && s < OffhandSocketBase)
+                .ToHashSet();
             object? sourceId = PlayerInventories.GemIdentity(supported.SourceGem);
             return [.. ItemsOf(player).SocketedGemPlaces().Where(p => p.ItemId == supported.Host
                 && (ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId) || sockets.Contains(p.Socket)))
