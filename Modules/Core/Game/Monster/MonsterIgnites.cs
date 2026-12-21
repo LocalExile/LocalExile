@@ -117,16 +117,21 @@ public static partial class Game
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
             Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura) });
         set.BuffAura = aura;
+        set.BuffUntil = now + set.RemainingBase(now);
         set.BuffVisual = visual;
     }
 
     /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
-    /// started or ran out under a longer one), so the aura art follows it. The buff keeps the source and art it was
-    /// shown with: whoever drives the area's tick, only the radius changes. Once per AI tick.</summary>
+    /// started or ran out under a longer one), so the aura art follows it, and when its timer is about to run out before
+    /// the burn does (a copy that burns longer came while it was showing). The buff keeps the source and art it was
+    /// shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied: their ends count.</summary>
     static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         var set = m.Ignites;
-        if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now) || set.AuraRadius(now) == set.BuffAura) return;
+        if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
+        // Only near its end, and for a gain worth a message: a source hit again and again moves its copies' end each time.
+        bool endsEarly = set.BuffUntil - now < 1 && now + set.RemainingBase(now) - set.BuffUntil > .25;
+        if (!endsEarly && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
     }
 
@@ -136,6 +141,7 @@ public static partial class Game
         if (set.Buff is ushort shown) player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: set.BuffAura > 0);
         set.Buff = null;
         set.BuffAura = 0;
+        set.BuffUntil = 0;
         set.BuffVisual = null;
     }
 

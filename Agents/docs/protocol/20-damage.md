@@ -1721,14 +1721,17 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
 effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude or its proliferation
 radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes; with both equal, a change of
-source alone is not sent. Then S→C
-0x1c2 for the old buff, then 0x1c1 with BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), the
-player as source. Chill and shock have no duration; freeze carries its remaining time (flag 0x02, f32 +0x68), because
-without a duration or a value the client draws no icon under the monster's life bar (live 2026-10-30). Each kind always uses the same instance on its monster, 0xfffd, 0xfffe or 0xffff
-(`MonsterElementalAilments.Instance`). The client keeps buffs per object by instance (`0x141e14d80` looks up a live
-one, `0x141e15610` removes by instance, both skip one already being removed), and the connection's `NextBuff` wraps
-back to 1 below that range, so ailment changes take none of its instances and cannot meet another buff's. 0x1c2
-removes a buff at expiry, so a pause cannot desync it. All three rows have the +0xff bool, so 0x1c1 carries a u16 at
+source alone is not sent. It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
+inflicted it as source. `AreaBuffs` keys a buff by entity, row, source and aura source or not, and picks its wire instance:
+- Same key (a new magnitude, or a radius 20 → 10): the clear and the set in one frame become one 0x1c1 on the existing
+  instance, no 0x1c2.
+- Another key (a radius to or from 0, or a new source): 0x1c2 for the old instance, then 0x1c1 on a newly allocated one.
+
+The `Removed`/`Added` ids in the tuples it returns only say the kind was, or is, shown; they are not wire instances.
+Chill and shock have no duration; freeze carries its remaining time (flag 0x02, f32 +0x68), because
+without a duration or a value the client draws no icon under the monster's life bar (live 2026-10-30). The client keeps
+buffs per object by instance (`0x141e14d80` looks up a live one, `0x141e15610` removes by instance, both skip one
+already being removed). 0x1c2 removes a buff at expiry, so a pause cannot desync it. All three rows have the +0xff bool, so 0x1c1 carries a u16 at
 +0x82 ([11](11-skills.md) §12); chilled and shocked are `IsRecovery` and carry their one GrantedStats value
 (`action_speed_-%_from_chill`, `base_damage_taken_+%_from_shock`), the magnitude. The buff shows that value increased
 by +0x82 percent (15 with +0x82 15 showed 17%, live 2026-11-03), so the Gateway sends 0 there. The player's own

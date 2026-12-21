@@ -1099,10 +1099,18 @@ public static partial class Game
             }
         }
         area.HasProliferatedIgnites = choices.Count != 0;
+        if (affected.Count != 0) ApplyIgniteSpreadsLocked(player, now, state);
         // A source's own radius changes with no spread reaching anyone (its spreading ignite ran out under a longer one,
         // or a wider one ended): its art follows it whether or not it receives a spread itself.
-        foreach (var (sourceId, source) in state.Burning) RefreshIgniteAuraLocked(player, sourceId, source, now);
-        if (affected.Count == 0) return;
+        foreach (var (id, burning) in state.Burning) RefreshIgniteAuraLocked(player, id, burning, now);
+    }
+
+    // Puts each recipient's strongest spreading ignite on it, or takes the copy off a monster out of every one's reach.
+    static void ApplyIgniteSpreadsLocked(Player player, double now, MonsterActivity state)
+    {
+        var area = player.Area;
+        var choices = state.Ignites;
+        var affected = state.IgniteRecipients;
         var order = state.Order;
         order.Clear();
         order.AddRange(affected);
@@ -1138,11 +1146,7 @@ public static partial class Game
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)
                 ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
-            if (!started || showing)
-            {
-                RefreshIgniteAuraLocked(player, id, m, now);
-                continue;
-            }
+            if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
@@ -2182,11 +2186,15 @@ public static partial class Game
 
     static void PresentMonsterElementalAilmentsLocked(Player player, uint id, MonsterElementalAilments ailments, double now)
     {
-        foreach (var (kind, removed, added, magnitude, source, spread) in ailments.PresentWithSourceAndSpread(now))
+        foreach (var (kind, removed, added, magnitude, source, spread, spreadOnly) in ailments.PresentWithSourceAndSpread(now))
         {
             if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
-            if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now),
-                AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }), spread);
+            if (added is null) continue;
+            // The art of who inflicted it, not of whoever drives the area's tick.
+            if (!spreadOnly || !ailments.ShownVisuals.TryGetValue(kind, out ushort? visual))
+                visual = ailments.ShownVisuals[kind] = AilmentArtVisual(AreaPlayer(player, source) ?? player,
+                    kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" });
+            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), visual, spread);
         }
     }
 

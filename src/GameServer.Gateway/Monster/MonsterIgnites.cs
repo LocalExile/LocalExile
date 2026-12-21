@@ -472,6 +472,9 @@ public sealed class MonsterIgnites
     /// <summary>The proliferation radius the shown buff went with (0: an ordinary buff, not an aura source).</summary>
     public int BuffAura;
 
+    /// <summary>When the shown buff's timer runs out, on the area's clock.</summary>
+    public double BuffUntil;
+
     /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
     public ushort? BuffVisual;
 
@@ -498,6 +501,7 @@ public sealed class MonsterIgnites
         target.BuffSource = BuffSource;
         target.Buff = null;
         target.BuffAura = 0;
+        target.BuffUntil = 0;
         target.BuffVisual = null;
 
         active.Clear();
@@ -518,6 +522,7 @@ public sealed class MonsterIgnites
         BuffSource = 0;
         Buff = null;
         BuffAura = 0;
+        BuffUntil = 0;
         BuffVisual = null;
     }
 

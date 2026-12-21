@@ -149,7 +149,10 @@ public sealed class MonsterElementalAilments
     Effect? coldTakenSpread;
     // What the client was last sent: each kind's magnitude and proliferation radius (its buff's aura art), the action
     // speed stat and the factor its walk speed carries.
-    readonly Dictionary<Kind, (int Magnitude, int Spread)> shown = [];
+    readonly Dictionary<Kind, (int Magnitude, int Spread, uint Source)> shown = [];
+    /// <summary>The BuffVisuals row each shown kind's buff went with (null: the row's own), kept by its sender so a
+    /// change of radius alone keeps the art.</summary>
+    public readonly Dictionary<Kind, ushort?> ShownVisuals = [];
     public int SentActionSpeed;
     public double WalkFactor = 1;
 
@@ -184,6 +187,7 @@ public sealed class MonsterElementalAilments
         (target.shownFreezeBuildupStacks, target.shownFreezeBuildupUntil) = (0, 0);
         target.Shattered = Shattered;
         target.shown.Clear();
+        target.ShownVisuals.Clear();
         target.SentActionSpeed = 0;
         target.WalkFactor = 1;
 
@@ -195,6 +199,7 @@ public sealed class MonsterElementalAilments
         (shownFreezeBuildupStacks, shownFreezeBuildupUntil) = (0, 0);
         Shattered = false;
         shown.Clear();
+        ShownVisuals.Clear();
         SentActionSpeed = 0;
         WalkFactor = 1;
     }
@@ -505,7 +510,9 @@ public sealed class MonsterElementalAilments
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
     /// stronger one's.</summary>
     public IEnumerable<Effect> Spreading(double now) => effects.Count == 0 ? [] : effects
-        .Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now));
+        .Where(e => Spreads(e, now));
+
+    bool Spreads(Effect effect, double now) => effect.Spread > 0 && effect.From <= now && !Expired(effect, now);
 
     /// <summary>Proliferation (wiki Elemental proliferation): the strongest spreading ailment of a kind whose radius
     /// reaches this monster affects it at the same effect until that one ends, like an aura; the copy does not spread
@@ -1514,8 +1521,9 @@ public sealed class MonsterElementalAilments
     public int SpreadRadius(Kind kind, double now)
     {
         int radius = 0;
-        foreach (var e in Spreading(now))
-            if (e.Kind == kind) radius = Math.Max(radius, e.Spread);
+        // Asked for every active kind each AI tick: Spreading's test without its iterator.
+        foreach (var e in effects)
+            if (e.Kind == kind && Spreads(e, now)) radius = Math.Max(radius, e.Spread);
         return radius;
     }
 
@@ -1525,24 +1533,30 @@ public sealed class MonsterElementalAilments
 
     /// <summary><see cref="PresentWithSource"/>, with the kind's proliferation radius (<see cref="SpreadRadius"/>). A kind
     /// is sent again when its strongest magnitude or its radius changes; with both equal, a change of source alone is not
-    /// sent.</summary>
-    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread)> PresentWithSourceAndSpread(double now)
+    /// sent. SpreadOnly: neither the magnitude nor the source changed, so the buff keeps its art.</summary>
+    public IReadOnlyList<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread, bool SpreadOnly)> PresentWithSourceAndSpread(double now)
     {
         ExpireEffects(now);
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             if (spread.TryGetValue(kind, out var copy) && Expired(copy, now)) spread.Remove(kind);
-        var changes = new List<(Kind, ushort?, ushort?, int, uint, int)>();
-        foreach (var kind in Enum.GetValues<Kind>())
+        List<(Kind, ushort?, ushort?, int, uint, int, bool)>? changes = null;
+        for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
         {
             int magnitude = (int)Magnitude(kind, now);
             int radius = magnitude > 0 ? SpreadRadius(kind, now) : 0;
             bool had = shown.TryGetValue(kind, out var old);
-            if (had ? old == (magnitude, radius) : magnitude == 0) continue;
-            if (magnitude > 0) shown[kind] = (magnitude, radius);
-            else shown.Remove(kind);
+            if (had ? old.Magnitude == magnitude && old.Spread == radius : magnitude == 0) continue;
             uint source = magnitude > 0 ? Active(kind, now).MaxBy(e => e.Magnitude)?.Source ?? 0 : 0;
-            changes.Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source, radius));
+            if (magnitude > 0) shown[kind] = (magnitude, radius, source);
+            else
+            {
+                shown.Remove(kind);
+                ShownVisuals.Remove(kind);
+            }
+            (changes ??= []).Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source, radius,
+                had && old.Magnitude == magnitude && old.Source == source));
         }
+        if (changes is null) return [];
         return changes;
     }
 }
