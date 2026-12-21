@@ -57,11 +57,73 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
         : Level?.HeightMap is not null || Level?.DirectHeights is not null;
 
     /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
-    public int? SurfaceSteps(int x, int y) =>
-        _cellHeightsOverridden
-            ? (_cellHeights is { } h && (uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
-            : Level?.DirectHeights is { } lh ? ((uint)x < (uint)Level.Width && (uint)y < (uint)Level.Height ? lh[y * Level.Width + x] : null)
-            : Level?.HeightMap is { } hm ? hm.TryAt(x, y) : null;
+    public int? SurfaceSteps(int x, int y)
+    {
+        if ((uint)x >= (uint)GridW || (uint)y >= (uint)GridH) return null;
+        if (_cellHeightsOverridden)
+            return _cellHeights is { } oh && (uint)(y * GridW + x) < (uint)oh.Length ? oh[y * GridW + x] : null;
+        if (Level is { } level && level.Width == GridW && level.Height == GridH)
+        {
+            if (level.DirectHeights is { } lh) return (uint)(y * GridW + x) < (uint)lh.Length ? lh[y * GridW + x] : null;
+            if (level.HeightMap is { } hm) return hm.TryAt(x, y);
+        }
+        return CellHeights is { } h && (uint)(y * GridW + x) < (uint)h.Length ? h[y * GridW + x] : null;
+    }
+
+    public bool Equals(AreaLayout? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        if (Hash != other.Hash
+            || !EqualityComparer<string>.Default.Equals(Id, other.Id)
+            || GridW != other.GridW
+            || GridH != other.GridH
+            || SpawnX != other.SpawnX
+            || SpawnY != other.SpawnY
+            || !EqualityComparer<Func<int, int, bool>?>.Default.Equals(Walkable, other.Walkable)
+            || !ReferenceEquals(AreaTransitions, other.AreaTransitions)
+            || Anchor != other.Anchor
+            || !EqualityComparer<float>.Default.Equals(SpawnRotation, other.SpawnRotation)
+            || !EqualityComparer<WaypointObject?>.Default.Equals(Waypoint, other.Waypoint)
+            || !ReferenceEquals(Effects, other.Effects)
+            || !EqualityComparer<Func<int, int, int, bool>?>.Default.Equals(Clearance, other.Clearance)
+            || !EqualityComparer<Func<int, int, int>?>.Default.Equals(Ground, other.Ground)
+            || !EqualityComparer<Func<int, int, int>?>.Default.Equals(Sight, other.Sight)
+            || !EqualityComparer<Func<ushort, int?, (int X, int Y, bool NamedPoint)?>?>.Default.Equals(EntranceFrom, other.EntranceFrom)
+            || !EqualityComparer<ServerLevels.Level?>.Default.Equals(Level, other.Level))
+            return false;
+        if (_cellHeightsOverridden == other._cellHeightsOverridden)
+            return !_cellHeightsOverridden || ReferenceEquals(_cellHeights, other._cellHeights);
+        var ov = _cellHeightsOverridden ? this : other;
+        var def = _cellHeightsOverridden ? other : this;
+        return !def.ServerGenerated
+            ? ov._cellHeights is null
+            : ov._cellHeights is not null && ReferenceEquals(ov._cellHeights, def.CellHeights);
+    }
+
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Hash);
+        hc.Add(Id);
+        hc.Add(GridW);
+        hc.Add(GridH);
+        hc.Add(SpawnX);
+        hc.Add(SpawnY);
+        hc.Add(Walkable);
+        hc.Add(AreaTransitions);
+        hc.Add(Anchor);
+        hc.Add(SpawnRotation);
+        hc.Add(Waypoint);
+        hc.Add(Effects);
+        hc.Add(Clearance);
+        hc.Add(Ground);
+        hc.Add(Sight);
+        hc.Add(EntranceFrom);
+        hc.Add(Level);
+        hc.Add(ServerGenerated);
+        return hc.ToHashCode();
+    }
 
     /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>
     /// and the client's 0x141e38b40 negation of 0x141d88270: −cellHeight × 7.8125), or null without heights or outside the grid.</summary>

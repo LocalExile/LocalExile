@@ -473,6 +473,28 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             var data = read(path);
             if (data is null) { _tdts[path] = null; return null; }
 
+            bool anyTruncated = false;
+            string? memoBasePath = null;
+            TdtRecord? memoBaseRec = null;
+            bool memoBaseTrunc = false;
+            TdtRecord? LoadBase(string target)
+            {
+                if (!string.Equals(memoBasePath, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    memoBasePath = target;
+                    memoBaseRec = LoadTdt(target, depth + 1, out memoBaseTrunc);
+                }
+                if (memoBaseTrunc) anyTruncated = true;
+                return memoBaseRec;
+            }
+            TileDef? LoadBaseTile(string target)
+            {
+                var baseRec = LoadBase(target);
+                if (baseRec is null) return null;
+                if (baseRec.TileError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(baseRec.TileError).Throw();
+                return baseRec.Tile;
+            }
+
             int tileFlags = 0, walkFlags = 0;
             TileWalk? walk = null;
             Exception? walkError = null;
@@ -490,13 +512,9 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                     if (version < 14) tileFlags &= ~0x100;
                     if (version < 13) tileFlags &= ~0x200;
 
-                    if (baseTile is not null && (own & 0x10) == 0)
-                    {
-                        var baseRec = LoadTdt(baseTile, depth + 1, out bool baseTruncated);
-                        if (baseTruncated) truncated = true;
-                        walkFlags = baseRec?.WalkFlags ?? 0;
-                    }
-                    else walkFlags = tileFlags;
+                    walkFlags = baseTile is not null && (own & 0x10) == 0
+                        ? LoadBase(baseTile)?.WalkFlags ?? 0
+                        : tileFlags;
                 }
                 catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException)
                 {
@@ -511,8 +529,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                     walk = TileWalk.Parse(data);
                     if (walk is null && flagsAt > 0 && baseTile is not null)
                     {
-                        var baseRec = LoadTdt(baseTile, depth + 1, out bool baseTruncated);
-                        if (baseTruncated) truncated = true;
+                        var baseRec = LoadBase(baseTile);
                         if (baseRec?.WalkError is not null) walkError = baseRec.WalkError;
                         else walk = baseRec?.Walk;
                     }
@@ -525,7 +542,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
 
             TileDef? tile = null;
             Exception? tileError = null;
-            try { tile = ParseTile(path, data, depth, ref truncated); }
+            try { tile = ParseTile(path, data, LoadBaseTile); }
             catch (Exception ex) when (ex is NotSupportedException or FileNotFoundException or ArgumentOutOfRangeException or IndexOutOfRangeException)
             {
                 tileError = ex;
@@ -540,22 +557,14 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 TileFlags = tileFlags,
                 WalkFlags = walkFlags,
             };
-            if (!truncated) _tdts[path] = rec;
+            truncated = anyTruncated;
+            if (!anyTruncated) _tdts[path] = rec;
             return rec;
         }
         finally
         {
             _loadingTdt.Remove(path);
         }
-    }
-
-    TileDef? TileAtDepth(string path, int depth, ref bool truncated)
-    {
-        var rec = LoadTdt(path, depth, out bool childTruncated);
-        if (childTruncated) truncated = true;
-        if (rec is null) return null;
-        if (rec.TileError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(rec.TileError).Throw();
-        return rec.Tile;
     }
 
     public TileDef? Tile(string path)
@@ -947,7 +956,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return groups;
     }
 
-    TileDef ParseTile(string path, byte[] data, int depth, ref bool truncated)
+    TileDef ParseTile(string path, byte[] data, Func<string, TileDef?> loadBase)
     {
         int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
         string table = Encoding.Unicode.GetString(data, 8, 2 * length);
@@ -982,7 +991,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             int keyAt = 5 + ((own & 1) != 0 ? 4 : 0);
             int flagsAt = keyAt + ((own & 8) != 0 ? 50 : (own & 0x10) != 0 ? 2 : 0);
             int at = flagsAt + 2;
-            var baseTile = TileAtDepth(basePath, depth + 1, ref truncated) ?? throw new FileNotFoundException(basePath);
+            var baseTile = loadBase(basePath) ?? throw new FileNotFoundException(basePath);
             var (ownTag, ownKey, ownRaw) = (own & 8) != 0 ? TagAndKey(keyAt) : (baseTile.Tag, baseTile.Key, baseTile.KeyGrounds);
             string?[] ownGrounds = baseTile.VertexGrounds;
             sbyte[] ownHeights = baseTile.VertexHeights;

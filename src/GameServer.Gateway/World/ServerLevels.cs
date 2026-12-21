@@ -793,10 +793,10 @@ public static class ServerLevels
             var doodads = new DoodadStage(files, result.Random, result.Grid, walk, []);
             doodads.Run(result.Records);
             var heightMap = doodads.BuildHeightMap(out var surfaces);
-            // Single-pass tile object collection across all 10 object categories (replaces 10 full-grid scans).
+            // Single-pass tile object collection across all tile object categories (replaces 10 full-grid scans).
             const uint BitTrans = 1u << 0, BitQuest = 1u << 1, BitA1Q4 = 1u << 2, BitLab = 1u << 3, BitLore = 1u << 4,
-                BitBlocker = 1u << 5, BitDoor = 1u << 6, BitChest = 1u << 7, BitBoss = 1u << 8, BitMonster = 1u << 9;
-            const uint AllTileBits = (1u << 10) - 1;
+                BitBlocker = 1u << 5, BitDoor = 1u << 6, BitChest = 1u << 7, BitSpawner = 1u << 8;
+            const uint AllTileBits = (1u << 9) - 1;
             var objects = new List<PlacedTileObject>();
             var questObjects = new List<PlacedTileObject>();
             var a1q4QuestObjects = new List<PlacedTileObject>();
@@ -820,8 +820,8 @@ public static class ServerLevels
                     if (t == "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking") b |= BitBlocker;
                     if (IsOrdinaryDoorType(t)) b |= BitDoor;
                     if (IsOrdinaryChestType(t)) b |= BitChest;
-                    if (AreaPopulation.BossSpawners.ContainsKey(t)) b |= BitBoss;
-                    if (t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)) b |= BitMonster;
+                    if (AreaPopulation.BossSpawners.ContainsKey(t)
+                        || t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)) b |= BitSpawner;
                     return b;
                 },
                 tile => files.HasTransition(tile) ? BitTrans : 0u,
@@ -836,8 +836,12 @@ public static class ServerLevels
                     if ((bits & BitBlocker) != 0) eventBlockers.Add(clientObj!);
                     if ((bits & BitDoor) != 0) tileDoors.Add(clientObj!);
                     if ((bits & BitChest) != 0) tileChests.Add(clientObj!);
-                    if ((bits & BitBoss) != 0) bossSpawners.Add(clientObj!);
-                    if ((bits & BitMonster) != 0) monsterObjects.Add(clientObj!);
+                    if ((bits & BitSpawner) != 0)
+                    {
+                        var spawner = clientObj!;
+                        if (AreaPopulation.BossSpawners.ContainsKey(spawner.Type)) bossSpawners.Add(spawner);
+                        if (spawner.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)) monsterObjects.Add(spawner);
+                    }
                 });
             // An object counts as an exit only if a player can walk up to it: a walkable cell within the walk-up range
             // of an area transition (PlayerWalk.InWalkUpRange, size 5: 13 cells).

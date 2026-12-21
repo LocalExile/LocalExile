@@ -361,12 +361,12 @@ public static class AreaObjects
                 for (int i = 0; i < objs1.Count; i++)
                 {
                     string t = objs1[i].Type;
-                    mask |= IsEffect(t) ? allCategoryBits : classify(t);
+                    mask |= classify(t) | (IsEffect(t) ? allCategoryBits : 0u);
                 }
                 for (int i = 0; i < objs2.Count; i++)
                 {
                     string t = objs2[i].Type;
-                    mask |= IsEffect(t) ? allCategoryBits : classify(t);
+                    mask |= classify(t) | (IsEffect(t) ? allCategoryBits : 0u);
                 }
                 if (mask == 0) continue;
                 int index = 0;

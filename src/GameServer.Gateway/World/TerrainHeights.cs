@@ -132,10 +132,15 @@ public static class TerrainHeights
                 ? Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, cells), null)
                 : Resolve(layout.Id, seed, null, null);
         }
-        if (layout.Level?.DirectHeights is { } levelCells)
-            return Resolve(layout.Id, seed, new Grid(layout.Level.Width, layout.Level.Height, levelCells), null);
-        if (layout.Level?.HeightMap is { } hm)
-            return Resolve(layout.Id, seed, null, hm);
+        if (layout.Level is { } level && level.Width == layout.GridW && level.Height == layout.GridH)
+        {
+            if (level.DirectHeights is { } levelCells)
+                return Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, levelCells), null);
+            if (level.HeightMap is { } hm)
+                return Resolve(layout.Id, seed, null, hm);
+        }
+        if (layout.CellHeights is { } fallbackCells)
+            return Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, fallbackCells), null);
         return Resolve(layout.Id, seed, null, null);
     }
 
