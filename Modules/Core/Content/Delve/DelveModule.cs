@@ -625,7 +625,8 @@ public sealed partial class DelveModule : IModule
                 // The walk can outlive the node's scene or a Crawler replacement.
                 var instance = player.Instance;
                 if (await world.WalkUpTo(cell.X, cell.Y, ObjectReach, at)
-                    && Current(player) && player.PlayerLife > 0 && ReferenceEquals(player.Instance, instance)
+                    && module.Lifetime.IsActive && Current(player) && player.PlayerLife > 0
+                    && ReferenceEquals(player.Instance, instance)
                     && _states.TryGetValue(PlayerOf(player), out var current) && ReferenceEquals(current, state)
                     && ChartTarget(state, use.TargetId) == cell)
                     await OpenChart(module, PlayerOf(player));
