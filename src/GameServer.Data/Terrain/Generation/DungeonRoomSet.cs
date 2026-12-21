@@ -14,7 +14,32 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
     RoomDef? _def = Def;
     bool _defLoaded = Def is not null;
     string? _defPath = Def is not null ? Path : null;
+    readonly bool _hasHeaderKey;
+    readonly string? _headerPath;
     RoomExit[]?[]? _turnedExits;
+
+    DungeonRoom(DungeonRoom original)
+    {
+        Path = original.Path;
+        Unit = original.Unit;
+        Width = original.Width;
+        Height = original.Height;
+        Tag = original.Tag;
+        Unique = original.Unique;
+        Exits = original.Exits;
+        Weight = original.Weight;
+        Mask = original.Mask;
+        _files = original._files;
+        _def = original._def;
+        _defLoaded = original._defLoaded;
+        _defPath = original._defPath;
+        _hasHeaderKey = original._hasHeaderKey;
+        _headerPath = original._headerPath;
+        FirstHeaderEdge = original.FirstHeaderEdge;
+        HeaderUniformGround = original.HeaderUniformGround;
+        HeaderGround0 = original.HeaderGround0;
+        _turnedExits = null;
+    }
 
     internal DungeonRoom(string path, int unit, int width, int height, string tag, bool unique, RoomExit[] exits,
         int weight, int mask, TerrainCache files, bool hasHeaderKey, string? firstHeaderEdge, bool headerUniformGround, string? headerGround0)
@@ -23,7 +48,8 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
         _files = files;
         _defLoaded = false;
         _defPath = null;
-        HasHeaderKey = hasHeaderKey;
+        _hasHeaderKey = hasHeaderKey;
+        _headerPath = hasHeaderKey ? path : null;
         FirstHeaderEdge = firstHeaderEdge;
         HeaderUniformGround = headerUniformGround;
         HeaderGround0 = headerGround0;
@@ -33,7 +59,7 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
     {
         get
         {
-            if (_defLoaded && (_files is null || ReferenceEquals(_defPath, Path))) return _def;
+            if (_defLoaded && (_files is null || string.Equals(_defPath, Path, StringComparison.Ordinal))) return _def;
             _def = _files?.Room(Path);
             _defPath = Path;
             _defLoaded = true;
@@ -48,7 +74,7 @@ public sealed record DungeonRoom(string Path, int Unit, int Width, int Height, s
         }
     }
 
-    internal bool HasHeaderKey { get; }
+    internal bool HasHeaderKey => _hasHeaderKey && _files is not null && string.Equals(_headerPath, Path, StringComparison.Ordinal);
     internal string? FirstHeaderEdge { get; }
     internal bool HeaderUniformGround { get; }
     internal string? HeaderGround0 { get; }
@@ -177,6 +203,14 @@ sealed class DungeonRoomSet
 
     void SyncIndex()
     {
+        if (All.Count < _indexedCount)
+        {
+            _roomsByTag.Clear();
+            _bySize.Clear();
+            _fillRooms.Clear();
+            _indexedCount = 0;
+            _hasSpecialRooms = false;
+        }
         for (; _indexedCount < All.Count; _indexedCount++)
         {
             var r = All[_indexedCount];
@@ -402,8 +436,9 @@ sealed class DungeonRoomSet
         if (scan.Next(path).Text != "version") throw new InvalidDataException($"{path}: Bad start of file");
         int version = scan.Int(path);
         int count = scan.Int(path);
-        var dict = new string[count];
-        for (int i = 0; i < count; i++) dict[i] = scan.Next(path).Text;
+        if (count < 0) throw new InvalidDataException($"{path}: negative dictionary count {count}");
+        var dict = new List<string>(Math.Min(count, 256));
+        for (int i = 0; i < count; i++) dict.Add(scan.Next(path).Text);
         int unit = scan.Int(path);
         if (version < 0x1f && scan.Int(path) != unit) throw new InvalidDataException($"{path}: Room unit sizes must be equal");
         if (version > 0x15) scan.Int(path);
@@ -418,33 +453,39 @@ sealed class DungeonRoomSet
         if (keyTokens is null || keyTokens.Count == 0 || keyTokens[0].Text is not ("k" or "n" or "s" or "f" or "o"))
             throw new InvalidDataException($"{path}: no room key after the header");
 
-        string? DictPath(int idx) => idx >= 1 && idx <= dict.Length && dict[idx - 1].Length > 0 ? dict[idx - 1] : null;
+        string? DictPath(int idx) => idx >= 1 && idx <= dict.Count && dict[idx - 1].Length > 0 ? dict[idx - 1] : null;
         bool hasHeaderKey = false;
         string? firstHeaderEdge = null;
         bool headerUniformGround = false;
         string? headerGround0 = null;
         string keyKind = keyTokens[0].Text;
-        if (keyKind == "k" && keyTokens.Count > 18)
+        if (keyKind == "k" && keyTokens.Count >= 24)
         {
-            hasHeaderKey = true;
-            for (int i = 0; i < 4; i++)
+            bool allNumbers = true;
+            for (int i = 1; i < 24; i++)
+                if (!keyTokens[i].IsNumber) { allNumbers = false; break; }
+            if (allNumbers)
             {
-                if (firstHeaderEdge is null && keyTokens[3 + i].IsNumber)
-                    firstHeaderEdge = DictPath(keyTokens[3 + i].Int);
-            }
-            headerGround0 = keyTokens[15].IsNumber ? DictPath(keyTokens[15].Int) : null;
-            headerUniformGround = true;
-            for (int i = 1; i < 4; i++)
-            {
-                string? gi = keyTokens[15 + i].IsNumber ? DictPath(keyTokens[15 + i].Int) : null;
-                if (!string.Equals(gi, headerGround0, StringComparison.OrdinalIgnoreCase))
+                hasHeaderKey = true;
+                for (int i = 0; i < 4; i++)
                 {
-                    headerUniformGround = false;
-                    break;
+                    if (firstHeaderEdge is null)
+                        firstHeaderEdge = DictPath(keyTokens[3 + i].Int);
+                }
+                headerGround0 = DictPath(keyTokens[15].Int);
+                headerUniformGround = true;
+                for (int i = 1; i < 4; i++)
+                {
+                    string? gi = DictPath(keyTokens[15 + i].Int);
+                    if (!string.Equals(gi, headerGround0, StringComparison.OrdinalIgnoreCase))
+                    {
+                        headerUniformGround = false;
+                        break;
+                    }
                 }
             }
         }
-        else if (keyKind is "s" || (keyKind == "f" && keyTokens.Count == 2 && keyTokens[1].IsNumber))
+        else if ((keyKind == "s" && keyTokens.Count == 1) || (keyKind == "f" && keyTokens.Count == 2 && keyTokens[1].IsNumber))
         {
             hasHeaderKey = true;
             headerUniformGround = true;

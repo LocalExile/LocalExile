@@ -68,7 +68,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             else
             {
                 var tile = files.Tile(path) ?? throw new FileNotFoundException(path);
-                if (weight != 0)
+                if (weight > 0)
                 {
                     tiles.Add(new Choice(tile, null, o, weight));
                     tilesTotal += weight;
@@ -158,7 +158,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             for (int i = 0; i < group.Tiles.Length; i++)
             {
                 var c = group.Tiles[i];
-                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+                if (c.Weight > 0) { list.Add(c); total += c.Weight; }
             }
             for (int i = 0; i < group.Rooms.Length; i++)
             {
@@ -167,9 +167,9 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                 if (k.Edges.Any(e => e is not null && files.Edge(e)?.Wildcard != true) || k.Grounds.Any(rg => Unsuited(rg, ground)))
                     throw new InvalidOperationException($"Fill room {c.Room.Path} is not compatable with ground type {ground ?? "(default)"}");
                 if (!open && c.Room.PointCount != 0) continue;
-                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+                if (c.Weight > 0) { list.Add(c); total += c.Weight; }
             }
-            while (list.Count > 0)
+            while (list.Count > 0 && total > 0)
             {
                 var c = Pick(list, (int)rng.Next((uint)total));
                 o = c.Tile is not null ? TileOrientation(c, x, y) : RoomOrientation(c.Room!, c.Orientation, x, y);
@@ -236,7 +236,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             for (int i = 0; i < group.Tiles.Length; i++)
             {
                 var c = group.Tiles[i];
-                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+                if (c.Weight > 0) { list.Add(c); total += c.Weight; }
             }
             for (int i = 0; i < group.Rooms.Length; i++)
             {
@@ -246,9 +246,9 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                     throw new InvalidOperationException($"Room in fill tile list has edge(s) in its Room Tile Key: {c.Room.Path}");
                 if (k.Grounds.Any(rg => Unsuited(rg, ground)))
                     throw new InvalidOperationException($"Fill room {c.Room.Path} is not compatable with ground type {ground ?? "(default)"}");
-                if (c.Weight != 0) { list.Add(c); total += c.Weight; }
+                if (c.Weight > 0) { list.Add(c); total += c.Weight; }
             }
-            while (list.Count > 0)
+            while (list.Count > 0 && total > 0)
             {
                 var c = Pick(list, (int)rng.Next((uint)total));
                 o = c.Tile is not null ? TileOrientation(c, x, y, side) : RoomOrientation(c.Room!, c.Orientation, x, y, side);
@@ -519,12 +519,13 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             return mask == 0 ? 8 : LevelRandom.OrientationFromMask(mask, rng.Next(840u));
         }
         int total = tilesTotal;
+        if (tiles.Length == 0 || total <= 0) return (null, 8);
         var first = Pick(tiles, (int)rng.Next((uint)total));
         int to = Orient(first);
         if (to != 8) return (first.Tile, to);
         var list = new List<Choice>(tiles);
         Without(list, first, ref total);
-        while (list.Count > 0)
+        while (list.Count > 0 && total > 0)
         {
             var c = Pick(list, (int)rng.Next((uint)total));
             to = Orient(c);

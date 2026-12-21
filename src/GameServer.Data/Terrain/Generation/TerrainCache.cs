@@ -20,6 +20,21 @@ public sealed record TileDef(string Path, string Tag, TileKey Key)
 {
     TileKey?[]? _rotated;
 
+    TileDef(TileDef original)
+    {
+        Path = original.Path;
+        Tag = original.Tag;
+        Key = original.Key;
+        VertexGrounds = original.VertexGrounds;
+        VertexHeights = original.VertexHeights;
+        RawGrounds = original.RawGrounds;
+        Mesh = original.Mesh;
+        ObjectsFile = original.ObjectsFile;
+        NoMeshObjects = original.NoMeshObjects;
+        Restriction = original.Restriction;
+        _rotated = null;
+    }
+
     /// <summary>Cached read-only rotated <see cref="TileKey"/> for orientation 0..7 (zero allocation after first use).
     /// Callers must NOT mutate the returned key.</summary>
     internal TileKey RotatedKey(int orientation)
@@ -133,6 +148,18 @@ public sealed record RoomSlot(char Kind, int Column, int Row, TileKey? Key, stri
 {
     TileKey?[]? _rotated;
 
+    RoomSlot(RoomSlot original)
+    {
+        Kind = original.Kind;
+        Column = original.Column;
+        Row = original.Row;
+        Key = original.Key;
+        Tag = original.Tag;
+        Height = original.Height;
+        Corner = original.Corner;
+        _rotated = null;
+    }
+
     /// <summary>Cached read-only rotated <see cref="Key"/> for orientation 0..7. Callers must NOT mutate the returned key.</summary>
     internal TileKey? RotatedKey(int orientation)
     {
@@ -173,6 +200,22 @@ public sealed record RoomSlot(char Kind, int Column, int Row, TileKey? Key, stri
 public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] Slots)
 {
     TileKey?[]? _rotated;
+
+    RoomDef(RoomDef original)
+    {
+        Path = original.Path;
+        Tag = original.Tag;
+        Key = original.Key;
+        Slots = original.Slots;
+        PointCount = original.PointCount;
+        Overlap = original.Overlap;
+        VertexGrounds = original.VertexGrounds;
+        Doodads = original.Doodads;
+        Points = original.Points;
+        PointsLoaded = original.PointsLoaded;
+        Links = original.Links;
+        _rotated = null;
+    }
 
     /// <summary>Cached read-only rotated <see cref="Key"/> for orientation 0..7. Callers must NOT mutate the returned key.</summary>
     internal TileKey RotatedKey(int orientation)
@@ -256,11 +299,14 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         public TileDef? Tile;
         public Exception? TileError;
         public TileWalk? Walk;
+        public Exception? WalkError;
         public int TileFlags;
         public int WalkFlags;
     }
 
     sealed record GftRecord(Dictionary<string, List<(int Weight, string Path, int Orientation)>> Fills, List<EdgePoint> EdgeTypes);
+
+    readonly HashSet<string> _loadingTdt = new(StringComparer.OrdinalIgnoreCase);
 
     readonly Dictionary<string, string?> _texts = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, RawDat?> _tables = new(StringComparer.OrdinalIgnoreCase);
@@ -412,55 +458,102 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return dir;
     }
 
-    // Reads and parses a .tdt file in ONE ZIP read: TileDef, TileWalk, TileFlags, and WalkFlags.
-    TdtRecord? LoadTdt(string path)
+    // Reads and parses a .tdt file in one file read: TileDef, TileWalk, TileFlags, and WalkFlags.
+    TdtRecord? LoadTdt(string path) => LoadTdt(path, 0, out _);
+
+    TdtRecord? LoadTdt(string path, int depth, out bool truncated)
     {
+        truncated = false;
         if (_tdts.TryGetValue(path, out var hit)) return hit;
-        var data = read(path);
-        if (data is null) { _tdts[path] = null; return null; }
-
-        int tileFlags = 0, walkFlags = 0;
-        TileWalk? walk = null;
-        if (data.Length >= 8)
+        if (depth >= 15 || !_loadingTdt.Add(path)) { truncated = true; return null; }
+        try
         {
-            try
+            var data = read(path);
+            if (data is null) { _tdts[path] = null; return null; }
+
+            int tileFlags = 0, walkFlags = 0;
+            TileWalk? walk = null;
+            Exception? walkError = null;
+            if (data.Length >= 8)
             {
-                int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
-                int flagsAt = TileWalk.FlagsAt(data, out var baseTile, out byte own);
-                if (flagsAt >= 0 && flagsAt + 2 <= data.Length)
-                    tileFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(flagsAt));
-                if (version < 14) tileFlags &= ~0x100;
-                if (version < 13) tileFlags &= ~0x200;
+                string? baseTile = null;
+                byte own = 0;
+                int flagsAt = -1;
+                try
+                {
+                    int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
+                    flagsAt = TileWalk.FlagsAt(data, out baseTile, out own);
+                    if (flagsAt >= 0 && flagsAt + 2 <= data.Length)
+                        tileFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(flagsAt));
+                    if (version < 14) tileFlags &= ~0x100;
+                    if (version < 13) tileFlags &= ~0x200;
 
-                walkFlags = baseTile is not null && (own & 0x10) == 0 ? WalkFlags(baseTile) : tileFlags;
-                walk = TileWalk.Parse(data) ?? (flagsAt > 0 && baseTile is not null ? Walk(baseTile) : null);
+                    if (baseTile is not null && (own & 0x10) == 0)
+                    {
+                        var baseRec = LoadTdt(baseTile, depth + 1, out bool baseTruncated);
+                        if (baseTruncated) truncated = true;
+                        walkFlags = baseRec?.WalkFlags ?? 0;
+                    }
+                    else walkFlags = tileFlags;
+                }
+                catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException)
+                {
+                    tileFlags = 0;
+                    walkFlags = 0;
+                    baseTile = null;
+                    flagsAt = -1;
+                }
+
+                try
+                {
+                    walk = TileWalk.Parse(data);
+                    if (walk is null && flagsAt > 0 && baseTile is not null)
+                    {
+                        var baseRec = LoadTdt(baseTile, depth + 1, out bool baseTruncated);
+                        if (baseTruncated) truncated = true;
+                        if (baseRec?.WalkError is not null) walkError = baseRec.WalkError;
+                        else walk = baseRec?.Walk;
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+                {
+                    walkError = ex;
+                }
             }
-            catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException)
+
+            TileDef? tile = null;
+            Exception? tileError = null;
+            try { tile = ParseTile(path, data, depth, ref truncated); }
+            catch (Exception ex) when (ex is NotSupportedException or FileNotFoundException or ArgumentOutOfRangeException or IndexOutOfRangeException)
             {
-                tileFlags = 0;
-                walkFlags = 0;
-                walk = null;
+                tileError = ex;
             }
-        }
 
-        TileDef? tile = null;
-        Exception? tileError = null;
-        try { tile = ParseTile(path, data); }
-        catch (Exception ex) when (ex is NotSupportedException or FileNotFoundException or ArgumentOutOfRangeException or IndexOutOfRangeException)
-        {
-            tileError = ex;
+            var rec = new TdtRecord
+            {
+                Tile = tile,
+                TileError = tileError,
+                Walk = walk,
+                WalkError = walkError,
+                TileFlags = tileFlags,
+                WalkFlags = walkFlags,
+            };
+            if (!truncated) _tdts[path] = rec;
+            return rec;
         }
-
-        var rec = new TdtRecord
+        finally
         {
-            Tile = tile,
-            TileError = tileError,
-            Walk = walk,
-            TileFlags = tileFlags,
-            WalkFlags = walkFlags,
-        };
-        _tdts[path] = rec;
-        return rec;
+            _loadingTdt.Remove(path);
+        }
+    }
+
+    TileDef? TileAtDepth(string path, int depth, ref bool truncated)
+    {
+        var rec = LoadTdt(path, depth, out bool childTruncated);
+        if (childTruncated) truncated = true;
+        if (rec is null) return null;
+        if (rec.TileError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(rec.TileError).Throw();
+        return rec.Tile;
     }
 
     public TileDef? Tile(string path)
@@ -473,7 +566,13 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
 
     /// <summary>A tile's walkability data (<see cref="TileWalk.Parse"/>); a tile over a base tile without a hull of its
     /// own has the base tile's.</summary>
-    public TileWalk? Walk(string path) => LoadTdt(path)?.Walk;
+    public TileWalk? Walk(string path)
+    {
+        var rec = LoadTdt(path);
+        if (rec is null) return null;
+        if (rec.WalkError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(rec.WalkError).Throw();
+        return rec.Walk;
+    }
 
     /// <summary>The u16 flags word after a .tdt's key (tile data +0x16c / +0x16d; bit 4: doodads may go on the tile;
     /// bit 0x200: made of sub-tiles). The reader (<c>0x1429fc500</c>) clears 0x100 before version 14 and 0x200 before 13.</summary>
@@ -588,12 +687,13 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     }
 
     /// <summary>Cached .ao existence, <see cref="AoSet"/>, and <see cref="DoodadHull"/> (single read, discards raw text).</summary>
-    internal AoMeta Ao(string path) => LoadAo(path, 0);
+    internal AoMeta Ao(string path) => LoadAo(path, 0, out _);
 
-    internal bool AoExists(string path) => LoadAo(path, 0).Exists;
+    internal bool AoExists(string path) => LoadAo(path, 0, out _).Exists;
 
-    AoMeta LoadAo(string path, int depth)
+    AoMeta LoadAo(string path, int depth, out bool truncated)
     {
+        truncated = false;
         if (_aoMeta.TryGetValue(path, out var hit)) return hit;
         var text = ReadTextUncached(path);
         if (text is null)
@@ -605,7 +705,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         AoSet? set = text.Contains("AOSet", StringComparison.Ordinal) ? AoSet.Parse(text) : null;
         var lines = TerrainText.Lines(text);
         DoodadHull? hull = DoodadHull.Parse(lines);
-        if (hull is null && depth < 15)
+        if (hull is null)
         {
             string? parent = null;
             for (int i = 0; i < lines.Length; i++)
@@ -617,12 +717,19 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             }
             if (parent is { Length: > 0 } && parent != "nothing")
             {
-                string parentPath = parent.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? parent : parent + ".ao";
-                hull = LoadAo(parentPath, depth + 1).Hull;
+                if (depth < 15)
+                {
+                    string parentPath = parent.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? parent : parent + ".ao";
+                    hull = LoadAo(parentPath, depth + 1, out truncated).Hull;
+                }
+                else
+                {
+                    truncated = true;
+                }
             }
         }
         var meta = new AoMeta(true, set, hull);
-        _aoMeta[path] = meta;
+        if (!truncated) _aoMeta[path] = meta;
         return meta;
     }
 
@@ -802,7 +909,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return groups;
     }
 
-    TileDef ParseTile(string path, byte[] data)
+    TileDef ParseTile(string path, byte[] data, int depth, ref bool truncated)
     {
         int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
         string table = Encoding.Unicode.GetString(data, 8, 2 * length);
@@ -837,7 +944,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             int keyAt = 5 + ((own & 1) != 0 ? 4 : 0);
             int flagsAt = keyAt + ((own & 8) != 0 ? 50 : (own & 0x10) != 0 ? 2 : 0);
             int at = flagsAt + 2;
-            var baseTile = Tile(basePath) ?? throw new FileNotFoundException(basePath);
+            var baseTile = TileAtDepth(basePath, depth + 1, ref truncated) ?? throw new FileNotFoundException(basePath);
             var (ownTag, ownKey, ownRaw) = (own & 8) != 0 ? TagAndKey(keyAt) : (baseTile.Tag, baseTile.Key, baseTile.KeyGrounds);
             string?[] ownGrounds = baseTile.VertexGrounds;
             sbyte[] ownHeights = baseTile.VertexHeights;

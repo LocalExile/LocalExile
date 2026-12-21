@@ -245,7 +245,7 @@ public static class AreaLayouts
         // An area the port reproduces is generated here from the seed; any other needs the client's capture.
         if (ServerLevels.For(id, seed) is { } generated)
         {
-            if (generated.WalkGrid is { } walkGrid)
+            if (generated.WalkGrid is { } walkGrid && generated.DirectWalk is null && generated.DirectProjectile is null)
                 return WithGrid(hash, id, seed, walkGrid, generated.Start, generated.FeatureAreas, generated.Entrance) with
                 {
                     EntranceFrom = (from, entrance) => AreaTransitionCatalog.EntrancePoint(hash, generated.Entrances, from, entrance),

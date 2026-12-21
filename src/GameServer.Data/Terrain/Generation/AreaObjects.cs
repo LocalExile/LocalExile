@@ -335,11 +335,15 @@ public static class AreaObjects
     /// categories in a single pass, matching <see cref="Transitions"/>, <see cref="QuestObjects"/>, and
     /// <see cref="TileObjects"/> bit-for-bit (including sub-tiles and reskin copies).</summary>
     /// <param name="classify">Bitmask of category bits (0..31) that accept a given object type.</param>
-    /// <param name="tileBits">Extra category bits forced on for a tile (e.g. <see cref="TerrainCache.HasTransition"/>).</param>
+    /// <param name="tileBits">Extra tile-level scan-enabling category bits forced on for a tile (e.g.
+    /// <see cref="TerrainCache.HasTransition"/>); emitted objects are still filtered by <c>classify(o.Type) &amp; mask</c>.</param>
     /// <param name="virtualModelBits">Category bits that use raw <see cref="TileObject.VirtualModel"/> instead of
     /// <see cref="ClientModel"/> (matches <see cref="QuestObjects"/>).</param>
-    /// <param name="onObject">Invoked with <c>(categoryMask, clientModelObject, virtualModelObject)</c>; virtualModelObject
-    /// is only populated when <c>(categoryMask &amp; virtualModelBits) != 0</c>.</param>
+    /// <param name="allCategoryBits">Bitmask of all active categories, enabled for a tile when it contains an effect object
+    /// so sub-tile and reskin objects are scanned for every category.</param>
+    /// <param name="onObject">Invoked with <c>(categoryMask, clientModelObject, virtualModelObject)</c>;
+    /// <c>clientModelObject</c> is <see langword="null"/> when <c>(categoryMask &amp; ~virtualModelBits) == 0</c>, and
+    /// <c>virtualModelObject</c> is only populated when <c>(categoryMask &amp; virtualModelBits) != 0</c>.</param>
     public static void CollectTileObjects(TerrainCache files, GenerationResult result, Func<string, uint> classify,
         Func<TileDef, uint> tileBits, uint virtualModelBits, uint allCategoryBits,
         Action<uint, PlacedTileObject?, PlacedTileObject?> onObject)

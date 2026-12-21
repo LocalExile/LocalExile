@@ -32,8 +32,10 @@ public static class TerrainHeights
     const int MaxAreaCache = 32;
     static readonly ConcurrentDictionary<(string AreaId, uint Seed, bool Surface), Grid?> Loaded = new();
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), ResolvedArea> AreaCache = new();
+    static readonly Lock CacheGenGate = new();
     static volatile ResolvedArea? _last;
     static long _cacheGeneration;
+    static int _cacheVer, _cacheFg;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static long PackGen(int ver, int fg) => ((long)fg << 32) | (uint)ver;
@@ -75,8 +77,19 @@ public static class TerrainHeights
     {
         if (Volatile.Read(ref _cacheGeneration) != gen)
         {
-            AreaCache.Clear();
-            Volatile.Write(ref _cacheGeneration, gen);
+            lock (CacheGenGate)
+            {
+                int curVer = ServerLevels.CacheVersion;
+                int curFg = Volatile.Read(ref forgotten);
+                long curGen = PackGen(curVer, curFg);
+                if (_cacheGeneration != curGen && (curFg > _cacheFg || curVer > _cacheVer))
+                {
+                    AreaCache.Clear();
+                    _cacheVer = curVer;
+                    _cacheFg = curFg;
+                    Volatile.Write(ref _cacheGeneration, curGen);
+                }
+            }
         }
         var key = (areaId, seed);
         if (AreaCache.TryGetValue(key, out var hit) && hit.Generation == gen)
@@ -97,7 +110,13 @@ public static class TerrainHeights
             && PackGen(ServerLevels.CacheVersion, Volatile.Read(ref forgotten)) == gen
             && Volatile.Read(ref _cacheGeneration) == gen)
         {
-            if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
+            if (AreaCache.Count >= MaxAreaCache)
+            {
+                lock (CacheGenGate)
+                {
+                    if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
+                }
+            }
             var entry = new ResolvedArea(areaId, seed, gen, area);
             AreaCache[key] = entry;
             _last = entry;

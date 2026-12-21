@@ -27,6 +27,7 @@ public static class ProjectileGrid
     const int MaxAreaCache = 32;
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), Grid?> Loaded = new();
     static readonly ConcurrentDictionary<(string AreaId, uint Seed), ResolvedArea> AreaCache = new();
+    static readonly Lock CacheVersionGate = new();
     static volatile ResolvedArea? _last;
     static int _cacheVersion;
 
@@ -52,9 +53,9 @@ public static class ProjectileGrid
         public bool Blocks(int x, int y) => Blocks(x, y, 1);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool Blocks(int x, int y, int clearance) => walkGrid is not null
-            ? walkGrid.ProjectileOrZero(x, y) < clearance
-            : (uint)x >= (uint)w || (uint)y >= (uint)h || cells![y * w + x] < clearance;
+        internal bool Blocks(int x, int y, int clearance) =>
+            (uint)x >= (uint)w || (uint)y >= (uint)h
+            || (walkGrid is not null ? walkGrid.ProjectileAt(x, y) : cells![y * w + x]) < clearance;
     }
 
     /// <summary>The area's cells as <see cref="Blocks(string, uint, int, int)"/> reads them (the capture, else the level
@@ -72,10 +73,17 @@ public static class ProjectileGrid
 
     static Area? OfSlow(string areaId, uint seed, int ver)
     {
-        if (Volatile.Read(ref _cacheVersion) != ver)
+        if (Volatile.Read(ref _cacheVersion) < ver)
         {
-            AreaCache.Clear();
-            Volatile.Write(ref _cacheVersion, ver);
+            lock (CacheVersionGate)
+            {
+                int curVer = ServerLevels.CacheVersion;
+                if (_cacheVersion < curVer)
+                {
+                    AreaCache.Clear();
+                    Volatile.Write(ref _cacheVersion, curVer);
+                }
+            }
         }
         var key = (areaId, seed);
         if (AreaCache.TryGetValue(key, out var hit) && hit.Version == ver)
@@ -86,7 +94,7 @@ public static class ProjectileGrid
         Area? area;
         if (Loaded.GetOrAdd(key, Load) is { } g) area = new(g.W, g.H, g.Cells);
         else if (ServerLevels.For(areaId, seed) is { } level)
-            area = level.WalkGrid is { } wg ? new(wg) : new(level.Width, level.Height, level.Projectile);
+            area = level.WalkGrid is { } wg && !level.HasDirectProjectile ? new(wg) : new(level.Width, level.Height, level.Projectile);
         else area = null;
 
         // Only cache when no concurrent invalidation or eviction changed the version while resolving.
@@ -94,7 +102,13 @@ public static class ProjectileGrid
             && ServerLevels.CacheVersion == ver
             && Volatile.Read(ref _cacheVersion) == ver)
         {
-            if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
+            if (AreaCache.Count >= MaxAreaCache)
+            {
+                lock (CacheVersionGate)
+                {
+                    if (AreaCache.Count >= MaxAreaCache) AreaCache.Clear();
+                }
+            }
             var entry = new ResolvedArea(areaId, seed, ver, area);
             AreaCache[key] = entry;
             _last = entry;

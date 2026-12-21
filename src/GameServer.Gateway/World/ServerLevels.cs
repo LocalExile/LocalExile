@@ -40,6 +40,46 @@ public static class ServerLevels
         WeakReference<short[]>? _heightsWeak;
         WeakReference<byte[]>? _projWeak;
 
+        Level(Level original)
+        {
+            Width = original.Width;
+            Height = original.Height;
+            _walkGrid = original._walkGrid;
+            _heightMap = original._heightMap;
+            _walk = original._walk;
+            _heights = original._heights;
+            _projectile = original._projectile;
+            Objects = original.Objects;
+            Doodads = original.Doodads;
+            Rooms = original.Rooms;
+            QuestObjects = original.QuestObjects;
+            TileHash = original.TileHash;
+            TileQuestObjects = original.TileQuestObjects;
+            TileLabyrinthObjects = original.TileLabyrinthObjects;
+            TileLoreObjects = original.TileLoreObjects;
+            TileEventBlockers = original.TileEventBlockers;
+            TileDoors = original.TileDoors;
+            TileChests = original.TileChests;
+            TileBossSpawners = original.TileBossSpawners;
+            TileMonsterObjects = original.TileMonsterObjects;
+            Grounds = original.Grounds;
+            RoomObjects = original.RoomObjects;
+            RoomLinks = original.RoomLinks;
+            PackRooms = original.PackRooms;
+            Milliseconds = original.Milliseconds;
+            Surfaces = original.Surfaces;
+            Records = original.Records;
+            TileAt = original.TileAt;
+            FeatureAreas = original.FeatureAreas;
+            Exits = original.Exits;
+            Entrances = original.Entrances;
+            Start = original.Start;
+            Entrance = original.Entrance;
+            _walkWeak = null;
+            _heightsWeak = null;
+            _projWeak = null;
+        }
+
         internal Level(int width, int height, WalkGrid walkGrid, HeightMap heightMap, IReadOnlyList<PlacedTileObject> objects,
             IReadOnlyList<PlacedDoodad> doodads, IReadOnlyList<PlacedArmRoom> rooms, IReadOnlyList<PlacedTileObject> questObjects)
             : this(width, height, null!, null!, objects, doodads, rooms, questObjects, null!)
@@ -56,15 +96,18 @@ public static class ServerLevels
 
         internal byte[]? DirectWalk => _walk;
         internal short[]? DirectHeights => _heights;
+        internal byte[]? DirectProjectile => _projectile;
+        /// <summary>True when <see cref="Projectile"/> was supplied directly rather than backed by <see cref="WalkGrid"/>.</summary>
+        public bool HasDirectProjectile => _projectile is not null;
 
         public byte[] Walk
         {
             get
             {
                 if (_walk is { } direct) return direct;
-                if (_walkWeak is not null && _walkWeak.TryGetTarget(out var cached)) return cached;
+                if (Volatile.Read(ref _walkWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var unpacked = _walkGrid?.UnpackWalk() ?? [];
-                _walkWeak = new(unpacked);
+                Volatile.Write(ref _walkWeak, new(unpacked));
                 return unpacked;
             }
             init { _walk = value; _walkWeak = null; }
@@ -75,9 +118,9 @@ public static class ServerLevels
             get
             {
                 if (_heights is { } direct) return direct;
-                if (_heightsWeak is not null && _heightsWeak.TryGetTarget(out var cached)) return cached;
+                if (Volatile.Read(ref _heightsWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var materialized = _heightMap?.Materialize() ?? [];
-                _heightsWeak = new(materialized);
+                Volatile.Write(ref _heightsWeak, new(materialized));
                 return materialized;
             }
             init { _heights = value; _heightsWeak = null; }
@@ -88,19 +131,33 @@ public static class ServerLevels
             get
             {
                 if (_projectile is { } direct) return direct;
-                if (_projWeak is not null && _projWeak.TryGetTarget(out var cached)) return cached;
+                if (Volatile.Read(ref _projWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var unpacked = _walkGrid?.UnpackProjectile() ?? [];
-                _projWeak = new(unpacked);
+                Volatile.Write(ref _projWeak, new(unpacked));
                 return unpacked;
             }
             init { _projectile = value; _projWeak = null; }
         }
 
-        public byte WalkAt(int x, int y) =>
-            _walk is { } direct ? direct[y * Width + x] : _walkGrid!.WalkAt(x, y);
+        public byte WalkAt(int x, int y)
+        {
+            if (_walk is { } direct)
+            {
+                if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) throw new IndexOutOfRangeException();
+                return direct[y * Width + x];
+            }
+            return _walkGrid is not null ? _walkGrid.WalkAt(x, y) : throw new IndexOutOfRangeException();
+        }
 
-        public byte ProjectileAt(int x, int y) =>
-            _projectile is { } direct ? direct[y * Width + x] : _walkGrid!.ProjectileAt(x, y);
+        public byte ProjectileAt(int x, int y)
+        {
+            if (_projectile is { } direct)
+            {
+                if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) throw new IndexOutOfRangeException();
+                return direct[y * Width + x];
+            }
+            return _walkGrid is not null ? _walkGrid.ProjectileAt(x, y) : throw new IndexOutOfRangeException();
+        }
         /// <summary>The client's tile hash of the generated grid, and how long the generation took.</summary>
         public uint TileHash { get; init; }
         /// <summary>Every quest tile object of the grid (<see cref="QuestObjectTypes.IsTileQuestObject"/>): the quest engine's
@@ -266,7 +323,7 @@ public static class ServerLevels
     static readonly ConcurrentDictionary<(string Area, uint Seed), long> PlayedUsedAt = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
     static int _cacheVersion;
-    /// <summary>Monotonically incremented whenever cached levels or played-seed contexts change (for fast downstream caches).</summary>
+    /// <summary>Monotonically incremented whenever cached levels are evicted, Delve terrains or supported areas change, or played-seed contexts change (for fast downstream caches).</summary>
     public static int CacheVersion => Volatile.Read(ref _cacheVersion);
     static void BumpCacheVersion() => Interlocked.Increment(ref _cacheVersion);
 

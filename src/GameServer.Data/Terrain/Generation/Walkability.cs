@@ -43,6 +43,18 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
 
     byte[]? _decompressedHull;
 
+    SubTileWalk(SubTileWalk original)
+    {
+        F = original.F;
+        G = original.G;
+        Hull = original.Hull;
+        Mesh = original.Mesh;
+        Code = original.Code;
+        ObjectHeight = original.ObjectHeight;
+        Heights = original.Heights;
+        _decompressedHull = null;
+    }
+
     /// <summary>Cached LZ4-decompressed hull planes for this sub-tile (reused across all tiles and generations).</summary>
     internal byte[] DecompressedHull()
     {
@@ -208,9 +220,9 @@ public sealed class WalkGrid
         ArgumentOutOfRangeException.ThrowIfNegative(tileHeight);
         TileWidth = tileWidth;
         TileHeight = tileHeight;
-        Width = tileWidth * 23;
-        Height = tileHeight * 23;
-        int count = tileWidth * tileHeight;
+        Width = checked(tileWidth * 23);
+        Height = checked(tileHeight * 23);
+        int count = checked(tileWidth * tileHeight);
         _uniform = new byte[count];
         Array.Fill(_uniform, (byte)0x55);
         _tiles = new byte[count][];
@@ -237,7 +249,8 @@ public sealed class WalkGrid
     public byte WalkAt(int x, int y) => (byte)(RawAt(x, y) & 0x0f);
 
     /// <summary>Populates bit-packed walkable flags (<c>walk &gt;= 2</c>) and initializes <paramref name="depth"/>
-    /// (<c>255</c> for walkable, <c>0</c> for blocked), skipping uniform blocked tiles in O(1).</summary>
+    /// (<c>255</c> for walkable cells), skipping uniform blocked tiles in O(1). Both <paramref name="walkBits"/> and
+    /// <paramref name="depth"/> must be zero-initialized by the caller; blocked cells are left untouched.</summary>
     public int FillWalkableMask(ulong[] walkBits, byte[] depth)
     {
         int w = Width, h = Height, tw = TileWidth, th = TileHeight;
@@ -301,6 +314,7 @@ public sealed class WalkGrid
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public byte[]? TileBlock(int tx, int ty, out byte uniform)
     {
+        if ((uint)tx >= (uint)TileWidth || (uint)ty >= (uint)TileHeight) throw new IndexOutOfRangeException();
         int ti = ty * TileWidth + tx;
         uniform = _uniform[ti];
         return _tiles[ti];
@@ -321,6 +335,7 @@ public sealed class WalkGrid
 
     internal void SetTileBlocked(int ti, bool walk, bool projectile)
     {
+        if (!walk && !projectile) return;
         var tile = _tiles[ti];
         if (tile is null)
         {

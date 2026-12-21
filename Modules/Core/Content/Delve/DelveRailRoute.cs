@@ -299,7 +299,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
             var walkable = new List<(int X, int Y)> { points[0] };
             for (int i = 1; i < points.Count; i++)
             {
-                if (ClearSegment(generated.Walk, generated.Width, generated.Height, points[i - 1], points[i]))
+                if (ClearSegment(generated, points[i - 1], points[i]))
                     walkable.Add(points[i]);
                 else if (Sleeve(area, seed, points[i - 1], points[i], folder) is { } detour)
                     walkable.AddRange(detour.Skip(1));
@@ -329,9 +329,10 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         };
     }
 
-    static bool ClearSegment(byte[] cells, int w, int h, (int X, int Y) from, (int X, int Y) to)
+    static bool ClearSegment(ServerLevels.Level level, (int X, int Y) from, (int X, int Y) to)
     {
-        bool Open(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= 5;
+        int w = level.Width, h = level.Height;
+        bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h && level.WalkAt(x, y) >= 5;
         if (!Open(from.X, from.Y)) return false;
         int steps = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)) * 2;
         var last = from;
@@ -356,10 +357,25 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         string prefix = Path.Combine(folder, "walkability", $"{area}_seed{seed}");
         var generated = folder == "data" ? ServerLevels.For(area, seed) : null;
         if (generated is null && (!File.Exists(prefix + ".bin") || !File.Exists(prefix + ".json"))) return null;
-        using var meta = generated is null ? JsonDocument.Parse(File.ReadAllBytes(prefix + ".json")) : null;
-        int w = generated?.Width ?? meta!.RootElement.GetProperty("w").GetInt32(), h = generated?.Height ?? meta!.RootElement.GetProperty("h").GetInt32();
-        var cells = generated?.Walk ?? File.ReadAllBytes(prefix + ".bin");
-        if (w <= 0 || h <= 0 || cells.LongLength != (long)w * h) return null;
+        int w, h;
+        byte[]? cells = null;
+        if (generated is not null)
+        {
+            w = generated.Width;
+            h = generated.Height;
+            if (w <= 0 || h <= 0) return null;
+            if (generated.WalkGrid is null && generated.Walk.LongLength != (long)w * h) return null;
+        }
+        else
+        {
+            using var meta = JsonDocument.Parse(File.ReadAllBytes(prefix + ".json"));
+            w = meta.RootElement.GetProperty("w").GetInt32();
+            h = meta.RootElement.GetProperty("h").GetInt32();
+            cells = File.ReadAllBytes(prefix + ".bin");
+            if (w <= 0 || h <= 0 || cells.LongLength != (long)w * h) return null;
+        }
+        bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h
+            && (generated is not null ? generated.WalkAt(x, y) : cells![y * w + x]) >= 5;
         var previous = new Dictionary<(int X, int Y), (int X, int Y)> { [a] = a };
         var queue = new Queue<(int X, int Y)>(); queue.Enqueue(a);
         while (queue.TryDequeue(out var p) && previous.Count <= 100000)
@@ -387,7 +403,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 if (n.X < 0 || n.Y < 0 || n.X >= w || n.Y >= h
                     || n.X < Math.Min(a.X, b.X) - 80 || n.X > Math.Max(a.X, b.X) + 80
                     || n.Y < Math.Min(a.Y, b.Y) - 80 || n.Y > Math.Max(a.Y, b.Y) + 80
-                    || previous.ContainsKey(n) || cells[n.Y * w + n.X] < 5) continue;
+                    || previous.ContainsKey(n) || !Open(n.X, n.Y)) continue;
                 previous[n] = p; queue.Enqueue(n);
             }
         }
@@ -397,7 +413,6 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         {
             int steps = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)) * 2;
             var last = from;
-            bool Open(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= 5;
             for (int k = 1; k <= steps; k++)
             {
                 int x = (int)Math.Round(from.X + (to.X - from.X) * (double)k / steps);

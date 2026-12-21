@@ -1772,10 +1772,17 @@ public static class AreaPopulation
             return new AreaWalkAnalysis(w, h, walkBits, depth, walkableCount);
         }
 
+        const int MaxReachCache = 8;
+
         public BitReach? Reach((int X, int Y) arrival, IReadOnlyList<((int X, int Y) From, (int X, int Y) To)>? localTransitions)
         {
             if (localTransitions is not { Count: > 0 })
-                return _reachCache.GetOrAdd(arrival, a => ComputeReach(a, null));
+            {
+                if (_reachCache.TryGetValue(arrival, out var cached)) return cached;
+                var computed = ComputeReach(arrival, null);
+                if (_reachCache.Count < MaxReachCache) _reachCache.TryAdd(arrival, computed);
+                return computed;
+            }
             return ComputeReach(arrival, localTransitions);
         }
 
