@@ -271,14 +271,6 @@ public static partial class Game
         return PoisonSettingsFrom(profile, "secondary", get, player: player);
     }
 
-    static void ApplySecondaryExplosionPoison(Player player, uint id, SpawnedMonster target, DamagePacket mitigated,
-        bool critical, IReadOnlyDictionary<uint, int> stats, MonsterPoisons.Settings poison, double now, Random rng)
-    {
-        if (!TryPoisonOnHitLocked(player, target, mitigated, spell: false, critical, stats, null, poison, now, rng,
-            out _, out _)) return;
-        ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
-    }
-
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
@@ -729,17 +721,18 @@ public static partial class Game
                 if (damage > 0)
                 {
                     GainConvergenceOnHitLocked(player, m, now, playerStats);
-                    if (hit.Life > 0)
+                    if (hit.Life == 0)
+                        ShatterKilledLocked(player, id, m, playerStats, null, now, rng, owned: true, sourceEffect: -1,
+                            chillsCauseShattering: false);
+                    if (canPoison)
                     {
-                        if (canPoison)
-                        {
-                            var poisonOnTarget = added.IsZero
-                                ? (cachedPoisons![i] ??= SecondaryExplosionPoison(player, basis, conversion, Get))
-                                : SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get);
-                            ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
-                        }
-                        InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
+                        var poisonOnTarget = added.IsZero
+                            ? (cachedPoisons![i] ??= SecondaryExplosionPoison(player, basis, conversion, Get))
+                            : SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get);
+                        AcceptedHitPoisonLocked(player, id, m, hit, mitigated, spell: false, critical: false, playerStats,
+                            null, poisonOnTarget, now, rng);
                     }
+                    if (hit.Life > 0) InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
                 }
                 hits.Add((id, m, hit));
                 if (hit.Life == 0 || hit.StageStarts) break;

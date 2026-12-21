@@ -223,11 +223,21 @@ public static partial class Game
             int hit = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, damage, now, rng);
             if (hit <= 0 || !CommitMinionFireDamage(player, id, target, hit, at, now, AfflictionEffect, minion,
-                impale: impale, breakdown: mitigated)
+                impale: impale, breakdown: mitigated, onAccepted: IgniteCorpse)
                 || target.Dead || target.Life == 0) continue;
             target.Ailments.Inflict(mitigated, critical: false, AilmentThresholdOf(target), now, stat => MonsterHitAilmentStat(effects, stat),
                 stat => target.Effects[stat], rng);
             ApplyMinionAilmentsLocked(player, minion, effect, minion.Own, id, target, critical: false, now, profile);
+
+            // As Minion Instability: before the kill is committed, and only for kill credit when it shattered.
+            void IgniteCorpse()
+            {
+                if (target.Life == 0 && ignite.Max > 0
+                    && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, default, out _,
+                        playerIgnite: false, ailmentOwned: false) is { } packets)
+                    foreach (var packet in packets)
+                        player.Minions.OutputQueue.Add(new(packet, "Affliction ignite", id, target));
+            }
         }
     }
 }

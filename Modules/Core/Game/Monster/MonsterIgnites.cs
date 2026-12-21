@@ -345,9 +345,9 @@ public static partial class Game
             player: player, usingOffHand: sourceWeapon.OffHand), playerStats, null, spell: false, "main_hand");
     }
 
-    // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
-    // (MonsterIgnites.TryApply, its duration less by the target's base_self_ignite_duration_-%), and the packets of the
-    // monster's ignited buff, or null when it did not ignite.
+    // Called under the combat lock at an accepted hit that dealt fire damage, a killing one included (a shattered
+    // monster's is kill credit alone): the hit's ignite (MonsterIgnites.TryApply, its duration less by the target's
+    // base_self_ignite_duration_-%), and the packets of the monster's ignited buff, or null when it did not ignite.
     public static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool playerIgnite = true) =>
         IgniteOnHitLocked(player, id, target, settings, critical, now, default(AttackAilmentGains), playerIgnite);

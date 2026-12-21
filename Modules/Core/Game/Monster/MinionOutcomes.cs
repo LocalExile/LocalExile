@@ -378,8 +378,9 @@ public static partial class Game
             {
                 Monster = monster,
                 Ignited = monster.Ignites.Burning || monster.Ignites.DiedBurning,
-                Chilled = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-                Shocked = monster.Ailments.ShockedAtDeath(now),
+                Chilled = monster.ChilledAtDeath
+                    ?? monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now),
                 Cursed = monster.CursedAtDeath,
                 WitherStacks = monster.WitherStacksAtDeath,
                 Taunted = monster.TauntedAtDeath || monster.TauntedUntil > now,

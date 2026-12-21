@@ -951,12 +951,13 @@ public static partial class Game
     }
 
     // The lethal damage recorded the ailments at death (CaptureLethalStateLocked) before this hit inflicted its own: the
-    // killing hit's shock and freeze count as well ("Shocked Enemies you Kill"), and a shatter below would clear them.
+    // killing hit's shock, freeze and chill count as well ("Shocked Enemies you Kill"), and a shatter below would clear them.
     static void CountKillingHitAilmentsLocked(SpawnedMonster m, double now)
     {
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, now);
         m.ShockedAtDeath |= m.Ailments.ShockedAtDeath(now);
         m.FrozenAtDeath |= m.Ailments.FrozenAtDeath(now);
+        m.ChilledAtDeath |= m.Ailments.Magnitude(Kind.Chill, now) > 0;
     }
 
     static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
@@ -1226,7 +1227,7 @@ public static partial class Game
     /// Tempest), unless the monster shatters; a corpse neither flees nor reflects. A living monster may flee (MonsterFlee), and a Mirrored one puts the
     /// ailments on the player too: at once, or into <paramref name="reflected"/> for the caller to apply after a sweep
     /// whose hits land together (<see cref="ReflectAilmentsLocked"/>). <paramref name="poison"/>: the hit's poison rows
-    /// (<see cref="PoisonOnHitLocked"/>); a hit without them does not poison.
+    /// (<see cref="HitPoisonLocked"/>); a hit without them does not poison.
     /// </summary>
     public static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,

@@ -207,6 +207,8 @@ public static partial class Game
                     for (int i = 0; i < wound.Effects.Count; i++)
                         wound.Effects[i](now, i < wound.Effects.Count - 1 ? CutPart.KillElemental : CutPart.KillResolve);
                     foreach (var effect in wound.Effects) effect(now, CutPart.KillDamaging);
+                    // The release is one hit, critical when any cut was: not as the last cut alone resolved it.
+                    RecordKilledByCriticalStrike(target, wound.Critical);
                     ReleaseMeleeKillTrigger(player, session, CaptureMeleeKillTriggerSource(player, gem.Id),
                         true, target.Hostile, target.Walk.Position(now), now);
                     DevourOnKill(player, target, source.Stats);
