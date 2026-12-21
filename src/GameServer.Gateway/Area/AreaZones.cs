@@ -111,19 +111,29 @@ public sealed class AreaZones(AreaGrid grid)
     bool IntersectsDirty((int X, int Y) center, int radius)
     {
         if (dirtyBuckets.Count == 0) return false;
-        int expand = Math.Max(0, radius) + Math.Max(dirtyMaxBody, 16);
-        int bx0 = (center.X - expand) >> DirtyShift, bx1 = (center.X + expand) >> DirtyShift;
+        long expand = Math.Max(0L, radius) + Math.Max(dirtyMaxBody, 16);
+        long bx0 = (center.X - expand) >> DirtyShift, bx1 = (center.X + expand) >> DirtyShift;
         if (bx1 < dirtyMinBx || bx0 > dirtyMaxBx) return false;
-        int by0 = (center.Y - expand) >> DirtyShift, by1 = (center.Y + expand) >> DirtyShift;
+        long by0 = (center.Y - expand) >> DirtyShift, by1 = (center.Y + expand) >> DirtyShift;
         if (by1 < dirtyMinBy || by0 > dirtyMaxBy) return false;
         if (bx0 < dirtyMinBx) bx0 = dirtyMinBx;
         if (bx1 > dirtyMaxBx) bx1 = dirtyMaxBx;
         if (by0 < dirtyMinBy) by0 = dirtyMinBy;
         if (by1 > dirtyMaxBy) by1 = dirtyMaxBy;
-        for (int bx = bx0; bx <= bx1; bx++)
+        long spanX = bx1 - bx0 + 1, spanY = by1 - by0 + 1;
+        if (spanX > dirtyBuckets.Count || spanY > dirtyBuckets.Count || spanX * spanY > dirtyBuckets.Count)
+        {
+            foreach (long key in dirtyBuckets)
+            {
+                int bx = (int)(key >> 32), by = (int)key;
+                if (bx >= bx0 && bx <= bx1 && by >= by0 && by <= by1) return true;
+            }
+            return false;
+        }
+        for (int bx = (int)bx0; bx <= (int)bx1; bx++)
         {
             long hi = (long)bx << 32;
-            for (int by = by0; by <= by1; by++)
+            for (int by = (int)by0; by <= (int)by1; by++)
                 if (dirtyBuckets.Contains(hi | (uint)by)) return true;
         }
         return false;

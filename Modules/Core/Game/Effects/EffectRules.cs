@@ -1679,6 +1679,9 @@ public static partial class EffectRules
     internal static bool HasLiveRules(Player player, What what) =>
         Enabled && EnsureConfigured(player) is { } live && Volatile.Read(ref live.ByWhat)[(int)what].Length > 0;
 
+    internal static int PlayerConfigureVersion(Player player) =>
+        Lives.TryGetValue(player, out var live) && !live.Empty ? Volatile.Read(ref live.ConfigureVersion) : 0;
+
     internal static (LiveRule[] Rules, Table? Table, int Version) LiveIntervalSnapshot(Player player) =>
         Enabled && EnsureConfigured(player) is { } live
             ? (Volatile.Read(ref live.ByWhat)[(int)What.Interval], Volatile.Read(ref live.Table), Volatile.Read(ref live.ConfigureVersion))

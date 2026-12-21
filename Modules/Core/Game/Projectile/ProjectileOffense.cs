@@ -230,6 +230,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         public int AilmentGalvanicChance;
         public int AilmentGalvanicDuration;
         public int AilmentEffectRulesRev;
+        public int AilmentEffectConfigureVer;
         public long AilmentCombatEventsRev;
         public int AilmentMonstersVersion;
         public long AilmentGemContent;

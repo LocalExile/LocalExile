@@ -1991,6 +1991,7 @@ public static partial class Game
                         key => ailSkill?.GetValueOrDefault(key) ?? 0, shot.Spell);
                     var galvanic = Player.ProjectileRuntime?.GalvanicShockBonus() ?? default;
                     int fxRev = EffectRules.Revision;
+                    int fxConfigureVer = EffectRules.PlayerConfigureVersion(Player);
                     long combatRev = GameEvents.Combat.Revision;
                     int monstersVer = Player.Area.MonstersVersion;
                     var inv = ItemsOf(Player);
@@ -2000,6 +2001,7 @@ public static partial class Game
                         || contactCache.AilmentGalvanicChance != galvanic.Chance
                         || contactCache.AilmentGalvanicDuration != galvanic.Duration
                         || contactCache.AilmentEffectRulesRev != fxRev
+                        || contactCache.AilmentEffectConfigureVer != fxConfigureVer
                         || contactCache.AilmentCombatEventsRev != combatRev
                         || contactCache.AilmentMonstersVersion != monstersVer
                         || contactCache.AilmentGemContent != inv.GemContent
@@ -2013,6 +2015,7 @@ public static partial class Game
                         contactCache.AilmentGalvanicChance = galvanic.Chance;
                         contactCache.AilmentGalvanicDuration = galvanic.Duration;
                         contactCache.AilmentEffectRulesRev = fxRev;
+                        contactCache.AilmentEffectConfigureVer = fxConfigureVer;
                         contactCache.AilmentCombatEventsRev = combatRev;
                         contactCache.AilmentMonstersVersion = monstersVer;
                         contactCache.AilmentGemContent = inv.GemContent;

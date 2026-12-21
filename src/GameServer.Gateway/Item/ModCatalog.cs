@@ -506,6 +506,64 @@ public sealed class ModCatalog
             return new(section, Hash, [.. rolled.Select((v, i) => i < values.Count ? values[i] : v)]);
         }
 
+        public bool Equals(Mod? other)
+        {
+            if (ReferenceEquals(this, other)) return true;
+            if (other is null) return false;
+            return Row == other.Row
+                && EqualityComparer<string>.Default.Equals(Id, other.Id)
+                && Hash == other.Hash
+                && EqualityComparer<string>.Default.Equals(Name, other.Name)
+                && Domain == other.Domain
+                && GenerationType == other.GenerationType
+                && Level == other.Level
+                && EqualityComparer<IReadOnlyList<ModStat>>.Default.Equals(Stats, other.Stats)
+                && EqualityComparer<ModRangeProvider?>.Default.Equals(Ranges, other.Ranges)
+                && MaxLevel == other.MaxLevel
+                && EqualityComparer<IReadOnlyList<int>>.Default.Equals(Families, other.Families)
+                && EqualityComparer<IReadOnlyList<(string Tag, int Weight)>>.Default.Equals(_spawnWeights, other._spawnWeights)
+                && EqualityComparer<IReadOnlyList<(string Tag, int Weight)>>.Default.Equals(_generationWeights, other._generationWeights)
+                && EssenceOnly == other.EssenceOnly
+                && EqualityComparer<string>.Default.Equals(ModType, other.ModType)
+                && EqualityComparer<IReadOnlySet<string>>.Default.Equals(Tags, other.Tags)
+                && EqualityComparer<IReadOnlySet<string>>.Default.Equals(_addedTags, other._addedTags)
+                && Unscalable == other.Unscalable
+                && BuffTemplate == other.BuffTemplate
+                && EqualityComparer<string>.Default.Equals(MonsterOnDeath, other.MonsterOnDeath)
+                && GrantedEffects == other.GrantedEffects
+                && EqualityComparer<IReadOnlyList<int>>.Default.Equals(GrantedEffectLevels, other.GrantedEffectLevels)
+                && EqualityComparer<IReadOnlyList<int>>.Default.Equals(RuthlessGrantedEffectLevels, other.RuthlessGrantedEffectLevels);
+        }
+
+        public override int GetHashCode()
+        {
+            var h = new HashCode();
+            h.Add(Row);
+            h.Add(Id);
+            h.Add(Hash);
+            h.Add(Name);
+            h.Add(Domain);
+            h.Add(GenerationType);
+            h.Add(Level);
+            h.Add(Stats);
+            h.Add(Ranges);
+            h.Add(MaxLevel);
+            h.Add(Families);
+            h.Add(_spawnWeights);
+            h.Add(_generationWeights);
+            h.Add(EssenceOnly);
+            h.Add(ModType);
+            h.Add(Tags);
+            h.Add(_addedTags);
+            h.Add(Unscalable);
+            h.Add(BuffTemplate);
+            h.Add(MonsterOnDeath);
+            h.Add(GrantedEffects);
+            h.Add(GrantedEffectLevels);
+            h.Add(RuthlessGrantedEffectLevels);
+            return h.ToHashCode();
+        }
+
         public override string ToString() => $"{Id} (row {Row})";
     }
 

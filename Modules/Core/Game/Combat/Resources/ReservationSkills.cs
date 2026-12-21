@@ -227,6 +227,14 @@ public static partial class Game
         public double Radius, ArtRadius;
         public Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile>? Secondary;
         public HitAilmentContext? AilmentContext;
+        public double AilmentContextArea = double.NaN;
+        public int AilmentGalvanicChance;
+        public int AilmentGalvanicDuration;
+        public int AilmentEffectRulesRev;
+        public int AilmentEffectConfigureVer;
+        public long AilmentCombatEventsRev;
+        public int AilmentMonstersVersion;
+        public bool AilmentCorruptingFever;
         public BlindHitInput Blind;
         public GameEvents.OutgoingDamageCache? OutgoingDamage;
         public readonly List<EntityId> Nearby = [];
@@ -465,28 +473,75 @@ public static partial class Game
             : skill.Stats;
         BlindHitInput blindInput;
         HitAilmentContext? ailmentCtx = null;
+        double ailmentArea = 0;
+        int ailmentGalvanicChance = 0, ailmentGalvanicDuration = 0, ailmentFxRev = 0, ailmentFxConfigureVer = 0, ailmentMonstersVer = 0;
+        long ailmentCombatRev = 0;
+        bool ailmentCorruptingFever = false;
+        void EnsureCurrentAilmentContext()
+        {
+            var galvanic = player.ProjectileRuntime?.GalvanicShockBonus() ?? default;
+            int fxRev = EffectRules.Revision;
+            int fxConfigureVer = EffectRules.PlayerConfigureVersion(player);
+            long combatRev = GameEvents.Combat.Revision;
+            int monstersVer = player.Area.MonstersVersion;
+            bool corruptingFever = CorruptingFevers.TryGetValue(player, out var cf) && cf.Active;
+            if (ailmentCtx is not null
+                && ailmentGalvanicChance == galvanic.Chance
+                && ailmentGalvanicDuration == galvanic.Duration
+                && ailmentFxRev == fxRev
+                && ailmentFxConfigureVer == fxConfigureVer
+                && ailmentCombatRev == combatRev
+                && ailmentMonstersVer == monstersVer
+                && ailmentCorruptingFever == corruptingFever)
+                return;
+            ailmentCtx = BuildHitAilmentContext(player, playerStats, skill.Stats, ailmentSkillStats,
+                blindInput, 0, spell, 0, ailmentArea,
+                false, 0, aura.EffectId);
+            (ailmentGalvanicChance, ailmentGalvanicDuration, ailmentFxRev, ailmentFxConfigureVer,
+                ailmentCombatRev, ailmentMonstersVer, ailmentCorruptingFever) =
+                (galvanic.Chance, galvanic.Duration, fxRev, fxConfigureVer, combatRev, monstersVer, corruptingFever);
+            if (burst is not null)
+            {
+                burst.AilmentContext = ailmentCtx;
+                burst.AilmentContextArea = ailmentArea;
+                burst.AilmentGalvanicChance = galvanic.Chance;
+                burst.AilmentGalvanicDuration = galvanic.Duration;
+                burst.AilmentEffectRulesRev = fxRev;
+                burst.AilmentEffectConfigureVer = fxConfigureVer;
+                burst.AilmentCombatEventsRev = combatRev;
+                burst.AilmentMonstersVersion = monstersVer;
+                burst.AilmentCorruptingFever = corruptingFever;
+            }
+        }
         if (!neverAnyAilment)
         {
-            double ailmentArea = AilmentArea(key => playerStats.GetValueOrDefault(key),
+            ailmentArea = AilmentArea(key => playerStats.GetValueOrDefault(key),
                 key => ailmentSkillStats.GetValueOrDefault(key), spell);
             if (burst is not null)
             {
-                if (burst.AilmentContext is null)
+                if (burst.AilmentContext is not null && burst.AilmentContextArea == ailmentArea)
+                {
+                    blindInput = burst.Blind;
+                    ailmentCtx = burst.AilmentContext;
+                    ailmentGalvanicChance = burst.AilmentGalvanicChance;
+                    ailmentGalvanicDuration = burst.AilmentGalvanicDuration;
+                    ailmentFxRev = burst.AilmentEffectRulesRev;
+                    ailmentFxConfigureVer = burst.AilmentEffectConfigureVer;
+                    ailmentCombatRev = burst.AilmentCombatEventsRev;
+                    ailmentMonstersVer = burst.AilmentMonstersVersion;
+                    ailmentCorruptingFever = burst.AilmentCorruptingFever;
+                }
+                else
                 {
                     burst.Blind = BlindHitInput.Capture(playerStats, ailmentSkillStats);
-                    burst.AilmentContext = BuildHitAilmentContext(player, playerStats, skill.Stats, ailmentSkillStats,
-                        burst.Blind, 0, spell, 0, ailmentArea,
-                        false, 0, aura.EffectId);
+                    blindInput = burst.Blind;
                 }
-                blindInput = burst.Blind;
-                ailmentCtx = burst.AilmentContext;
+                EnsureCurrentAilmentContext();
             }
             else
             {
                 blindInput = BlindHitInput.Capture(playerStats, ailmentSkillStats);
-                ailmentCtx = BuildHitAilmentContext(player, playerStats, skill.Stats, ailmentSkillStats,
-                    blindInput, 0, spell, 0, ailmentArea,
-                    false, 0, aura.EffectId);
+                EnsureCurrentAilmentContext();
             }
         }
         else blindInput = default;
@@ -632,6 +687,7 @@ public static partial class Game
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
                 if (!neverAnyAilment)
                 {
+                    EnsureCurrentAilmentContext();
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, ailmentSkillStats, now,
                         AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                         sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx);
