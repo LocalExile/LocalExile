@@ -68,6 +68,7 @@ measurement. Orb of Unmaking copies Orb of Regret, and Hinekora's Lock copies th
 | Instilling Orb | `CurrencyInstillingOrb` | 40 | 16 | uncommon, between Blessed and Regal |
 | Enkindling Orb | `CurrencyEnkindlingOrb` | 40 | 16 | uncommon, between Blessed and Regal |
 | Stacked Deck | `DivinationCardDeck` (a card base) | 50 | 2 | rare outside league mechanics, as Exalted |
+| Cartographer's Chisel | `CurrencyMapQuality` | 52 | 12 | disabled (see below) |
 | Fracturing Orb | `CurrencyFractureRare` | 68 | 0.2 | core drop since 3.28; very rare |
 | Orb of Unmaking | `CurrencyAtlasPassiveRefund` | 70 | 25 | as Orb of Regret (owner's judgment) |
 
