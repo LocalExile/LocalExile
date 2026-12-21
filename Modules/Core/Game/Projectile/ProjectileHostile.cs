@@ -9,6 +9,8 @@ public static partial class Game
     const int SandSpitterColdBarrage = 626;
     internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
+    internal const int IncaMinionProjectileSpiral = 1242;
+    internal const int IncaMinionProjectileSpiral2 = 1245;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int MercenaryVaalBurningArrow = 3377;
     const string HostileVaalBurningArrowBlast = "Vaal Burning Arrow explosion";
@@ -1028,6 +1030,7 @@ public static partial class Game
             or (7780, 8890 or 1838) or (7783, 1839)
         || attack.Effect == IncursionWaterVortex || DefiledExtractorSawblade.Handles(monster.Variety, attack.Effect)
         || ScoutQuicksand.Handles(monster, attack.Effect)
+        || attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
@@ -1343,19 +1346,30 @@ public static partial class Game
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo fireball, int action, (int X, int Y) aim, ushort sequence)
     {
-        var stats = NativeMonsterSkillStats(SkillsFor(player), IgnaVaalFireball, monster.Level);
-        int count = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
+        // The spiral's stats come from its own effect row (Igna's Vaal fireball, the Fragment bosses' spirals).
+        var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect ?? IgnaVaalFireball, monster.Level);
+        int basis = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
         int span = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaTimeMs);
         double sweep = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaAngle) * Math.PI / 180;
+        double startAngle = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaStartingAngleOffset) * Math.PI / 180;
         var session = ProjectilesFor(player);
-        if (!session.Active || count <= 0 || span <= 0) return;
+        if (!session.Active || basis < 2 || span <= 0) return;
+        // A monster's additional projectiles join the spiral's total: the client counts the spiral's shots after the
+        // first as additional projectiles too (Agents/docs/re/projectiles/count-stat-inputs.md §2).
+        int count = MonsterVolleyCount(monster, basis + fireball.Count - 1, stats);
+        // As the other spirals (SoulrendSpiral, ReleaseVaalSpectralThrow): added projectiles keep the base angle step,
+        // the duration scales with the final count, and it is spread over the gaps between the shots.
+        double step = sweep / (basis - 1);
+        double duration = span / 1000d * count / basis;
+        // Chosen here: every shot keeps the first shot's origin and aim, even if the monster has moved on since. The
+        // tables say only that the spiral ends with its caster's death (projectile_spiral_end_on_death).
         session.Advance();
         long start = session.Runtime.Now;
         ProjectileUse? captured = null;
         for (int index = 0; index < count; index++)
         {
-            double fraction = index / (double)count;
-            session.Schedule(start + ProjectileRuntime.Time(fraction * span / 1000d),
+            double turn = startAngle + index * step;
+            session.Schedule(start + ProjectileRuntime.Time(index * duration / Math.Max(1, count - 1)),
                 () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile
                     && (captured is not null || MonsterActionCurrent(player, id, monster, action)),
                 () =>
@@ -1368,7 +1382,7 @@ public static partial class Game
                             Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
                     }
                     var line = captured.Aim - captured.Origin;
-                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(fraction * sweep);
+                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(turn);
                     return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                 });
         }
@@ -1387,7 +1401,10 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
-        if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
+        // The spiral shots are StagedShot only to be mirrored: once fired they hit even if the caster has died.
+        bool spiral = shot.Attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
+        if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack)
+                || !spiral && StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)

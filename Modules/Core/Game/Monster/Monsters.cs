@@ -4752,7 +4752,7 @@ public static partial class Game
                 await SetMonsterStateAsync(player, id, m, MonsterNativeCombatCues.BoulderState, 0);
                 if (!MonsterActionCurrent(player, id, m, action)) return false;
             }
-            if (a.Effect == IgnaVaalFireball)
+            if (a.Effect == IgnaVaalFireball || a.Effect == IncaMinionProjectileSpiral || a.Effect == IncaMinionProjectileSpiral2)
             {
                 LaunchMonsterFireballSpiral(player, id, m, a, projectile, action, beamAim, seq);
                 return false;
