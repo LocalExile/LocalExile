@@ -50,7 +50,7 @@ public static partial class Game
         var monsters = Interlocked.Exchange(ref search.Candidates, null) ?? [];
         foreach (var (id, m) in player.Area.SyncLivingMonsters())
         {
-            if (m.OwnerId is not null || m.WorldHidden || m.Asleep) continue;
+            if (m.OwnerId is not null || m.WorldHidden || m.Asleep || m.NonTargetable) continue;
             var effects = m.Effects;
             if (effects[Stat.BaseCannotBeDamaged] > 0
                 || effects[Stat.IgnoredByEnemyTargetSelection] != 0

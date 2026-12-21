@@ -443,7 +443,7 @@ public static partial class Game
         int count = 0;
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+            if (m is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, NonTargetable: false }
                 || MonsterAsleep(player, id)
                 || player.Instance is not null && !MonsterShown(player, id))
                 continue;
@@ -587,7 +587,7 @@ public static partial class Game
     public static async Task Attack(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
-        if (m.OwnerId is not null) return;
+        if (m.OwnerId is not null || m.NonTargetable) return;
         int projectileEpoch;
         projectileEpoch = player.ProjectileEpoch;
         // Dual wielding: this use's hand (AttackHands, from the client's sequence) gives its weapon, time and hit.
@@ -758,7 +758,7 @@ public static partial class Game
         List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
         double now2 = AreaTime(player);
         extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
-                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
+                && !s.NonTargetable && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
             .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
         // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
         // default attack's own).
@@ -779,7 +779,7 @@ public static partial class Game
                 foreach (var (sourceId, splashAt) in splashOrigins)
                     foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
                         if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
+                            && !sm.NonTargetable && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
                             && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                             && MeleeArcSight(player, splashAt, smAt))
                             splashTargets.Add((sid, sm, smAt));
@@ -809,7 +809,7 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Dead || m.Life == 0 || player.Area.Monsters.GetValueOrDefault(targetId) != m
+                if (m.Dead || m.Life == 0 || m.NonTargetable || player.Area.Monsters.GetValueOrDefault(targetId) != m
                     || (weapon.Melee && !ranged && !MonsterFlight.IsMeleeReachable(m))
                     || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
@@ -1523,6 +1523,7 @@ public static partial class Game
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
         bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
         bool corpseRaise = CorpseRaiseEffect(effectId);
+        if (m.NonTargetable) return;
         if (m.OwnerId is not null && (m.OwnerId != player.Id
             || !vaalAscension && (!IsOfferingEffect(effectId)
                 || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
@@ -2613,7 +2614,7 @@ public static partial class Game
         {
             foreach (var (id, enemy) in player.Area.MonstersNear(centre, radius))
             {
-                if (enemy is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                if (enemy is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, NonTargetable: false }
                     || Dist(enemy.Walk.Position(now), centre) > radius || !counted.Add(id)) continue;
                 bonus += enemy.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? rare : common;
             }
@@ -4463,7 +4464,7 @@ public static partial class Game
                     List<(uint Id, (int X, int Y) At, int Size)> monsters = [];
                     double now = AreaTime(player);
                     foreach (var (id, m) in player.Area.Monsters)
-                        if (m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null)
+                        if (m.Hostile && !m.Dead && m.Life > 0 && !m.NonTargetable && m.OwnerId is null)
                             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127)));
                     monsters = ClientEntityGrid.Ordered(player, monsters, m => m.Id, m => m.At);
                     var wave = HolySweepHammers.Wave(monsters, taken, centre, sweepRadius, hammers.Count, Walkable,
@@ -4952,7 +4953,7 @@ public static partial class Game
         DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true,
         SweepHitCoreFast? fast = null, (int X, int Y)? partOrigin = null, bool byTotem = false)
     {
-        if (m.Dead || m.Life == 0 || (m.EntranceGrace && BanditChoices.IsProtectedLeader(player, m))) return null;
+        if (m.Dead || m.Life == 0 || m.NonTargetable || (m.EntranceGrace && BanditChoices.IsProtectedLeader(player, m))) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
@@ -5179,7 +5180,7 @@ public static partial class Game
             CleanupDeadMonsterLocked(hitArea, m.ObjectId, m, reapHitOwner);
             CollectVaalSoulAtDeathLocked(player, m);
         }
-        else if (m.Hostile)
+        else if (m.Hostile && !m.NonTargetable)
         {
             if (!dot && (fast is null || fast.MonsterChargeWhenHit)) GainMonsterChargeWhenHitLocked(player, m, hitNow);
             if (m.ReturningHome && m.SpawnAnchor != default

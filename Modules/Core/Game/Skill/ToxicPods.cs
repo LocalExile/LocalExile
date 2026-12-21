@@ -119,7 +119,7 @@ public static partial class Game
                 previous = now;
                 foreach (var (id, monster) in Player.Area.Monsters.ToArray())
                 {
-                    bool inside = monster.Hostile && !monster.Dead && monster.Life > 0
+                    bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable
                         && pod.Covers(monster, at);
                     if (!inside)
                     {

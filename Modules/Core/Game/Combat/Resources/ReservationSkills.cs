@@ -314,7 +314,7 @@ public static partial class Game
             if (burst is not null) burst.Secondary = targetProfile;
         }
         bool Available(uint id, SpawnedMonster monster) => monster is
-            { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+            { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
             && !MonsterAsleep(player, id);
         var hydro = thunder ? player.ProjectileRuntime : null;
         var candidates = tempest ? TempestContacts() : AreaContacts();
@@ -424,7 +424,7 @@ public static partial class Game
                         ShowHeraldOfThunderStrikeLocked(player, aura, origin, id);
                     continue;
                 }
-                if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
+                if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.NonTargetable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
                 int blockedPct = -1;
@@ -607,7 +607,7 @@ public static partial class Game
         double radius = capturedRadius ?? ReservationRadius(player, aura, 10, skill, playerStats);
         double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000, skill);
         foreach (var (id, m) in player.Area.MonstersNear(at, radius))
-            if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false } && Dist(m.Walk.Position(now), at) <= radius
+            if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, NonTargetable: false } && Dist(m.Walk.Position(now), at) <= radius
                 && m.HeraldBurns.Add(now, dps, burnSeconds))
             {
                 player.Area.ActiveHeraldBurnMonsters.Add(id);
@@ -748,7 +748,7 @@ public static partial class Game
         if (state.Trail.Count == 0) return;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0 }) continue;
+            if (m is not { Hostile: true, Dead: false, Life: > 0, NonTargetable: false }) continue;
             var position = m.Walk.Position(now);
             // An ally's ice chills as an ally's chill, unless the player's own ice reaches the monster too.
             bool own = false, reached = false;

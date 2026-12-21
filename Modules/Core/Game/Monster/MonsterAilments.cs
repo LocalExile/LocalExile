@@ -475,6 +475,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false, bool ownAilment = true,
         bool? inflictRulesListens = null, int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null)
     {
+        if (m.NonTargetable) return;
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
@@ -865,7 +866,7 @@ public static partial class Game
         if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
         var at = killed.Walk.Position(now);
         foreach (var other in player.Area.Monsters.Values)
-            if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
+            if (!ReferenceEquals(other, killed) && !other.Dead && !other.NonTargetable && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
                 // Equivalent moves the shock's remaining time to this monster's expiry rate; its marks too.
@@ -1053,8 +1054,8 @@ public static partial class Game
             foreach (var key in state.Near)
             {
                 uint id = key.Value;
-                if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || !m.Hostile || ReferenceEquals(m, origin)
-                    || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
+                if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || m.NonTargetable || !m.Hostile
+                    || ReferenceEquals(m, origin) || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
                 affected.Add(id);
                 ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
                     choices, (id, effect.Kind), out _);
@@ -1089,7 +1090,7 @@ public static partial class Game
                 {
                     uint id = key.Value;
                     if (sourceId == id || !area.Monsters.TryGetValue(id, out var target)
-                        || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable
+                        || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable || target.NonTargetable
                         || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
                     affected.Add(id);
                     if (!choices.TryGetValue(id, out var old)
@@ -1276,6 +1277,7 @@ public static partial class Game
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
         DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
     {
+        if (m.NonTargetable) return false;
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
         bool owned = ownHit ?? playerHit;

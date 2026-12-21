@@ -413,7 +413,7 @@ public static partial class Game
         bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         igniteDps = 0;
-        if (target.Invulnerable) return null;
+        if (target.Invulnerable || target.NonTargetable) return null;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
@@ -601,6 +601,13 @@ public static partial class Game
                 if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
+                if (m.NonTargetable)
+                {
+                    set.ExpireWithoutDamage(now);
+                    if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
+                    if (set.Idle) (done ??= []).Add(id);
+                    continue;
+                }
                 int damage = 0, chaosDamage = 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
