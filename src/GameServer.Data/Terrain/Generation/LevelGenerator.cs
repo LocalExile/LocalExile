@@ -2092,10 +2092,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// flag 4, or neither). The "special" rooms of 1_3_9 (dockarm_end_special*.arm) do not have it.</summary>
     bool OwnGround(DungeonRoom room)
     {
-        if (!DungeonRoomSet.IsFill(room)) return false;
+        if (!DungeonRoomSet.IsFill(room) || room.Def is not { } def) return false;
         bool Open(string? g) => g is null || ((files.Ground(g)?.Flags ?? 0) & 4) != 0;
-        bool open = Open(room.Def!.Key.Grounds[0]);
-        foreach (var slot in room.Def.Slots)
+        bool open = Open(def.Key.Grounds[0]);
+        foreach (var slot in def.Slots)
             if (slot is { Kind: not 'n', Key: { } key } && key.Grounds.Any(g => Open(g) != open)) return false;
         return true;
     }

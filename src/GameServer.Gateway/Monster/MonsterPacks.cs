@@ -2148,7 +2148,16 @@ public static class AreaPopulation
                 }
             }
             // A room with a unique boss point takes its actual placement, when the recorder captured it
-            // (<area>_seed<seed>.rooms.json) or the Gateway generated the area, instead of the doodad fit.
+            // (<area>_seed<seed>.rooms.json) or the Gateway generated the area, instead of the doodad fit: the fit misses
+            // sparse rooms (The Tidal Island's medicine_boat rooms have only two snowfall emitters around Hailrake's
+            // "mapboss"; The Upper Prison's boss_cells rooms with Brutus's "mapboss2") and matches repeated ones more than
+            // once (four Necromancers in The Upper Prison), and each extra match would be one more unique boss. Other
+            // rooms keep the fit: their points would add what the fit never placed (e.g. The Mud Flats' nest packs around
+            // a1q4's Rhoa Nests) and change start points; that needs its own review.
+            // When the placements are known (a generated area, or a capture with its rooms.json), a boss or quest room
+            // the layout did not place has none, even if its doodads fit: sibling rooms share them (The Broken Bridge's
+            // broken_bridge and broken_bridge_left, The Wetlands' four bandit_boss rooms), and the unplaced sibling's fit
+            // on the placed one was a second Kraityn, a third Oak.
             if (bossRoom && TutorialObjects.RoomPlacements(areaId, seed, path, walkability, level is not null) is var placements
                 && (placements.Count > 0 || placementsKnown))
             {
@@ -2163,7 +2172,8 @@ public static class AreaPopulation
             }
             // A room with a quest server object (Fairgraves on his ship, Piety, a quest chest, MerveilExitBlocker) takes its
             // actual placement for its objects (its points keep the fit), when the recorder captured it or the Gateway
-            // generated the area.
+            // generated the area: the fit misses sparse rooms and matches a repeated one more than once, which would put a
+            // quest's NPC or blocker where the client has none, or twice.
             if (questObjRoom
                 && TutorialObjects.RoomPlacements(areaId, seed, path, walkability, level is not null) is var questPlacements
                 && (questPlacements.Count > 0 || placementsKnown))

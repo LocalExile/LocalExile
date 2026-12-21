@@ -142,8 +142,14 @@ public static class ServerLevels
         /// <summary>Walkability value (0..5, walkable from 2) at cell (<paramref name="x"/>, <paramref name="y"/>).</summary>
         public byte WalkAt(int x, int y)
         {
-            if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) throw new IndexOutOfRangeException();
-            if (_walk is { } direct) return direct[y * Width + x];
+            if (Width <= 0 || Height <= 0 || (uint)x >= (uint)Width || (uint)y >= (uint)Height)
+                throw new IndexOutOfRangeException();
+            if (_walk is { } direct)
+            {
+                long idx = (long)y * Width + x;
+                if ((ulong)idx >= (ulong)direct.Length) throw new IndexOutOfRangeException();
+                return direct[idx];
+            }
             if (_walkGrid is { } wg && wg.Width == Width && wg.Height == Height) return wg.WalkAt(x, y);
             throw new IndexOutOfRangeException();
         }

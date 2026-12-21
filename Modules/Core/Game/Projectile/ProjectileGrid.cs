@@ -45,7 +45,7 @@ public static class ProjectileGrid
         readonly byte[]? cells;
         readonly WalkGrid? walkGrid;
 
-        internal Area(int w, int h, byte[] cells) => (this.w, this.h, this.cells) = (w, h, cells);
+        internal Area(int w, int h, byte[] cells) => (this.w, this.h, this.cells) = (Math.Max(0, w), Math.Max(0, h), cells);
         internal Area(WalkGrid walkGrid) => (this.w, this.h, this.walkGrid) = (walkGrid.Width, walkGrid.Height, walkGrid);
 
         /// <summary>Whether the cell stops projectiles (cells off the grid do).</summary>
@@ -54,7 +54,7 @@ public static class ProjectileGrid
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool Blocks(int x, int y, int clearance) =>
-            (uint)x >= (uint)w || (uint)y >= (uint)h
+            w <= 0 || h <= 0 || (uint)x >= (uint)w || (uint)y >= (uint)h
             || (walkGrid is not null ? walkGrid.ProjectileAt(x, y) : cells![y * w + x]) < clearance;
     }
 
@@ -124,7 +124,7 @@ public static class ProjectileGrid
         using var d = JsonDocument.Parse(File.ReadAllBytes(meta));
         int w = d.RootElement.GetProperty("w").GetInt32(), h = d.RootElement.GetProperty("h").GetInt32();
         byte[] cells = File.ReadAllBytes(bin);
-        if (cells.Length != w * h) return null;
+        if (w <= 0 || h <= 0 || cells.LongLength != (long)w * h) return null;
         Console.WriteLine($"[gateway] projectile grid {stem}: {w}x{h}, {cells.Count(c => c == 0)} blocking cells");
         return new Grid(w, h, cells);
     }

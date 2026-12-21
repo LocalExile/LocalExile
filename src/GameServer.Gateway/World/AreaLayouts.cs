@@ -59,7 +59,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
     public int? SurfaceSteps(int x, int y)
     {
-        if ((uint)x >= (uint)GridW || (uint)y >= (uint)GridH) return null;
+        if (GridW <= 0 || GridH <= 0 || (uint)x >= (uint)GridW || (uint)y >= (uint)GridH) return null;
         long idx = (long)y * GridW + x;
         if (_cellHeightsOverridden)
             return _cellHeights is { } oh && (ulong)idx < (ulong)oh.Length ? oh[idx] : null;

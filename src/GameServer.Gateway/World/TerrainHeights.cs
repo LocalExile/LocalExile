@@ -15,8 +15,10 @@ public static class TerrainHeights
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int? At(int x, int y)
         {
-            if ((uint)x >= (uint)W || (uint)y >= (uint)H) return null;
-            short v = Cells[y * W + x];
+            if (W <= 0 || H <= 0 || (uint)x >= (uint)W || (uint)y >= (uint)H) return null;
+            long idx = (long)y * W + x;
+            if ((ulong)idx >= (ulong)Cells.Length) return null;
+            short v = Cells[idx];
             return v == Unknown ? null : v;
         }
     }

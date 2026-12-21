@@ -172,6 +172,12 @@ sealed class DungeonRoomSet
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (types.Count == 0)
             {
+                // Room data +0x180: the first edge of the room's own key, else rooms.et for a room with a door, else none
+                // (the writer was not found; MapWorldsMoonTempleUnique's size totals). Its solaris entrance, door and
+                // fusions (key edges -, temple_corridor, -, rooms) are in no rooms.et table, its lunaris ones (-, rooms, -,
+                // temple_corridor), hideout (-, -, -, rooms) and the keyless 2x2/template_1 with rooms.et doors are; the
+                // boss room, keyless and without doors, is in none, nor are 1_5_7's exitless fills, abyss_forceblank and
+                // vault_blocked_01.
                 string? own = FirstOwnEdge(r) ?? (r.Exits.Any(e => e.Type is not null) ? Rooms : null);
                 if (own is not null) types.Add(own);
             }
@@ -299,7 +305,7 @@ sealed class DungeonRoomSet
         if (r.Tag.Length != 0) return false;
         for (int i = 0; i < r.Exits.Length; i++)
             if (r.Exits[i].Type is not null) return false;
-        if (r.HasHeaderKey) return r.HeaderUniformGround;
+        if (r.HasHeaderKey) return r.HeaderUniformGround && r.Def is not null;
         return r.Def is { } d && d.Key.Grounds.All(g => string.Equals(g, d.Key.Grounds[0], StringComparison.OrdinalIgnoreCase));
     }
 

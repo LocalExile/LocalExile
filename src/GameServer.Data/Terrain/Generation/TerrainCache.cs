@@ -308,7 +308,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
 
     readonly HashSet<string> _loadingTdt = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _loadingAo = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> _loadingTileLists = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, int> _loadingTileLists = new(StringComparer.OrdinalIgnoreCase);
 
     readonly Dictionary<string, string?> _texts = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, RawDat?> _tables = new(StringComparer.OrdinalIgnoreCase);
@@ -360,6 +360,24 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path),
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.TdtPath),
                 StringComparer.Ordinal.GetHashCode(obj.Reskin));
+    }
+
+    sealed class TileListMemoKeyComparer : IEqualityComparer<(string Path, int Depth)>
+    {
+        public static readonly TileListMemoKeyComparer Instance = new();
+        public bool Equals((string Path, int Depth) x, (string Path, int Depth) y) =>
+            x.Depth == y.Depth && StringComparer.OrdinalIgnoreCase.Equals(x.Path, y.Path);
+        public int GetHashCode((string Path, int Depth) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path), obj.Depth);
+    }
+
+    sealed class TileListWalkState
+    {
+        public readonly Dictionary<(string Path, int Depth), (IReadOnlyList<(int Weight, string Path, int Mask)> Items, bool DepthTruncated, int MinHitDepth)> Memo =
+            new(TileListMemoKeyComparer.Instance);
+        public readonly List<(string Path, int Depth)>?[] ScopedMemo = new List<(string Path, int Depth)>[32];
+        public int RemainingVisits = 4096;
+        public bool BudgetHit;
     }
 
     /// <summary>Decodes a text file without pinning its raw string in <see cref="_texts"/>.</summary>
@@ -684,6 +702,12 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         if (data is null) return _reskinObjects[key] = null;
         string prefix = reskin + "_";
         var parsed = TileObjectFile.Parse(data);
+        // The copy's records are named "<reskin>_<name>". The captures keep that name when its .ao exists (1_3_14_1's
+        // lunaris_temple_to_battlefront_… pillars, beside the original .ao); else they place "<.tdt folder>/<name>.ao"
+        // (its Hull) when the record starts with the Reskin as the master writes it (case counts) and that .ao exists,
+        // else the reskinned name, a virtual .ao: 2_9_5's foothills ramps and 2_9_10_2's boss platform strip, 2_9_10_2's
+        // rot_…_assHole02 / rot_…_bellyfx (no such files) and 2_10_6's blood_…_cartblocker (master "Blood") keep it.
+        // The client code that does it was not found.
         var list = new List<TileObject>(parsed.Count);
         foreach (var o in parsed)
         {
@@ -780,7 +804,20 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         }
     }
 
-    /// <summary>Cached client-side .ot creation/static/blocking flags (discards raw .ot text).</summary>
+    /// <summary>Whether a room or tile line's object type is created as a client object (<c>0x1420481b0</c>,
+    /// <c>0x142047e30</c>, vtable +0x98 = <c>0x14152f9a0</c>): the type (<c>0x141ec7c10</c>) takes its BaseEvents
+    /// flags, +0x2a4 serialised (no <c>no_serialise</c>), +0x2a8 1 for <c>client_only</c> / 2 for <c>server_only</c>,
+    /// +0x2ac <c>league_category</c> (60 without one, else it must be the generator's +0xd0). So: not serialised or
+    /// client only, not server only. Across the captures this holds for every type, <c>DoodadNoBlocking</c> included
+    /// (all 5 062 of its room and tile lines in the 117 captures the stage reaches are captured; it is not static).
+    /// Types with a league category are taken as another league's. The MiscObjects.dat rows <c>DoodadNoOverlap</c> / <c>DoodadNoOverlap3</c> /
+    /// <c>TileUpperDoodadNoOverlap</c> (<c>0x142035e90</c> → <c>0x142048310</c>) and <c>DoodadLayerDoodad</c>
+    /// (<c>0x142035d80</c> → world vtable +0x60) go elsewhere: not ported, left out. Static: the type's Positioned has
+    /// <c>static = true</c> (<c>Doodad</c>, <c>DoodadInvisible</c>); only those stamp their Hull. The others
+    /// (<c>HangingSlave</c>, <c>BellyGrassClusterTrigger</c>, the <c>FlowBlocking</c> objects) are created without
+    /// collision, as the captured grids show. Size: the Positioned <c>object_size</c> (0 without one) of a type whose
+    /// Positioned has <c>blocking = true</c>, null otherwise (see <see cref="DoodadStage"/>). Results are cached and raw
+    /// .ot text is discarded.</summary>
     internal (bool Created, bool Static, int? Size) ClientType(string type)
     {
         if (_clientTypes.TryGetValue(type, out var known)) return known;
@@ -788,6 +825,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         bool league = false, found = false, isStatic = false;
         bool? blocking = null;
         int? size = null;
+        // The .ot and the ones it extends, nearest first: the first value of a key wins.
         string? t = type;
         for (int depth = 0; t is { Length: > 0 } && t != "nothing" && depth < 16; depth++)
         {
@@ -802,6 +840,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             {
                 string l = lines[i].Trim();
                 if (l.Length == 0) continue;
+                // A component is a top-level block (the client section's blocks are one level down).
                 if (braces == 0 && l != "{" && l != "}") block = l;
                 if (next is null && l.StartsWith("extends ", StringComparison.Ordinal))
                 {
@@ -940,6 +979,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return master;
     }
 
+    /// <summary>A FileGroups file (.fgp, master +0x268, <c>0x141feec00</c>): after the version line, a quoted group name,
+    /// then its files (relative to the .fgp) until the next name.</summary>
     internal Dictionary<string, IReadOnlyList<string>> FileGroups(string path)
     {
         if (_fileGroups.TryGetValue(path, out var hit)) return hit;
@@ -969,6 +1010,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             string s = table[(int)offset..(end < 0 ? table.Length : end)];
             return s.Length == 0 ? null : s;
         }
+        // The tag and key from byte t on: tag u32, edges 4 × u32, size 2 bytes, corner grounds 4 × u32, heights and
+        // both point sets 4 bytes each.
         (string Tag, TileKey Key, string?[] Raw) TagAndKey(int t)
         {
             var key = new TileKey { Width = h[t + 20], Height = h[t + 21] };
@@ -984,10 +1027,18 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             }
             return (Str(t) ?? "", key, raw);
         }
+        // 0x1429fc500: a tile naming a base tile (u32 0) takes the base's data; a flags byte follows, each bit a group of
+        // fields the file gives itself, in this order from byte 5: bit 3 its own tag and key (as above, 50 bytes), bit 1
+        // a string (the file's own .tmd), bit 2 a string (setter +0x50, not read by the generator), bit 5 its orientation
+        // restriction byte (setter +0x58, tile data +0x171; its unique-mesh data follows later). Bit 4 marks its packed
+        // sub-tiles (its hull, with a size the key gives), which the generator does not read. Bits 0 and 6 are not
+        // ported (Breach tower and Lake tiles have 0x2a / 0x1c, 2026-10-27).
         if (Str(0) is { } basePath)
         {
             byte own = h[4];
             if ((own & ~0x3f) != 0) throw new NotSupportedException($"{path}: a tile over a base tile with fields 0x{own:x2} of its own is not ported");
+            // Bit 0: its mesh (u32) first, and later its own vertex blocks; then bit 3's tag and key (or bit 4's 2-byte size),
+            // then the u16 vertex-flags word, then (bit 5) the restriction byte.
             int keyAt = 5 + ((own & 1) != 0 ? 4 : 0);
             int flagsAt = keyAt + ((own & 8) != 0 ? 50 : (own & 0x10) != 0 ? 2 : 0);
             int at = flagsAt + 2;
@@ -997,6 +1048,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             sbyte[] ownHeights = baseTile.VertexHeights;
             if ((own & 9) != 0 && flagsAt + 2 <= h.Length)
             {
+                // Blocks the word leaves out stay the base tile's (the Theatre's BackStageThickWall_St_05, its own mesh
+                // over St_01 with the word 0, keeps St_01's black_inside_wall vertices).
                 ushort vf = BinaryPrimitives.ReadUInt16LittleEndian(h.AsSpan(flagsAt));
                 var (vg, vh) = (vf & 2) != 0 ? VertexBlock(h, table.Length, ownKey.Width, ownKey.Height, (vf & 1) != 0, (own & 8) != 0 ? keyAt : 8, overBase: true)
                     : (vf & 1) != 0 ? (null, HeightBlock(h, table.Length, ownKey)) : (null, null);
@@ -1020,9 +1073,12 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             };
         }
         var (tag, key, rawGrounds) = TagAndKey(8);
+        // The u16 after the key says which vertex blocks the tile has (bit 2 grounds, bit 1 heights).
         ushort flags = h.Length >= 60 ? BinaryPrimitives.ReadUInt16LittleEndian(h.AsSpan(58)) : (ushort)0;
         var (grounds, heights) = (flags & 2) != 0 ? VertexBlock(h, table.Length, key.Width, key.Height, (flags & 1) != 0)
             : (flags & 1) != 0 ? (null, HeightBlock(h, table.Length, key)) : (null, null);
+        // 0x1429fc500: from version 10, a tile without a base tile has one more byte after the flags word, its
+        // orientation restriction mask (tile data +0x171, set by 0x141d80e70).
         int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
         byte restriction = version > 9 && h.Length >= 61 ? h[60] : (byte)0;
         return new TileDef(path, tag, key)
@@ -1123,21 +1179,43 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     internal IReadOnlyList<(int Weight, string Path, int Mask)> TileListCached(string path)
     {
         if (_tileLists.TryGetValue(path, out var cached)) return cached;
-        return LoadTileList(path, 0, memo: null, out _);
+        TileListWalkState? state = null;
+        return LoadTileList(path, 0, ref state, out _, out _);
     }
 
     IReadOnlyList<(int Weight, string Path, int Mask)> LoadTileList(string path, int depth,
-        Dictionary<string, (IReadOnlyList<(int Weight, string Path, int Mask)> Items, bool Truncated)>? memo,
-        out bool truncated)
+        ref TileListWalkState? state, out bool depthTruncated, out int minHitDepth)
     {
-        truncated = false;
+        depthTruncated = false;
+        minHitDepth = int.MaxValue;
         if (_tileLists.TryGetValue(path, out var cached)) return cached;
-        if (memo is not null && memo.TryGetValue(path, out var memoHit))
+        if (state is not null && state.Memo.TryGetValue((path, depth), out var memoHit))
         {
-            truncated = memoHit.Truncated;
+            depthTruncated = memoHit.DepthTruncated;
+            minHitDepth = memoHit.MinHitDepth;
             return memoHit.Items;
         }
-        if (depth >= 32 || !_loadingTileLists.Add(path)) { truncated = true; return []; }
+        if (_loadingTileLists.TryGetValue(path, out int activeDepth))
+        {
+            minHitDepth = activeDepth;
+            return [];
+        }
+        if (depth >= 32)
+        {
+            depthTruncated = true;
+            return [];
+        }
+        if (state is not null)
+        {
+            if (state.RemainingVisits <= 0)
+            {
+                state.BudgetHit = true;
+                depthTruncated = true;
+                return [];
+            }
+            state.RemainingVisits--;
+        }
+        _loadingTileLists[path] = depth;
         try
         {
             var result = new List<(int, string, int)>();
@@ -1150,9 +1228,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 string p = TerrainText.Resolve(path, t[q].Text);
                 if (t.Count > 0 && t[0].Text == "include")
                 {
-                    memo ??= new Dictionary<string, (IReadOnlyList<(int Weight, string Path, int Mask)>, bool)>(StringComparer.OrdinalIgnoreCase);
-                    var included = LoadTileList(p, depth + 1, memo, out bool childTruncated);
-                    if (childTruncated) truncated = true;
+                    state ??= new TileListWalkState();
+                    var included = LoadTileList(p, depth + 1, ref state, out bool childDepthTrunc, out int childMinHit);
+                    if (childDepthTrunc) depthTruncated = true;
+                    if (childMinHit < minHitDepth) minHitDepth = childMinHit;
                     result.AddRange(included);
                     continue;
                 }
@@ -1166,13 +1245,29 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 }
                 result.Add((weight, p, mask == 0 ? 0xff : mask));
             }
-            if (!truncated) _tileLists[path] = result;
-            else memo?[path] = (result, true);
+            bool budgetHit = state?.BudgetHit == true;
+            if (!depthTruncated && minHitDepth == int.MaxValue && !budgetHit)
+            {
+                _tileLists[path] = result;
+            }
+            else if (state is not null && !budgetHit && depth > 0)
+            {
+                // Scoped to the active parent (depth - 1) so sibling includes under the same ancestor chain
+                // reuse this result without leaking depth- or cycle-dependent partials across unrelated branches.
+                var key = (path, depth);
+                state.Memo[key] = (result, depthTruncated, minHitDepth);
+                (state.ScopedMemo[depth - 1] ??= []).Add(key);
+            }
             return result;
         }
         finally
         {
             _loadingTileLists.Remove(path);
+            if (state is not null && state.ScopedMemo[depth] is { Count: > 0 } scoped)
+            {
+                foreach (var k in scoped) state.Memo.Remove(k);
+                scoped.Clear();
+            }
         }
     }
 
@@ -1190,12 +1285,16 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             if (t.Count == 1 && t[0].Quoted) current = groups.TryGetValue(t[0].Text, out var had) ? had : groups[t[0].Text] = [];
             else if (t.Count == 2 && t[0].Quoted && t[1].IsNumber)
             {
+                // An edge type header ("path.et" mode, 0x141ff6140) files its lines under its own key (+0x40 / +0xc0),
+                // which no ported stage reads.
                 current = null;
                 edgeTypes.Add(new EdgePoint(TerrainText.Resolve(path, t[0].Text), t[1].Int));
             }
             else if (t.Count >= 2 && t[0].IsNumber && t[1].Quoted && current is not null)
                 current.Add((t[0].Int, TerrainText.Resolve(path, t[1].Text), t.Count > 2 ? Orientation.Parse(t[2].Text) : 8));
         }
+        // A header without lines makes no group: its ground takes the default ones (the Gardens hideout's empty
+        // "BlackInsideWall", 2026-10-27).
         foreach (var name in groups.Where(g => g.Value.Count == 0).Select(g => g.Key).ToList()) groups.Remove(name);
         return _gfts[path] = new GftRecord(groups, edgeTypes);
     }
@@ -1263,7 +1362,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         if (file.RoomKey is null) return null;
         var lines = TerrainText.Lines(text).Select(TerrainText.Tokenize).ToArray();
         int w = file.Width, h = file.Height, at = -1;
+        // Values per key: as many as the room's own key line has (24; 23 in older versions, without the extra).
         int values = lines.FirstOrDefault(l => l.Count > 3 && l[0].Text == "k")?.Skip(1).TakeWhile(x => x.IsNumber).Count() ?? 24;
+        // The slot grid: the first run of h lines that each hold exactly w slots after the room's own key line (the
+        // first slot line after the tag, as RoomFile finds it; a 1 × 1 room's "s" key line would pass as a grid).
         int tagLine = Array.FindIndex(lines, l => l.Count == 1 && l[0].Quoted);
         int keyLine = Array.FindIndex(lines, tagLine + 1, l => l.Count > 0 && !l[0].Quoted && l[0].Text is "k" or "n" or "s" or "f" or "o");
         for (int k = keyLine + 1; k + h <= lines.Length && at < 0; k++)
@@ -1289,6 +1391,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                     key.Heights[i] = (sbyte)v[18 + i];
                 }
                 OrderPoints(key);
+                // 0x142a17600: the corners keep their heights above the lowest, which becomes the slot's height (+0x132).
+                // The last number (version > 18, "corner") is not the height but the key's anchor corner.
                 int low = Math.Min(Math.Min(key.Heights[0], key.Heights[1]), Math.Min(key.Heights[2], key.Heights[3]));
                 for (int i = 0; i < 4; i++) key.Heights[i] -= (sbyte)low;
                 tag = file.Dict(v[22]);
@@ -1307,8 +1411,11 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             roomKey.Grounds[i] = Path(file, rk.Grounds[i]);
             roomKey.Heights[i] = (sbyte)rk.Heights[i];
         }
+        // As for the slots, the corners keep their heights above the lowest (0x142a17600).
         int roomLow = Math.Min(Math.Min(roomKey.Heights[0], roomKey.Heights[1]), Math.Min(roomKey.Heights[2], roomKey.Heights[3]));
         for (int i = 0; i < 4; i++) roomKey.Heights[i] -= (sbyte)roomLow;
+        // The inner vertex grounds: the file's last line, when it holds exactly (w − 1) × (h − 1) whole numbers (rooms
+        // without them end with the single counts of the sections before).
         int inner = Math.Max(0, w - 1) * Math.Max(0, h - 1);
         var last = lines.LastOrDefault(l => l.Count > 0);
         string?[] vertexGrounds = [];
@@ -1317,6 +1424,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return new RoomDef(path, file.Tag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(lines), Doodads = file.Doodads, Points = file.Points, PointsLoaded = true, Links = file.Links };
     }
 
+    /// <summary><c>0x141d83f50</c>, as <c>0x141ff9a60</c> turns a room slot into its key: per side, no edge puts both
+    /// points at the side's length (3 per tile), an edge that is not virtual (.et +0x48 flag 4) its second point there,
+    /// and a virtual edge's points go in ascending order (rooms write some descending; tiles never do, and the store's
+    /// lookup compares the keys byte for byte).</summary>
     void OrderPoints(TileKey key)
     {
         for (int i = 0; i < 4; i++)
@@ -1353,15 +1464,17 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                         i += values + 1;
                         break;
                     case "f":
+                        // "f N": a 1 × 1 slot with no edges or grounds and tag N (forced tiles such as "forcedblank").
                         if (i + 1 >= t.Count || !t[i + 1].IsNumber) return null;
                         var f = new int[24];
                         f[0] = f[1] = 1;
-                        for (int k = 6; k < 14; k++) f[k] = 3;
+                        for (int k = 6; k < 14; k++) f[k] = 3; // edge points: none (the edge's length)
                         f[22] = t[i + 1].Int;
                         slots.Add(('f', col, row, f));
                         i += 2;
                         break;
                     case "s":
+                        // "s": a 1 × 1 slot with no edges, grounds or tag (the fill takes it, 0x141fef200).
                         var e = new int[24];
                         e[0] = e[1] = 1;
                         for (int k = 6; k < 14; k++) e[k] = 3;

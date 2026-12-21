@@ -262,10 +262,17 @@ public static class AreaTransitionCatalog
     /// walkable cells within reach of the object (walk value 2 and up, 8 neighbours, as the exit audit reads it) without
     /// going farther than twice the offset; the cell and its 8 neighbours must all be floor. Without any, +X as before.</summary>
     public static (int X, int Y) PortalCell(byte[] walk, int width, int height, int x, int y, float rotation) =>
-        PortalCell((cx, cy) => (uint)cx < (uint)width && (uint)cy < (uint)height && walk[cy * width + cx] >= 2, x, y, rotation);
+        width <= 0 || height <= 0 ? (x + PortalOffset, y)
+        : PortalCell((cx, cy) =>
+        {
+            if ((uint)cx >= (uint)width || (uint)cy >= (uint)height) return false;
+            long idx = (long)cy * width + cx;
+            return (ulong)idx < (ulong)walk.Length && walk[idx] >= 2;
+        }, x, y, rotation);
 
     internal static (int X, int Y) PortalCell(ServerLevels.Level level, int x, int y, float rotation) =>
-        PortalCell((cx, cy) => (uint)cx < (uint)level.Width && (uint)cy < (uint)level.Height && level.WalkAt(cx, cy) >= 2, x, y, rotation);
+        level.Width <= 0 || level.Height <= 0 ? (x + PortalOffset, y)
+        : PortalCell((cx, cy) => (uint)cx < (uint)level.Width && (uint)cy < (uint)level.Height && level.WalkAt(cx, cy) >= 2, x, y, rotation);
 
     static (int X, int Y) PortalCell(Func<int, int, bool> Floor, int x, int y, float rotation)
     {

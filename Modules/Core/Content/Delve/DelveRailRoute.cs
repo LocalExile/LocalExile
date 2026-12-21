@@ -332,6 +332,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
     static bool ClearSegment(ServerLevels.Level level, (int X, int Y) from, (int X, int Y) to)
     {
         int w = level.Width, h = level.Height;
+        if (w <= 0 || h <= 0) return false;
         bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h && level.WalkAt(x, y) >= 5;
         if (!Open(from.X, from.Y)) return false;
         int steps = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)) * 2;

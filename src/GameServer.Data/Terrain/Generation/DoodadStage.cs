@@ -347,6 +347,8 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     public short[] BuildHeights(out HeightRectangle[] rectangles) =>
         BuildHeightMap(out rectangles).Materialize();
 
+    /// <summary>The facing filter's side for a line's object type: true (far side only) for TileUpperDoodad,
+    /// TileUpperDoodadNoOverlap and DoodadNoScrollNoJostle_extend_tallwall, false for AntiTallWallDoodad, else null.</summary>
     static bool? Facing(string type)
     {
         if (type.IndexOf('\\') >= 0) type = type.Replace('\\', '/');
@@ -359,6 +361,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         return null;
     }
 
+    /// <summary>See <see cref="TerrainCache.ClientType"/>.</summary>
     (bool Created, bool Static, int? Size) ClientType(string type) => files.ClientType(type);
 
     public void Run(IReadOnlyList<DoodadRecord> records)
