@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace GameServer.Core.World;
 
 /// <summary>
@@ -71,6 +73,79 @@ public static class ClientPathfinder
         SearchLimit limit, out bool reached) =>
         FindPath(start, target, walkable, mapW, mapH, blockers, moverSize, minRange, maxRange, tolerance, limit, null, 1, out reached);
 
+    internal interface IWalkGrid
+    {
+        bool Walkable(int x, int y);
+        bool TryGetCoarseEdgeTable(out int[]? table, out int coarseW, out int coarseH);
+    }
+
+    internal readonly struct FuncWalkGrid(Func<int, int, bool> walkable) : IWalkGrid
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Walkable(int x, int y) => walkable(x, y);
+        public bool TryGetCoarseEdgeTable(out int[]? table, out int coarseW, out int coarseH)
+        {
+            table = null; coarseW = 0; coarseH = 0; return false;
+        }
+    }
+
+    internal readonly struct ByteWalkGrid(byte[] cells, int width, int height, byte minValue) : IWalkGrid
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Walkable(int x, int y) =>
+            (uint)x < (uint)width && (uint)y < (uint)height && cells[y * width + x] >= minValue;
+
+        public bool TryGetCoarseEdgeTable(out int[]? table, out int coarseW, out int coarseH) =>
+            CoarseEdgeCache.TryGet(cells, width, height, minValue, out table, out coarseW, out coarseH);
+    }
+
+    internal readonly struct BarrierByteWalkGrid(byte[] cells, int width, int height, byte minValue,
+        IReadOnlySet<(int X, int Y)> barrier) : IWalkGrid
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Walkable(int x, int y) =>
+            (uint)x < (uint)width && (uint)y < (uint)height && cells[y * width + x] >= minValue
+            && !barrier.Contains((x, y));
+
+        public bool TryGetCoarseEdgeTable(out int[]? table, out int coarseW, out int coarseH)
+        {
+            table = null; coarseW = 0; coarseH = 0; return false;
+        }
+    }
+
+    sealed class CoarseEdgeCache(int width, int height)
+    {
+        static readonly ConditionalWeakTable<byte[], CoarseEdgeCache> ByCells = new();
+        readonly int coarseW = width * 2 / Tile + 2;
+        readonly int coarseH = height * 2 / Tile + 2;
+        // Per minValue (1..7): 2 bits per coarse direction (0=unknown, 1=open, 2=blocked), lock-free Interlocked.Or.
+        readonly int[]?[] tables = new int[8][];
+
+        public static bool TryGet(byte[] cells, int width, int height, byte minValue,
+            out int[]? table, out int coarseW, out int coarseH)
+        {
+            if (minValue >= 8 || width <= 0 || height <= 0)
+            {
+                table = null; coarseW = 0; coarseH = 0; return false;
+            }
+            var cache = ByCells.GetValue(cells, _ => new CoarseEdgeCache(width, height));
+            if (cache.coarseW != width * 2 / Tile + 2 || cache.coarseH != height * 2 / Tile + 2)
+            {
+                table = null; coarseW = 0; coarseH = 0; return false;
+            }
+            var existing = Volatile.Read(ref cache.tables[minValue]);
+            if (existing is null)
+            {
+                var created = new int[cache.coarseW * cache.coarseH];
+                existing = Interlocked.CompareExchange(ref cache.tables[minValue], created, null) ?? created;
+            }
+            table = existing;
+            coarseW = cache.coarseW;
+            coarseH = cache.coarseH;
+            return true;
+        }
+    }
+
     /// <param name="sight">The projectile grid (the client's walk layer 1: 0 … 5, 0 outside the map), when the goal must
     /// have the line to the target: a cell in range is the goal only if no cell of the line from it to the target, both
     /// ends included, is below <paramref name="precision"/> (0x141d8a7f0 at the order's precision: 1 for a Move or a
@@ -78,13 +153,20 @@ public static class ClientPathfinder
     /// <param name="precision">The order's precision (MoveTo +0x528, 1 … 5): the line test's threshold.</param>
     public static List<(int X, int Y)> FindPath((int X, int Y) start, (int X, int Y) target, Func<int, int, bool> walkable,
         int mapW, int mapH, IReadOnlyList<Blocker>? blockers, int moverSize, int minRange, int maxRange, int tolerance,
+        SearchLimit limit, Func<int, int, int>? sight, int precision, out bool reached) =>
+        FindPath(start, target, new FuncWalkGrid(walkable), mapW, mapH, blockers, moverSize, minRange, maxRange, tolerance,
+            limit, sight, precision, out reached);
+
+    internal static List<(int X, int Y)> FindPath<TWalk>((int X, int Y) start, (int X, int Y) target, TWalk walkable,
+        int mapW, int mapH, IReadOnlyList<Blocker>? blockers, int moverSize, int minRange, int maxRange, int tolerance,
         SearchLimit limit, Func<int, int, int>? sight, int precision, out bool reached)
+        where TWalk : struct, IWalkGrid
     {
         reached = false;
         if (target.X < 0 || target.Y < 0 || target.X >= mapW || target.Y >= mapH) return [];
-        var ctx = new Search(start, target, walkable, blockers ?? [], moverSize, minRange, maxRange, tolerance, limit, sight, precision);
+        var ctx = new Search<TWalk>(start, target, walkable, blockers ?? [], moverSize, minRange, maxRange, tolerance, limit, sight, precision);
         // A monster whose straight line is blocked searches again, guided by a coarse path, when the first search fails.
-        bool retry = limit != SearchLimit.Player && LineBlocked(start, target, ctx.Walkable);
+        bool retry = limit != SearchLimit.Player && LineBlocked(start, target, walkable);
         var path = ctx.Run(coarse: false, out reached);
         if (!reached && retry)
         {
@@ -119,11 +201,11 @@ public static class ClientPathfinder
         return left == 0;
     }
 
-    struct Search((int X, int Y) start, (int X, int Y) target, Func<int, int, bool> walkable,
+    struct Search<TWalk>((int X, int Y) start, (int X, int Y) target, TWalk walkable,
         IReadOnlyList<Blocker> blockers, int moverSize, int minRange, int maxRange, int tolerance, SearchLimit limit,
         Func<int, int, int>? sight, int precision)
+        where TWalk : struct, IWalkGrid
     {
-        public Func<int, int, bool> Walkable => walkable;
         /// <summary>A cell in range was passed over for want of the line to the target.</summary>
         public bool SightFailed { get; private set; }
         /// <summary>The explored cell with the lowest heuristic, the first of its value.</summary>
@@ -213,7 +295,7 @@ public static class ClientPathfinder
             int si = Index(start.X, start.Y);
             ref var s = ref nodes[si];
             s.Gen = gen;
-            s.Flags = (byte)(!walkable(start.X, start.Y) || InObjectAt(start.X, start.Y) ? InObject : 0);
+            s.Flags = (byte)(!walkable.Walkable(start.X, start.Y) || InObjectAt(start.X, start.Y) ? InObject : 0);
             s.Dir = NoParent;
             s.Coarse = hasCoarse ? Progress((byte)(_coarse.Count - 1), start) : (byte)0;
             s.G = 0;
@@ -274,7 +356,7 @@ public static class ClientPathfinder
                         int tx = nx - target.X, ty = ny - target.Y, ox = nx - start.X, oy = ny - start.Y;
                         if (!(ellipse > MathF.Sqrt(tx * tx + ty * ty) + MathF.Sqrt(ox * ox + oy * oy))) continue;
                     }
-                    if (!walkable(nx, ny)) { n.Gen = gen; n.Flags = Closed; continue; }
+                    if (!walkable.Walkable(nx, ny)) { n.Gen = gen; n.Flags = Closed; continue; }
                     bool penalty = false;
                     if (InObjectAt(nx, ny))
                     {
@@ -327,6 +409,7 @@ public static class ClientPathfinder
         {
             heap.Clear();
             int gen = ++t_gen;
+            walkable.TryGetCoarseEdgeTable(out int[]? edgeTable, out int coarseW, out int coarseH);
             (int X, int Y) c0 = (start.X * 2 / Tile, start.Y * 2 / Tile);
             static (int X, int Y) Pos((int X, int Y) c) => (c.X * Tile / 2, c.Y * Tile / 2);
             int Index((int X, int Y) c) => (c.X - c0.X + Half) * Window + (c.Y - c0.Y + Half);
@@ -391,7 +474,21 @@ public static class ClientPathfinder
                     // line test only reads the terrain, so it is not walked for one.
                     float g = node.G + (d < 4 ? 11.5f : 16.2634f);
                     if (n.Gen == gen && !(g < n.G)) continue;
-                    if (LineBlocked(p, np, walkable)) continue;
+                    bool edgeBlocked;
+                    if (edgeTable is not null && (uint)c.X < (uint)coarseW && (uint)c.Y < (uint)coarseH)
+                    {
+                        int cellIdx = c.Y * coarseW + c.X;
+                        int shift = d * 2;
+                        int cached = (Volatile.Read(ref edgeTable[cellIdx]) >> shift) & 3;
+                        if (cached == 0)
+                        {
+                            edgeBlocked = LineBlocked(p, np, walkable);
+                            Interlocked.Or(ref edgeTable[cellIdx], (edgeBlocked ? 2 : 1) << shift);
+                        }
+                        else edgeBlocked = cached == 2;
+                    }
+                    else edgeBlocked = LineBlocked(p, np, walkable);
+                    if (edgeBlocked) continue;
                     float h = Heuristic(np.X, np.Y);
                     if (n.Gen != gen) { n.Gen = gen; n.Flags = 0; }
                     n.G = g;
@@ -493,11 +590,12 @@ public static class ClientPathfinder
         }
     }
 
-    static bool LineBlocked((int X, int Y) a, (int X, int Y) b, Func<int, int, bool> free)
+    static bool LineBlocked<TWalk>((int X, int Y) a, (int X, int Y) b, TWalk free)
+        where TWalk : struct, IWalkGrid
     {
         var cells = new LineCells(a, b);
         while (cells.Next(out int x, out int y))
-            if (!free(x, y)) return true;
+            if (!free.Walkable(x, y)) return true;
         return false;
     }
 

@@ -15,6 +15,9 @@ namespace GameServer.Core.World;
 public sealed class PlayerWalk
 {
     private readonly Func<int, int, bool> _walkable;
+    private byte[]? _walkCells;
+    private byte _walkMinValue;
+    private Func<IReadOnlySet<(int X, int Y)>?>? _barrierProvider;
     private readonly Func<int, int, int>? _sight, _ground;
     private readonly Func<IReadOnlyList<ClientPathfinder.Blocker>> _blockers;
     private readonly int _w, _h, _size;
@@ -81,8 +84,8 @@ public sealed class PlayerWalk
     public bool TrackDistance { get; init; }
 
     // Joined: the next segment goes on along the same piece of the path (steps already due, split off by InFrame), so
-    // this one's last cell is no waypoint (EndsPiece).
-    private sealed record Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, double Step, bool Joined = false,
+    // this one's last cell is no waypoint (EndsPiece). Value type avoids per-segment heap allocations on every walk order.
+    private readonly record struct Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, double Step, bool Joined = false,
         (int X, int Y)? Displacement = null)
     {
         public double End => T0 + Cells.Length * (double)Step;
@@ -141,11 +144,29 @@ public sealed class PlayerWalk
 
     private double Frame(double now) => FrameOf?.Invoke(now)?.Start ?? now;
 
+    /// <summary>Attaches direct byte-grid walkability so pathfinding and step checks avoid delegate indirection and can
+    /// reuse coarse-edge connectivity across searches on the same immutable terrain grid.</summary>
+    public void SetFastWalkGrid(byte[] cells, byte minValue, Func<IReadOnlySet<(int X, int Y)>?>? barrierProvider = null)
+    {
+        _walkCells = cells;
+        _walkMinValue = minValue;
+        _barrierProvider = barrierProvider;
+    }
+
     /// <summary>The mover's Positioned size.</summary>
     public int Size => _size;
 
     /// <summary>Whether a cell's walk value lets this mover stand on it.</summary>
-    public bool Floor(int x, int y) => _walkable(x, y);
+    public bool Floor(int x, int y)
+    {
+        if (_walkCells is { } cells)
+        {
+            if ((uint)x >= (uint)_w || (uint)y >= (uint)_h || cells[y * _w + x] < _walkMinValue) return false;
+            var barrier = _barrierProvider?.Invoke();
+            return barrier is not { Count: > 0 } || !barrier.Contains((x, y));
+        }
+        return _walkable(x, y);
+    }
 
     /// <summary>Whether the current path ends in the order's range. A path the search cut short is walked to its end, and
     /// then the client paths again from there (<see cref="Repath"/>; 0x141e825b0 → 0x141e82010).</summary>
@@ -842,22 +863,43 @@ public sealed class PlayerWalk
         // there is nothing to walk.
         bool reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, precision);
         List<(int X, int Y)> path = [];
-        if (!reached)
+        bool startWalkable;
+        if (_walkCells is { } walkCells)
         {
-            path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+            var barrier = _barrierProvider?.Invoke();
+            if (barrier is { Count: > 0 })
+            {
+                var fastGrid = new ClientPathfinder.BarrierByteWalkGrid(walkCells, _w, _h, _walkMinValue, barrier);
+                if (!reached)
+                    path = ClientPathfinder.FindPath(here, target, fastGrid, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+                startWalkable = fastGrid.Walkable(here.X, here.Y);
+            }
+            else
+            {
+                var fastGrid = new ClientPathfinder.ByteWalkGrid(walkCells, _w, _h, _walkMinValue);
+                if (!reached)
+                    path = ClientPathfinder.FindPath(here, target, fastGrid, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+                startWalkable = fastGrid.Walkable(here.X, here.Y);
+            }
+        }
+        else
+        {
+            if (!reached)
+                path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+            startWalkable = _walkable(here.X, here.Y);
+        }
+        if (!reached && path.Count == 0 && precision > 1)
+        {
             // Nothing found at a precision above 1: the goal is tried where the walker stands at 1, which the order then
             // keeps (0x141e82010); the client shoots from here when that holds.
-            if (!reached && path.Count == 0 && precision > 1)
-            {
-                _precision = 1;
-                reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, 1);
-            }
+            _precision = 1;
+            reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, 1);
         }
         (_target, _maxRange, _tolerance) = (target, maxRange, tolerance);
         // No step to take: the client ends the action instead of pathing again (0x141e82010 with nothing found).
         Reached = reached || path.Count < 2;
         _goalReached = reached;
-        WalksThrough = !_walkable(here.X, here.Y) || ClientPathfinder.ObjectBlocks(bodies, here.X, here.Y, _size + 1, _size + 4);
+        WalksThrough = !startWalkable || ClientPathfinder.ObjectBlocks(bodies, here.X, here.Y, _size + 1, _size + 4);
         // A stop takes effect after the frame's steps (0x141e38420). The caller reports here, where the client is now; the
         // walker stands where the client will, or the next start puts the client back up to two cells, and keeps the time
         // since its last step for the next walk (_kept).

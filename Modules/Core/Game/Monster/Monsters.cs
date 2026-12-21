@@ -2937,7 +2937,11 @@ public static partial class Game
                             ? frame.Start : AreaTime(player);
                         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is not null)
                             StepWalkers(player, gateAt);
-                        using var blockers = player.BeginMonsterBlockerFrame(gateAt);
+                        var sendSample = player.Area.Driven && player.Instance is { } sendInstance
+                            && AreaWalks.TryGetValue(sendInstance.World, out var sendWalks)
+                            && sendWalks.Sample.Frame == player.Area.Frame
+                            && sendWalks.Sample.Version == player.Area.MonstersVersion ? sendWalks.Sample : null;
+                        using var blockers = player.BeginPlanningBlockers(gateAt, sendSample?.Revision, sendSample?.Changing);
                         List<OutputRecord>? records = null;
                         for (int i = 0; i < ready.Count; i++)
                         {

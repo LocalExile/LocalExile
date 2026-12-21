@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -6,32 +8,70 @@ using GameServer.Core.Protocol.Instance;
 /// monster put here has its stat changes listed for the world's Stats phase (<see cref="TakeMarked"/>), so the phase steps
 /// only the monsters a change marked, never all of them.
 /// </summary>
-public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, SpawnedMonster>
+public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, SpawnedMonster>,
+    IReadOnlyDictionary<uint, SpawnedMonster>, IEnumerable<KeyValuePair<uint, SpawnedMonster>>
 {
+    static readonly IComparer<KeyValuePair<uint, SpawnedMonster>> KeyOrder =
+        Comparer<KeyValuePair<uint, SpawnedMonster>>.Create(static (a, b) => a.Key.CompareTo(b.Key));
+
     readonly ConcurrentDictionary<SpawnedMonster, byte> marked = new(ReferenceEqualityComparer.Instance);
+    // O(1) lookup backing + lazily sorted dense array for zero-alloc ascending-id iteration (avoiding SortedDictionary's
+    // per-foreach Stack<Node> allocation and O(log N) tree traversal on hot paths while keeping SortedDictionary binary compat).
+    readonly Dictionary<uint, SpawnedMonster> fast = [];
+    KeyValuePair<uint, SpawnedMonster>[] sorted = [];
+    bool sortedDirty;
+
+    internal KeyValuePair<uint, SpawnedMonster>[] EnsureSorted()
+    {
+        if (!sortedDirty) return sorted;
+        int n = fast.Count;
+        if (n == 0) { sorted = []; sortedDirty = false; return sorted; }
+        var arr = new KeyValuePair<uint, SpawnedMonster>[n];
+        int i = 0;
+        foreach (var kv in fast) arr[i++] = kv;
+        Array.Sort(arr, KeyOrder);
+        sorted = arr;
+        sortedDirty = false;
+        return arr;
+    }
+
+    public new int Count => fast.Count;
+    public new bool ContainsKey(uint id) => fast.ContainsKey(id);
+    public new bool TryGetValue(uint id, [MaybeNullWhen(false)] out SpawnedMonster value) => fast.TryGetValue(id, out value);
+    public SpawnedMonster? GetValueOrDefault(uint id) => fast.GetValueOrDefault(id);
 
     // Adding, replacing or removing a body changes which monsters are alive, so the living-monster cache
     // (GameArea.SyncLivingMonsters) must rebuild even when the table's count comes back to the same value.
     public new SpawnedMonster this[uint id]
     {
-        get => base[id];
+        get => fast[id];
         set
         {
             area.AssertOwner();
-            if (TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
+            if (fast.TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
             if (previous is not null) Detach(id, previous);
+            fast[id] = value;
             base[id] = value;
+            sortedDirty = true;
             Join(id, value);
             area.MonstersVersion++;
             previous?.OnLeftArea(area, id);
         }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { area.AssertOwner(); base.Add(id, monster); Join(id, monster); area.MonstersVersion++; }
+    public new void Add(uint id, SpawnedMonster monster)
+    {
+        area.AssertOwner();
+        fast.Add(id, monster);
+        base.Add(id, monster);
+        sortedDirty = true;
+        Join(id, monster);
+        area.MonstersVersion++;
+    }
 
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
-        if (ContainsKey(id)) return false;
+        if (fast.ContainsKey(id)) return false;
         Add(id, monster);
         return true;
     }
@@ -41,7 +81,9 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public bool Remove(uint id, out SpawnedMonster monster)
     {
         area.AssertOwner();
-        if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
+        if (!fast.Remove(id, out monster!)) return false;
+        base.Remove(id);
+        sortedDirty = true;
         Detach(id, monster);
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
@@ -52,16 +94,75 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public new void Clear()
     {
         area.AssertOwner();
-        var departing = this.ToArray();
-        foreach (var (id, monster) in departing)
+        var departing = EnsureSorted();
+        for (int i = 0; i < departing.Length; i++)
         {
+            var (id, monster) = departing[i];
             Detach(id, monster);
             area.Grid.Remove(new(id));
         }
+        fast.Clear();
         base.Clear();
+        sorted = [];
+        sortedDirty = false;
         marked.Clear();
         area.MonstersVersion++;
-        foreach (var (id, monster) in departing) monster.OnLeftArea(area, id);
+        for (int i = 0; i < departing.Length; i++) departing[i].Value.OnLeftArea(area, departing[i].Key);
+    }
+
+    public new Enumerator GetEnumerator() => new(EnsureSorted());
+    public new KeyView Keys => new(this);
+    public new ValueView Values => new(this);
+
+    IEnumerable<uint> IReadOnlyDictionary<uint, SpawnedMonster>.Keys => Keys;
+    IEnumerable<SpawnedMonster> IReadOnlyDictionary<uint, SpawnedMonster>.Values => Values;
+    IEnumerator<KeyValuePair<uint, SpawnedMonster>> IEnumerable<KeyValuePair<uint, SpawnedMonster>>.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public new struct Enumerator(KeyValuePair<uint, SpawnedMonster>[] entries) : IEnumerator<KeyValuePair<uint, SpawnedMonster>>
+    {
+        int index = -1;
+        public KeyValuePair<uint, SpawnedMonster> Current => entries[index];
+        object IEnumerator.Current => Current;
+        public bool MoveNext() => ++index < entries.Length;
+        public void Reset() => index = -1;
+        public readonly void Dispose() { }
+    }
+
+    public readonly struct KeyView(MonsterTable owner) : IReadOnlyCollection<uint>
+    {
+        public int Count => owner.Count;
+        public KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
+        IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    public struct KeyEnumerator(KeyValuePair<uint, SpawnedMonster>[] entries) : IEnumerator<uint>
+    {
+        int index = -1;
+        public uint Current => entries[index].Key;
+        object IEnumerator.Current => Current;
+        public bool MoveNext() => ++index < entries.Length;
+        public void Reset() => index = -1;
+        public readonly void Dispose() { }
+    }
+
+    public readonly struct ValueView(MonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
+    {
+        public int Count => owner.Count;
+        public ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
+        IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    public struct ValueEnumerator(KeyValuePair<uint, SpawnedMonster>[] entries) : IEnumerator<SpawnedMonster>
+    {
+        int index = -1;
+        public SpawnedMonster Current => entries[index].Value;
+        object IEnumerator.Current => Current;
+        public bool MoveNext() => ++index < entries.Length;
+        public void Reset() => index = -1;
+        public readonly void Dispose() { }
     }
 
     void Detach(uint id, SpawnedMonster monster)
@@ -105,32 +206,85 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
 }
 
 /// <summary>Buried monsters can change without a life event or an active roster change.</summary>
-public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
+public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>,
+    IReadOnlyDictionary<uint, SpawnedMonster>, IEnumerable<KeyValuePair<uint, SpawnedMonster>>
 {
+    static readonly IComparer<KeyValuePair<uint, SpawnedMonster>> KeyOrder =
+        Comparer<KeyValuePair<uint, SpawnedMonster>>.Create(static (a, b) => a.Key.CompareTo(b.Key));
+
+    readonly Dictionary<uint, SpawnedMonster> fast = [];
+    KeyValuePair<uint, SpawnedMonster>[] sorted = [];
+    bool sortedDirty;
+
+    internal KeyValuePair<uint, SpawnedMonster>[] EnsureSorted()
+    {
+        if (!sortedDirty) return sorted;
+        int n = fast.Count;
+        if (n == 0) { sorted = []; sortedDirty = false; return sorted; }
+        var arr = new KeyValuePair<uint, SpawnedMonster>[n];
+        int i = 0;
+        foreach (var kv in fast) arr[i++] = kv;
+        Array.Sort(arr, KeyOrder);
+        sorted = arr;
+        sortedDirty = false;
+        return arr;
+    }
+
     public int Version { get; private set; }
+    public new int Count => fast.Count;
+    public new bool ContainsKey(uint id) => fast.ContainsKey(id);
+    public new bool TryGetValue(uint id, [MaybeNullWhen(false)] out SpawnedMonster value) => fast.TryGetValue(id, out value);
+    public SpawnedMonster? GetValueOrDefault(uint id) => fast.GetValueOrDefault(id);
 
     public new SpawnedMonster this[uint id]
     {
-        get => base[id];
-        set { base[id] = value; Version++; }
+        get => fast[id];
+        set { fast[id] = value; base[id] = value; sortedDirty = true; Version++; }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { base.Add(id, monster); Version++; }
+    public new void Add(uint id, SpawnedMonster monster) { fast.Add(id, monster); base.Add(id, monster); sortedDirty = true; Version++; }
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
-        if (ContainsKey(id)) return false;
+        if (fast.ContainsKey(id)) return false;
         Add(id, monster);
         return true;
     }
 
     public new bool Remove(uint id)
     {
-        if (!base.Remove(id)) return false;
+        if (!fast.Remove(id)) return false;
+        base.Remove(id);
+        sortedDirty = true;
         Version++;
         return true;
     }
 
-    public bool Remove(uint id, out SpawnedMonster monster) => TryGetValue(id, out monster!) && Remove(id);
+    public bool Remove(uint id, out SpawnedMonster monster) => fast.TryGetValue(id, out monster!) && Remove(id);
 
-    public new void Clear() { base.Clear(); Version++; }
+    public new void Clear() { fast.Clear(); base.Clear(); sorted = []; sortedDirty = false; Version++; }
+
+    public new MonsterTable.Enumerator GetEnumerator() => new(EnsureSorted());
+    public new KeyView Keys => new(this);
+    public new ValueView Values => new(this);
+
+    IEnumerable<uint> IReadOnlyDictionary<uint, SpawnedMonster>.Keys => Keys;
+    IEnumerable<SpawnedMonster> IReadOnlyDictionary<uint, SpawnedMonster>.Values => Values;
+    IEnumerator<KeyValuePair<uint, SpawnedMonster>> IEnumerable<KeyValuePair<uint, SpawnedMonster>>.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public readonly struct KeyView(DormantMonsterTable owner) : IReadOnlyCollection<uint>
+    {
+        public int Count => owner.Count;
+        public MonsterTable.KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
+        IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    public readonly struct ValueView(DormantMonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
+    {
+        public int Count => owner.Count;
+        public MonsterTable.ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
+        IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

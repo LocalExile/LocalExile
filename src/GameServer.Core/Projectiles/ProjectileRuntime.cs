@@ -11,7 +11,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public const long QuantaPerSecond = 120000, TickQuanta = 4000;
     // Successive fractional steps can leave an inclusive tangent or area edge a few ulps outside the circle.
     const double CircleTolerance = 1e-9;
-    readonly SortedDictionary<long, ProjectileEntity> projectiles = [];
+    // O(1) lookup by id + dense moving list (avoids SortedDictionary's per-foreach Stack<Node> allocations and O(log N) ops).
+    readonly Dictionary<long, ProjectileEntity> projectiles = [];
     // Movement has no callbacks or ordering constraints. A dense list avoids walking the id tree or
     // copying the heap's (flight, time, id) entries for every flight at every contact in ReadyToRun builds.
     readonly List<ProjectileEntity> moving = [];
@@ -330,7 +331,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 if (first is { } contact)
                 {
-                    Resolve(contact, actors);
+                    Resolve(contact, actors, search);
                     if (track && projectiles.ContainsKey(contact.Projectile.Id)) search.Pending.Add(contact.Projectile);
                 }
             }
@@ -347,8 +348,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             prunedAt = removals;
             activeGroups.Clear();
-            foreach (var p in projectiles.Values)
+            for (int i = 0; i < moving.Count; i++)
             {
+                var p = moving[i];
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
                 activeGroups.Add(p.ChildEmission);
@@ -407,10 +409,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         Contact? first = null;
         if (!search.TrackFlights)
         {
-            foreach (var p in projectiles.Values) Check(p);
+            for (int i = 0; i < moving.Count; i++) Check(moving[i]);
             return first;
         }
-        search.Prepare(projectiles, Now);
+        search.Prepare(moving, Now);
         var pending = search.Pending;
         var deferred = search.Deferred;
         foreach (var p in pending) Check(p);
@@ -557,7 +559,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 foreach (int i in near) Sweep(i);
             }
             else
+            {
+                if (search.UsedSweep) ForgetLeft(p, search, cells, directRule);
                 for (int i = 0; i < search.Count; i++) Sweep(i);
+            }
             if (bound)
             {
                 p.SweepFrom = Now + Math.Max(0, (long)Math.Floor((end - Now) * earliest) - 1);
@@ -645,26 +650,51 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var keys = search.Keys;
         keys.Clear();
         keys.AddRange(p.Contacts);
-        foreach (var key in keys)
+        for (int ki = 0; ki < keys.Count; ki++)
         {
+            var key = keys[ki];
             var (first, last) = search.Find(key);
-            for (int i = first; i <= last; i++)
+            if (first <= last)
             {
-                ref readonly var sweep = ref search.Motion[i];
-                var actor = sweep.Actor;
-                if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) continue;
-                if (cells is not null && actor.Size < 0) continue;
-                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
-                var gap = p.Position - sweep.From;
+                for (int i = first; i <= last; i++)
+                {
+                    ref readonly var sweep = ref search.Motion[i];
+                    var actor = sweep.Actor;
+                    if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) continue;
+                    if (cells is not null && actor.Size < 0) continue;
+                    double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
+                    var gap = p.Position - sweep.From;
+                    if ((cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
+                        p.Contacts.Remove(key);
+                }
+            }
+            else if (search.UsedSweep && world.Actor(key, Now) is { } distant)
+            {
+                if (distant.Team == p.Use.Team || distant.Key == p.Use.Owner || distant.Key == p.TurnaroundTarget) continue;
+                if (cells is not null && distant.Size < 0) continue;
+                double reach = cells is int c ? c + distant.Size + .5 : p.Profile.Radius + distant.Radius + CircleTolerance;
+                var gap = p.Position - distant.Position(Now);
                 if ((cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                     p.Contacts.Remove(key);
             }
         }
     }
 
-    void Resolve(Contact c, IReadOnlyList<ProjectileActor> actors)
+    IReadOnlyList<ProjectileActor> QueryActorsNear(ProjectileVector centre, double radius, ContactSearch search)
+    {
+        if (world is IOrderedProjectileWorld ordered)
+        {
+            search.ContinuationScratch.Clear();
+            ordered.CollectActorsNear(centre, radius, Now, search.ContinuationScratch);
+            return search.ContinuationScratch;
+        }
+        return world.ActorsNear(centre, radius, Now);
+    }
+
+    void Resolve(Contact c, IReadOnlyList<ProjectileActor> actors, ContactSearch search)
     {
         var p = c.Projectile;
+        bool usedSweep = search.UsedSweep;
         p.ContactEpoch = -1;
         p.SweepFrom = -1;
         if (c.TerrainPoint is { } point)
@@ -674,7 +704,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             double excess = (p.Position - point).Dot(p.Direction);
             p.Distance -= excess; p.Remaining += excess; p.Position = point;
         }
-        if (c.Interaction is { } interaction) { Interact(p, interaction, actors); return; }
+        if (c.Interaction is { } interaction)
+        {
+            var wallActors = usedSweep && interaction.Kind == ProjectileInteractionKind.ForceWall && !p.Profile.CannotChain
+                ? QueryActorsNear(p.Position, p.Profile.ChainRange, search)
+                : actors;
+            Interact(p, interaction, wallActors);
+            return;
+        }
         if (c.Target is null && c.End is null) return; // Enemy contacts open here (ProjectileUse.EnemyContactsFrom).
         if (c.Target is { } target)
         {
@@ -693,14 +730,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 ? Math.Clamp(p.Use.TargetSplit?.Invoke(target.Key, Now) ?? 0, 0, 256) : 0;
             bool splitImpact = p.Split > 0 && p.Profile is { CannotSplit: false, StopOnEnemy: false, SplitWithoutTargets: true }
                 && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Split) == true;
+            var targetPos = target.Position(Now);
+            double splitRange = p.Profile.SplitRange ?? p.Profile.ChainRange;
+            double chainRange = p.Profile.ChainRange;
+            IReadOnlyList<ProjectileActor>? preHitNear = null;
+            IReadOnlyList<ProjectileActor> PreHitContinuationActors(double range) =>
+                usedSweep ? (preHitNear ??= QueryActorsNear(targetPos, Math.Max(range, Math.Max(splitRange, chainRange)), search)) : actors;
             var terminal = p.Profile.EndArea is { ReplacesDirectContact: true } endArea
                 && (splitImpact || AllowsEndArea(p, ProjectileEndReason.Enemy) && splitBonus == 0
-                    && !CanContinue(p, actors, targetPierces, target.Position(Now)) && ReturnDestination(p, ProjectileEndReason.Enemy) is null)
+                    && !CanContinue(p, PreHitContinuationActors(Math.Max(splitRange, chainRange)), targetPierces, targetPos)
+                    && ReturnDestination(p, ProjectileEndReason.Enemy) is null)
                 ? endArea : null;
             var contactArea = p.Phase == 0 || p.Profile.ContactAreaOnReturn ? p.Profile.ContactArea : null;
             ProjectileVector? centre = contactArea is { } contactRecipe
                 && (contactRecipe.CentreOnContactTarget || contactRecipe.CentreOnContactTargetBelowSize > 0
-                    && target.Size < contactRecipe.CentreOnContactTargetBelowSize) ? target.Position(Now) : null;
+                    && target.Size < contactRecipe.CentreOnContactTargetBelowSize) ? targetPos : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
             // Contact modifiers follow the same priority as Continue. A split takes precedence over pierce and fork.
             bool pierces = targetPierces || !p.Profile.CannotPierce
@@ -709,7 +753,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if ((pierces || forks) && (p.Profile.StopOnEnemy
                 || p.Phase == 0 && (p.Profile.OutboundHitLimit is not null || p.Legs is { TurnsOnEnemy: true })
                 || splitBonus > 0 || p.Split > 0 && !p.Profile.CannotSplit
-                    && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange, centre: target.Position(Now)).Any(a => a.CanBeSplitTarget))))
+                    && (p.Profile.SplitWithoutTargets || HasSplitTarget(p, PreHitContinuationActors(splitRange), splitRange, targetPos))))
                 pierces = forks = false;
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
                 admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true,
@@ -720,8 +764,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (result == ProjectileHitResult.Hit && p.Profile.ContactTargets is { } strikes)
                 TargetedHits(p, target, strikes);
             if (result != ProjectileHitResult.Hit) splitBonus = 0;
-            bool needsNearby = (!p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0)) || (!p.Profile.CannotChain && p.Chain > 0);
-            if (Continue(p, needsNearby ? world.Actors(Now, Now) : [], splitBonus, targetPierces, target))
+            bool needsSplit = !p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0);
+            bool needsChain = !p.Profile.CannotChain && p.Chain > 0;
+            IReadOnlyList<ProjectileActor> postHitActors = needsSplit || needsChain
+                ? QueryActorsNear(target.Position(Now), Math.Max(needsSplit ? splitRange : 0, needsChain ? chainRange : 0), search)
+                : [];
+            if (Continue(p, postHitActors, splitBonus, targetPierces, target))
             {
                 if (p.Profile.EndEmission is { EmitOnContinueContact: true } emission
                     && (emission.EmitIf?.Invoke(p) ?? true))
@@ -754,14 +802,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (p.Profile.SplitOnTerrain && !p.Profile.CannotSplit && p.Split > 0)
             {
                 p.Position += c.Normal * .001; // Children start on the incident side of the blocking surface.
-                if (Split(p, actors, p.Split, fill: true, terrainNormal: c.Normal)) return;
+                var splitActors = usedSweep ? QueryActorsNear(p.Position, p.Profile.SplitRange ?? p.Profile.ChainRange, search) : actors;
+                if (Split(p, splitActors, p.Split, fill: true, terrainNormal: c.Normal)) return;
             }
             // "chance to be able to Chain when colliding with terrain": the Chain off the wall needs and spends one of the
             // projectile's remaining chains, and its target must be in sight of the point hit (as a terrain split's). Every
             // wall it meets with chains left may chain it again, and the client's terminal tries the Chain before a Bounce
             // (Agents/docs/re/projectiles/continuation-and-memory.md: eligibility 0x141bb0250, "Chain before Bounce").
             if (p.TerrainChainChance > 0 && !p.Profile.CannotChain && p.Chain > 0
-                && SelectChainTarget(p, actors, p.Position + c.Normal * .001) is { } chainTarget
+                && SelectChainTarget(p, usedSweep ? QueryActorsNear(p.Position, p.Profile.ChainRange, search) : actors, p.Position + c.Normal * .001) is { } chainTarget
                 && p.Random.Next(100) < p.TerrainChainChance)
             {
                 p.Chain--;
@@ -788,7 +837,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         else if (c.End == ProjectileEndReason.Distance && p.Profile.SplitAtEndOfRange
             && !p.Profile.CannotSplit && p.Split > 0)
-            Split(p, actors, p.Split, fill: true);
+            Split(p, usedSweep ? QueryActorsNear(p.Position, p.Profile.SplitRange ?? p.Profile.ChainRange, search) : actors, p.Split, fill: true);
         else End(p, c.End!.Value);
     }
 
@@ -832,9 +881,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         && (targetPierces || p.Phase == 0 && p.Profile.OutboundHitLimit is not null
             || p.Phase == 0 && p.Legs is { TurnsOnEnemy: true }
             || p.Phase > 0 && p.Profile.PierceAllOnReturn && !p.Profile.CannotPierce
-            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange, centre: contact).Any(a => a.CanBeSplitTarget)))
+            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || HasSplitTarget(p, actors, p.Profile.SplitRange ?? p.Profile.ChainRange, contact)))
             || (!p.Profile.CannotPierce && p.Pierce != 0) || (!p.Profile.CannotFork && p.Fork > 0)
             || (!p.Profile.CannotChain && !p.Profile.CannotChainFromEnemies && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
+
+    bool HasSplitTarget(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double range, ProjectileVector centre)
+    {
+        for (int i = 0; i < actors.Count; i++)
+        {
+            var a = actors[i];
+            if (!a.CanBeSplitTarget || a.Team == p.Use.Team || p.Contacts.Contains(a.Key)
+                || a.Key == p.Use.Owner || a.Key == p.TurnaroundTarget) continue;
+            if ((a.Position(Now) - centre).Length <= range + Math.Max(0, a.Size)) return true;
+        }
+        return false;
+    }
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
@@ -919,25 +980,58 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var shared = p.SharedChainTargets;
         ProjectileActor? best = null;
         int bestPriority = int.MaxValue;
-        var candidates = contact is { } centre
-            ? actors.Where(a => a.Team != p.Use.Team && a.CanBeChainTarget && !p.Contacts.Contains(a.Key)
-                && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
-                && (a.Position(Now) - centre).Length <= p.Profile.ChainRange + Math.Max(0, a.Size))
-                .OrderBy(a => (a.Position(Now) - p.Use.Aim).Length)
-                .ThenBy(a => world.ContactScanOrder(a, Now))
-            : Nearby(p, actors);
-        foreach (var candidate in candidates)
+        double bestDist = double.PositiveInfinity;
+        (int Y, int X, long Arrival) bestOrder = (int.MaxValue, int.MaxValue, long.MaxValue);
+        uint bestId = uint.MaxValue;
+        int bestGen = int.MaxValue;
+        double range = p.Profile.ChainRange;
+        var origin = contact ?? p.Position;
+        var aim = p.Use.Aim;
+        bool byAim = contact.HasValue;
+
+        for (int i = 0; i < actors.Count; i++)
         {
-            if (!candidate.CanBeChainTarget || terrainOrigin is { } from
-                && world.TraceTerrain(from, candidate.Position(Now)) is not null) continue;
-            if (shared is null) return candidate;
-            // Prefer targets the group has not contacted, then those no sibling is already flying towards.
-            int priority = (shared.Contacts.Contains(candidate.Key) ? 2 : 0)
-                + (shared.Reservations.ContainsValue(candidate.Key) ? 1 : 0);
-            if (priority == 0) return candidate;
-            if (priority >= bestPriority) continue;
-            best = candidate;
+            var a = actors[i];
+            if (!a.CanBeChainTarget || a.Team == p.Use.Team || p.Contacts.Contains(a.Key)
+                || a.Key == p.Use.Owner || a.Key == p.TurnaroundTarget) continue;
+            var pos = a.Position(Now);
+            double distFromOrigin = (pos - origin).Length;
+            if (distFromOrigin > range + Math.Max(0, a.Size)) continue;
+
+            int priority = 0;
+            if (shared is not null)
+            {
+                if (shared.Contacts.Contains(a.Key)) priority += 2;
+                if (shared.Reservations.ContainsValue(a.Key)) priority += 1;
+                if (priority > bestPriority) continue;
+            }
+
+            double dist = byAim ? (pos - aim).Length : distFromOrigin;
+            if (priority == bestPriority)
+            {
+                if (dist > bestDist) continue;
+                if (dist == bestDist)
+                {
+                    if (byAim)
+                    {
+                        var order = world.ContactScanOrder(a, Now);
+                        if (order.CompareTo(bestOrder) >= 0) continue;
+                        if (terrainOrigin is { } fromT && world.TraceTerrain(fromT, pos) is not null) continue;
+                        best = a;
+                        bestPriority = priority;
+                        bestDist = dist;
+                        bestOrder = order;
+                        continue;
+                    }
+                    if (a.Key.Id > bestId || (a.Key.Id == bestId && a.Key.Generation >= bestGen)) continue;
+                }
+            }
+            if (terrainOrigin is { } from && world.TraceTerrain(from, pos) is not null) continue;
+            best = a;
             bestPriority = priority;
+            bestDist = dist;
+            if (byAim) bestOrder = world.ContactScanOrder(a, Now);
+            else { bestId = a.Key.Id; bestGen = a.Key.Generation; }
         }
         return best;
     }
@@ -1125,7 +1219,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         contactEpoch++;
         terrainEpoch++;
-        foreach (var p in projectiles.Values.Where(p => matches(p.Use)).ToArray())
+        var toEnd = projectiles.Values.Where(p => matches(p.Use)).OrderBy(p => p.Id).ToArray();
+        foreach (var p in toEnd)
             End(p, ProjectileEndReason.Teardown, allowReturn: false);
         foreach (var pair in pendingAreas.Where(pair => matches(pair.Value.Flight.Use)).ToArray())
             if (pendingAreas.Remove(pair.Key, out var pending))
@@ -1139,7 +1234,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         contactEpoch++;
         terrainEpoch++;
-        foreach (var p in projectiles.Values.ToArray()) End(p, ProjectileEndReason.Teardown, allowReturn: false);
+        var toEnd = projectiles.Values.OrderBy(p => p.Id).ToArray();
+        foreach (var p in toEnd) End(p, ProjectileEndReason.Teardown, allowReturn: false);
         foreach (var pending in pendingAreas.Values) pending.Preview?.Dispose();
         scheduled.Clear(); pendingEmissions.Clear(); pendingAreas.Clear(); ledger.Clear(); prunedAt = removals; Interactions.Clear();
     }

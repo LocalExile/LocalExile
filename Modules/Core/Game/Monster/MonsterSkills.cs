@@ -364,6 +364,86 @@ public static partial class MonsterSkills
             Corpses: corpses, Pulses: pulses, PulseSeconds: every / 1000.0);
     }
 
+    // Chunked 32×32 spatial index for dead monsters (corpses) per GameArea, lazily rebuilt when MonstersVersion,
+    // MonsterMotionRevision, or dead count changes. Avoids O(all corpses) scans in CorpseFor, cremation, and General's Cry.
+    sealed class CorpseGrid
+    {
+        const int Shift = 5;
+        readonly Dictionary<long, List<(uint Id, SpawnedMonster Corpse)>> chunks = [];
+        readonly Stack<List<(uint Id, SpawnedMonster Corpse)>> pool = [];
+        int syncedMonstersVersion = -1;
+        long syncedMotionRevision = -1;
+        int syncedDeadCount = -1;
+
+        public void Sync(GameArea area, List<(uint Id, SpawnedMonster Monster)> dead, double now)
+        {
+            if (syncedMonstersVersion == area.MonstersVersion
+                && syncedMotionRevision == area.MonsterMotionRevision
+                && syncedDeadCount == dead.Count) return;
+            foreach (var list in chunks.Values)
+            {
+                list.Clear();
+                pool.Push(list);
+            }
+            chunks.Clear();
+            for (int i = 0; i < dead.Count; i++)
+            {
+                var (id, corpse) = dead[i];
+                var at = corpse.Walk.Position(now);
+                long key = ChunkKey(at.X >> Shift, at.Y >> Shift);
+                if (!chunks.TryGetValue(key, out var list))
+                    chunks[key] = list = pool.Count > 0 ? pool.Pop() : [];
+                list.Add((id, corpse));
+            }
+            syncedMonstersVersion = area.MonstersVersion;
+            syncedMotionRevision = area.MonsterMotionRevision;
+            syncedDeadCount = dead.Count;
+        }
+
+        public void Query((int X, int Y) center, double radius, List<(uint Id, SpawnedMonster Corpse)> output)
+        {
+            output.Clear();
+            if (chunks.Count == 0) return;
+            int r = (int)Math.Ceiling(Math.Max(0, radius)) + 4;
+            int cx0 = (center.X - r) >> Shift, cx1 = (center.X + r) >> Shift;
+            int cy0 = (center.Y - r) >> Shift, cy1 = (center.Y + r) >> Shift;
+            for (int cx = cx0; cx <= cx1; cx++)
+            {
+                long hi = (long)cx << 32;
+                for (int cy = cy0; cy <= cy1; cy++)
+                {
+                    if (!chunks.TryGetValue(hi | (uint)cy, out var list)) continue;
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                }
+            }
+        }
+
+        static long ChunkKey(int cx, int cy) => (long)cx << 32 | (uint)cy;
+    }
+
+    static readonly RuleTable<GameArea, CorpseGrid> CorpseGrids = new();
+    [ThreadStatic] static List<(uint Id, SpawnedMonster Corpse)>? t_corpseCandidates;
+
+    internal static List<(uint Id, SpawnedMonster Corpse)> CollectCorpsesNear(GameArea area, (int X, int Y) center,
+        double radius, double now, bool livingAlreadySynced = false)
+    {
+        var output = t_corpseCandidates ??= [];
+        output.Clear();
+        if (!livingAlreadySynced) area.SyncLivingMonsters();
+        if (!area.HasDeadMonsters) return output;
+        var dead = area.SyncDeadMonsters(livingAlreadySynced: true);
+        if (dead.Count == 0) return output;
+        if (dead.Count <= 24)
+        {
+            for (int i = 0; i < dead.Count; i++) output.Add(dead[i]);
+            return output;
+        }
+        var grid = CorpseGrids.GetOrCreateValue(area);
+        grid.Sync(area, dead, now);
+        grid.Query(center, radius, output);
+        return output;
+    }
+
     static bool IsCorpse(SpawnedMonster m) =>
         m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
@@ -376,11 +456,10 @@ public static partial class MonsterSkills
     internal static (uint Id, SpawnedMonster Corpse, (int X, int Y) At)? CorpseFor(Player player, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists)
     {
         if (a.Use is not { OnCorpse: true } use) return null;
-        if (!cachedAreaLists) player.Area.SyncLivingMonsters();
-        if (!player.Area.HasDeadMonsters) return null;
-        var dead = player.Area.SyncDeadMonsters(livingAlreadySynced: true);
-        if (dead.Count == 0) return null;
         var here = m.Walk.Position(now);
+        double maxSearch = Math.Max(a.Range, use.Reach);
+        var dead = CollectCorpsesNear(player.Area, here, maxSearch, now, livingAlreadySynced: cachedAreaLists);
+        if (dead.Count == 0) return null;
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
         bool eats = a.Effect == BirdmanConsumeCorpse;
@@ -389,6 +468,7 @@ public static partial class MonsterSkills
         bool offering = IsMercenaryOffering(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
+        uint bestId = uint.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
@@ -399,8 +479,8 @@ public static partial class MonsterSkills
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
                 : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || offering || spectre || fromPlayer <= use.Reach);
             double priority = eats || offering || spectre ? fromMonster : fromPlayer;
-            if (!fits || priority >= bestDistance) continue;
-            (best, bestDistance) = ((id, corpse, at), priority);
+            if (!fits || priority > bestDistance || (priority == bestDistance && id >= bestId)) continue;
+            (best, bestDistance, bestId) = ((id, corpse, at), priority, id);
         }
         return best;
     }
