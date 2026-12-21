@@ -132,8 +132,22 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
             string pdb = sourcePdb ?? Path.ChangeExtension(sourceDll, ".pdb");
             if (File.Exists(pdb))
             {
-                copyPdb = Path.ChangeExtension(copy, ".pdb");
-                File.Copy(pdb, copyPdb);
+                string targetPdb = Path.ChangeExtension(copy, ".pdb");
+                try
+                {
+                    File.Copy(pdb, targetPdb);
+                    copyPdb = targetPdb;
+                }
+                catch (FileNotFoundException)
+                {
+                    // Optional PDB disappeared concurrently (e.g. cache prune); proceed without symbols.
+                }
+                catch
+                {
+                    try { if (File.Exists(copy)) File.Delete(copy); } catch { }
+                    try { if (File.Exists(targetPdb)) File.Delete(targetPdb); } catch { }
+                    throw;
+                }
             }
             return (copy, copyPdb);
         }
@@ -175,28 +189,51 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         !method.IsAbstract
         && !method.ContainsGenericParameters
         && (method.Attributes & MethodAttributes.PinvokeImpl) == 0
-        && (method.MethodImplementationFlags & (MethodImplAttributes.Runtime | MethodImplAttributes.InternalCall | MethodImplAttributes.Native | MethodImplAttributes.Unmanaged)) == 0;
+        && (method.MethodImplementationFlags & (MethodImplAttributes.Runtime | MethodImplAttributes.InternalCall | MethodImplAttributes.Native | MethodImplAttributes.Unmanaged | MethodImplAttributes.ForwardRef)) == 0
+        && method.GetMethodBody() is not null;
 
     static readonly bool ReadyToRunEnabled =
         !string.Equals(Environment.GetEnvironmentVariable("DOTNET_ReadyToRun"), "0", StringComparison.Ordinal)
         && !string.Equals(Environment.GetEnvironmentVariable("COMPlus_ReadyToRun"), "0", StringComparison.Ordinal);
 
-    static bool IsReadyToRun(Assembly assembly)
+    // CoreCLR ReadyToRun PE CoffHeader.Machine = base arch XOR OS override (Windows 0, Linux 0x7B79, macOS 0x4644, FreeBSD 0xADC4).
+    static readonly ushort ExpectedReadyToRunMachine = ResolveExpectedReadyToRunMachine();
+
+    static ushort ResolveExpectedReadyToRunMachine()
     {
-        if (!ReadyToRunEnabled) return false;
-        string location = assembly.Location;
-        if (location.Length == 0) return false;
+        ushort arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.X64 => 0x8664,
+            System.Runtime.InteropServices.Architecture.X86 => 0x014C,
+            System.Runtime.InteropServices.Architecture.Arm64 => 0xAA64,
+            System.Runtime.InteropServices.Architecture.Arm => 0x01C4,
+            _ => 0,
+        };
+        if (arch == 0) return 0;
+        if (OperatingSystem.IsWindows()) return arch;
+        if (OperatingSystem.IsLinux()) return (ushort)(arch ^ 0x7B79);
+        if (OperatingSystem.IsMacOS()) return (ushort)(arch ^ 0x4644);
+        if (OperatingSystem.IsFreeBSD()) return (ushort)(arch ^ 0xADC4);
+        return 0;
+    }
+
+    internal static bool IsReadyToRunImage(string location)
+    {
+        if (!ReadyToRunEnabled || ExpectedReadyToRunMachine == 0 || location.Length == 0) return false;
         try
         {
             using var stream = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
-            return pe.PEHeaders.CorHeader?.ManagedNativeHeaderDirectory.Size > 0;
+            return pe.PEHeaders.CorHeader?.ManagedNativeHeaderDirectory.Size > 0
+                && (ushort)pe.PEHeaders.CoffHeader.Machine == ExpectedReadyToRunMachine;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
             return false;
         }
     }
+
+    static bool IsReadyToRun(Assembly assembly) => IsReadyToRunImage(assembly.Location);
 
     static Type[] Types(Assembly assembly)
     {

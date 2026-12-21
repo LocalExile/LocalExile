@@ -691,7 +691,7 @@ public sealed class ItemCatalog
             var emptyHit = snap.ById.GetValueOrDefault("")
                 ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Id.EndsWith('/'))
                 ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.Length == 0)
-                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.Contains("()", StringComparison.Ordinal))
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.EndsWith("()", StringComparison.Ordinal))
                 ?? PickBestMatch(rows, snap.NativeTinctureRows, static _ => true);
             return emptyHit is not null ? EmptyResonatorType(emptyHit) : null;
         }

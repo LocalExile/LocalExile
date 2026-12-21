@@ -40,9 +40,15 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
         public readonly bool HasOutside = hasOutside;
     }
 
+    sealed class CacheGeneration(long revision)
+    {
+        public readonly long Revision = revision;
+        public volatile LeagueCache? Last;
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, LeagueCache> Table = new();
+    }
+
     ImmutableArray<Subscriber> _subscribers = [];
-    volatile LeagueCache? _lastLeague;
-    System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, LeagueCache>? _leagueCaches;
+    CacheGeneration? _cache;
     // Every reader that runs subscribers takes them here. They are in rank order, so the ends tell whether a league's
     // code or a mod is among them; taking those counts as running them (GameEventOwners.OutsideRuns).
     internal ImmutableArray<Subscriber> Snapshot
@@ -64,7 +70,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     void InvalidateCache()
     {
         Interlocked.Increment(ref _revision);
-        _lastLeague = null;
+        Volatile.Write(ref _cache, null);
         SourceRevisionClock.Bump();
     }
 
@@ -94,18 +100,21 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     LeagueCache GetLeagueCache(LeagueRuntime league)
     {
         long rev = Volatile.Read(ref _revision);
-        var last = _lastLeague;
-        if (last is not null && ReferenceEquals(last.League, league) && last.Revision == rev)
+        var gen = Volatile.Read(ref _cache);
+        if (gen is not null && gen.Revision == rev)
         {
-            if (last.HasOutside) GameEventOwners.Handed++;
-            return last;
-        }
-        var table = _leagueCaches;
-        if (table is not null && table.TryGetValue(league, out var cached) && cached.Revision == rev)
-        {
-            _lastLeague = cached;
-            if (cached.HasOutside) GameEventOwners.Handed++;
-            return cached;
+            var last = gen.Last;
+            if (last is not null && ReferenceEquals(last.League, league))
+            {
+                if (last.HasOutside) GameEventOwners.Handed++;
+                return last;
+            }
+            if (gen.Table.TryGetValue(league, out var cached))
+            {
+                gen.Last = cached;
+                if (cached.HasOutside) GameEventOwners.Handed++;
+                return cached;
+            }
         }
 
         // Capture revision before reading _subscribers and verify it stayed unchanged before publishing to cache.
@@ -146,9 +155,17 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
         var built = new LeagueCache(league, rev, pairs, runs, hasOutside);
         if (Volatile.Read(ref _revision) == rev && _subscribers == subscribers)
         {
-            table ??= Interlocked.CompareExchange(ref _leagueCaches, new(), null) ?? _leagueCaches!;
-            table.AddOrUpdate(league, built);
-            _lastLeague = built;
+            if (gen is null || gen.Revision != rev)
+            {
+                var next = new CacheGeneration(rev);
+                var prior = Interlocked.CompareExchange(ref _cache, next, gen);
+                gen = prior is not null && prior.Revision == rev ? prior : next;
+            }
+            gen.Table.AddOrUpdate(league, built);
+            gen.Last = built;
+            // If an invalidation raced after our check, clear this generation if it is still installed.
+            if (Volatile.Read(ref _revision) != rev)
+                Interlocked.CompareExchange(ref _cache, null, gen);
         }
         return built;
     }

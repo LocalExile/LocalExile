@@ -178,6 +178,8 @@ public sealed class GamePack : IDisposable
             int localNameLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(26, 2));
             if (30 + localNameLen <= buf.Length)
                 return PathMatches(buf.Slice(30, localNameLen), expectedPath);
+            if (localNameLen > _fileLength - entry.LocalHeaderOffset - 30L)
+                throw new InvalidDataException("Truncated ZIP local file header.");
             byte[] nameBuf = ArrayPool<byte>.Shared.Rent(localNameLen);
             try
             {
@@ -216,10 +218,13 @@ public sealed class GamePack : IDisposable
                         return false;
                     }
                     int dataRel = 30 + localNameLen + localExtraLen;
+                    long fastPayloadOffset = entry.LocalHeaderOffset + dataRel;
                     if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                     {
                         if (entry.CompressedSize != 0)
                             throw new InvalidDataException("Stored ZIP entry size mismatch.");
+                        if (fastPayloadOffset > _fileLength)
+                            throw new InvalidDataException("Truncated ZIP local file header.");
                         data = [];
                         return true;
                     }
@@ -234,14 +239,16 @@ public sealed class GamePack : IDisposable
                     data = null;
                     return false;
                 }
+                long payloadOffset = entry.LocalHeaderOffset + 30L + localNameLen + localExtraLen;
                 if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                 {
                     if (entry.CompressedSize != 0)
                         throw new InvalidDataException("Stored ZIP entry size mismatch.");
+                    if (payloadOffset > _fileLength)
+                        throw new InvalidDataException("Truncated ZIP local file header.");
                     data = [];
                     return true;
                 }
-                long payloadOffset = entry.LocalHeaderOffset + 30L + localNameLen + localExtraLen;
                 data = ReadPayload(entry, payloadOffset);
                 return true;
             }
@@ -256,6 +263,8 @@ public sealed class GamePack : IDisposable
             throw new InvalidDataException("Invalid ZIP local file header signature.");
         int nameLen = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(26, 2));
         int extraLen = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(28, 2));
+        if (nameLen > _fileLength - entry.LocalHeaderOffset - 30L)
+            throw new InvalidDataException("Truncated ZIP local file header.");
         byte[] nameBytes = ArrayPool<byte>.Shared.Rent(nameLen);
         try
         {
@@ -267,14 +276,17 @@ public sealed class GamePack : IDisposable
             }
         }
         finally { ArrayPool<byte>.Shared.Return(nameBytes); }
+        long largePayloadOffset = entry.LocalHeaderOffset + 30L + nameLen + extraLen;
         if (entry.Method == MethodStored && entry.UncompressedSize == 0)
         {
             if (entry.CompressedSize != 0)
                 throw new InvalidDataException("Stored ZIP entry size mismatch.");
+            if (largePayloadOffset > _fileLength)
+                throw new InvalidDataException("Truncated ZIP local file header.");
             data = [];
             return true;
         }
-        data = ReadPayload(entry, entry.LocalHeaderOffset + 30L + nameLen + extraLen);
+        data = ReadPayload(entry, largePayloadOffset);
         return true;
     }
 
@@ -318,15 +330,11 @@ public sealed class GamePack : IDisposable
             throw new InvalidDataException($"Unsupported ZIP compression method {entry.Method}.");
         using var input = new MemoryStream(buffer, offset, (int)entry.CompressedSize, writable: false);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
-        if (entry.UncompressedSize == 0)
-        {
-            Span<byte> probe = stackalloc byte[1];
-            if (deflate.Read(probe) != 0)
-                throw new InvalidDataException("Deflate ZIP entry exceeded declared uncompressed size.");
-            return [];
-        }
-        byte[] output = new byte[entry.UncompressedSize];
-        deflate.ReadExactly(output);
+        byte[] output = entry.UncompressedSize == 0 ? [] : new byte[entry.UncompressedSize];
+        if (output.Length > 0) deflate.ReadExactly(output);
+        Span<byte> probe = stackalloc byte[1];
+        if (deflate.Read(probe) != 0)
+            throw new InvalidDataException("Deflate ZIP entry exceeded declared uncompressed size.");
         return output;
     }
 

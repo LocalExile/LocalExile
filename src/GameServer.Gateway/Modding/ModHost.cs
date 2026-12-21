@@ -709,11 +709,13 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 {
                     if (string.Equals(File.ReadAllText(cacheFile).Trim(), fingerprint, StringComparison.Ordinal))
                     {
+                        if (!ModScripts.HasValidPeMetadata(dll))
+                            throw new BadImageFormatException("Cached league assembly has no valid PE metadata.");
                         var cached = context.CopyBinary(dll, File.Exists(pdb) ? pdb : null);
                         return new([cached], cached.DllPath);
                     }
                 }
-                catch (FileNotFoundException) { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException) { }
             }
             var compiled = ModScripts.CompileFromSources(assemblyId, sources, []);
             try

@@ -534,7 +534,7 @@ public static class SaveRows
                     prefetch.Loaded = true;
                     prefetch.Stamp = stamp;
                 }
-                catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidCastException or FormatException or OverflowException)
+                catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidCastException or FormatException or OverflowException or ArgumentException)
                 {
                     // Fall back to single-tab reads so Saves.LoadStashTab attributes the exact failing tab index.
                     prefetch.Disabled = true;

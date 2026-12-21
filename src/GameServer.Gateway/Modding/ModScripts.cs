@@ -235,6 +235,13 @@ public static class ModScripts
         sha.AppendData(b);
     }
 
+    internal static bool HasValidPeMetadata(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
+        return pe.HasMetadata;
+    }
+
     /// <summary>Copies cached compiled script binaries into <paramref name="context"/>, compiling with Roslyn only on
     /// cache miss (falling back to an in-memory context copy if the script cache directory is unwritable).</summary>
     internal static (string DllPath, string? PdbPath) LoadOrCompile(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths,
@@ -251,17 +258,24 @@ public static class ModScripts
         {
             try
             {
-                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(dll) > TimeSpan.FromHours(1))
-                    File.SetLastWriteTimeUtc(dll, DateTime.UtcNow);
-            }
-            catch { }
-            try
-            {
+                if (!HasValidPeMetadata(dll))
+                    throw new BadImageFormatException("Cached script assembly has no valid PE metadata.");
+                try
+                {
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(dll) > TimeSpan.FromHours(1))
+                        File.SetLastWriteTimeUtc(dll, DateTime.UtcNow);
+                }
+                catch { }
                 return context.CopyBinary(dll, File.Exists(pdb) ? pdb : null);
             }
-            catch (FileNotFoundException)
+            catch (BadImageFormatException)
             {
-                // A concurrent process pruned this entry after File.Exists; recompile cleanly below.
+                // Self-heal a truncated/corrupt cached DLL by removing it and recompiling below.
+                TryDeleteCacheEntry(dll);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Concurrent prune or Windows file lock on the cache file; recompile cleanly below.
             }
         }
 
