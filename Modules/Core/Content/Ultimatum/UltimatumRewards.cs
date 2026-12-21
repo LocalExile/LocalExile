@@ -2,11 +2,221 @@ using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace GameServer.Modules.Ultimatum;
 
 public sealed partial class UltimatumModule
 {
+    sealed record DeferredDrop(uint MonsterId, Item[] Items);
+    sealed record PendingWithdrawal(string Id, string Owner, Item[] Items);
+    const string DeferredDropsKey = "Ultimatum/DeferredDrops";
+    const string PendingWithdrawalsKey = "Ultimatum/PendingWithdrawals";
+    static readonly object DeferredGate = new();
+    static readonly object WithdrawalGate = new();
+    static readonly object ActiveLiveGate = new();
+    static readonly ConditionalWeakTable<InstanceState, Live> ActiveLives = new();
+
+    static void RegisterActiveLive(InstanceState? instance, Live live)
+    {
+        if (instance is null) return;
+        lock (ActiveLiveGate)
+        {
+            if (ActiveLives.TryGetValue(instance, out var known) && ReferenceEquals(known, live)) return;
+            ActiveLives.Remove(instance);
+            ActiveLives.Add(instance, live);
+        }
+    }
+
+    static Live? CurrentLiveFor(InstanceState instance)
+    {
+        lock (ActiveLiveGate)
+            return ActiveLives.TryGetValue(instance, out var live) && !live.Retired ? live : null;
+    }
+
+    static void AddCapturedDrop(Live live, uint id)
+    {
+        if (!live.DropCaptured.Add(id)) return;
+        live.DropCapturedOrder.Enqueue(id);
+        while (live.DropCaptured.Count > UltimatumRun.Snapshot.MaxCapturedDrops && live.DropCapturedOrder.Count > 0)
+        {
+            uint old = live.DropCapturedOrder.Dequeue();
+            if (live.FinalLootPending && old == live.FinalLootMonster)
+            {
+                live.DropCapturedOrder.Enqueue(old);
+                continue;
+            }
+            live.DropCaptured.Remove(old);
+        }
+    }
+
+    static void RemoveCapturedDrop(Live live, uint id)
+    {
+        if (!live.DropCaptured.Remove(id)) return;
+        if (live.DropCapturedOrder.Count == 0) return;
+        var kept = live.DropCapturedOrder.Where(existing => existing != id && live.DropCaptured.Contains(existing)).ToArray();
+        live.DropCapturedOrder.Clear();
+        foreach (uint existing in kept) live.DropCapturedOrder.Enqueue(existing);
+    }
+
+    static void QueueDeferredDrop(InstanceState instance, uint monsterId, IEnumerable<Item> items)
+    {
+        var record = new DeferredDrop(monsterId, [.. items]);
+        lock (DeferredGate)
+        {
+            List<DeferredDrop> list = ReadDeferredDropsLocked(instance);
+            list.Add(record);
+            instance.ContentState[DeferredDropsKey] = JsonSerializer.Serialize(list);
+        }
+    }
+
+    static List<DeferredDrop> ReadDeferredDropsLocked(InstanceState instance)
+    {
+        if (!instance.ContentState.TryGetValue(DeferredDropsKey, out string? text)) return [];
+        try { return JsonSerializer.Deserialize<List<DeferredDrop>>(text) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    static List<DeferredDrop> TakeDeferredDrops(InstanceState instance)
+    {
+        lock (DeferredGate)
+        {
+            if (!instance.ContentState.TryGetValue(DeferredDropsKey, out string? text)) return [];
+            instance.ContentState.TryRemove(DeferredDropsKey, out _);
+            try { return JsonSerializer.Deserialize<List<DeferredDrop>>(text) ?? []; }
+            catch (JsonException) { return []; }
+        }
+    }
+
+    static bool ApplyDeferredDrop(Live live, uint dropId, Item[] items, Player p, out bool releaseLate)
+    {
+        releaseLate = false;
+        bool changed = false;
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return false;
+            lock (live.HeldLoot)
+            {
+                if (live.FinalLootSettled.Contains(dropId)) return false;
+                if (live.FinalLootPending && live.FinalLootMonster == dropId)
+                {
+                    AddCapturedDrop(live, dropId);
+                    if (items.Length > 0) live.HeldLoot.AddRange(items);
+                    live.FinalLootSettled.Add(dropId);
+                    ClearFinalLoot(live);
+                    changed = true;
+                }
+                else if (live.LateFinalLoot.Remove(dropId))
+                {
+                    AddCapturedDrop(live, dropId);
+                    live.FinalLootSettled.Add(dropId);
+                    if (items.Length > 0)
+                    {
+                        live.PendingPayout.AddRange(items);
+                        releaseLate = true;
+                    }
+                    changed = true;
+                }
+                else if (live.Run.Current == UltimatumRun.Stage.Fighting)
+                {
+                    AddCapturedDrop(live, dropId);
+                    if (items.Length > 0) live.HeldLoot.AddRange(items);
+                    changed = true;
+                }
+                else if (live.Run.Current == UltimatumRun.Stage.Failed)
+                {
+                    live.FinalLootSettled.Add(dropId);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) Keep(p, live, defer: true);
+        return changed;
+    }
+
+    static bool ApplyQueuedDeferredDrops(Player p, Live live)
+    {
+        if ((live.Home ?? p.Instance) is not { } instance) return false;
+        var queued = TakeDeferredDrops(instance);
+        bool release = false;
+        foreach (var record in queued)
+        {
+            if (ApplyDeferredDrop(live, record.MonsterId, record.Items ?? [], p, out bool late) && late) release = true;
+        }
+        return release;
+    }
+
+    static string AddPendingWithdrawal(InstanceState instance, string owner, List<Item> items)
+    {
+        string id = Guid.NewGuid().ToString("N");
+        lock (WithdrawalGate)
+        {
+            var list = ReadPendingWithdrawalsLocked(instance);
+            list.Add(new PendingWithdrawal(id, owner, [.. items]));
+            instance.ContentState[PendingWithdrawalsKey] = JsonSerializer.Serialize(list);
+        }
+        return id;
+    }
+
+    static List<PendingWithdrawal> ReadPendingWithdrawalsLocked(InstanceState instance)
+    {
+        if (!instance.ContentState.TryGetValue(PendingWithdrawalsKey, out string? text)) return [];
+        try { return JsonSerializer.Deserialize<List<PendingWithdrawal>>(text) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    static void RemovePendingWithdrawal(InstanceState instance, string id)
+    {
+        lock (WithdrawalGate)
+        {
+            var list = ReadPendingWithdrawalsLocked(instance);
+            if (list.RemoveAll(item => item.Id == id) == 0) return;
+            if (list.Count == 0) instance.ContentState.TryRemove(PendingWithdrawalsKey, out _);
+            else instance.ContentState[PendingWithdrawalsKey] = JsonSerializer.Serialize(list);
+        }
+    }
+
+    static void RestorePendingWithdrawalParties(InstanceState instance, Live live)
+    {
+        List<PendingWithdrawal> list;
+        lock (WithdrawalGate) list = ReadPendingWithdrawalsLocked(instance);
+        foreach (var record in list)
+        {
+            if (live.Party.Find(record.Owner) is not { Status: UltimatumParty.Status.Active }) continue;
+            live.Party.Withdraw(record.Owner);
+            if (!live.Party.Any) live.Run.Claim();
+            live.Dirty = true;
+        }
+    }
+
+    async Task ReconcilePendingWithdrawals(Player p, Live live)
+    {
+        if ((live.Home ?? p.Instance) is not { } instance) return;
+        List<PendingWithdrawal> records;
+        lock (WithdrawalGate)
+        {
+            records = ReadPendingWithdrawalsLocked(instance);
+            if (records.Count == 0) return;
+            // Claim the durable batch before invoking Ground.Add hooks: the old task or a later module places it once.
+            instance.ContentState.TryRemove(PendingWithdrawalsKey, out _);
+        }
+        foreach (var record in records)
+        {
+            if (live.Retired) return;
+            var target = ReferenceEquals(record.Owner, CharacterName(p)) ? p
+                : instance.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == record.Owner) ?? p;
+            foreach (var item in record.Items)
+            {
+                var ground = new WorldItemObject(live.X, live.Y, item);
+                uint id = instance.Ground.Add(ground, target, shared: false);
+                if (id == 0 || target.Closed || target.LeavingArea || !ReferenceEquals(target.Instance, instance)
+                    || !GameEvents.AllowsLoot(target)) continue;
+                try { await SendGroundItem(target, id, ground, "Ultimatum earned reward", justDropped: true); }
+                catch (Exception e) { Console.WriteLine($"[ultimatum] reconciled reward notification failed: {e.Message}"); }
+            }
+        }
+    }
+
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
         "abyss", "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
@@ -48,7 +258,133 @@ public sealed partial class UltimatumModule
     {
         var p = drop.Player;
         var live = Of(p);
-        bool member = live?.Members.ContainsKey(drop.Monster.ObjectId) == true;
+        uint dropId = drop.Monster.ObjectId;
+        bool member = live?.Members.ContainsKey(dropId) == true;
+        bool register = false;
+        if (live is not null && member)
+        {
+            lock (live.Checkpoint)
+                lock (live.HeldLoot)
+                    register = live.Run.Current == UltimatumRun.Stage.Fighting
+                        || live.FinalLootPending && live.FinalLootMonster == dropId
+                        || live.LateFinalLoot.Contains(dropId)
+                        || live.DropCaptured.Contains(dropId)
+                        || live.FinalLootSettled.Contains(dropId);
+        }
+        // Trial monsters drop nothing at their corpse while the round runs: their loot is held and falls around the
+        // altar once that round is completed successfully (a failed round forfeits it). The last kill's drop arrives
+        // after MonsterKilled in Combat and after the queued kill notification for projectiles: hold it too and
+        // checkpoint it before the deferred finish releases the batch. Late rolls of an already settled final kill
+        // are paid once at the altar instead of falling on the corpse or entering a later wave.
+        if (live is not null && member && register)
+        {
+            drop.AddPlacing(drops =>
+            {
+                if (stopped || live.Retired)
+                {
+                    // The registered callback outlived its module/live state: hand its items to the current live for
+                    // this instance or persist them for restore, and never leave them as a corpse duplicate.
+                    var pendingItems = drops.Count > 0 ? drops.Select(d => d.Item).ToArray() : [];
+                    if ((live.Home ?? p.Instance) is { } ownerInstance)
+                    {
+                        var current = CurrentLiveFor(ownerInstance);
+                        if (current is not null && !ReferenceEquals(current, live))
+                        {
+                            if (ApplyDeferredDrop(current, dropId, pendingItems, p, out bool releaseLate) && releaseLate)
+                                _ = ReleaseLateFinalLootAsync(p, current);
+                        }
+                        else QueueDeferredDrop(ownerInstance, dropId, pendingItems);
+                    }
+                    drops.Clear();
+                    return;
+                }
+                bool accepted = false, finalHit = false, lateHit = false, forfeited = false, scheduleLate = false;
+                int added = 0;
+                lock (live.Checkpoint)
+                {
+                    lock (live.HeldLoot)
+                    {
+                        if (live.FinalLootSettled.Contains(dropId))
+                        {
+                            // The final roll was already delivered/cancelled: discard a duplicate placement.
+                            drops.Clear();
+                            return;
+                        }
+                        if (live.LateFinalLoot.Remove(dropId))
+                        {
+                            lateHit = true;
+                            live.FinalLootSettled.Add(dropId);
+                            if (live.DropCaptured.Contains(dropId) || live.Run.Current == UltimatumRun.Stage.Failed)
+                                forfeited = true;
+                            else
+                            {
+                                AddCapturedDrop(live, dropId);
+                                if (drops.Count > 0)
+                                {
+                                    live.PendingPayout.AddRange(drops.Select(d => d.Item));
+                                    added = drops.Count;
+                                }
+                                accepted = true;
+                            }
+                        }
+                        else
+                        {
+                            finalHit = live.FinalLootPending && live.FinalLootMonster == dropId;
+                            accepted = live.Run.Current == UltimatumRun.Stage.Fighting || finalHit;
+                            if (accepted)
+                            {
+                                AddCapturedDrop(live, dropId);
+                                if (drops.Count > 0)
+                                {
+                                    live.HeldLoot.AddRange(drops.Select(d => d.Item));
+                                    added = drops.Count;
+                                }
+                                if (finalHit)
+                                {
+                                    live.FinalLootSettled.Add(dropId);
+                                    ClearFinalLoot(live);
+                                }
+                            }
+                        }
+                    }
+                    if (forfeited)
+                    {
+                        // The round failed or the drop already paid; consume the duplicate/stale placement.
+                        drops.Clear();
+                        Keep(p, live, defer: true);
+                        return;
+                    }
+                    if (!accepted || added == 0 && !finalHit && !lateHit) return;
+                    if (Keep(p, live, defer: true))
+                    {
+                        if (added > 0) drops.Clear();
+                        scheduleLate = lateHit && added > 0;
+                    }
+                    else
+                    {
+                        // Snapshot rejected (retired): undo the held copy and leave the ordinary drops where they are.
+                        lock (live.HeldLoot)
+                        {
+                            if (lateHit) live.PendingPayout.RemoveRange(live.PendingPayout.Count - added, added);
+                            else if (added > 0) live.HeldLoot.RemoveRange(live.HeldLoot.Count - added, added);
+                            RemoveCapturedDrop(live, dropId);
+                            if (lateHit || finalHit) live.FinalLootSettled.Remove(dropId);
+                            if (lateHit) live.LateFinalLoot.Add(dropId);
+                        }
+                        if (finalHit)
+                        {
+                            live.FinalLootMonster = dropId;
+                            live.FinalLootPending = true;
+                            live.FinalLootAwaitingKill = false;
+                            SetFinalLootKiller(live, p);
+                            SetFinalLootProducer(live, p);
+                            live.FinalLootDeadline = AreaTime(p) + FinalLootGraceSeconds;
+                        }
+                    }
+                }
+                if (scheduleLate) _ = ReleaseLateFinalLootAsync(p, live);
+            });
+        }
         if (drop.Monster.VarietyId != UltimatumTables.Boss) return;
         if (!member && p.Layout.Id != StandaloneTrialmasterArea) return;
 
@@ -63,6 +399,98 @@ public sealed partial class UltimatumModule
         if (Stats(p).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
             && PickBase(p, live.Level, "catalyst", Random.Shared) is { } catalyst)
             drop.Stacks.Add((catalyst.Id, 10));
+    }
+
+    async Task ReleaseHeldLoot(Player p, Live live)
+    {
+        var instance = live.Home ?? p.Instance;
+        if (instance is null) return; // keep it persisted for the next entry into the original instance
+        var viewers = instance.PlayersSnapshot
+            .Where(peer => ReferenceEquals(peer.Instance, instance) && peer.HasClient && peer.Connection.PlayerSent
+                && !peer.Closed && !peer.LeavingArea && GameEvents.AllowsLoot(peer))
+            .ToArray();
+        // Resolve a valid in-instance anchor before claiming the durable batch: when nobody eligible is in the original
+        // instance, keep PendingPayout persisted for a later entry instead of placing with a player whose layout or
+        // instance no longer owns the altar.
+        var anchor = viewers.FirstOrDefault()
+            ?? (ReferenceEquals(p.Instance, instance) && !p.Closed && !p.LeavingArea && GameEvents.AllowsLoot(p) ? p : null);
+        if (anchor is null) return;
+        List<Item> pending;
+        // Claim the batch and persist its removal before the first ground add. Retirement before the claim leaves the
+        // batch to the replacement module; retirement after the claim cannot replay it (the old live still finishes
+        // placing all stacks in memory).
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return;
+            lock (live.HeldLoot)
+            {
+                if (live.PendingPayout.Count == 0) return;
+                pending = [.. live.PendingPayout];
+                live.PendingPayout.Clear();
+            }
+            live.CheckpointVersion++;
+            live.Dirty = true;
+            if (!Flush(instance, live))
+            {
+                lock (live.HeldLoot)
+                {
+                    live.PendingPayout.InsertRange(0, pending);
+                }
+                return;
+            }
+        }
+        bool dropsEnabled = Environment.GetEnvironmentVariable("Game_DROPS") != "0";
+        var placed = new List<(uint Id, WorldItemObject Ground)>();
+        if (dropsEnabled)
+        {
+            var catalog = ItemsFor(anchor);
+            var drops = new List<ItemDrops.Drop>();
+            var extras = new List<Item>();
+            foreach (var item in pending)
+                if (catalog.ByHash(item.TypeHash) is { } type) drops.Add(new ItemDrops.Drop(item, type));
+                else extras.Add(item);
+            var stacked = ItemDrops.Stacked(drops).Select(d => d.Item).Concat(extras).ToList();
+            int i = 0;
+            foreach (var item in stacked)
+            {
+                double angle = i * 2.399963229728653, radius = 4 + Math.Sqrt(i) * 1.5;
+                (int X, int Y) near = ((int)Math.Round(live.X + Math.Cos(angle) * radius),
+                    (int)Math.Round(live.Y + Math.Sin(angle) * radius));
+                var at = anchor.Layout.Validated(near);
+                var ground = new WorldItemObject(at.X, at.Y, item);
+                uint id = instance.Ground.Add(ground, anchor);
+                if (id != 0) placed.Add((id, ground));
+                i++;
+            }
+        }
+        // The pending batch was cleared durably before the first ground add; a failed send or a reload cannot duplicate
+        // ground items, and disconnecting one viewer cannot lose or block the others.
+        if (!dropsEnabled || placed.Count == 0) return;
+        if (viewers.Length == 0 && !anchor.Closed && !anchor.LeavingArea && ReferenceEquals(anchor.Instance, instance))
+            viewers = [anchor];
+        foreach (var viewer in viewers)
+        {
+            foreach (var (id, ground) in placed)
+            {
+                try { await SendGroundItem(viewer, id, ground, "Ultimatum monster loot", justDropped: true); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[ultimatum] held-loot notification to {viewer.Connection.Remote} failed: {e.Message}");
+                    break;
+                }
+            }
+        }
+        if (GameServer.Core.Diagnostics.ServerTrace.Drops)
+            Console.WriteLine($"[ultimatum] placed {placed.Count} ground stack(s) from {pending.Count} held item(s) at ({live.X}, {live.Y})");
+    }
+
+    async Task ReleaseLateFinalLootAsync(Player p, Live live)
+    {
+        try { await ReleaseHeldLoot(p, live); }
+        catch (Exception e)
+        {
+            Console.WriteLine($"[ultimatum] late final loot release failed: {e.Message}");
+        }
     }
 
     // Prove Yourself Worthy also applies to the Trialmaster's primary unique. Copy the finished item,
