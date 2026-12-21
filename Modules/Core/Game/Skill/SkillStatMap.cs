@@ -300,6 +300,7 @@ public static partial class Game
             map = stats as Dictionary<uint, int>;
         }
         public IReadOnlyDictionary<uint, int> Inner => stats;
+        public SkillStatMap Overlay() => new(stats, tracker);
         public int this[uint key] { get { tracker.Read(key); return map is not null ? map[key] : stats[key]; } }
         public bool TryGetValue(uint key, out int value)
         {
