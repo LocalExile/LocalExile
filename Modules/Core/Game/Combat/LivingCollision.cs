@@ -11,6 +11,8 @@ public static partial class Game
     // skips them.
     static void StartLivingCollisions(Player player, PlayerUpdatesState updates)
     {
+        (int X, int Y)? lastIdlePushPos = null;
+        int lastIdleBarrierCount = -1;
         EveryFrameAsPlayer(player, () =>
         {
             if (PlayerUpdatesCurrent(player, updates) && player.PendingTransfer is null) return true;
@@ -36,6 +38,11 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 await ReleaseHeldMove(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
+                if (!player.Connection.LockstepClient)
+                {
+                    lastIdlePushPos = player.Walk.Position(AreaTime(player));
+                    lastIdleBarrierCount = player.Barrier.Count;
+                }
             }
             if (ServerTrace.Sync) TraceSync(player);
             await ApplyKillShares(player);
@@ -46,6 +53,27 @@ public static partial class Game
                 await RevealHeldBack(player);
             }
 
+        }, needsWork: () =>
+        {
+            if (ServerTrace.Sync || !player.KillShares.IsEmpty) return true;
+            if (player.Paused)
+                return IsMonsterRunner(player)
+                    && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player));
+            if (player.FreezeShown != player.FreezeGeneration || player.HeldMove is not null) return true;
+            if (player.Area.Monsters.Count > 0 || player.Totems.All.Count > 0) return true;
+            if (IsMonsterRunner(player)
+                && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player)))
+                return true;
+            if (player.Instance is { PlayersSnapshot.Length: > 1 }) return true;
+            double now = AreaTime(player);
+            if (!player.Walk.Reached || player.Walk.ArrivesAt > player.WalkersSteppedTo || player.Walk.Moving(now))
+                return true;
+            if (!player.Connection.LockstepClient)
+            {
+                if (lastIdlePushPos != player.Walk.Position(now) || lastIdleBarrierCount != player.Barrier.Count)
+                    return true;
+            }
+            return false;
         });
     }
 

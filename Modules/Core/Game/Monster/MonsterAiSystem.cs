@@ -475,11 +475,14 @@ public static partial class Game
         return true;
     }
 
+    static readonly RuleTable<PlayerUpdatesState, Func<bool>> OutputGuardsByUpdates = new();
+
     static void UseAiView(Player player, PlayerUpdatesState updates)
     {
-        AreaUpdateContext.Value = updates;
-        Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(player, updates);
-        Program.ActingPlayer.Value = player;
+        var guard = OutputGuardsByUpdates.GetValue(updates, u => () => PlayerUpdatesCurrent(player, u));
+        if (!ReferenceEquals(AreaUpdateContext.Value, updates)) AreaUpdateContext.Value = updates;
+        if (!ReferenceEquals(Program.ProjectileOutputGuard.Value, guard)) Program.ProjectileOutputGuard.Value = guard;
+        if (!ReferenceEquals(Program.ActingPlayer.Value, player)) Program.ActingPlayer.Value = player;
     }
 
     // The original aim and action clock survive a party member dying or leaving mid-cast.

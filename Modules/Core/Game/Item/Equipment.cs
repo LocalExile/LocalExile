@@ -126,21 +126,38 @@ public static partial class Game
         return WeaponIn(player, held, main, !main && ReferenceEquals(held.Item, ActiveOffHand(player)?.Item));
     }
 
-    static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool isMain, bool isOff) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, isMain, isOff, player.Pools.Level) is { } weapon && hand is { } active
-            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!, isMain, isOff).ToFrozenDictionary() } : null;
+    static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool isMain, bool isOff)
+    {
+        if (WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, isMain, isOff, player.Pools.Level) is not { } weapon
+            || hand is not { } active) return null;
+        var entry = SupportedAttackDamage.WeaponSourcesEntry(active.Item, ItemsFor(player).Mods);
+        if (!entry.HasConditionalLocal) return weapon;
+        return weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!, isMain, isOff).ToFrozenDictionary() };
+    }
 
     static readonly Func<string, int?> MainHandCondition = key => key switch { "in_main_hand" => 1, "in_off_hand" => 0, _ => null };
     static readonly Func<string, int?> OffHandCondition = key => key switch { "in_main_hand" => 0, "in_off_hand" => 1, _ => null };
+
+    static IReadOnlyDictionary<uint, int> QualifiedHandLocalStatsReadOnly(Player player, Item item,
+        bool isMain = false, bool isOff = false)
+    {
+        var mods = ItemsFor(player).Mods;
+        var entry = SupportedAttackDamage.WeaponSourcesEntry(item, mods);
+        if (!entry.HasConditionalLocal) return entry.Sources;
+        return QualifiedHandLocalStats(player, item, entry.Sources, isMain, isOff);
+    }
 
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
         IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
     {
         var mods = ItemsFor(player).Mods;
-        var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, mods));
-        var local = ItemModStats.Local(item, mods);
-        if (local.Keys.Any(name => StatConditions.PlainOf(Stats.Name(name)) is not null))
+        var entry = weaponSources is null ? SupportedAttackDamage.WeaponSourcesEntry(item, mods) : null;
+        var result = new Dictionary<uint, int>(weaponSources ?? entry!.Sources);
+        bool hasConditional = entry is not null ? entry.HasConditionalLocal
+            : SupportedAttackDamage.WeaponSourcesEntry(item, mods).HasConditionalLocal;
+        if (hasConditional)
         {
+            var local = ItemModStats.LocalReadOnly(item, mods);
             // The cached key's flags are the build-time values: a flag the sum never read can flip while the cache still
             // hits, and the first local-mods read after the flip would see the build-time value. Read the live flags, so
             // a conditional local mod always answers from the flag as it is now.
@@ -153,11 +170,30 @@ public static partial class Game
         return result;
     }
 
+    sealed record WeaponInCacheKey(int ClassRow, byte HandKind, int Level, int AttackMs, int Min, int Max, int Range);
+    sealed record WeaponInCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, LeagueRuntime? League,
+        WeaponInCacheKey Key, SkillCatalog.Unarmed Weapon);
+    static readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, WeaponInCacheEntry>> WeaponInCache = new();
+
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
         (Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand = false, bool offHand = false, int level = 0)
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
+        byte handKind = mainHand ? (byte)1 : offHand ? (byte)2 : (byte)0;
+        var byItem = WeaponInCache.GetOrCreateValue(catalog.Mods);
+        long modRev = catalog.Mods.Revision;
+        long extraRev = GameEvents.ItemExtraMods.Revision;
+        int qtyVer = Quantities.Version;
+        LeagueRuntime? league = GameEvents.ItemExtraMods.Any
+            ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
+            : null;
+        var key = new WeaponInCacheKey(classRow, handKind, level, ms, min, max, range);
+        if (byItem.TryGetValue(item, out var cached)
+            && cached.ModRevision == modRev && cached.ExtraRevision == extraRev
+            && cached.QuantityVersion == qtyVer && ReferenceEquals(cached.League, league)
+            && cached.Key == key)
+            return cached.Weapon;
         var handSubject = new StatConditions.Subject(Value: mainHand ? MainHandCondition : offHand ? OffHandCondition : null);
         var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, handSubject,
             mainHand || offHand ? Stats.Has : null, level);
@@ -166,12 +202,14 @@ public static partial class Game
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
         range += sources.GetValueOrDefault(Stat.LocalWeaponRangePlus);
         // The weapon's class decides Arcane Might's wand-only grant and the melee context of its own components.
-        return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
+        var weapon = new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
             LocalDamage = local.Damage, LocalSources = sources, OffHand = offHand,
             ItemClass = type.Class, UnlinkedSockets = SocketLayout.CountUnlinked(item),
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
+        byItem.AddOrUpdate(item, new WeaponInCacheEntry(modRev, extraRev, qtyVer, league, key, weapon));
+        return weapon;
     }
 
     // The off-hand weapon of a dual-wielded attack (the active set's Offhand1), with the same values WeaponIn gives the main
@@ -266,32 +304,51 @@ public static partial class Game
         bool mainAll1 = AllTypes(2), offAll1 = AllTypes(3),
             mainAll2 = !activeSet && AllTypes(14), offAll2 = !activeSet && AllTypes(15);
         bool allTypes = mainAll1 || offAll1 || mainAll2 || offAll2;
-        var all = new[] { main1, off1, main2, off2 }.OfType<ItemCatalog.BaseType>().ToList();
+        bool staff = false, bow = false, oneHand = false, twoHand = false, anyMelee = false, oneHandMelee = false,
+            twoHandMelee = false, axe = allTypes, sword = allTypes, mace = allTypes, claw = allTypes, dagger = allTypes, wand = false;
+        void Accumulate(ItemCatalog.BaseType? t)
+        {
+            if (t is null) return;
+            string cls = t.Class;
+            if (cls is "Staff" or "Warstaff") staff = true;
+            if (cls == "Bow") { bow = true; twoHand = true; }
+            if (OneHandMelee(t)) { oneHand = true; oneHandMelee = true; anyMelee = true; }
+            else if (cls == "Wand") { oneHand = true; wand = true; }
+            if (TwoHandMelee(t)) { twoHand = true; twoHandMelee = true; anyMelee = true; }
+            if (cls is "One Hand Axe" or "Two Hand Axe") axe = true;
+            else if (cls is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword") sword = true;
+            else if (cls is "One Hand Mace" or "Two Hand Mace" or "Sceptre") mace = true;
+            else if (cls == "Claw") claw = true;
+            else if (cls is "Dagger" or "Rune Dagger") dagger = true;
+        }
+        Accumulate(main1); Accumulate(off1); Accumulate(main2); Accumulate(off2);
         var dual = Pair(main1, off1) || Pair(main2, off2)
             || CountsAsDualWielding(first?.Item, catalog.Mods) || CountsAsDualWielding(second?.Item, catalog.Mods);
         var claws = ((main1?.Class == "Claw" || mainAll1) && (off1?.Class == "Claw" || offAll1))
             || ((main2?.Class == "Claw" || mainAll2) && (off2?.Class == "Claw" || offAll2));
         var unarmed = main1 is null && main2 is null;
         var mainItem = (first ?? second)?.Item;
-        var local = mainItem is null ? [] : ItemModStats.Local(mainItem, catalog.Mods);
+        IReadOnlyDictionary<uint, int> local = mainItem is null
+            ? System.Collections.Frozen.FrozenDictionary<uint, int>.Empty
+            : ItemModStats.LocalReadOnly(mainItem, catalog.Mods);
         return new WeaponProfile(
             Shield: activeSet ? off1?.Class == "Shield" : hasShield(),
             DualWield: dual,
-            Staff: all.Any(t => t.Class is "Staff" or "Warstaff"),
-            Bow: all.Any(t => t.Class == "Bow"),
+            Staff: staff,
+            Bow: bow,
             DualClaws: claws,
             Unarmed: unarmed,
-            OneHand: all.Any(OneHand),
-            TwoHand: all.Any(t => TwoHandMelee(t) || t.Class == "Bow"),
-            Melee: unarmed || all.Any(t => OneHandMelee(t) || TwoHandMelee(t)),
-            OneHandMelee: all.Any(OneHandMelee),
-            TwoHandMelee: all.Any(TwoHandMelee),
-            Axe: allTypes || all.Any(t => t.Class is "One Hand Axe" or "Two Hand Axe"),
-            Sword: allTypes || all.Any(t => t.Class is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword"),
-            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace" or "Sceptre"),
-            Claw: allTypes || all.Any(t => t.Class == "Claw"),
-            Dagger: allTypes || all.Any(t => t.Class is "Dagger" or "Rune Dagger"),
-            Wand: all.Any(t => t.Class == "Wand"),
+            OneHand: oneHand,
+            TwoHand: twoHand,
+            Melee: unarmed || anyMelee,
+            OneHandMelee: oneHandMelee,
+            TwoHandMelee: twoHandMelee,
+            Axe: axe,
+            Sword: sword,
+            Mace: mace,
+            Claw: claw,
+            Dagger: dagger,
+            Wand: wand,
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),

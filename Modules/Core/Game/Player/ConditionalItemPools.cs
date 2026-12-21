@@ -472,7 +472,7 @@ public static partial class Game
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
-        StatConditions.Of(name, default) != StatConditions.State.None
+        StatConditions.Of(id, name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
         || OwnedCountItemStats.IsCoefficient(id)
         || IsFlaggedItemStat(id)

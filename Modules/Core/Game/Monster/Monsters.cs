@@ -2310,7 +2310,8 @@ public static partial class Game
                 if (AreaRunsGame(player) || now < next) return;
                 await StepMonsterAi(player, cadence);
                 next = now + cadence.DelayMilliseconds(updates.Schedule.Now(player)) / 1000.0;
-            });
+            },
+            needsWork: () => !AreaRunsGame(player) && updates.Schedule.Now(player) >= next);
     }
 
     /// <summary>Pack-wide aggro propagation: when one pack member aggros or takes a hit, nearby living hostile

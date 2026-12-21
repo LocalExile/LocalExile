@@ -265,19 +265,32 @@ public static partial class Game
     // ResistancePenalty's (Player/Player.cs), so their flags are left out here.
     public static Dictionary<uint, int> WithQuestStats(Player player, Dictionary<uint, int> sources)
     {
-        IReadOnlyDictionary<uint, int> rewards;
+        var rewards = CachedQuestStats(player);
+        if (rewards.Count == 0) return sources;
+        var stats = new Dictionary<uint, int>(sources);
+        foreach (var (stat, value) in rewards)
+            stats[stat] = stats.GetValueOrDefault(stat) + value;
+        return stats;
+    }
+
+    internal static Dictionary<uint, int> WithQuestStatsInPlace(Player player, Dictionary<uint, int> sources)
+    {
+        var rewards = CachedQuestStats(player);
+        if (rewards.Count == 0) return sources;
+        foreach (var (stat, value) in rewards)
+            sources[stat] = sources.GetValueOrDefault(stat) + value;
+        return sources;
+    }
+
+    static IReadOnlyDictionary<uint, int> CachedQuestStats(Player player)
+    {
         var slot = QuestStatCaches.GetOrCreateValue(player);
         if (slot.Flags is null || !slot.Flags.SetEquals(player.Character.QuestFlags))
         {
             slot.Flags = [.. player.Character.QuestFlags];
             slot.Stats = QuestStaticRewards.Default.Stats(slot.Flags.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
         }
-        rewards = slot.Stats;
-        if (rewards.Count == 0) return sources;
-        var stats = new Dictionary<uint, int>(sources);
-        foreach (var (stat, value) in rewards)
-            stats[stat] = stats.GetValueOrDefault(stat) + value;
-        return stats;
+        return slot.Stats;
     }
 
     sealed class QuestStatCache

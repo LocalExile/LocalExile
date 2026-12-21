@@ -1761,7 +1761,6 @@ public static partial class Game
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
-            using var statScope = new PlayerStatScope(player);
             AdvanceUtilityFlasks(player, updates);
             await AdvanceMonsterFlaskDrain(player, updates.Schedule.Now(player));
             await PublishFlaskChanges(player);
@@ -1823,6 +1822,7 @@ public static partial class Game
                 double selfBurn = rf is null ? 0 : RighteousFireBaseDps(player, rf, fireSkill!.Stats, self: true);
                 if (rates.Stale || rf != cachedRf || cachedSelfBurn != selfBurn)
                 {
+                    using var statScope = new PlayerStatScope(player);
                     rates.Stale = false; ratesRead = true;
                     recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));

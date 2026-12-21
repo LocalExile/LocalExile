@@ -4,10 +4,22 @@ public static partial class Game
     /// The player's stats changed (or a life, mana or moving condition flipped), after the area's Stats phase: the systems
     /// that take their configuration from the stats read them here, once, instead of inside the steps that compute them.
     /// </summary>
-    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats)
+    static bool IsResonanceOnlyChange(IReadOnlyCollection<uint> changed)
     {
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        if (changed.Count == 0) return false;
+        foreach (uint key in changed)
+            if (key is not (Stat.FireResonance or Stat.ColdResonance or Stat.LightningResonance or Stat.VirtualLowestResonance
+                or Stat.PhysicalUnholyResonance or Stat.ChaosUnholyResonance or Stat.LightningUnholyResonance or Stat.VirtualLowestUnholyResonance))
+                return false;
+        return true;
+    }
+
+    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats, IReadOnlyCollection<uint>? changed = null)
+    {
         PresentStats(player);
+        // Pure Trinity/Unholy Trinity resonance counter ticks affect none of the reconcilers below.
+        if (changed is not null && IsResonanceOnlyChange(changed)) return;
+        int Get(uint key) => stats.GetValueOrDefault(key);
         RecoveryRatesChanged(player);
         ReconcileInsanityEffects(player, stats);
         double now = AreaTime(player);
@@ -22,7 +34,7 @@ public static partial class Game
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
-        ChargesOf(player).Observe(Get);
+        ChargesOf(player).Observe(stats, immutable: true);
         WakeCharges(player);
         WakeFootsteps(player);
         ReconcileArcaneWakeSource(player);

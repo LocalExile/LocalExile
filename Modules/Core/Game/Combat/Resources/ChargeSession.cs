@@ -34,6 +34,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     Dictionary<uint, int> observed = [];
     Dictionary<uint, int>? spare;
     bool observedOnce;
+    IReadOnlyDictionary<uint, int>? lastObservedRef;
+    int lastObservedHeld0 = -1, lastObservedHeld1 = -1, lastObservedHeld2 = -1;
+    IReadOnlyList<ChargeGains.Periodic>? lastObservedPeriodics;
     double lastStep = double.NaN;
     // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
     // else made (a skill's State.Lose), which the loss triggers count too.
@@ -104,8 +107,33 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     /// the stats the session reads between events (the periodic gains, the gain-to-maximum chances, the duration
     /// stats), kept until the next observation.
     /// </summary>
+    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable = false)
+    {
+        if (immutable && observedOnce && !Degeneration.Active
+            && ReferenceEquals(lastObservedRef, stats)
+            && State.Held(ChargeType.Endurance) == lastObservedHeld0
+            && State.Held(ChargeType.Frenzy) == lastObservedHeld1
+            && State.Held(ChargeType.Power) == lastObservedHeld2
+            && ReferenceEquals(lastObservedPeriodics, ChargeGains.PeriodicsFor(Owner)))
+            return;
+        if (stats is Dictionary<uint, int> dict)
+            Observe(key => dict.TryGetValue(key, out int v) ? v : 0);
+        else
+            Observe(stats.GetValueOrDefault);
+        if (immutable)
+        {
+            lastObservedRef = stats;
+            lastObservedHeld0 = State.Held(ChargeType.Endurance);
+            lastObservedHeld1 = State.Held(ChargeType.Frenzy);
+            lastObservedHeld2 = State.Held(ChargeType.Power);
+            lastObservedPeriodics = ChargeGains.PeriodicsFor(Owner);
+        }
+        else lastObservedRef = null;
+    }
+
     public void Observe(Func<uint, int> get)
     {
+        lastObservedRef = null;
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
         SettleDegeneration(now);
         // A projectile hit can observe all charge stats before the very next hit. Readers

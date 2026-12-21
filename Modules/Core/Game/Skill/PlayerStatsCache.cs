@@ -151,6 +151,7 @@ public static partial class Game
         // Now: the clock the time is on (StatsChangeAt); null for the connection's.
         // A step may read effects on several clocks: one time per clock (the connection's, then each other by identity).
         public readonly Dictionary<PlayerStatStep, List<(double At, Func<double>? Now)>> Timed = [];
+        public readonly List<PlayerStatStep> DueTimedSteps = [];
         // The conditions of life, mana and moving the steps read, as last marked; when moving next changes by itself.
         public long Conditions = -1;
         public double MovingCheckAt = double.PositiveInfinity;
@@ -448,8 +449,26 @@ public static partial class Game
             frame.Area = player.Frames.Area;
         }
         lock (frame.Timed)
-            foreach (var (step, times) in frame.Timed.ToList())
-                if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
+        {
+            if (frame.Timed.Count > 0)
+            {
+                frame.DueTimedSteps.Clear();
+                foreach (var (step, times) in frame.Timed)
+                {
+                    for (int i = 0; i < times.Count; i++)
+                    {
+                        var (at, nowFn) = times[i];
+                        if ((nowFn is null ? clock : nowFn()) >= at) { frame.DueTimedSteps.Add(step); break; }
+                    }
+                }
+                for (int i = 0; i < frame.DueTimedSteps.Count; i++)
+                {
+                    var step = frame.DueTimedSteps[i];
+                    frame.Timed.Remove(step);
+                    graph.MarkRule((int)step);
+                }
+            }
+        }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
         // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
@@ -474,6 +493,7 @@ public static partial class Game
             else if (effectsChanged || fxChanged)
             {
                 graph.MarkRule((int)PlayerStatStep.Sources);
+                graph.MarkRule((int)PlayerStatStep.ActiveEffectRules);
                 if (frame.FxOverlayRevision != fxOverlayRev) graph.MarkRule((int)PlayerStatStep.Auras);
             }
             // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
@@ -524,6 +544,7 @@ public static partial class Game
         }
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.Recovery);
+        frame.Outputs.PassTailHands = null;
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();
@@ -532,6 +553,7 @@ public static partial class Game
         finally
         {
             runningFrame = null;
+            frame.Outputs.PassTailHands = null;
             // Step's result only reports published changes. A recomputation can produce the same values.
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
                 player.Connection.Performance.StatBuild(statProbe);
@@ -543,8 +565,9 @@ public static partial class Game
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
         if (built || frame.Updated)
         {
+            bool forced = frame.Updated;
             frame.Updated = false;
-            PlayerStatsUpdated(player, graph.Values);
+            PlayerStatsUpdated(player, graph.Values, forced ? null : graph.Changed);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them. Dynamic
         // inputs that are not stats (charges, buff state, timed windows) are checked too, so a dynamic-only change or

@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 /// <summary>
 /// One entity's stats, kept current by what changes instead of built again whole.
@@ -22,6 +24,9 @@ public sealed class StatGraph
     public delegate void LayerBuild(StatWriter into);
     public delegate void RuleRun(StatView stats);
 
+    // Dense bitmask table covers every client stat id (1..23362) with 1 array load and 0 hash lookups.
+    const int DenseStatLimit = 24576;
+
     sealed class Layer
     {
         public required LayerBuild Build;
@@ -34,7 +39,9 @@ public sealed class StatGraph
         public required int Index;
         public required RuleRun Run;
         public Dictionary<uint, int?> Writes = [];   // null: the rule removed the id
-        public readonly HashSet<uint> Reads = [];
+        public Dictionary<uint, int?> SpareWrites = [];
+        public readonly List<uint> DenseReads = [];
+        public HashSet<uint>? HighReads;
         public readonly HashSet<int> Inputs = [];
         public bool ReadsAll, Queued;
         public volatile bool HasHighInputs;
@@ -45,12 +52,110 @@ public sealed class StatGraph
         public volatile bool Running;
     }
 
+    // Compact sorted write chain per stat id: inline storage for the common 1-2 writer case (0 heap allocs),
+    // spilling to a sorted small array only when >= 3 rules write the same stat id.
+    struct WriteChain
+    {
+        public int Count;
+        public int Rule0, Rule1;
+        public int? Val0, Val1;
+        public (int Rule, int? Val)[]? Overflow;
+
+        public void Set(int rule, int? val)
+        {
+            if (Count == 0) { Rule0 = rule; Val0 = val; Count = 1; return; }
+            if (Overflow is null)
+            {
+                if (Rule0 == rule) { Val0 = val; return; }
+                if (Count == 1)
+                {
+                    if (rule > Rule0) { Rule1 = rule; Val1 = val; }
+                    else { Rule1 = Rule0; Val1 = Val0; Rule0 = rule; Val0 = val; }
+                    Count = 2;
+                    return;
+                }
+                if (Rule1 == rule) { Val1 = val; return; }
+                var arr = new (int Rule, int? Val)[4];
+                if (rule < Rule0) { arr[0] = (rule, val); arr[1] = (Rule0, Val0); arr[2] = (Rule1, Val1); }
+                else if (rule < Rule1) { arr[0] = (Rule0, Val0); arr[1] = (rule, val); arr[2] = (Rule1, Val1); }
+                else { arr[0] = (Rule0, Val0); arr[1] = (Rule1, Val1); arr[2] = (rule, val); }
+                Overflow = arr;
+                Count = 3;
+                return;
+            }
+            int lo = 0, hi = Count - 1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) >> 1;
+                int k = Overflow[mid].Rule;
+                if (k == rule) { Overflow[mid] = (rule, val); return; }
+                if (k < rule) lo = mid + 1; else hi = mid - 1;
+            }
+            if (Count == Overflow.Length) Array.Resize(ref Overflow, Overflow.Length * 2);
+            if (lo < Count) Array.Copy(Overflow, lo, Overflow, lo + 1, Count - lo);
+            Overflow[lo] = (rule, val);
+            Count++;
+        }
+
+        public bool Remove(int rule)
+        {
+            if (Count == 0) return false;
+            if (Overflow is null)
+            {
+                if (Rule0 == rule)
+                {
+                    if (Count == 2) { Rule0 = Rule1; Val0 = Val1; }
+                    Count--;
+                    return true;
+                }
+                if (Count == 2 && Rule1 == rule) { Count = 1; return true; }
+                return false;
+            }
+            int lo = 0, hi = Count - 1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) >> 1;
+                int k = Overflow[mid].Rule;
+                if (k == rule)
+                {
+                    if (mid + 1 < Count) Array.Copy(Overflow, mid + 1, Overflow, mid, Count - mid - 1);
+                    Count--;
+                    return true;
+                }
+                if (k < rule) lo = mid + 1; else hi = mid - 1;
+            }
+            return false;
+        }
+
+        public readonly bool TryVisible(int index, out int? written)
+        {
+            if (Count == 0) { written = null; return false; }
+            if (Overflow is null)
+            {
+                if (Count == 2 && Rule1 < index) { written = Val1; return true; }
+                if (Rule0 < index) { written = Val0; return true; }
+                written = null;
+                return false;
+            }
+            int lo = 0, hi = Count - 1, found = -1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (Overflow[mid].Rule < index) { found = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            if (found >= 0) { written = Overflow[found].Val; return true; }
+            written = null;
+            return false;
+        }
+    }
+
     readonly List<Layer> layers = [];
     readonly List<Rule> rules = [];
     readonly Dictionary<uint, int> totals = [];          // the layers' sums
     readonly Dictionary<uint, int> layerWriters = [];    // how many layers write an id (0 = absent from the sums)
-    readonly Dictionary<uint, SortedList<int, int?>> writes = [];   // each id's rule writes, by rule index
-    readonly Dictionary<uint, HashSet<Rule>> readers = [];
+    readonly Dictionary<uint, WriteChain> writes = [];   // each id's rule writes, by rule index
+    ulong[]? denseReaders;                               // lazily allocated only when a rule reads a dense client stat id
+    Dictionary<uint, HashSet<Rule>>? highReaders;        // fallback for server ids >= DenseStatLimit or rule index >= 64
     readonly HashSet<Rule> allReaders = [];
     readonly Dictionary<int, HashSet<Rule>> inputReaders = [];
     readonly HashSet<uint> changed = [];
@@ -70,13 +175,20 @@ public sealed class StatGraph
     /// them takes no lock.</summary>
     public IReadOnlyDictionary<uint, int> Values => values;
 
+    /// <summary>Whether any rule currently subscribes to <paramref name="input"/>.</summary>
+    public bool HasInputReader(int input)
+    {
+        lock (this)
+            return inputReaders.TryGetValue(input, out var set) && set.Count > 0;
+    }
+
     /// <summary>The values the rule <paramref name="rule"/> saw in the last step: the layers' sums with the earlier rules'
     /// writes (a panel's sources, the stats before its tail).</summary>
     public Dictionary<uint, int> ValuesBefore(int rule)
     {
         lock (this)
         {
-            var before = new Dictionary<uint, int>();
+            var before = new Dictionary<uint, int>(layerWriters.Count + writes.Count);
             foreach (uint id in VisibleIds(rule))
                 if (Visible(rule, id, out int value)) before[id] = value;
             return before;
@@ -205,14 +317,15 @@ public sealed class StatGraph
                 long version = Volatile.Read(ref rule.MarkedVersion);
                 rule.Running = true;
                 RuleRuns++;
-                foreach (uint id in rule.Reads) readers[id].Remove(rule);
-                rule.Reads.Clear();
+                ClearRuleReads(rule);
                 foreach (int input in rule.Inputs) inputReaders[input].Remove(rule);
                 rule.Inputs.Clear();
                 rule.InputMask = 0;
                 rule.HasHighInputs = false;
                 if (rule.ReadsAll) { allReaders.Remove(rule); rule.ReadsAll = false; }
-                var view = new StatView(this, rule);
+                var written = rule.SpareWrites;
+                written.Clear();
+                var view = new StatView(this, rule, written);
                 var outer = reading;
                 reading = view;
                 try { rule.Run(view); }
@@ -234,9 +347,26 @@ public sealed class StatGraph
                     Volatile.Write(ref rule.CompletedVersion, version);
                     rule.Running = false;
                 }
-                ApplyRule(rule, view.Written);
+                ApplyRule(rule, written);
             }
             return Publish();
+        }
+    }
+
+    void ClearRuleReads(Rule rule)
+    {
+        if (rule.DenseReads.Count > 0 && denseReaders is { } dense)
+        {
+            ulong clearBit = ~(1UL << rule.Index);
+            var list = rule.DenseReads;
+            for (int i = 0; i < list.Count; i++) dense[list[i]] &= clearBit;
+            list.Clear();
+        }
+        if (rule.HighReads is { Count: > 0 } high && highReaders is { } map)
+        {
+            foreach (uint id in high)
+                if (map.TryGetValue(id, out var set)) set.Remove(rule);
+            high.Clear();
         }
     }
 
@@ -268,29 +398,49 @@ public sealed class StatGraph
 
     void ApplyRule(Rule rule, Dictionary<uint, int?> written)
     {
-        foreach (var (id, _) in rule.Writes)
+        var previous = rule.Writes;
+        foreach (var (id, _) in previous)
             if (!written.ContainsKey(id))
             {
-                var list = writes[id];
-                list.Remove(rule.Index);
-                if (list.Count == 0) writes.Remove(id);
+                ref var chain = ref CollectionsMarshal.GetValueRefOrNullRef(writes, id);
+                if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref chain))
+                {
+                    chain.Remove(rule.Index);
+                    if (chain.Count == 0) writes.Remove(id);
+                }
                 Touched(id, rule.Index);
             }
         foreach (var (id, value) in written)
         {
-            if (rule.Writes.TryGetValue(id, out int? old) && old == value) continue;
-            if (!writes.TryGetValue(id, out var list)) writes[id] = list = [];
-            list[rule.Index] = value;
+            if (previous.TryGetValue(id, out int? old) && old == value) continue;
+            ref var chain = ref CollectionsMarshal.GetValueRefOrAddDefault(writes, id, out _);
+            chain.Set(rule.Index, value);
             Touched(id, rule.Index);
         }
         rule.Writes = written;
+        rule.SpareWrites = previous;
     }
 
     // An id changed for the rules after index `after` (-1: the layers' sums, every rule).
     void Touched(uint id, int after)
     {
         changed.Add(id);
-        if (readers.TryGetValue(id, out var set))
+        if (id < DenseStatLimit && denseReaders is { } dense)
+        {
+            ulong mask = dense[id];
+            if (mask != 0)
+            {
+                if (after >= 63) mask = 0;
+                else if (after >= 0) mask &= ~0UL << (after + 1);
+                while (mask != 0)
+                {
+                    int idx = BitOperations.TrailingZeroCount(mask);
+                    mask &= mask - 1;
+                    Queue(rules[idx]);
+                }
+            }
+        }
+        if (highReaders is { } map && map.TryGetValue(id, out var set))
             foreach (var r in set) if (r.Index > after) Queue(r);
         foreach (var r in allReaders) if (r.Index > after) Queue(r);
     }
@@ -307,7 +457,7 @@ public sealed class StatGraph
     {
         if (changed.Count == 0) { Changed = []; return false; }
         Dictionary<uint, int>? next = null;
-        var differs = new List<uint>();
+        List<uint>? differs = null;
         foreach (uint id in changed)
         {
             bool present = Visible(int.MaxValue, id, out int value);
@@ -315,10 +465,10 @@ public sealed class StatGraph
             if (present == had && (!present || old == value)) continue;
             next ??= new Dictionary<uint, int>(values);
             if (present) next[id] = value; else next.Remove(id);
-            differs.Add(id);
+            (differs ??= new(changed.Count)).Add(id);
         }
         changed.Clear();
-        Changed = differs;
+        Changed = differs is null ? [] : differs;
         if (next is null) return false;
         values = next;
         Steps++;
@@ -328,21 +478,12 @@ public sealed class StatGraph
     // The id as a rule at `index` sees it: the last earlier rule's write, else the layers' sum.
     bool Visible(int index, uint id, out int value)
     {
-        if (writes.TryGetValue(id, out var list))
+        ref var chain = ref CollectionsMarshal.GetValueRefOrNullRef(writes, id);
+        if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref chain)
+            && chain.TryVisible(index, out int? written))
         {
-            var keys = list.Keys;
-            int lo = 0, hi = keys.Count - 1, found = -1;
-            while (lo <= hi)
-            {
-                int mid = (lo + hi) >> 1;
-                if (keys[mid] < index) { found = mid; lo = mid + 1; } else hi = mid - 1;
-            }
-            if (found >= 0)
-            {
-                int? written = list.Values[found];
-                value = written ?? 0;
-                return written.HasValue;
-            }
+            value = written ?? 0;
+            return written.HasValue;
         }
         if (layerWriters.ContainsKey(id)) { value = totals.GetValueOrDefault(id); return true; }
         value = 0;
@@ -364,10 +505,15 @@ public sealed class StatGraph
     {
         readonly StatGraph graph;
         readonly Rule rule;
-        internal readonly Dictionary<uint, int?> Written = [];
+        internal readonly Dictionary<uint, int?> Written;
         internal bool Done;
 
-        internal StatView(StatGraph graph, Rule rule) { this.graph = graph; this.rule = rule; }
+        internal StatView(StatGraph graph, Rule rule, Dictionary<uint, int?> written)
+        {
+            this.graph = graph;
+            this.rule = rule;
+            Written = written;
+        }
 
         // The running rule of this graph comes before rule `index` (the step holds the graph's lock on this thread).
         internal bool Precedes(StatGraph g, int index) => !Done && ReferenceEquals(graph, g) && index > rule.Index;
@@ -378,10 +524,25 @@ public sealed class StatGraph
         {
             var r = Live;
             if (Written.TryGetValue(id, out int? own)) { value = own ?? 0; return own.HasValue; }
-            if (r.Reads.Add(id))
+            if (id < DenseStatLimit && r.Index < 64)
             {
-                if (!graph.readers.TryGetValue(id, out var set)) graph.readers[id] = set = [];
-                set.Add(r);
+                var dense = graph.denseReaders ??= new ulong[DenseStatLimit];
+                ulong bit = 1UL << r.Index;
+                if ((dense[id] & bit) == 0)
+                {
+                    dense[id] |= bit;
+                    r.DenseReads.Add(id);
+                }
+            }
+            else
+            {
+                var high = r.HighReads ??= [];
+                if (high.Add(id))
+                {
+                    var map = graph.highReaders ??= [];
+                    if (!map.TryGetValue(id, out var set)) map[id] = set = [];
+                    set.Add(r);
+                }
             }
             return graph.Visible(r.Index, id, out value);
         }

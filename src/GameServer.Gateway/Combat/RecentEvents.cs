@@ -354,6 +354,11 @@ public sealed class RecentEvents
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
+    public long AmountUntracked(string key, double now)
+    {
+        lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
+    }
+
     static long SumAmount(List<(double At, long Amount)> entries, double now)
     {
         long total = 0;
@@ -597,6 +602,30 @@ public sealed class RecentEvents
     {
         Read(key);
         lock (gate) return HappenedLocked(key, now);
+    }
+
+    public bool HappenedUntracked(string key, double now)
+    {
+        lock (gate) return HappenedLocked(key, now);
+    }
+
+    /// <summary>Checks whether the currently active recent events equal <paramref name="expected"/> without allocating
+    /// a snapshot set or recording membership reads on <paramref name="expected"/>.</summary>
+    public bool MatchesSnapshot(IReadOnlySet<string> expected, double now)
+    {
+        var raw = expected as EventSnapshot;
+        int active = 0;
+        lock (gate)
+        {
+            foreach (var (key, at) in last)
+            {
+                if (!Recent(at, now, Window(key))) continue;
+                bool present = raw is not null ? ((HashSet<string>)raw).Contains(key) : expected.Contains(key);
+                if (!present) return false;
+                active++;
+            }
+        }
+        return active == expected.Count;
     }
 
     bool HappenedLocked(string key, double now) =>

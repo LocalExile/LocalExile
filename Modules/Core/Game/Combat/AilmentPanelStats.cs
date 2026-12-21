@@ -82,9 +82,49 @@ public static class AilmentPanelStats
         CriticalIgniteDotMultiplierStat = Stat.Of("critical_ignite_dot_multiplier_+"),
         CriticalPoisonDotMultiplierStat = Stat.Of("critical_poison_dot_multiplier_+");
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Hand, string Ailment, bool Critical, bool Maximum, bool ChaosOnly), uint> RowStatIds = new();
+    static readonly uint[] PrecomputedRowStats = BuildPrecomputedRowStats();
+    static readonly uint[] MainHandRows = BuildHandRows("main_hand"),
+        OffHandRows = BuildHandRows("off_hand"),
+        SpellRows = BuildHandRows("spell"),
+        SecondaryRows = BuildHandRows("secondary");
+
+    static uint[] BuildPrecomputedRowStats()
+    {
+        string[] hands = ["main_hand", "off_hand", "spell", "secondary"];
+        string[] ailments = ["bleeding", "ignite", "poison"];
+        var arr = new uint[4 * 3 * 8];
+        for (int h = 0; h < 4; h++)
+            for (int a = 0; a < 3; a++)
+                for (int c = 0; c < 2; c++)
+                    for (int m = 0; m < 2; m++)
+                        for (int ch = 0; ch < 2; ch++)
+                            arr[(h * 3 + a) * 8 + (c << 2) + (m << 1) + ch] =
+                                Stat.Of($"{(m != 0 ? "maximum" : "minimum")}_{ailments[a]}_damage_to_{(ch != 0 ? "always_" : "")}deal_per_minute_from_{(c != 0 ? "critical" : "non_critical")}_{hands[h]}_damage");
+        return arr;
+    }
+
+    static uint[] BuildHandRows(string hand)
+    {
+        var list = new List<uint>(16);
+        foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
+        {
+            if (ailment == "bleeding" && hand is not ("main_hand" or "off_hand")) continue;
+            foreach (string kind in new[] { "non_critical", "critical" })
+                foreach (string bound in new[] { "minimum", "maximum" })
+                {
+                    list.Add(Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{hand}_damage"));
+                    if (ailment == "poison") list.Add(Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage"));
+                }
+        }
+        return [.. list];
+    }
 
     static uint RowStat(string hand, string ailment, bool critical, bool maximum, bool chaosOnly = false)
     {
+        int h = hand switch { "main_hand" => 0, "off_hand" => 1, "spell" => 2, "secondary" => 3, _ => -1 };
+        int a = ailment switch { "bleeding" => 0, "ignite" => 1, "poison" => 2, _ => -1 };
+        if (h >= 0 && a >= 0)
+            return PrecomputedRowStats[(h * 3 + a) * 8 + (critical ? 4 : 0) + (maximum ? 2 : 0) + (chaosOnly ? 1 : 0)];
         var key = (hand, ailment, critical, maximum, chaosOnly);
         if (RowStatIds.TryGetValue(key, out uint found)) return found;
         string name = $"{(maximum ? "maximum" : "minimum")}_{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{(critical ? "critical" : "non_critical")}_{hand}_damage";
@@ -511,19 +551,14 @@ public static class AilmentPanelStats
     }
 
     /// <summary>Every row name of a context, for callers that clear the rows of a hand that is no longer swung.</summary>
-    public static IEnumerable<uint> Rows(string hand)
+    public static IEnumerable<uint> Rows(string hand) => hand switch
     {
-        foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
-        {
-            if (ailment == "bleeding" && hand is not ("main_hand" or "off_hand")) continue;
-            foreach (string kind in new[] { "non_critical", "critical" })
-                foreach (string bound in new[] { "minimum", "maximum" })
-                {
-                    yield return Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{hand}_damage");
-                    if (ailment == "poison") yield return Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage");
-                }
-        }
-    }
+        "main_hand" => MainHandRows,
+        "off_hand" => OffHandRows,
+        "spell" => SpellRows,
+        "secondary" => SecondaryRows,
+        _ => BuildHandRows(hand),
+    };
 }
 
 public static partial class Game
