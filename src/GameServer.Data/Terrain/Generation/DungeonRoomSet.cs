@@ -240,7 +240,7 @@ sealed class DungeonRoomSet
 
     static string? FirstOwnEdge(DungeonRoom r)
     {
-        if (r.HasHeaderKey) return r.FirstHeaderEdge;
+        if (r.HasHeaderKey) return r.FirstHeaderEdge is { } edge && r.Def is not null ? edge : null;
         return r.Def?.Key.Edges.FirstOrDefault(e => e is not null);
     }
 
@@ -310,7 +310,9 @@ sealed class DungeonRoomSet
     }
 
     static bool SameGround(DungeonRoom r, string? ground) =>
-        string.Equals(r.HasHeaderKey ? r.HeaderGround0 : r.Def!.Key.Grounds[0], ground, StringComparison.OrdinalIgnoreCase);
+        r.HasHeaderKey
+            ? string.Equals(r.HeaderGround0, ground, StringComparison.OrdinalIgnoreCase) && r.Def is not null
+            : r.Def is { } d && string.Equals(d.Key.Grounds[0], ground, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>0x141ffbfb0</c>'s per-ground size lists (room set +0x98, keyed by room data +0x13a): each fill
     /// room of the ground adds (w, h) and, when not square, (h, w), each at its weight, in room set order.</summary>

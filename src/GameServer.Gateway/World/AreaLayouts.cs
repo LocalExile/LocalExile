@@ -526,10 +526,11 @@ public static class AreaLayouts
         if (!File.Exists(bin) || !File.Exists(meta)) return null;
         try
         {
-            var m = JsonDocument.Parse(File.ReadAllText(meta)).RootElement;
+            using var doc = JsonDocument.Parse(File.ReadAllText(meta));
+            var m = doc.RootElement;
             int w = m.GetProperty("w").GetInt32(), h = m.GetProperty("h").GetInt32();
             byte[] cells = File.ReadAllBytes(bin);
-            return cells.Length == w * h ? SightOf(cells, w, h) : null;
+            return w > 0 && h > 0 && cells.LongLength == (long)w * h ? SightOf(cells, w, h) : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -539,24 +540,31 @@ public static class AreaLayouts
 
     // 1 byte per cell, 0 … 5; a cell off the grid reads 0, as the client's does (0x141d888f0).
     static Func<int, int, int> SightOf(byte[] cells, int w, int h) =>
-        (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
+        w <= 0 || h <= 0 || cells.LongLength < (long)w * h
+            ? (_, _) => 0
+            : (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
 
     static Func<int, int, int> SightOf(WalkGrid grid) => grid.ProjectileOrZero;
 
     static Func<int, int, int, bool> Clearance(byte[] cells, int w, int h) =>
-        (x, y, size) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= size + 1;
+        w <= 0 || h <= 0 || cells.LongLength < (long)w * h
+            ? (_, _, _) => false
+            : (x, y, size) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= size + 1;
 
     static Func<int, int, int, bool> Clearance(WalkGrid grid) =>
         (x, y, size) => (uint)x < (uint)grid.Width && (uint)y < (uint)grid.Height && grid.WalkAt(x, y) >= size + 1;
 
     static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
-        (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
+        w <= 0 || h <= 0 || cells.LongLength < (long)w * h
+            ? (_, _) => 0
+            : (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
 
     static Func<int, int, int> WalkValues(WalkGrid grid) => grid.WalkOrZero;
 
     // 1 byte per cell; the client walks on values >= 2 (Agents/docs/protocol/07 §5).
     static Func<int, int, bool> Walkable(byte[] cells, int w, int h)
     {
+        if (w <= 0 || h <= 0 || cells.LongLength < (long)w * h) return (_, _) => false;
         Func<int, int, bool> fn = (x, y) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= 2;
         WalkSources.AddOrUpdate(fn, new WalkSource(w, h, null, cells));
         return fn;

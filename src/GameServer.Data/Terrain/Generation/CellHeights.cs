@@ -81,6 +81,7 @@ public sealed class HeightMap
         if (tile.Sub is not { } sub) return 0;
         int lx = x - tx * 23, ly = y - ty * 23;
         int u, v;
+        // 0x142faa4d8: per back-turned orientation code, which of (22 − x, x, 22 − y, y) give tile-frame (u, v).
         switch (tile.BackCode)
         {
             case 0: u = lx; v = ly; break;
@@ -132,6 +133,7 @@ public sealed class HeightMap
         if (tile.Sub is not { } sub) return 0;
         int lx = x - tx * 23, ly = y - ty * 23;
         int u, v;
+        // 0x142faa4d8: per back-turned orientation code, which of (22 − x, x, 22 − y, y) give tile-frame (u, v).
         switch (tile.BackCode)
         {
             case 0: u = lx; v = ly; break;
@@ -234,7 +236,8 @@ public sealed class HeightMap
 /// entry, or one without walkability data, is 0.</summary>
 public static class CellHeights
 {
-    // 0x142fc2028: the code that turns an entry of each orientation back (1 and 3 swap).
+    // 0x142fc2028: the code that turns an entry of each orientation back (1 and 3 swap); 0x142faa4d8: per code, which
+    // of (22 − x, x, 22 − y, y) give the tile-frame column and row (unrolled in HeightMap).
     static readonly byte[] Back = [0, 3, 2, 1, 4, 5, 6, 7, 8];
 
     /// <summary>Collects the compact per-tile height references for <paramref name="grid"/> (zero per-cell allocation).</summary>

@@ -231,6 +231,8 @@ sealed class Overlays
         public readonly List<OverlayGroup> Groups = [];
     }
 
+    /// <summary>True when the graph record's +0x90 bit 0 (a .dgr) is off and an edge of the key has size 3, so spots are
+    /// scanned at every third position in both axes (<c>0x142005e40</c>).</summary>
     bool Step3(OverlayGroup g)
     {
         if (_dungeon) return false;
@@ -240,7 +242,8 @@ sealed class Overlays
         return false;
     }
 
-    /// <summary><c>0x142005e40</c>: single-group scan (x outer, y inner = already strictly sorted by x * 0x10000 + y).</summary>
+    /// <summary><c>0x142005e40</c>: single-group scan (every third position when <see cref="Step3"/> holds), x outer / y
+    /// inner so spots are emitted already sorted by (x, y) (<c>0x142006090</c>).</summary>
     void SpotsSingle(OverlayGroup g, List<Spot> spots)
     {
         if (g.Rooms.Count == 0) return;
@@ -268,6 +271,9 @@ sealed class Overlays
                 }
     }
 
+    /// <summary><c>0x142005e40</c>: multi-group scan for <c>Order == 0</c> (every third position when <see cref="Step3"/>
+    /// holds), inserting into the <c>x * _height + y</c> flat map so linear extraction matches <c>0x142006090</c>'s (x, y)
+    /// sort order.</summary>
     void SpotsIntoMap(OverlayGroup g, Spot?[] map, ref int count)
     {
         if (g.Rooms.Count == 0) return;

@@ -31,7 +31,7 @@ public static class ServerLevels
         IReadOnlyList<PlacedDoodad> Doodads, IReadOnlyList<PlacedArmRoom> Rooms, IReadOnlyList<PlacedTileObject> QuestObjects,
         byte[] Projectile)
     {
-        readonly WalkGrid? _walkGrid;
+        WalkGrid? _walkGrid;
         HeightMap? _heightMap;
         byte[]? _walk = Walk;
         short[]? _heights = Heights;
@@ -110,7 +110,7 @@ public static class ServerLevels
                 Volatile.Write(ref _walkWeak, new(unpacked));
                 return unpacked;
             }
-            init { _walk = value; _walkWeak = null; }
+            init { _walk = value; _walkWeak = null; if (_walk is not null && _projectile is not null) _walkGrid = null; }
         }
 
         public short[] Heights
@@ -136,7 +136,7 @@ public static class ServerLevels
                 Volatile.Write(ref _projWeak, new(unpacked));
                 return unpacked;
             }
-            init { _projectile = value; _projWeak = null; }
+            init { _projectile = value; _projWeak = null; if (_walk is not null && _projectile is not null) _walkGrid = null; }
         }
 
         /// <summary>Walkability value (0..5, walkable from 2) at cell (<paramref name="x"/>, <paramref name="y"/>).</summary>
