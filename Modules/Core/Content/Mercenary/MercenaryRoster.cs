@@ -28,6 +28,8 @@ public sealed partial class MercenaryModule
     public sealed class HiredMercenary
     {
         public byte Key { get; set; }
+        /// <summary>The encounter payout that created this permanent hire or temporary recruit; makes a retried commit idempotent.</summary>
+        public string? HireLedgerId { get; set; }
         public int ClassRow { get; set; }
         public int BuildRow { get; set; }
         public byte Level { get; set; }

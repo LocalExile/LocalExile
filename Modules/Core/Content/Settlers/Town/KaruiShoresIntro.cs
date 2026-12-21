@@ -64,8 +64,9 @@ public static class KaruiShoresIntro
     public const int LqfTutorialComplete = 1440;
     public const int LqfMappingTalkIsla = 1577;            // VillageKingsmarchMappingTalkIsla
     public const int LqfRecombinatorUnlocked = 1578;       // VillageKingsmarchRecombinatorUnlocked
-    // QuestStates 198..202 and Johan's reward rows 3616..3620 use these milestone flags between an activity
-    // and its reward. The final completion flags (732/876/878/368/345) belong to QuestRewardOffers 124..128.
+    // QuestStates 198..202 use these mid-quest flags on the activity step. Johan's dialogue rows 3616..3620
+    // require 617/621/625/628/631 respectively AND exclude the final 732/876/878/368/345, so a completed quest
+    // stops offering that reward. QuestRewardOffers 124..128 grant those final flags (not the rows above).
     public const int LqfShipmentDispatched = 615;
     public const int LqfShippingRewardsClaimed = 617;
     public const int LqfBarSmelted = 621;

@@ -45,6 +45,34 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
     static bool CanAct(Player player) => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
 
+    /// <summary>
+    /// Commits the shipping side quest milestone and, when this was the last reward row, returns the ship to Idle.
+    /// Both are durable before their own presentation. A disconnected or failing viewer must not leave a returned,
+    /// empty ship busy: the state transition runs even when the flag notification's send throws, and a failed idle
+    /// notification is retried by the normal ship-state sync rather than blocking later dispatch.
+    /// </summary>
+    async Task FinishShippingClaimAsync(Player player, OpenRewardSession session)
+    {
+        if (session.SourceKind != SourceShipping) return;
+        try
+        {
+            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            Console.WriteLine($"[gateway] {CharacterName(player)}: shipping reward milestone notification failed after persistence: {ex.Message}");
+        }
+        try
+        {
+            if (!HasAnyRewards(session.Account, session.League, SourceShipping, session.SlotIndex))
+                await OperationsSubsystem.Shipping.OnRewardsEmptiedAsync(player, session.SlotIndex);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            Console.WriteLine($"[gateway] {CharacterName(player)}: shipping idle-state notification failed after persistence: {ex.Message}");
+        }
+    }
+
     readonly ConcurrentDictionary<Player, OpenRewardSession> _sessions = new();
     readonly Lock _rowIdGate = new();
     long _lastRowId;
@@ -215,8 +243,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
         if (claim != ClaimOutcome.Granted || stacked is null) return true;
         // Persist the milestone before presenting inventory or page changes: a lost send cannot lose flag 617.
-        if (session.SourceKind == SourceShipping)
-            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+        await FinishShippingClaimAsync(player, session);
 
         foreach (var (row, st) in stacked)
         {
@@ -290,8 +317,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                 return true;
             }
             if (claim != ClaimOutcome.Granted) return true;
-            if (session.SourceKind == SourceShipping)
-                await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+            await FinishShippingClaimAsync(player, session);
             if (added is not null)
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                     items.NextRevision(PlayerInventories.Cursor), [], [added]), "0x00bf village reward to cursor");
@@ -336,8 +362,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             return true;
         }
         if (placementClaim != ClaimOutcome.Granted || placement is null) return true;
-        if (session.SourceKind == SourceShipping)
-            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+        await FinishShippingClaimAsync(player, session);
 
         uint[] removedIds = placement.Merged ? [placement.Placed.Id]
             : placement.Displaced is { } old ? [old.Id] : [];
@@ -404,8 +429,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             return true;
         }
         if (claim != ClaimOutcome.Granted || result is not var (updatedHost, displacedGem)) return true;
-        if (session.SourceKind == SourceShipping)
-            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+        await FinishShippingClaimAsync(player, session);
 
         if (displacedGem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
@@ -470,8 +494,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
             return true;
         });
 
-        if (claimed.Granted > 0 && session.SourceKind == SourceShipping)
-            await KaruiShoresIntro.OnShippingRewardsClaimedAsync(player);
+        if (claimed.Granted > 0)
+            await FinishShippingClaimAsync(player, session);
         foreach (var (row, added) in addedByRow)
         {
             var latestAdded = new Dictionary<uint, InventoryItem>();

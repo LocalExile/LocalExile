@@ -351,8 +351,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Effective hire level scales traps, accuracy and evasion; Noble Blood scales by level (temporary followers excluded);
   withdrawal guards a roster slot, wild-exile provenance filters Infamy companions, and escorts join or clear on kill.
   Duel wins require the main mercenary's pinned entity id and death evidence; a missing body alone is not a win.
-  Victory grants are snapshotted in the saved run and each refund or item is settled once before presentation, so a
-  failed send or reload leaves the outstanding grants payable (the earlier Righteous Fire loss was recovered live).
+  Victory grants move by stable id into each recipient's durable character inbox before presentation, so an absent
+  payer collects after logging in again and after the winning map expires. Gold credit and inbox removal share one
+  transaction; item delivery uses the recipient's current instance only. Permanent hires commit before callbacks.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
