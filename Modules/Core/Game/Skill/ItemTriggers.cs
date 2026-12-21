@@ -509,7 +509,9 @@ public static partial class Game
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
             bool lockstep = player.Connection.LockstepClient;
-            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !announce || !lockstep);
+            bool clientAction = announce || actionToken.WillSelfAnnounce;
+            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !clientAction || !lockstep);
+            if (clientAction) DeferAnnouncedTriggerCooldown(player, ticket);
             if (announce)
             {
                 ushort sequence = NextLockstepSequence(player);

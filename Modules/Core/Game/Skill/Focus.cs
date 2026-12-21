@@ -163,6 +163,7 @@ public static partial class Game
             ticket.CommitNativeUse(player, source.Id);
             if (!TriggerGuardSpell(player, gem))
             {
+                DeferAnnouncedTriggerCooldown(player, ticket);
                 ushort sequence = TriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,

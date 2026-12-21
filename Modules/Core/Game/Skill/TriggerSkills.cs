@@ -383,8 +383,10 @@ public static partial class Game
     {
         if (!current()) return false;
         CooldownUseTicket? ticket = null;
+        var actionToken = new TriggeredActionToken();
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: target, options: new()
         {
+            ActionToken = actionToken,
             FrostblinkRecovery = bonus =>
             {
                 if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);
@@ -393,7 +395,9 @@ public static partial class Game
         if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                 out ticket, null, true, null, skillId, current, reserveAttack: false, triggered: true,
                 advanceProjectiles: false, cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
-        ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+        bool clientAction = actionToken.WillSelfAnnounce;
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
+        if (clientAction) DeferAnnouncedTriggerCooldown(player, ticket);
         release();
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "CWDT cost"));

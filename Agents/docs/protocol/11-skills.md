@@ -1523,7 +1523,19 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   distance and waits for each (`IceNovaRing`); once released, the ring no longer depends on the player's action.
   Ordinary Ice Nova with level-one Spell Echo starts one ring per animation replay. Three 3.29.3c casts
   had two ring starts apiece, 542–546 ms apart, with the remaining repeat count falling from one to zero.
-  None incremented the internal ring counter. Frostbolt casting remains unverified.
+  None incremented the internal ring counter.
+  **Ice Nova of Frostbolts / Vortex on triggered Frostbolts (#2501).**
+  `IceNova` (`0x141c02310`, stat `0x2169`) and `FrostBoltNova` / Vortex (`0x141bc7db0`, stat `0x2168`) find Frostbolts
+  only by scanning the caster Actor's detached-actions vector `[Actor + 0x1e8..0x1f0]` for `ActionType` HASH16 `0x5e92`
+  (`FrostBolt`) with a live client projectile at `[action + 0x328]` and `[action + 0x520] != 0`.
+  Server-created `0x02bb` projectiles are never matched.
+  An announced `S→C 0x01ce` (`flags |= 0x80`, `0x2000` with custom origin, `0x101` in lockstep) passes
+  `ActiveSkillManager::SkillEnabledInternal` (`0x141ef22b0`, which checks `+0xb0` and ignores `skill_unusable` `+0xb1`),
+  runs `Action::ExecuteInstant` (`0x141940ff0`) → `ProjectileAction::OnAnimationEvent("contact")` (`0x1419f16a0`) →
+  `0x141bb3e30`, creates the client projectile (`0x141ec47e0`), clones the `0x5e92` action and detaches it into
+  `[Actor + 0x1e8..0x1f0]` (`0x141bb38c0`).
+  `PrepareProjectileRoute` announces `0x01ce` and keeps `ClientPredicted = true` (with the same `sequence` passed to
+  `ClientDrawnVolley`) for triggered projectile spells so Ice Nova of Frostbolts and Vortex attach natively.
 - **Cast speed (#192).** Genuine Spell/non-Attack skills keep the catalog milliseconds in both
   `base_spell_cast_time_ms` and `virtual_base_spell_cast_time_ms`. The native spell action already divides that
   virtual base by `1 + cast_speed_+% / 100`; pre-dividing it on the server applied cast speed twice.
