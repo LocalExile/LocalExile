@@ -20,17 +20,9 @@ public static partial class Game
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             var source = SupportedSkill(Player, gem.Id);
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
-            // The direct StormCloud action draws its opening ring 12 cells along the cast direction,
-            // even when the cursor is closer. Keep the persistent orb and its hits at that centre.
+            // Keep the opening animation's origin, but check the landing cell when the cast releases.
             if (effect == "OrbOfStorms" && !sacrifice.Triggered)
-            {
-                var from = origin ?? Player.Walk.Position(AreaTime(Player));
-                if (aim != from)
-                {
-                    var at = RoundCell(Vector(from) + (Vector(aim) - Vector(from)).Unit * 12);
-                    aim = Player.Layout.WalkableFor(at.X, at.Y, 0) && !Player.Barrier.Contains(at) ? at : from;
-                }
-            }
+                origin ??= Player.Walk.Position(AreaTime(Player));
             int suspendedArt = IsBladeVortex(effect) || (suspendExtraAreas is not null && !sacrifice.Triggered)
                 ? SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
                     ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem))
@@ -172,6 +164,12 @@ public static partial class Game
                 }
                 if (OrbOfStormsEffect(effect))
                 {
+                    // The direct StormCloud ring is 12 cells along the aim even with a closer cursor.
+                    if (effect == "OrbOfStorms" && !sacrifice.Triggered && origin is { } from && aim != from)
+                    {
+                        var at = RoundCell(Vector(from) + (Vector(aim) - Vector(from)).Unit * 12);
+                        aim = Player.Layout.WalkableFor(at.X, at.Y, 0) && !Player.Barrier.Contains(at) ? at : from;
+                    }
                     ReleaseStormOrb(Player.Id, gem.Effect, gem.Id, source.Stats, aim, Current, (centre, reach, targets, struck) =>
                     {
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
