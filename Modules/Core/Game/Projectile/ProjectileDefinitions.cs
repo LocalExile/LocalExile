@@ -40,6 +40,9 @@ public static partial class Game
         public float FlightClipSpeed { get; init; } = 1;
         public uint? SecondFormClip { get; init; }
         public Func<ProjectileEvent, string?>? EventEffect { get; init; }
+        /// <summary>The clip the event effect's object is created playing (Animated bit3 animation id, 1-based
+        /// ParticleEffects order); null uses the .ao's default animation.</summary>
+        public uint? EventEffectStartClip { get; init; }
         /// <summary>An effect object attached to the event effect's bone (the native attachment record). Arrow Nova
         /// attaches its split-arrow art to the player's <c>aux_projectile_attach</c> bone.</summary>
         public (string Ao, string Bone)? AttachEffect { get; init; }

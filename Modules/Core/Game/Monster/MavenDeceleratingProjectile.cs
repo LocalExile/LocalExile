@@ -11,6 +11,10 @@ public static partial class Game
         // 0x1b2 clip index, 1-based in ParticleEffects order of brain/decelerating_projectile/rig.ao:
         // 1 chargeup, 2 proj (the big orb in flight), 3 proj_ground (the small homing orb), 4 proj_transition.
         internal const uint GroundClip = 3;
+        // 0x1b2 clip 4 = proj_transition: the burst played where the big orb turns into the small one.
+        internal const uint TransitionClip = 4;
+        const string TransitionArt =
+            "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/decelerating_projectile/rig.ao";
         const double ChaseStartSpeed = 20;    // cells/s at the transition
         const double ChaseDeceleration = 4;   // cells/s^2 while homing
         const double ChaseMinSpeed = 5;       // cells/s floor, still slower than a running player
@@ -22,7 +26,22 @@ public static partial class Game
             ProjectileVector origin, ProjectileVector aim)
         {
             double landing = Math.Max(0.25, (aim - origin).Length);
-            presentation = (presentation ?? new ProjectilePresentation()) with { SecondFormClip = GroundClip };
+            bool transitionBurst = false;
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                SecondFormClip = GroundClip,
+                // The first Redirect after the launch is the landing: spawn the AO's own proj_transition burst
+                // (its 0.62 s ping included) at the landing cell while the projectile switches to proj_ground.
+                EventEffect = value =>
+                {
+                    if (value.Kind != ProjectileEventKind.Redirect || transitionBurst) return null;
+                    transitionBurst = true;
+                    return TransitionArt;
+                },
+                EventEffectStartClip = TransitionClip,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.6),
+            };
             profile = profile with
             {
                 Legs = _ => new Flight(player, session),
