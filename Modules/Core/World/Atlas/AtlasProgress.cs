@@ -506,6 +506,7 @@ public static class AtlasProgress
         var byRow = new Dictionary<int, (string Id, ushort Hash16, string Name, HashSet<int> Areas)>();
         void Add(int r, string id, ushort hash, string name, IEnumerable<int> areaIndexes)
         {
+            if (r < 0) return;
             if (!byRow.TryGetValue(r, out var cur))
                 byRow[r] = cur = (id, hash, name, []);
             foreach (int i in areaIndexes)
@@ -521,6 +522,8 @@ public static class AtlasProgress
             {
                 int r = index++;
                 if (row.Bool("NotOnAtlas")) continue;
+                // Above the masks, stock anomalies are tracked by AtlasAnomalies through league quest flags.
+                if (r >= MaskRows && row.IntOrNull("__col37") is > 0 and <= Quests.League.Count) continue;
                 if (r < MaskRows) onAtlas.Add(r);
                 if (r < MaskRows && row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
                     voidstoneCorners.Add((r, row.IntOrNull("Region") ?? -1,
