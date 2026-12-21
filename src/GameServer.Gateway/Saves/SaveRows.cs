@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,8 +53,14 @@ public static class SaveRows
     /// <summary>Updates only a character's experience column. Returns false when the character has no save row.</summary>
     public static bool WriteCharacterExperience(SaveDatabase db, string name, uint experience) => db.Atomically(() =>
     {
-        using var c = db.Command("UPDATE character_saves SET experience = $xp WHERE name = $name AND deleted_utc IS NULL",
-            ("$xp", (long)experience), ("$name", name));
+        using var h = db.PreparedCommand(UpdateCharacterExpSql, static cmd =>
+        {
+            cmd.Parameters.Add("$xp", SqliteType.Integer);
+            cmd.Parameters.Add("$name", SqliteType.Text);
+        });
+        var c = h.Command;
+        c.Parameters[0].Value = BoxLong(experience);
+        c.Parameters[1].Value = name;
         return c.ExecuteNonQuery() > 0;
     });
 
@@ -61,16 +68,28 @@ public static class SaveRows
     /// same row and value <see cref="LoadCharacter"/> gives, without its items, mods and lists.</summary>
     public static (bool Saved, uint? Experience) CharacterExperience(SaveDatabase db, string name) => db.Read(() =>
     {
-        using var c = db.Command("SELECT experience FROM character_saves WHERE name = $name AND deleted_utc IS NULL", ("$name", name));
-        using var r = c.ExecuteReader();
-        return r.Read() ? (true, (uint?)new Row(r).Long("experience")) : (false, null);
+        using var h = db.PreparedCommand(SelectCharacterExpSql, static cmd =>
+        {
+            cmd.Parameters.Add("$name", SqliteType.Text);
+        });
+        h.Command.Parameters[0].Value = name;
+        using var r = h.Command.ExecuteReader();
+        return r.Read() ? (true, (uint?)OptLong(r, 0, "experience")) : (false, null);
     });
 
     static long? CharacterId(SaveDatabase db, string name)
     {
-        using var c = db.Command("SELECT id FROM character_saves WHERE name = $name AND deleted_utc IS NULL", ("$name", name));
-        return c.ExecuteScalar() is long id ? id : null;
+        using var h = db.PreparedCommand(SelectCharacterIdSql, static cmd =>
+        {
+            cmd.Parameters.Add("$name", SqliteType.Text);
+        });
+        h.Command.Parameters[0].Value = name;
+        return h.Command.ExecuteScalar() is long id ? id : null;
     }
+
+    const string SelectCharacterIdSql = "SELECT id FROM character_saves WHERE name = $name AND deleted_utc IS NULL";
+    const string SelectCharacterExpSql = "SELECT experience FROM character_saves WHERE name = $name AND deleted_utc IS NULL";
+    const string UpdateCharacterExpSql = "UPDATE character_saves SET experience = $xp WHERE name = $name AND deleted_utc IS NULL";
 
     static readonly string[] CharacterColumns =
     [
@@ -81,6 +100,10 @@ public static class SaveRows
         "attack_in_place_slots", "skill_bar_mask52", "stance", "descendancy", "descendancy_nodes", "unknown", "killed_varieties",
     ];
 
+    static readonly string SelectCharacterSql = $"SELECT {string.Join(", ", CharacterColumns)} FROM character_saves WHERE id = $id";
+    static readonly string UpdateCharacterSql =
+        $"UPDATE character_saves SET {string.Join(", ", CharacterColumns.Select((c, i) => $"{c} = $p{i}"))} WHERE id = $id";
+
     static readonly string[] CharacterChildren =
     [
         "character_skill_bar", "character_masteries", "character_cosmetics", "character_skill_cosmetics",
@@ -88,20 +111,64 @@ public static class SaveRows
         "character_module_data", "character_tutorials", "character_ascendancies",
     ];
 
+    static readonly SqliteType[] CharacterParameterTypes =
+    [
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Text, SqliteType.Text, SqliteType.Text, SqliteType.Text,
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Text, SqliteType.Integer,
+        SqliteType.Text, SqliteType.Integer, SqliteType.Integer, SqliteType.Text, SqliteType.Text, SqliteType.Integer,
+        SqliteType.Text, SqliteType.Integer, SqliteType.Text, SqliteType.Integer, SqliteType.Text, SqliteType.Text,
+        SqliteType.Text, SqliteType.Text, SqliteType.Integer, SqliteType.Integer, SqliteType.Text, SqliteType.Integer,
+        SqliteType.Text, SqliteType.Text, SqliteType.Text,
+    ];
+
+    static void ConfigureUpdateCharacter(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$id", SqliteType.Integer);
+        for (int i = 0; i < CharacterColumns.Length; i++)
+            cmd.Parameters.Add($"$p{i}", CharacterParameterTypes[i]);
+    }
+
     static void WriteCharacterRow(SaveDatabase db, DbWriteCache cache, long id, Save s)
     {
-        object?[] values =
-        [
-            s.Inventories is not null, s.Experience, JsonOf(s.Passives), JsonOf(s.Waypoints), JsonOf(s.Visited), JsonOf(s.QuestFlags),
-            s.ExtraPassivePoints, s.Gold, s.RefundPoints, s.PortalCosmetic, JsonOf(s.ActiveAuras), s.PetrifiedBlood,
-            s.SelectedHideout, s.Life, s.Mana, s.VitalsOwner?.CharacterId.ToString(), s.VitalsOwner?.SessionId.ToString(),
-            s.VitalsOwner?.Retired, JsonOf(s.ClusterPassives), s.Sulphite, JsonOf(s.AtlasPassivePresets), s.AtlasPassivePoints,
-            s.SelectedAtlasLayout, JsonOf(s.QuestRefundsCredited), s.PantheonMajor, s.PantheonMinor, s.AttackInPlaceSlots,
-            s.SkillBarMask52, s.Stance, s.Descendancy, JsonOf(s.DescendancyNodes), JsonOf(s.Unknown), JsonOf(s.KilledVarieties),
-        ];
-        using (var update = db.Command($"UPDATE character_saves SET {string.Join(", ", CharacterColumns.Select((c, i) => $"{c} = $p{i}"))} WHERE id = $id",
-                   [("$id", id), .. values.Select((v, i) => ($"$p{i}", Value(v)))]))
-            update.ExecuteNonQuery();
+        using (var h = db.PreparedCommand(UpdateCharacterSql, ConfigureUpdateCharacter))
+        {
+            var p = h.Command.Parameters;
+            p[0].Value = id;
+            p[1].Value = BoxBool(s.Inventories is not null);
+            p[2].Value = BoxOptLong(s.Experience);
+            p[3].Value = BoxText(JsonOf(s.Passives));
+            p[4].Value = BoxText(JsonOf(s.Waypoints));
+            p[5].Value = BoxText(JsonOf(s.Visited));
+            p[6].Value = BoxText(JsonOf(s.QuestFlags));
+            p[7].Value = BoxOptLong(s.ExtraPassivePoints);
+            p[8].Value = BoxOptLong(s.Gold);
+            p[9].Value = BoxOptLong(s.RefundPoints);
+            p[10].Value = BoxOptLong(s.PortalCosmetic);
+            p[11].Value = BoxText(JsonOf(s.ActiveAuras));
+            p[12].Value = BoxOptBool(s.PetrifiedBlood);
+            p[13].Value = BoxText(s.SelectedHideout);
+            p[14].Value = BoxOptLong(s.Life);
+            p[15].Value = BoxOptLong(s.Mana);
+            p[16].Value = BoxText(s.VitalsOwner?.CharacterId.ToString());
+            p[17].Value = BoxText(s.VitalsOwner?.SessionId.ToString());
+            p[18].Value = BoxOptBool(s.VitalsOwner?.Retired);
+            p[19].Value = BoxText(JsonOf(s.ClusterPassives));
+            p[20].Value = BoxOptLong(s.Sulphite);
+            p[21].Value = BoxText(JsonOf(s.AtlasPassivePresets));
+            p[22].Value = BoxOptLong(s.AtlasPassivePoints);
+            p[23].Value = BoxText(s.SelectedAtlasLayout);
+            p[24].Value = BoxText(JsonOf(s.QuestRefundsCredited));
+            p[25].Value = BoxText(s.PantheonMajor);
+            p[26].Value = BoxText(s.PantheonMinor);
+            p[27].Value = BoxOptLong(s.AttackInPlaceSlots);
+            p[28].Value = BoxOptLong(s.SkillBarMask52);
+            p[29].Value = BoxText(s.Stance);
+            p[30].Value = BoxOptLong(s.Descendancy);
+            p[31].Value = BoxText(JsonOf(s.DescendancyNodes));
+            p[32].Value = BoxText(JsonOf(s.Unknown));
+            p[33].Value = BoxText(JsonOf(s.KilledVarieties));
+            h.Command.ExecuteNonQuery();
+        }
         foreach (string table in CharacterChildren) Run(db, $"DELETE FROM {table} WHERE save = $id", ("$id", id));
 
         foreach (var (slot, skill) in s.SkillBar ?? [])
@@ -153,10 +220,14 @@ public static class SaveRows
 
     static Save ReadCharacter(SaveDatabase db, long id)
     {
-        using var c = db.Command($"SELECT {string.Join(", ", CharacterColumns)} FROM character_saves WHERE id = $id", ("$id", id));
-        using var r = c.ExecuteReader();
-        if (!r.Read()) throw new InvalidOperationException($"character save {id} is gone");
-        var row = new Row(r);
+        Row row;
+        using (var h = db.PreparedCommand(SelectCharacterSql, static cmd => cmd.Parameters.Add("$id", SqliteType.Integer)))
+        {
+            h.Command.Parameters[0].Value = id;
+            using var r = h.Command.ExecuteReader();
+            if (!r.Read()) throw new InvalidOperationException($"character save {id} is gone");
+            row = new Row(r);
+        }
         var items = ReadItems(db, Owner.Character, id, null);
         var placed = items.Where(i => i.Role == "placed").ToLookup(i => (byte)i.Inventory!.Value);
         Dictionary<byte, List<SavedPlacement>>? inventories = row.Bool("has_inventories") == true
@@ -226,11 +297,14 @@ public static class SaveRows
     /// <summary>A stash's header (its tabs without their items), or null when it has none.</summary>
     public static AccountStash.Save? LoadStash(SaveDatabase db, string account) => db.Read(() =>
     {
-        using var c = db.Command("SELECT id, last_tab, next_item_id, gold, delve, league_quest_flags, unknown FROM stash_saves WHERE account = $a",
-            ("$a", account));
-        using var r = c.ExecuteReader();
-        if (!r.Read()) return null;
-        var row = new Row(r);
+        Row row;
+        using (var h = db.PreparedCommand(SelectStashSql, static cmd => cmd.Parameters.Add("$a", SqliteType.Text)))
+        {
+            h.Command.Parameters[0].Value = account;
+            using var r = h.Command.ExecuteReader();
+            if (!r.Read()) return null;
+            row = new Row(r);
+        }
         long id = row.Long("id")!.Value;
         var tabs = Rows(db, "SELECT * FROM stash_tab_headers WHERE stash = $s ORDER BY tab", id).Select(t => new AccountStash.SavedTab(
             t.Text("name")!, (byte)t.Long("type")!.Value, (byte)t.Long("r")!.Value, (byte)t.Long("g")!.Value, (byte)t.Long("b")!.Value, [],
@@ -245,10 +319,20 @@ public static class SaveRows
         };
     });
 
+    const string SelectStashSql = "SELECT id, last_tab, next_item_id, gold, delve, league_quest_flags, unknown FROM stash_saves WHERE account = $a";
+    const string SelectStashIdSql = "SELECT id FROM stash_saves WHERE account = $a";
+    const string UpdateStashGoldSql = "UPDATE stash_saves SET gold = $g WHERE account = $a";
+
     internal static bool WriteStashGold(SaveDatabase db, string account, uint gold)
     {
-        using var c = db.Command("UPDATE stash_saves SET gold = $g WHERE account = $a", ("$g", (long)gold), ("$a", account));
-        return c.ExecuteNonQuery() != 0;
+        using var h = db.PreparedCommand(UpdateStashGoldSql, static cmd =>
+        {
+            cmd.Parameters.Add("$g", SqliteType.Integer);
+            cmd.Parameters.Add("$a", SqliteType.Text);
+        });
+        h.Command.Parameters[0].Value = BoxLong(gold);
+        h.Command.Parameters[1].Value = account;
+        return h.Command.ExecuteNonQuery() != 0;
     }
 
     /// <summary>Writes a stash's header (its tabs' items are <see cref="WriteStashTab"/>'s), creating the stash.</summary>
@@ -320,15 +404,105 @@ public static class SaveRows
         }
     });
 
+    [ThreadStatic] static StashPrefetchScope? _stashPrefetch;
+
+    sealed class StashPrefetchScope : IDisposable
+    {
+        public readonly SaveDatabase Db;
+        public readonly string Account;
+        readonly StashPrefetchScope? _previous;
+        public bool Loaded;
+        public Dictionary<int, List<SavedPlacement>>? Tabs;
+        bool _disposed;
+
+        public StashPrefetchScope(SaveDatabase db, string account)
+        {
+            Db = db;
+            Account = account;
+            _previous = _stashPrefetch;
+            _stashPrefetch = this;
+        }
+
+        public void Invalidate()
+        {
+            Loaded = false;
+            Tabs = null;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _stashPrefetch = _previous;
+        }
+    }
+
+    internal static IDisposable PrefetchStashTabs(SaveDatabase db, string account) => new StashPrefetchScope(db, account);
+
+    static bool AsciiEqualsIgnoreCase(string a, string b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+        {
+            char ca = a[i], cb = b[i];
+            if (ca == cb) continue;
+            if (ca is >= 'A' and <= 'Z') ca = (char)(ca + ('a' - 'A'));
+            if (cb is >= 'A' and <= 'Z') cb = (char)(cb + ('a' - 'A'));
+            if (ca != cb) return false;
+        }
+        return true;
+    }
+
+    /// <summary>All stash tabs' items grouped by tab index (4 queries total), or null when the stash has no row.</summary>
+    public static Dictionary<int, List<SavedPlacement>>? LoadAllStashTabs(SaveDatabase db, string account) => db.Read(() =>
+        LoadAllStashTabsLocked(db, account));
+
+    static Dictionary<int, List<SavedPlacement>>? LoadAllStashTabsLocked(SaveDatabase db, string account)
+    {
+        if (StashId(db, account) is not { } id) return null;
+        var items = ReadItems(db, Owner.Stash, id, null);
+        var byTab = new Dictionary<int, List<SavedPlacement>>();
+        for (int i = 0; i < items.Count; i++)
+        {
+            var row = items[i];
+            if (row.Role != "placed" || row.Inventory is not { } inv) continue;
+            int tab = (int)inv;
+            if (!byTab.TryGetValue(tab, out var list)) byTab[tab] = list = [];
+            list.Add(new SavedPlacement(row.Placement, row.X, row.Y, row.Item));
+        }
+        return byTab;
+    }
+
     /// <summary>One stash tab's items (none for a tab with no items), or null when the stash has no row.</summary>
     public static List<SavedPlacement>? LoadStashTab(SaveDatabase db, string account, int tab) => db.Read(() =>
-        StashId(db, account) is { } id
-            ? ReadItems(db, Owner.Stash, id, tab).Where(i => i.Role == "placed").Select(i => new SavedPlacement(i.Placement, i.X, i.Y, i.Item)).ToList()
-            : null);
+    {
+        if (_stashPrefetch is { } prefetch && ReferenceEquals(prefetch.Db, db) && AsciiEqualsIgnoreCase(prefetch.Account, account))
+        {
+            if (!prefetch.Loaded)
+            {
+                prefetch.Tabs = LoadAllStashTabsLocked(db, account);
+                prefetch.Loaded = true;
+            }
+            if (prefetch.Tabs is null) return null;
+            return prefetch.Tabs.TryGetValue(tab, out var cached) ? cached : [];
+        }
+        if (StashId(db, account) is not { } id) return null;
+        var items = ReadItems(db, Owner.Stash, id, tab);
+        var placed = new List<SavedPlacement>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var row = items[i];
+            if (row.Role == "placed") placed.Add(new SavedPlacement(row.Placement, row.X, row.Y, row.Item));
+        }
+        return placed;
+    });
 
     /// <summary>Writes one stash tab's items, replacing that tab's; the stash's header is written first.</summary>
     public static void WriteStashTab(SaveDatabase db, string account, int tab, List<SavedPlacement> items) => db.Atomically(() =>
     {
+        if (_stashPrefetch is { } prefetch && ReferenceEquals(prefetch.Db, db) && AsciiEqualsIgnoreCase(prefetch.Account, account))
+            prefetch.Invalidate();
         long id = StashId(db, account) ?? throw new InvalidOperationException($"stash of {account}: its header is not saved");
         var cache = CacheFor(db);
         WriteItemBucket(db, cache, Owner.Stash, id, tab, items);
@@ -336,8 +510,9 @@ public static class SaveRows
 
     static long? StashId(SaveDatabase db, string account)
     {
-        using var c = db.Command("SELECT id FROM stash_saves WHERE account = $a", ("$a", account));
-        return c.ExecuteScalar() is long id ? id : null;
+        using var h = db.PreparedCommand(SelectStashIdSql, static cmd => cmd.Parameters.Add("$a", SqliteType.Text));
+        h.Command.Parameters[0].Value = account;
+        return h.Command.ExecuteScalar() is long id ? id : null;
     }
 
     // ---------------------------------------------------------------- items
@@ -498,6 +673,29 @@ public static class SaveRows
         cache.NullRoleItems[key] = json;
     }
 
+    const string DeleteCharBucketSkinsSql = "DELETE FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE character = $o AND inventory = $i)";
+    const string DeleteCharBucketModsSql = "DELETE FROM item_mods WHERE item IN (SELECT id FROM items WHERE character = $o AND inventory = $i)";
+    const string DeleteCharBucketItemsSql = "DELETE FROM items WHERE character = $o AND inventory = $i";
+    const string DeleteStashBucketSkinsSql = "DELETE FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE stash = $o AND inventory = $i)";
+    const string DeleteStashBucketModsSql = "DELETE FROM item_mods WHERE item IN (SELECT id FROM items WHERE stash = $o AND inventory = $i)";
+    const string DeleteStashBucketItemsSql = "DELETE FROM items WHERE stash = $o AND inventory = $i";
+
+    static void ConfigureOwnerInventory(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$o", SqliteType.Integer);
+        cmd.Parameters.Add("$i", SqliteType.Integer);
+    }
+
+    static void ConfigureOwnerOnly(SqliteCommand cmd) => cmd.Parameters.Add("$o", SqliteType.Integer);
+
+    static void RunOwnerInventory(SaveDatabase db, string sql, long id, long inventory)
+    {
+        using var h = db.PreparedCommand(sql, ConfigureOwnerInventory);
+        h.Command.Parameters[0].Value = id;
+        h.Command.Parameters[1].Value = BoxLong(inventory);
+        h.Command.ExecuteNonQuery();
+    }
+
     static void WriteItemBucket(SaveDatabase db, DbWriteCache cache, Owner owner, long id, long inventory,
         List<SavedPlacement> items)
     {
@@ -507,12 +705,18 @@ public static class SaveRows
         if (cache.Items.TryGetValue(key, out var last) && fingerprint.AsSpan().SequenceEqual(last)) return;
         db.OnRollback(() => cache.Items.Remove(key));
 
-        string column = owner == Owner.Character ? "character" : "stash";
-        string where = $"{column} = $o AND inventory = $i";
-        (string, object)[] filter = [("$o", id), ("$i", inventory)];
-        Run(db, $"DELETE FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE {where})", filter);
-        Run(db, $"DELETE FROM item_mods WHERE item IN (SELECT id FROM items WHERE {where})", filter);
-        Run(db, $"DELETE FROM items WHERE {where}", filter);
+        if (owner == Owner.Character)
+        {
+            RunOwnerInventory(db, DeleteCharBucketSkinsSql, id, inventory);
+            RunOwnerInventory(db, DeleteCharBucketModsSql, id, inventory);
+            RunOwnerInventory(db, DeleteCharBucketItemsSql, id, inventory);
+        }
+        else
+        {
+            RunOwnerInventory(db, DeleteStashBucketSkinsSql, id, inventory);
+            RunOwnerInventory(db, DeleteStashBucketModsSql, id, inventory);
+            RunOwnerInventory(db, DeleteStashBucketItemsSql, id, inventory);
+        }
 
         if (items.Count > 0)
         {
@@ -524,52 +728,209 @@ public static class SaveRows
         cache.Items[key] = fingerprint;
     }
 
+    const string InsertModSql = "INSERT INTO item_mods (item, ord, mod, section, stat_values) VALUES ($item, $ord, $mod, $section, $values)";
+    const string InsertSkinTransferSql = "INSERT INTO item_skin_transfers (target, source) VALUES ($target, $source)";
+
+    static void ConfigureInsertItem(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$o", SqliteType.Integer);
+        cmd.Parameters.Add("$inv", SqliteType.Integer);
+        cmd.Parameters.Add("$role", SqliteType.Text);
+        cmd.Parameters.Add("$parent", SqliteType.Integer);
+        cmd.Parameters.Add("$ord", SqliteType.Integer);
+        cmd.Parameters.Add("$placement", SqliteType.Integer);
+        cmd.Parameters.Add("$x", SqliteType.Integer);
+        cmd.Parameters.Add("$y", SqliteType.Integer);
+        for (int i = 0; i < ItemParameters.Length; i++)
+            cmd.Parameters.Add(ItemParameters[i], ItemParameterTypes[i]);
+    }
+
+    static void ConfigureInsertMod(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$item", SqliteType.Integer);
+        cmd.Parameters.Add("$ord", SqliteType.Integer);
+        cmd.Parameters.Add("$mod", SqliteType.Text);
+        cmd.Parameters.Add("$section", SqliteType.Integer);
+        cmd.Parameters.Add("$values", SqliteType.Text);
+    }
+
+    static void ConfigureInsertSkinTransfer(SqliteCommand cmd)
+    {
+        cmd.Parameters.Add("$target", SqliteType.Integer);
+        cmd.Parameters.Add("$source", SqliteType.Text);
+    }
+
+    static string? FormatSockets(List<SavedSocket>? sockets)
+    {
+        if (sockets is null) return null;
+        int count = sockets.Count;
+        if (count == 0) return "[]";
+        if (count <= 16)
+        {
+            Span<char> buf = stackalloc char[64];
+            int pos = 0;
+            buf[pos++] = '[';
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) buf[pos++] = ',';
+                ((byte)sockets[i].Colour).TryFormat(buf[pos..], out int written, provider: CultureInfo.InvariantCulture);
+                pos += written;
+            }
+            buf[pos++] = ']';
+            return new string(buf[..pos]);
+        }
+        var colours = new List<SocketColour>(count);
+        for (int i = 0; i < count; i++) colours.Add(sockets[i].Colour);
+        return JsonSerializer.Serialize(colours, Json);
+    }
+
+    static string? FormatByteList(List<byte>? values)
+    {
+        if (values is null) return null;
+        int count = values.Count;
+        if (count == 0) return "[]";
+        if (count <= 16)
+        {
+            Span<char> buf = stackalloc char[64];
+            int pos = 0;
+            buf[pos++] = '[';
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) buf[pos++] = ',';
+                values[i].TryFormat(buf[pos..], out int written, provider: CultureInfo.InvariantCulture);
+                pos += written;
+            }
+            buf[pos++] = ']';
+            return new string(buf[..pos]);
+        }
+        return JsonSerializer.Serialize(values, Json);
+    }
+
+    static string? FormatUIntList(List<uint>? values)
+    {
+        if (values is null) return null;
+        int count = values.Count;
+        if (count == 0) return "[]";
+        if (count <= 5)
+        {
+            Span<char> buf = stackalloc char[64];
+            int pos = 0;
+            buf[pos++] = '[';
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) buf[pos++] = ',';
+                values[i].TryFormat(buf[pos..], out int written, provider: CultureInfo.InvariantCulture);
+                pos += written;
+            }
+            buf[pos++] = ']';
+            return new string(buf[..pos]);
+        }
+        return JsonSerializer.Serialize(values, Json);
+    }
+
     static void InsertItemTree(SaveDatabase db, Owner owner, long id,
         IReadOnlyList<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)> items)
     {
-        using var insert = db.Command(owner == Owner.Character ? InsertCharacterItem : InsertStashItem);
-        foreach (string name in PlacementParameters) insert.Parameters.AddWithValue(name, DBNull.Value);
-        int firstItemField = insert.Parameters.Count;
-        foreach (string name in ItemParameters) insert.Parameters.AddWithValue(name, DBNull.Value);
-        using var mod = db.Command("INSERT INTO item_mods (item, ord, mod, section, stat_values) VALUES ($item, $ord, $mod, $section, $values)");
-        foreach (string name in new[] { "$item", "$ord", "$mod", "$section", "$values" }) mod.Parameters.Add(new SqliteParameter(name, DBNull.Value));
+        using var insertHandle = db.PreparedCommand(owner == Owner.Character ? InsertCharacterItem : InsertStashItem, ConfigureInsertItem);
+        var insert = insertHandle.Command;
+        var ip = insert.Parameters;
+        using var modHandle = db.PreparedCommand(InsertModSql, ConfigureInsertMod);
+        var mod = modHandle.Command;
+        var mp = mod.Parameters;
 
         long Add(long? inv, string role, long? parent, int ord, SavedPlacement? placement, SavedItem item)
         {
-            insert.Parameters["$o"].Value = id;
-            insert.Parameters["$inv"].Value = Value(inv);
-            insert.Parameters["$role"].Value = role;
-            insert.Parameters["$parent"].Value = Value(parent);
-            insert.Parameters["$ord"].Value = (long)ord;
-            insert.Parameters["$placement"].Value = Value(placement?.Id);
-            insert.Parameters["$x"].Value = Value(placement?.X);
-            insert.Parameters["$y"].Value = Value(placement?.Y);
-            object?[] values = ItemValues(item);
-            for (int i = 0; i < values.Length; i++) insert.Parameters[firstItemField + i].Value = Value(values[i]);
+            ip[0].Value = id;
+            ip[1].Value = BoxOptLong(inv);
+            ip[2].Value = role;
+            ip[3].Value = BoxOptLong(parent);
+            ip[4].Value = BoxLong(ord);
+            ip[5].Value = placement is { } pl ? BoxLong(pl.Id) : DBNull.Value;
+            ip[6].Value = placement is { } plx ? BoxLong(plx.X) : DBNull.Value;
+            ip[7].Value = placement is { } ply ? BoxLong(ply.Y) : DBNull.Value;
+
+            ip[8].Value = BoxLong(item.Type);
+            ip[9].Value = BoxLong(item.ItemLevel);
+            ip[10].Value = BoxLong(item.Quality);
+            ip[11].Value = BoxLong(item.Charges);
+            ip[12].Value = BoxLong(item.StackSize);
+            ip[13].Value = BoxText(FormatSockets(item.Sockets));
+            ip[14].Value = BoxText(FormatByteList(item.Links));
+            ip[15].Value = BoxLong(item.GemExperience);
+            ip[16].Value = BoxLong((long)item.Rarity);
+            ip[17].Value = BoxBool(item.Identified);
+            ip[18].Value = BoxBool(item.Mods is not null);
+            ip[19].Value = BoxText(FormatUIntList(item.Name));
+            ip[20].Value = BoxLong(item.GemVariant);
+            ip[21].Value = BoxBool(item.Corrupted);
+            ip[22].Value = BoxLong(item.Fractured);
+            ip[23].Value = BoxBool(item.Mirrored);
+            ip[24].Value = BoxLong(item.GemFlags);
+            ip[25].Value = BoxOptLong(item.Visual);
+            ip[26].Value = BoxLong(item.DefenceBaseRoll);
+            ip[27].Value = BoxLong((long)item.Influences);
+            ip[28].Value = BoxBool(item.Split);
+            ip[29].Value = BoxBool(item.Synthesised);
+            ip[30].Value = BoxBool(item.Foreseeing);
+            ip[31].Value = BoxLong(item.ForeseeSeed);
+            ip[32].Value = BoxOptLong(item.AlternateQualityType);
+            ip[33].Value = BoxBool(item.Vestigial);
+            ip[34].Value = BoxText(JsonOf(item.HeistBlueprint));
+            ip[35].Value = BoxText(JsonOf(item.Chart));
+            ip[36].Value = BoxText(JsonOf(item.RitualEncounter));
+            ip[37].Value = BoxText(JsonOf(item.IncursionTemple));
+            ip[38].Value = BoxText(JsonOf(item.ExpeditionSaga));
+            ip[39].Value = BoxOptLong(item.BrequelFruitLevel);
+            ip[40].Value = BoxBool(item.Foulborn);
+            ip[41].Value = BoxText(JsonOf(item.MercenaryContract));
+            ip[42].Value = BoxBool(item.MercenaryLocked);
+            ip[43].Value = BoxLong(item.MemoryStrands);
+            ip[44].Value = BoxLong(item.Intangibility);
+            ip[45].Value = BoxOptLong(item.RequiredLevel);
+            ip[46].Value = BoxOptLong(item.RelicStyle);
+            ip[47].Value = BoxOptLong(item.ScryingAreaHash);
+            ip[48].Value = BoxText(item.SkillBarGemId?.ToString("N"));
+            ip[49].Value = BoxText(item.CustomName);
+            ip[50].Value = BoxText(JsonOf(item.ContentData));
+            ip[51].Value = BoxText(JsonOf(item.MapKey));
+            ip[52].Value = BoxText(JsonOf(item.UltimatumTrial));
+            ip[53].Value = BoxText(item.Note);
+            ip[54].Value = BoxLong(item.SupportGemIndex);
+
             long itemId = (long)insert.ExecuteScalar()!;
             if (item.SkinTransferSource is { } donor)
             {
                 if (donor.SkinTransferSource is not null) throw new InvalidDataException("Nested skin transfers are not supported");
-                Run(db, "INSERT INTO item_skin_transfers (target, source) VALUES ($target, $source)",
-                    ("$target", itemId), ("$source", JsonSerializer.Serialize(donor, Json)));
+                using var skinHandle = db.PreparedCommand(InsertSkinTransferSql, ConfigureInsertSkinTransfer);
+                skinHandle.Command.Parameters[0].Value = itemId;
+                skinHandle.Command.Parameters[1].Value = JsonSerializer.Serialize(donor, Json);
+                skinHandle.Command.ExecuteNonQuery();
             }
-            for (int i = 0; i < (item.Mods?.Count ?? 0); i++)
+            if (item.Mods is { Count: > 0 } itemMods)
             {
-                var m = item.Mods![i];
-                mod.Parameters["$item"].Value = itemId;
-                mod.Parameters["$ord"].Value = (long)i;
-                mod.Parameters["$mod"].Value = m.Id;
-                mod.Parameters["$section"].Value = (long)m.Section;
-                mod.Parameters["$values"].Value = JsonSerializer.Serialize(m.Values, Json);
-                mod.ExecuteNonQuery();
+                for (int i = 0; i < itemMods.Count; i++)
+                {
+                    var m = itemMods[i];
+                    mp[0].Value = itemId;
+                    mp[1].Value = BoxLong(i);
+                    mp[2].Value = m.Id;
+                    mp[3].Value = BoxLong((long)m.Section);
+                    mp[4].Value = FormatIntList(m.Values);
+                    mod.ExecuteNonQuery();
+                }
             }
-            for (int i = 0; i < (item.Sockets?.Count ?? 0); i++)
-                if (item.Sockets![i].Gem is { } gem) Add(inv, "socketed", itemId, i, null, gem);
+            if (item.Sockets is { Count: > 0 } sockets)
+                for (int i = 0; i < sockets.Count; i++)
+                    if (sockets[i].Gem is { } gem) Add(inv, "socketed", itemId, i, null, gem);
             if (item.OriginalItem is { } original) Add(inv, "original", itemId, 0, null, original);
             return itemId;
         }
 
-        foreach (var i in items) Add(i.Inventory, i.Role, null, i.Ord, i.Placement, i.Item);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var entry = items[i];
+            Add(entry.Inventory, entry.Role, null, entry.Ord, entry.Placement, entry.Item);
+        }
     }
 
     static readonly string[] ItemColumns =
@@ -583,102 +944,242 @@ public static class SaveRows
         "content_data", "map_key", "ultimatum_trial", "note", "support_gem_index",
     ];
 
+    static readonly SqliteType[] ItemParameterTypes =
+    [
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Text, SqliteType.Text, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Integer, SqliteType.Text, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Integer, SqliteType.Text, SqliteType.Text, SqliteType.Text, SqliteType.Text,
+        SqliteType.Text, SqliteType.Integer, SqliteType.Integer, SqliteType.Text, SqliteType.Integer,
+        SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer, SqliteType.Integer,
+        SqliteType.Text, SqliteType.Text, SqliteType.Text, SqliteType.Text, SqliteType.Text,
+        SqliteType.Text, SqliteType.Integer,
+    ];
+
     static readonly string[] PlacementParameters = ["$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y"];
     static readonly string[] ItemParameters = ItemColumns.Select((_, i) => $"$c{i}").ToArray();
+    static readonly string ItemColumnList = string.Join(", ", ItemColumns);
     static readonly string InsertCharacterItem = ItemInsertSql("character");
     static readonly string InsertStashItem = ItemInsertSql("stash");
 
+    static readonly string SelectCharAllSkinsSql = "SELECT target, source FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE character = $o)";
+    static readonly string SelectCharInvSkinsSql = "SELECT target, source FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE character = $o AND inventory = $i)";
+    static readonly string SelectStashAllSkinsSql = "SELECT target, source FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE stash = $o)";
+    static readonly string SelectStashInvSkinsSql = "SELECT target, source FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE stash = $o AND inventory = $i)";
+
+    static readonly string SelectCharAllModsSql = "SELECT item, mod, section, stat_values FROM item_mods WHERE item IN (SELECT id FROM items WHERE character = $o) ORDER BY item, ord";
+    static readonly string SelectCharInvModsSql = "SELECT item, mod, section, stat_values FROM item_mods WHERE item IN (SELECT id FROM items WHERE character = $o AND inventory = $i) ORDER BY item, ord";
+    static readonly string SelectStashAllModsSql = "SELECT item, mod, section, stat_values FROM item_mods WHERE item IN (SELECT id FROM items WHERE stash = $o) ORDER BY item, ord";
+    static readonly string SelectStashInvModsSql = "SELECT item, mod, section, stat_values FROM item_mods WHERE item IN (SELECT id FROM items WHERE stash = $o AND inventory = $i) ORDER BY item, ord";
+
+    static readonly string SelectCharAllItemsSql = $"SELECT id, role, parent, ord, inventory, placement, x, y, {ItemColumnList} FROM items WHERE character = $o";
+    static readonly string SelectCharInvItemsSql = $"SELECT id, role, parent, ord, inventory, placement, x, y, {ItemColumnList} FROM items WHERE character = $o AND inventory = $i";
+    static readonly string SelectStashAllItemsSql = $"SELECT id, role, parent, ord, inventory, placement, x, y, {ItemColumnList} FROM items WHERE stash = $o";
+    static readonly string SelectStashInvItemsSql = $"SELECT id, role, parent, ord, inventory, placement, x, y, {ItemColumnList} FROM items WHERE stash = $o AND inventory = $i";
+
     static string ItemInsertSql(string column) =>
-        $"INSERT INTO items ({column}, inventory, role, parent, ord, placement, x, y, {string.Join(", ", ItemColumns)}) " +
+        $"INSERT INTO items ({column}, inventory, role, parent, ord, placement, x, y, {ItemColumnList}) " +
         $"VALUES ({string.Join(", ", PlacementParameters)}, {string.Join(", ", ItemParameters)}) RETURNING id";
 
-    static object?[] ItemValues(SavedItem i) =>
-    [
-        i.Type, i.ItemLevel, i.Quality, i.Charges, i.StackSize, JsonOf(i.Sockets?.Select(s => s.Colour).ToList()), JsonOf(i.Links),
-        i.GemExperience, (long)i.Rarity, i.Identified, i.Mods is not null, JsonOf(i.Name), i.GemVariant, i.Corrupted, i.Fractured,
-        i.Mirrored, i.GemFlags, i.Visual, i.DefenceBaseRoll, (long)i.Influences, i.Split, i.Synthesised, i.Foreseeing, i.ForeseeSeed,
-        i.AlternateQualityType, i.Vestigial, JsonOf(i.HeistBlueprint), JsonOf(i.Chart), JsonOf(i.RitualEncounter),
-        JsonOf(i.IncursionTemple), JsonOf(i.ExpeditionSaga), i.BrequelFruitLevel, i.Foulborn, JsonOf(i.MercenaryContract), i.MercenaryLocked,
-        i.MemoryStrands, i.Intangibility, i.RequiredLevel, i.RelicStyle, i.ScryingAreaHash, i.SkillBarGemId?.ToString("N"), i.CustomName,
-        JsonOf(i.ContentData), JsonOf(i.MapKey), JsonOf(i.UltimatumTrial), i.Note, i.SupportGemIndex,
-    ];
+    readonly record struct RawItem(long Id, string Role, long? Parent, int Ord, long? Inventory, uint Placement, byte X, byte Y, SavedItem Item);
+
+    static SaveDatabase.PreparedCommandHandle PrepareItemFilter(SaveDatabase db, string sql, long id, long? inventory)
+    {
+        if (inventory is { } inv)
+        {
+            var h = db.PreparedCommand(sql, ConfigureOwnerInventory);
+            h.Command.Parameters[0].Value = id;
+            h.Command.Parameters[1].Value = BoxLong(inv);
+            return h;
+        }
+        else
+        {
+            var h = db.PreparedCommand(sql, ConfigureOwnerOnly);
+            h.Command.Parameters[0].Value = id;
+            return h;
+        }
+    }
 
     static List<ItemRow> ReadItems(SaveDatabase db, Owner owner, long id, long? inventory)
     {
-        string column = owner == Owner.Character ? "character" : "stash";
-        string where = inventory is null ? $"{column} = $o" : $"{column} = $o AND inventory = $i";
-        (string, object)[] filter = inventory is null ? [("$o", id)] : [("$o", id), ("$i", inventory.Value)];
-        var mods = new Dictionary<long, List<SavedMod>>();
-        var donors = new Dictionary<long, SavedItem>();
-        using (var c = db.Command($"SELECT target, source FROM item_skin_transfers WHERE target IN (SELECT id FROM items WHERE {where})", filter))
-        using (var r = c.ExecuteReader())
+        bool singleInv = inventory is not null;
+        string skinsSql = owner == Owner.Character
+            ? (singleInv ? SelectCharInvSkinsSql : SelectCharAllSkinsSql)
+            : (singleInv ? SelectStashInvSkinsSql : SelectStashAllSkinsSql);
+        string modsSql = owner == Owner.Character
+            ? (singleInv ? SelectCharInvModsSql : SelectCharAllModsSql)
+            : (singleInv ? SelectStashInvModsSql : SelectStashAllModsSql);
+        string itemsSql = owner == Owner.Character
+            ? (singleInv ? SelectCharInvItemsSql : SelectCharAllItemsSql)
+            : (singleInv ? SelectStashInvItemsSql : SelectStashAllItemsSql);
+
+        Dictionary<long, SavedItem>? donors = null;
+        using (var h = PrepareItemFilter(db, skinsSql, id, inventory))
+        using (var r = h.Command.ExecuteReader())
             while (r.Read())
             {
                 var donor = JsonSerializer.Deserialize<SavedItem>(r.GetString(1), Json)
                     ?? throw new InvalidDataException("A saved skin-transfer source is null");
                 if (donor.SkinTransferSource is not null) throw new InvalidDataException("Nested skin transfers are not supported");
-                donors.Add(r.GetInt64(0), donor);
+                (donors ??= []).Add(r.GetInt64(0), donor);
             }
-        using (var c = db.Command($"SELECT item, mod, section, stat_values FROM item_mods WHERE item IN (SELECT id FROM items WHERE {where}) ORDER BY item, ord", filter))
-        using (var r = c.ExecuteReader())
+
+        Dictionary<long, List<SavedMod>>? mods = null;
+        long lastModItem = -1;
+        List<SavedMod>? lastModList = null;
+        using (var h = PrepareItemFilter(db, modsSql, id, inventory))
+        using (var r = h.Command.ExecuteReader())
             while (r.Read())
             {
                 long item = r.GetInt64(0);
-                if (!mods.TryGetValue(item, out var list)) mods[item] = list = [];
-                list.Add(new SavedMod(r.GetString(1), (ModSection)r.GetInt64(2),
-                    JsonSerializer.Deserialize<List<int>>(r.GetString(3), Json) ?? throw new InvalidDataException($"item {item}: mod values are null")));
+                if (item != lastModItem || lastModList is null)
+                {
+                    mods ??= [];
+                    if (!mods.TryGetValue(item, out lastModList))
+                        mods[item] = lastModList = [];
+                    lastModItem = item;
+                }
+                lastModList.Add(new SavedMod(r.GetString(1), (ModSection)r.GetInt64(2), ParseIntList(r.GetString(3), item)));
             }
-        var rows = new List<(long Id, string Role, long? Parent, int Ord, long? Inventory, uint Placement, byte X, byte Y, Row Values)>();
-        using (var c = db.Command($"SELECT id, role, parent, ord, inventory, placement, x, y, {string.Join(", ", ItemColumns)} FROM items WHERE {where} ORDER BY id", filter))
-        using (var r = c.ExecuteReader())
+
+        var rows = new List<RawItem>();
+        Dictionary<long, List<int>>? childrenByParent = null;
+        using (var h = PrepareItemFilter(db, itemsSql, id, inventory))
+        using (var r = h.Command.ExecuteReader())
             while (r.Read())
             {
-                var row = new Row(r);
-                rows.Add((row.Long("id")!.Value, row.Text("role")!, row.Long("parent"), (int)row.Long("ord")!.Value, row.Long("inventory"),
-                    (uint)(row.Long("placement") ?? 0), (byte)(row.Long("x") ?? 0), (byte)(row.Long("y") ?? 0), row.Detach()));
+                long rowId = ReqLong(r, 0, "id");
+                string role = ReqText(r, 1, "role");
+                long? parent = OptLong(r, 2, "parent");
+                int ord = (int)ReqLong(r, 3, "ord");
+                long? inv = OptLong(r, 4, "inventory");
+                uint placement = (uint)(OptLong(r, 5, "placement") ?? 0);
+                byte x = (byte)(OptLong(r, 6, "x") ?? 0);
+                byte y = (byte)(OptLong(r, 7, "y") ?? 0);
+
+                List<SavedSocket>? sockets = OptText(r, 13, "sockets") is { } socketsText ? ParseSockets(socketsText) : null;
+
+                List<SavedMod>? itemMods = OptBool(r, 18, "has_mods") == true
+                    ? (mods is not null && mods.TryGetValue(rowId, out var ml) ? ml : [])
+                    : null;
+
+                SavedItem? donor = donors is not null && donors.TryGetValue(rowId, out var d) ? d : null;
+                string? gemIdText = OptText(r, 48, "skill_bar_gem_id");
+                Guid? skillBarGemId = gemIdText is not null && Guid.TryParseExact(gemIdText, "N", out var parsedGemId) ? parsedGemId : null;
+
+                var item = new SavedItem(
+                    (uint)ReqLong(r, 8, "type"),
+                    (byte)ReqLong(r, 9, "item_level"),
+                    (byte)ReqLong(r, 10, "quality"),
+                    (int)ReqLong(r, 11, "charges"),
+                    (ushort)ReqLong(r, 12, "stack_size"),
+                    sockets,
+                    OptText(r, 14, "links") is { } linksText ? ParseByteList(linksText) : null,
+                    (int)ReqLong(r, 15, "gem_experience"),
+                    (ItemRarity)ReqLong(r, 16, "rarity"),
+                    ReqBool(r, 17, "identified"),
+                    itemMods,
+                    OptText(r, 19, "name") is { } nameText ? ParseUIntList(nameText) : null,
+                    (int)ReqLong(r, 20, "gem_variant"),
+                    ReqBool(r, 21, "corrupted"),
+                    (byte)ReqLong(r, 22, "fractured"),
+                    ReqBool(r, 23, "mirrored"),
+                    (byte)ReqLong(r, 24, "gem_flags"),
+                    (ushort?)OptLong(r, 25, "visual"),
+                    (byte)ReqLong(r, 26, "defence_base_roll"),
+                    (ItemInfluence)ReqLong(r, 27, "influences"),
+                    ReqBool(r, 28, "split"),
+                    ReqBool(r, 29, "synthesised"),
+                    ReqBool(r, 30, "foreseeing"),
+                    (uint)ReqLong(r, 31, "foresee_seed"),
+                    (byte?)OptLong(r, 32, "alternate_quality_type"),
+                    null,
+                    OptBool(r, 33, "vestigial") == true,
+                    OptJson<HeistBlueprintState>(r, 34, "heist_blueprint"))
+                {
+                    SkinTransferSource = donor,
+                    MemoryStrands = (byte)ReqLong(r, 43, "memory_strands"),
+                    Intangibility = (byte)ReqLong(r, 44, "intangibility"),
+                    RequiredLevel = (int?)OptLong(r, 45, "required_level"),
+                    RelicStyle = (byte?)OptLong(r, 46, "relic_style"),
+                    ScryingAreaHash = (ushort?)OptLong(r, 47, "scrying_area_hash"),
+                    Chart = OptJson<ChartData?>(r, 35, "deepwater_chart"),
+                    RitualEncounter = OptJson<RitualEncounterData?>(r, 36, "ritual_encounter"),
+                    IncursionTemple = OptJson<IncursionTempleData?>(r, 37, "incursion_temple"),
+                    UltimatumTrial = OptJson<UltimatumTrialData?>(r, 52, "ultimatum_trial"),
+                    ExpeditionSaga = OptJson<ExpeditionSagaData?>(r, 38, "expedition_saga"),
+                    BrequelFruitLevel = (uint?)OptLong(r, 39, "brequel_fruit_level"),
+                    Foulborn = OptBool(r, 40, "foulborn") == true,
+                    MercenaryContract = OptJson<MercenaryContractData?>(r, 41, "mercenary_contract"),
+                    MercenaryLocked = OptBool(r, 42, "mercenary_locked") == true,
+                    CustomName = OptText(r, 49, "custom_name"),
+                    Note = OptText(r, 53, "note"),
+                    ContentData = OptJson<Dictionary<string, string>>(r, 50, "content_data"),
+                    MapKey = OptJson<MapKeyData>(r, 51, "map_key"),
+                    SupportGemIndex = (ushort)Math.Clamp(OptLong(r, 54, "support_gem_index") ?? 0, 0, ushort.MaxValue),
+                    SkillBarGemId = skillBarGemId,
+                };
+
+                int idx = rows.Count;
+                rows.Add(new RawItem(rowId, role, parent, ord, inv, placement, x, y, item));
+                if (parent is { } parentId)
+                {
+                    childrenByParent ??= [];
+                    if (!childrenByParent.TryGetValue(parentId, out var list))
+                        childrenByParent[parentId] = list = [];
+                    list.Add(idx);
+                }
             }
-        var children = rows.Where(r => r.Parent is not null).ToLookup(r => r.Parent!.Value);
-        var built = new Dictionary<long, SavedItem>();
-        SavedItem Build((long Id, string Role, long? Parent, int Ord, long? Inventory, uint Placement, byte X, byte Y, Row Values) r)
+
+        SavedItem Build(int idx)
         {
-            var v = r.Values;
-            var own = children[r.Id].ToList();
-            var gems = own.Where(c => c.Role == "socketed").ToDictionary(c => c.Ord, Build);
-            var colours = v.Json<List<SocketColour>>("sockets");
-            var original = own.Where(c => c.Role == "original").Select(Build).FirstOrDefault();
-            return new SavedItem((uint)v.Long("type")!.Value, (byte)v.Long("item_level")!.Value, (byte)v.Long("quality")!.Value,
-                (int)v.Long("charges")!.Value, (ushort)v.Long("stack_size")!.Value,
-                colours?.Select((colour, i) => new SavedSocket(colour, gems.GetValueOrDefault(i))).ToList(), v.Json<List<byte>>("links"),
-                (int)v.Long("gem_experience")!.Value, (ItemRarity)v.Long("rarity")!.Value, v.Bool("identified")!.Value,
-                v.Bool("has_mods") == true ? mods.GetValueOrDefault(r.Id) ?? [] : null, v.Json<List<uint>>("name"),
-                (int)v.Long("gem_variant")!.Value, v.Bool("corrupted")!.Value, (byte)v.Long("fractured")!.Value, v.Bool("mirrored")!.Value,
-                (byte)v.Long("gem_flags")!.Value, (ushort?)v.Long("visual"), (byte)v.Long("defence_base_roll")!.Value,
-                (ItemInfluence)v.Long("influences")!.Value, v.Bool("split")!.Value, v.Bool("synthesised")!.Value, v.Bool("foreseeing")!.Value,
-                (uint)v.Long("foresee_seed")!.Value, (byte?)v.Long("alternate_quality_type"), original,
-                v.Bool("vestigial") == true, v.Json<HeistBlueprintState>("heist_blueprint"))
-                { SkinTransferSource = donors.GetValueOrDefault(r.Id),
-                    MemoryStrands = (byte)v.Long("memory_strands")!.Value, Intangibility = (byte)v.Long("intangibility")!.Value,
-                    RequiredLevel = (int?)v.Long("required_level"), RelicStyle = (byte?)v.Long("relic_style"),
-                    ScryingAreaHash = (ushort?)v.Long("scrying_area_hash"),
-                    Chart = v.Json<ChartData?>("deepwater_chart"),
-                    RitualEncounter = v.Json<RitualEncounterData?>("ritual_encounter"),
-                    IncursionTemple = v.Json<IncursionTempleData?>("incursion_temple"),
-                    UltimatumTrial = v.Json<UltimatumTrialData?>("ultimatum_trial"),
-                    ExpeditionSaga = v.Json<ExpeditionSagaData?>("expedition_saga"),
-                    BrequelFruitLevel = (uint?)v.Long("brequel_fruit_level"),
-                    Foulborn = v.Bool("foulborn") == true,
-                    MercenaryContract = v.Json<MercenaryContractData?>("mercenary_contract"),
-                    MercenaryLocked = v.Bool("mercenary_locked") == true,
-                    CustomName = v.Text("custom_name"),
-                    Note = v.Text("note"),
-                    ContentData = v.Json<Dictionary<string, string>>("content_data"),
-                    MapKey = v.Json<MapKeyData>("map_key"),
-                    SupportGemIndex = (ushort)Math.Clamp(v.Long("support_gem_index") ?? 0, 0, ushort.MaxValue),
-                    SkillBarGemId = v.Text("skill_bar_gem_id") is { } gemId
-                        && Guid.TryParseExact(gemId, "N", out var parsedGemId) ? parsedGemId : null };
+            var raw = rows[idx];
+            var item = raw.Item;
+            if (childrenByParent is null || !childrenByParent.TryGetValue(raw.Id, out var childIndices))
+                return item;
+            SavedItem? original = null;
+            long originalId = long.MaxValue;
+            for (int i = 0; i < childIndices.Count; i++)
+            {
+                int childIdx = childIndices[i];
+                var child = rows[childIdx];
+                if (child.Role == "socketed")
+                {
+                    var gem = Build(childIdx);
+                    if (item.Sockets is { } s && (uint)child.Ord < (uint)s.Count)
+                    {
+                        if (s[child.Ord].Gem is not null)
+                            throw new ArgumentException($"An item with the same socket ordinal {child.Ord} has already been added.");
+                        s[child.Ord] = new SavedSocket(s[child.Ord].Colour, gem);
+                    }
+                }
+                else if (child.Role == "original" && child.Id < originalId)
+                {
+                    originalId = child.Id;
+                    original = Build(childIdx);
+                }
+            }
+            return original is not null ? item with { OriginalItem = original } : item;
         }
-        return [.. rows.Where(r => r.Parent is null).OrderBy(r => r.Inventory).ThenBy(r => r.Ord)
-            .Select(r => new ItemRow(r.Id, r.Role, null, r.Ord, r.Inventory, r.Placement, r.X, r.Y, Build(r)))];
+
+        var result = new List<ItemRow>(rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var raw = rows[i];
+            if (raw.Parent is not null) continue;
+            result.Add(new ItemRow(raw.Id, raw.Role, null, raw.Ord, raw.Inventory, raw.Placement, raw.X, raw.Y, Build(i)));
+        }
+        if (result.Count > 1)
+            result.Sort(static (a, b) =>
+            {
+                int cmp = Nullable.Compare(a.Inventory, b.Inventory);
+                if (cmp != 0) return cmp;
+                cmp = a.Ord.CompareTo(b.Ord);
+                return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
+            });
+        return result;
     }
 
     // ---------------------------------------------------------------- the move from JSON
@@ -809,6 +1310,236 @@ public static class SaveRows
     };
 
     // ---------------------------------------------------------------- helpers
+
+    static readonly object[] BoxedBytes = [.. Enumerable.Range(0, 256).Select(static i => (object)(long)i)];
+
+    static object BoxLong(long value) => (ulong)value < 256UL ? BoxedBytes[value] : value;
+    static object BoxBool(bool value) => value ? BoxedBytes[1] : BoxedBytes[0];
+    static object BoxOptBool(bool? value) => value is { } b ? BoxBool(b) : DBNull.Value;
+    static object BoxOptLong(long? value) => value is { } v ? BoxLong(v) : DBNull.Value;
+    static object BoxOptLong(uint? value) => value is { } v ? BoxLong(v) : DBNull.Value;
+    static object BoxOptLong(ushort? value) => value is { } v ? BoxLong(v) : DBNull.Value;
+    static object BoxOptLong(byte? value) => value is { } v ? BoxLong(v) : DBNull.Value;
+    static object BoxOptLong(int? value) => value is { } v ? BoxLong(v) : DBNull.Value;
+    static object BoxText(string? value) => (object?)value ?? DBNull.Value;
+
+    static long? OptLong(SqliteDataReader r, int ord, string column)
+    {
+        if (r.IsDBNull(ord)) return null;
+        if (r.GetFieldType(ord) != typeof(long))
+            throw new InvalidDataException($"{column} is {r.GetValue(ord).GetType().Name}, not an integer");
+        return r.GetInt64(ord);
+    }
+
+    static long ReqLong(SqliteDataReader r, int ord, string column) =>
+        OptLong(r, ord, column) ?? throw new InvalidDataException($"{column} is null");
+
+    static bool? OptBool(SqliteDataReader r, int ord, string column) =>
+        OptLong(r, ord, column) is { } v ? v != 0 : null;
+
+    static bool ReqBool(SqliteDataReader r, int ord, string column) =>
+        ReqLong(r, ord, column) != 0;
+
+    static string? OptText(SqliteDataReader r, int ord, string column)
+    {
+        if (r.IsDBNull(ord)) return null;
+        if (r.GetFieldType(ord) != typeof(string))
+            throw new InvalidDataException($"{column} is {r.GetValue(ord)}");
+        return r.GetString(ord);
+    }
+
+    static string ReqText(SqliteDataReader r, int ord, string column) =>
+        OptText(r, ord, column) ?? throw new InvalidDataException($"{column} is null");
+
+    static T? OptJson<T>(SqliteDataReader r, int ord, string column) =>
+        OptText(r, ord, column) is { } text ? JsonSerializer.Deserialize<T>(text, Json) : default;
+
+    static string FormatIntList(List<int>? values)
+    {
+        if (values is null) return "null";
+        int count = values.Count;
+        if (count == 0) return "[]";
+        if (count <= 5)
+        {
+            Span<char> buf = stackalloc char[64];
+            int pos = 0;
+            buf[pos++] = '[';
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) buf[pos++] = ',';
+                values[i].TryFormat(buf[pos..], out int written, provider: CultureInfo.InvariantCulture);
+                pos += written;
+            }
+            buf[pos++] = ']';
+            return new string(buf[..pos]);
+        }
+        var sb = new System.Text.StringBuilder(count * 6 + 2);
+        sb.Append('[');
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(values[i]);
+        }
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    static List<int> ParseIntList(string text, long itemId)
+    {
+        ReadOnlySpan<char> span = text.AsSpan().Trim();
+        if (span.Length >= 2 && span[0] == '[' && span[^1] == ']')
+        {
+            span = span[1..^1].Trim();
+            if (span.IsEmpty) return [];
+            int count = 1;
+            for (int i = 0; i < span.Length; i++)
+                if (span[i] == ',') count++;
+            var result = new List<int>(count);
+            int pos = 0;
+            bool ok = true;
+            while (pos < span.Length)
+            {
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                int start = pos;
+                if (pos < span.Length && span[pos] == '-') pos++;
+                int digitsStart = pos;
+                while (pos < span.Length && (uint)(span[pos] - '0') <= 9u) pos++;
+                if (pos == digitsStart || !int.TryParse(span[start..pos], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int v))
+                {
+                    ok = false;
+                    break;
+                }
+                if (pos - digitsStart > 1 && span[digitsStart] == '0')
+                {
+                    ok = false;
+                    break;
+                }
+                result.Add(v);
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) break;
+                if (span[pos] != ',') { ok = false; break; }
+                pos++;
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) { ok = false; break; }
+            }
+            if (ok) return result;
+        }
+        return JsonSerializer.Deserialize<List<int>>(text, Json)
+            ?? throw new InvalidDataException($"item {itemId}: mod values are null");
+    }
+
+    static bool IsJsonWhitespace(char c) => c is ' ' or '\t' or '\r' or '\n';
+
+    static List<SavedSocket>? ParseSockets(string text)
+    {
+        ReadOnlySpan<char> span = text.AsSpan().Trim();
+        if (span.Length >= 2 && span[0] == '[' && span[^1] == ']')
+        {
+            span = span[1..^1].Trim();
+            if (span.IsEmpty) return [];
+            int count = 1;
+            for (int i = 0; i < span.Length; i++)
+                if (span[i] == ',') count++;
+            var result = new List<SavedSocket>(count);
+            int pos = 0;
+            bool ok = true;
+            while (pos < span.Length)
+            {
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                int start = pos;
+                while (pos < span.Length && (uint)(span[pos] - '0') <= 9u) pos++;
+                if (pos == start || (pos - start > 1 && span[start] == '0') || !byte.TryParse(span[start..pos], NumberStyles.None, CultureInfo.InvariantCulture, out byte v))
+                {
+                    ok = false;
+                    break;
+                }
+                result.Add(new SavedSocket((SocketColour)v, null));
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) break;
+                if (span[pos] != ',') { ok = false; break; }
+                pos++;
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) { ok = false; break; }
+            }
+            if (ok) return result;
+        }
+        if (JsonSerializer.Deserialize<List<SocketColour>>(text, Json) is not { } colours) return null;
+        var fallback = new List<SavedSocket>(colours.Count);
+        for (int i = 0; i < colours.Count; i++) fallback.Add(new SavedSocket(colours[i], null));
+        return fallback;
+    }
+
+    static List<byte>? ParseByteList(string text)
+    {
+        ReadOnlySpan<char> span = text.AsSpan().Trim();
+        if (span.Length >= 2 && span[0] == '[' && span[^1] == ']')
+        {
+            span = span[1..^1].Trim();
+            if (span.IsEmpty) return [];
+            int count = 1;
+            for (int i = 0; i < span.Length; i++)
+                if (span[i] == ',') count++;
+            var result = new List<byte>(count);
+            int pos = 0;
+            bool ok = true;
+            while (pos < span.Length)
+            {
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                int start = pos;
+                while (pos < span.Length && (uint)(span[pos] - '0') <= 9u) pos++;
+                if (pos == start || (pos - start > 1 && span[start] == '0') || !byte.TryParse(span[start..pos], NumberStyles.None, CultureInfo.InvariantCulture, out byte v))
+                {
+                    ok = false;
+                    break;
+                }
+                result.Add(v);
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) break;
+                if (span[pos] != ',') { ok = false; break; }
+                pos++;
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) { ok = false; break; }
+            }
+            if (ok) return result;
+        }
+        return JsonSerializer.Deserialize<List<byte>>(text, Json);
+    }
+
+    static List<uint>? ParseUIntList(string text)
+    {
+        ReadOnlySpan<char> span = text.AsSpan().Trim();
+        if (span.Length >= 2 && span[0] == '[' && span[^1] == ']')
+        {
+            span = span[1..^1].Trim();
+            if (span.IsEmpty) return [];
+            int count = 1;
+            for (int i = 0; i < span.Length; i++)
+                if (span[i] == ',') count++;
+            var result = new List<uint>(count);
+            int pos = 0;
+            bool ok = true;
+            while (pos < span.Length)
+            {
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                int start = pos;
+                while (pos < span.Length && (uint)(span[pos] - '0') <= 9u) pos++;
+                if (pos == start || (pos - start > 1 && span[start] == '0') || !uint.TryParse(span[start..pos], NumberStyles.None, CultureInfo.InvariantCulture, out uint v))
+                {
+                    ok = false;
+                    break;
+                }
+                result.Add(v);
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) break;
+                if (span[pos] != ',') { ok = false; break; }
+                pos++;
+                while (pos < span.Length && IsJsonWhitespace(span[pos])) pos++;
+                if (pos == span.Length) { ok = false; break; }
+            }
+            if (ok) return result;
+        }
+        return JsonSerializer.Deserialize<List<uint>>(text, Json);
+    }
 
     static string? JsonOf<T>(T? value) => value is null ? null : JsonSerializer.Serialize(value, Json);
 

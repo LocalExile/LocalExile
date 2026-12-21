@@ -30,6 +30,8 @@ public sealed class SaveDatabase : IDisposable
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
+    readonly Dictionary<string, SqliteCommand> _preparedCommands = new(StringComparer.Ordinal);
+    bool _disposed;
 
     /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
     public Action<SaveDatabase, bool>? BeforeCommit { get; set; }
@@ -372,6 +374,50 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
+    /// <summary>A checked-out prepared command that returns to its connection's cache on dispose.</summary>
+    public readonly struct PreparedCommandHandle(SaveDatabase owner, string sql, SqliteCommand command) : IDisposable
+    {
+        public SqliteCommand Command => command;
+        public void Dispose() => owner.ReturnPrepared(sql, command);
+    }
+
+    /// <summary>Checks out a prepared <see cref="SqliteCommand"/> for <paramref name="sql"/>, preparing it once per
+    /// connection and caching it on dispose. Must be called under <see cref="Read{T}"/> or <see cref="Atomically{T}"/>.</summary>
+    public PreparedCommandHandle PreparedCommand(string sql, Action<SqliteCommand>? configureParameters = null)
+    {
+        EnsureTransaction();
+        SqliteCommand command;
+        if (_preparedCommands.Remove(sql, out var cached))
+        {
+            command = cached;
+        }
+        else
+        {
+            command = _db.CreateCommand();
+            try
+            {
+                command.CommandText = sql;
+                command.Transaction = _tx;
+                configureParameters?.Invoke(command);
+                command.Prepare();
+            }
+            catch
+            {
+                command.Dispose();
+                throw;
+            }
+        }
+        command.Transaction = _tx;
+        return new(this, sql, command);
+    }
+
+    void ReturnPrepared(string sql, SqliteCommand command)
+    {
+        command.Transaction = null;
+        if (_disposed || _preparedCommands.Count >= 64 || !_preparedCommands.TryAdd(sql, command))
+            command.Dispose();
+    }
+
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or
     /// <see cref="Atomically{T}"/>, which hold the connection's lock.</summary>
     public SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
@@ -402,6 +448,9 @@ public sealed class SaveDatabase : IDisposable
     {
         lock (_gate)
         {
+            _disposed = true;
+            foreach (var command in _preparedCommands.Values) command.Dispose();
+            _preparedCommands.Clear();
             _dataVersion?.Dispose();
             _preparedRead?.Dispose();
             _db.Dispose();
