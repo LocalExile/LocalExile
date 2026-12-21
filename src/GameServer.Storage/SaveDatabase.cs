@@ -1,6 +1,7 @@
 using System.Data;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using GameServer.Core.Diagnostics;
 using Microsoft.Data.Sqlite;
 
@@ -435,12 +436,40 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
+    static bool IsDefaultLoadContextType(Type? type)
+    {
+        if (type is null) return true;
+        if (AssemblyLoadContext.GetLoadContext(type.Assembly) != AssemblyLoadContext.Default) return false;
+        if (type.HasElementType && !IsDefaultLoadContextType(type.GetElementType())) return false;
+        if (type.IsGenericType)
+        {
+            foreach (var arg in type.GetGenericArguments())
+                if (!IsDefaultLoadContextType(arg)) return false;
+        }
+        return true;
+    }
+
+    static bool IsDefaultLoadContextMethod(MethodInfo method)
+    {
+        if (method is System.Reflection.Emit.DynamicMethod) return false;
+        if (AssemblyLoadContext.GetLoadContext(method.Module.Assembly) != AssemblyLoadContext.Default) return false;
+        if (!IsDefaultLoadContextType(method.DeclaringType)) return false;
+        if (method.IsGenericMethod)
+        {
+            foreach (var arg in method.GetGenericArguments())
+                if (!IsDefaultLoadContextType(arg)) return false;
+        }
+        return true;
+    }
+
     static bool IsStatelessConfigurator(Action<SqliteCommand>? configureParameters)
     {
         if (configureParameters is null) return true;
         if (!configureParameters.HasSingleTarget) return false;
+        if (!IsDefaultLoadContextMethod(configureParameters.Method)) return false;
         if (configureParameters.Target is null) return true;
         var type = configureParameters.Target.GetType();
+        if (!IsDefaultLoadContextType(type)) return false;
         return ReferenceEquals(
             StatelessConfiguratorTargets.GetValue(type, static t => IsStatelessClosureType(t) ? BoxedTrue : BoxedFalse),
             BoxedTrue);
@@ -481,7 +510,7 @@ public sealed class SaveDatabase : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureTransaction();
             bool poolable = IsStatelessConfigurator(configureParameters);
-            var configurator = configureParameters?.Method;
+            var configurator = poolable ? configureParameters?.Method : null;
             var key = (sql, configurator);
             SqliteCommand command;
             ConfiguredParameter[] configured;
@@ -510,27 +539,32 @@ public sealed class SaveDatabase : IDisposable
                         }
                         else
                         {
-                            var parameters = command.Parameters;
-                            int count = parameters.Count;
-                            if (count > 0)
+                            try { command.Connection = _db; }
+                            catch (InvalidOperationException) { poolable = false; }
+                        }
+                    }
+                    if (poolable)
+                    {
+                        var parameters = command.Parameters;
+                        int count = parameters.Count;
+                        if (count > 0)
+                        {
+                            var snapshot = new ConfiguredParameter[count];
+                            for (int i = 0; i < count; i++)
                             {
-                                var snapshot = new ConfiguredParameter[count];
-                                for (int i = 0; i < count; i++)
+                                var p = parameters[i];
+                                if (p.Value is not null and not DBNull)
                                 {
-                                    var p = parameters[i];
-                                    if (p.Value is not null and not DBNull)
-                                    {
-                                        poolable = false;
-                                        break;
-                                    }
-                                    bool initialDbNull = p.Value is DBNull;
-                                    ProbeParameter(p, out bool hasSize, out int size, out bool hasType, out SqliteType type);
-                                    p.Value = initialDbNull ? DBNull.Value : null;
-                                    snapshot[i] = new ConfiguredParameter(
-                                        p, p.ParameterName, hasType, type, hasSize, size, p.Direction, p.IsNullable, initialDbNull, p.DbType);
+                                    poolable = false;
+                                    break;
                                 }
-                                if (poolable) configured = snapshot;
+                                bool initialDbNull = p.Value is DBNull;
+                                ProbeParameter(p, out bool hasSize, out int size, out bool hasType, out SqliteType type);
+                                p.Value = initialDbNull ? DBNull.Value : null;
+                                snapshot[i] = new ConfiguredParameter(
+                                    p, p.ParameterName, hasType, type, hasSize, size, p.Direction, p.IsNullable, initialDbNull, p.DbType);
                             }
+                            if (poolable) configured = snapshot;
                         }
                     }
                     command.Prepare();
@@ -567,6 +601,11 @@ public sealed class SaveDatabase : IDisposable
                 || command.CommandType != CommandType.Text
                 || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal)
                 || parameters.Count < configured.Length;
+            if (!broken)
+            {
+                try { command.Connection = _db; }
+                catch (InvalidOperationException) { broken = true; }
+            }
             if (!broken)
             {
                 for (int i = 0; i < configured.Length; i++)
