@@ -582,8 +582,9 @@ public static class BlightChests
                     && BlightAnointing.RollDoubleAnointedAmulet(player, level, rng) is { } amulet)
                     items.Add(amulet);
 
-                // Blight Uniques (and Stranglegasp exclusively in Blight-ravaged maps!).
-                if (level >= 68 && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
+                // Blight Uniques drop only in Blighted and Blight-ravaged maps (poewiki: "Can drop after completing a
+                // Blight encounter in a Blighted map"); Stranglegasp exclusively in Blight-ravaged maps.
+                if (level >= 68 && (blighted || uberBlighted) && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
                     items.Add(unique);
 
                 // Mirage's Afarud lane (BlightRewardTypes Faridun/FaridunBossWave): the Blight oils above plus a Cord Belt (poewiki, Mirage).
