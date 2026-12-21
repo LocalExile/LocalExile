@@ -46,6 +46,7 @@ public static class ModScripts
 
     internal static void PruneCache()
     {
+        Interlocked.Exchange(ref _cachePruned, 1);
         if (!Directory.Exists(ScriptCacheDir)) return;
         try
         {

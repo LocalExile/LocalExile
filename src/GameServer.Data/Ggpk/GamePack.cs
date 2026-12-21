@@ -208,6 +208,8 @@ public sealed class GamePack : IDisposable
                 ReadExactlyAt(_handle, buf.AsSpan(0, toRead), entry.LocalHeaderOffset);
                 if (BinaryPrimitives.ReadUInt32LittleEndian(buf) != LocalFileHeaderSig)
                     throw new InvalidDataException("Invalid ZIP local file header signature.");
+                if ((BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(6, 2)) & 0x0001) != 0)
+                    throw new InvalidDataException("Encrypted ZIP entries are not supported.");
                 int localNameLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(26, 2));
                 int localExtraLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(28, 2));
                 if (30 + localNameLen <= toRead)
@@ -261,6 +263,8 @@ public sealed class GamePack : IDisposable
         ReadExactlyAt(_handle, header, entry.LocalHeaderOffset);
         if (BinaryPrimitives.ReadUInt32LittleEndian(header) != LocalFileHeaderSig)
             throw new InvalidDataException("Invalid ZIP local file header signature.");
+        if ((BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(6, 2)) & 0x0001) != 0)
+            throw new InvalidDataException("Encrypted ZIP entries are not supported.");
         int nameLen = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(26, 2));
         int extraLen = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(28, 2));
         if (nameLen > _fileLength - entry.LocalHeaderOffset - 30L)
@@ -466,12 +470,16 @@ public sealed class GamePack : IDisposable
                 if (BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset, 4)) != CentralDirHeaderSig)
                     throw new InvalidDataException("Invalid ZIP Central Directory entry signature.");
 
+                ushort gpFlags = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 8, 2));
+                if ((gpFlags & 0x0001) != 0)
+                    throw new InvalidDataException("Encrypted ZIP entries are not supported.");
                 ushort method = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 10, 2));
                 uint comp32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 20, 4));
                 uint uncomp32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 24, 4));
                 ushort nameLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 28, 2));
                 ushort extraLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 30, 2));
                 ushort commentLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 32, 2));
+                ushort diskStart16 = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 34, 2));
                 uint localOff32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 42, 4));
 
                 int totalEntrySize = 46 + nameLen + extraLen + commentLen;
@@ -480,13 +488,16 @@ public sealed class GamePack : IDisposable
                 long compSize = comp32;
                 long uncompSize = uncomp32;
                 long localOff = localOff32;
-                if (uncomp32 == 0xFFFFFFFF || comp32 == 0xFFFFFFFF || localOff32 == 0xFFFFFFFF)
+                uint diskStart = diskStart16;
+                if (uncomp32 == 0xFFFFFFFF || comp32 == 0xFFFFFFFF || localOff32 == 0xFFFFFFFF || diskStart16 == 0xFFFF)
                 {
                     if (!ParseZip64Extra(buf.AsSpan(offset + 46 + nameLen, extraLen),
-                        uncomp32 == 0xFFFFFFFF, comp32 == 0xFFFFFFFF, localOff32 == 0xFFFFFFFF,
-                        ref uncompSize, ref compSize, ref localOff))
+                        uncomp32 == 0xFFFFFFFF, comp32 == 0xFFFFFFFF, localOff32 == 0xFFFFFFFF, diskStart16 == 0xFFFF,
+                        ref uncompSize, ref compSize, ref localOff, ref diskStart))
                         throw new InvalidDataException("Missing or truncated ZIP64 extra field.");
                 }
+                if (diskStart != 0)
+                    throw new InvalidDataException("Split or spanned ZIP archives are not supported.");
                 if (compSize < 0 || compSize > Array.MaxLength || uncompSize < 0 || uncompSize > Array.MaxLength
                     || localOff < 0 || localOff > fileLength - 30 || compSize > fileLength - localOff)
                     throw new InvalidDataException("ZIP entry size or offset out of range.");
@@ -514,8 +525,8 @@ public sealed class GamePack : IDisposable
         return entries;
     }
 
-    static bool ParseZip64Extra(ReadOnlySpan<byte> extra, bool needUncomp, bool needComp, bool needOffset,
-        ref long uncompSize, ref long compSize, ref long localOffset)
+    static bool ParseZip64Extra(ReadOnlySpan<byte> extra, bool needUncomp, bool needComp, bool needOffset, bool needDiskStart,
+        ref long uncompSize, ref long compSize, ref long localOffset, ref uint diskStart)
     {
         int i = 0;
         while (i + 4 <= extra.Length)
@@ -544,6 +555,12 @@ public sealed class GamePack : IDisposable
                 {
                     if (p + 8 > end) return false;
                     localOffset = BinaryPrimitives.ReadInt64LittleEndian(extra.Slice(p, 8));
+                    p += 8;
+                }
+                if (needDiskStart)
+                {
+                    if (p + 4 > end) return false;
+                    diskStart = BinaryPrimitives.ReadUInt32LittleEndian(extra.Slice(p, 4));
                 }
                 return true;
             }
@@ -584,7 +601,7 @@ public sealed class GamePack : IDisposable
             if (b >= 0x80)
                 return HashPath(Encoding.UTF8.GetString(utf8));
             if (b == (byte)'\\') b = (byte)'/';
-            else if ((uint)(b - (byte)'A') <= (byte)'Z' - (byte)'A') b = (byte)(b | 0x20);
+            else if ((uint)(b - (byte)'a') <= (byte)'z' - (byte)'a') b = (byte)(b & ~0x20);
             hash ^= b;
             hash *= FnvPrime;
         }
@@ -610,7 +627,7 @@ public sealed class GamePack : IDisposable
             }
             byte b = (byte)c;
             if (b == (byte)'\\') b = (byte)'/';
-            else if ((uint)(b - (byte)'A') <= (byte)'Z' - (byte)'A') b = (byte)(b | 0x20);
+            else if ((uint)(b - (byte)'a') <= (byte)'z' - (byte)'a') b = (byte)(b & ~0x20);
             hash ^= b;
             hash *= FnvPrime;
         }

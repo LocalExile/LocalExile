@@ -455,6 +455,26 @@ public sealed class SaveDatabase : IDisposable
                     command.CommandText = sql;
                     command.Transaction = _tx;
                     configureParameters?.Invoke(command);
+                    if (poolable)
+                    {
+                        if (!string.Equals(command.CommandText, sql, StringComparison.Ordinal)
+                            || command.CommandTimeout != _db.DefaultTimeout)
+                        {
+                            poolable = false;
+                        }
+                        else
+                        {
+                            var configured = command.Parameters;
+                            for (int i = 0; i < configured.Count; i++)
+                            {
+                                if (configured[i].Value is not null and not DBNull)
+                                {
+                                    poolable = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     command.Prepare();
                 }
                 catch
@@ -481,9 +501,11 @@ public sealed class SaveDatabase : IDisposable
             var command = state.Command;
             command.Transaction = null;
             var parameters = command.Parameters;
-            bool broken = parameters.Count < state.ConfiguredParameterCount;
+            bool broken = parameters.Count < state.ConfiguredParameterCount
+                || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal);
             if (!broken)
             {
+                command.CommandTimeout = _db.DefaultTimeout;
                 while (parameters.Count > state.ConfiguredParameterCount)
                     parameters.RemoveAt(parameters.Count - 1);
                 for (int i = 0; i < parameters.Count; i++)

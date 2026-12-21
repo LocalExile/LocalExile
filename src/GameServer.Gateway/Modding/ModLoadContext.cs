@@ -209,9 +209,19 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         && (method.MethodImplementationFlags & (MethodImplAttributes.Runtime | MethodImplAttributes.InternalCall | MethodImplAttributes.Native | MethodImplAttributes.Unmanaged | MethodImplAttributes.ForwardRef)) == 0
         && method.GetMethodBody() is not null;
 
-    static readonly bool ReadyToRunEnabled =
-        !string.Equals(Environment.GetEnvironmentVariable("DOTNET_ReadyToRun"), "0", StringComparison.Ordinal)
-        && !string.Equals(Environment.GetEnvironmentVariable("COMPlus_ReadyToRun"), "0", StringComparison.Ordinal);
+    static readonly bool ReadyToRunEnabled = IsReadyToRunEnvEnabled(
+        Environment.GetEnvironmentVariable("DOTNET_ReadyToRun"),
+        Environment.GetEnvironmentVariable("COMPlus_ReadyToRun"));
+
+    internal static bool IsReadyToRunEnvEnabled(string? dotnetValue, string? complusValue)
+    {
+        string? raw = !string.IsNullOrWhiteSpace(dotnetValue) ? dotnetValue : complusValue;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        ReadOnlySpan<char> span = raw.AsSpan().Trim();
+        if (span.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) span = span[2..];
+        return !uint.TryParse(span, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out uint value)
+            || value != 0;
+    }
 
     // CoreCLR ReadyToRun PE CoffHeader.Machine = base arch XOR OS override (Windows 0, Linux 0x7B79, macOS 0x4644, FreeBSD 0xADC4).
     static readonly ushort ExpectedReadyToRunMachine = ResolveExpectedReadyToRunMachine();
@@ -241,16 +251,28 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         {
             using var stream = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
-            return pe.PEHeaders.CorHeader?.ManagedNativeHeaderDirectory.Size > 0
-                && (ushort)pe.PEHeaders.CoffHeader.Machine == ExpectedReadyToRunMachine;
+            if (pe.PEHeaders.CorHeader is not { } cor
+                || (ushort)pe.PEHeaders.CoffHeader.Machine != ExpectedReadyToRunMachine)
+                return false;
+            var dir = cor.ManagedNativeHeaderDirectory;
+            if (dir.Size < 4 || dir.RelativeVirtualAddress <= 0
+                || !pe.PEHeaders.TryGetDirectoryOffset(dir, out int fileOffset)
+                || fileOffset < 0 || fileOffset > stream.Length - 4)
+                return false;
+            stream.Seek(fileOffset, SeekOrigin.Begin);
+            Span<byte> magic = stackalloc byte[4];
+            stream.ReadExactly(magic);
+            return System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(magic) == 0x00525452u; // "RTR\0"
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException)
         {
             return false;
         }
     }
 
-    static bool IsReadyToRun(Assembly assembly) => IsReadyToRunImage(assembly.Location);
+    static bool IsReadyToRun(Assembly assembly) =>
+        AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible != true
+        && IsReadyToRunImage(assembly.Location);
 
     static Type[] Types(Assembly assembly)
     {

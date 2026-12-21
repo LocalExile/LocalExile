@@ -531,6 +531,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         ModManifest manifest;
         Images images;
         ModLoadContext? nextContext = null;
+        bool handedOff = false;
         try
         {
             string manifestPath = Path.Combine(old.Folder, Manifest);
@@ -538,17 +539,20 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             manifest = File.Exists(manifestPath) ? ReadManifest(id, File.ReadAllText(manifestPath)) : old.Manifest;
             nextContext = NewContext(manifest, old.Folder);
             images = ReadImages(manifest, old.Folder, nextContext);
+            handedOff = true;
         }
         catch (Exception ex) when (ex is IOException and not FileNotFoundException or UnauthorizedAccessException)
         {
-            nextContext?.ReleaseUnusedCopy();
             return true;
         }
         catch (Exception ex) when (ex is JsonException or FormatException or FileNotFoundException or ModScripts.CompileException)
         {
-            nextContext?.ReleaseUnusedCopy();
             Tell($"{Tag} {id} keeps running, the new files are not usable: {ex.Message}");
             return false;
+        }
+        finally
+        {
+            if (!handedOff) nextContext?.ReleaseUnusedCopy();
         }
         var affected = UnloadOrder(Dependents(id));
         var before = affected.Select(a => _loaded[a]).ToList();
