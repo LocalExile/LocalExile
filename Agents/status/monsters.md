@@ -516,7 +516,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   AI). A player within 6 cells stops the orb (outer track 12, `OrbOuterContactRadius`); it explodes 1 s later
   for cold 2600-3900 dev damage with 5%/20% penetration at 84/85 and chill, in a 7-cell radius. The orb also
   gets an explicit `0x1b2` idle clip (index 4, `OrbIdleClip`) on spawn and on bind because the AO starts on
-  its `projectile` default. Orbs never chase; a frost volley does not wake them.
+  its `projectile` default. Orbs do not chase on their own; when a frost volley has fully landed the Maven casts
+  Collapse Volatiles ("Mine!") and wakes every non-detonating orb (enraged clip) to chase for 5 s, fast to slow,
+  exploding for lightning (7908-11863 at 84; +7% and 20% penetration at 85) in the same 7-cell radius.
   `Collapse Volatiles` (11761) is now only a debug entry; orb state persists with the encounter and `ClearOrbs`
   covers every cleanup path. Live verification is pending.
   `Config/maven-debug.json` drives the per-skill test harness (`scripts/dev/maven_iterate.ps1`).

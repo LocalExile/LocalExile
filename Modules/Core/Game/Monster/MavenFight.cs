@@ -55,6 +55,15 @@ static partial class MavenEncounter
     // brain/mb/volatile_projectile/rig.amd: 1 death, 2 enraged_idle, 3 enraged_spellcast, 4 idle, 5 impact,
     // 6 projectile, 7 spellcast), which is the round volatile orb with crackling arcs shown in the reference.
     internal const uint OrbIdleClip = 4;
+    // 0x1b2 clip of the awakened purple lightning orb: sml_projectile.ao ParticleEffects 1-based order is
+    // 1 death, 2 enraged_idle, 3 enraged_spellcast, 4 idle, 5 impact, 6 projectile, 7 spellcast.
+    internal const uint OrbEnragedClip = 2;
+    // Collapse Volatiles ("Mine!" / 我的!): after a new frost volley lands the Maven wakes every orb on the field;
+    // they chase (fast to slow) for 5 s, then calm down and glide back to their track as ordinary cold orbs.
+    internal const double LightningOrbChaseSeconds = 5.0;
+    internal const double LightningOrbChaseStartSpeed = 30.0;   // cells/s (the player's walk speed is 37)
+    internal const double LightningOrbChaseEndSpeed = 10.0;
+    internal const double LightningOrbContactRadius = 12.0;     // the big purple orb arms from further away
     internal const double NucleusResumeGraceSeconds = 2.5; // breather after the blast before the Nucleus attacks again
     // No added lead-in: the Brain Blast channel (11726, 4 s) starts on the tick the Maven's bar empties, with the
     // ring halting, the outer platforms opening/flashing golden and the Nucleus teleporting to the arena centre.
@@ -86,8 +95,12 @@ static partial class MavenEncounter
         public double Angle;
         /// <summary>Outer track: clockwise; inner track: counter-clockwise.</summary>
         public bool OuterTrack;
-        /// <summary>0x1b2 idle clip has been sent for this orb since it was (re)bound in this module instance.</summary>
-        public bool IdleClipSent;
+        /// <summary>0x1b2 clip currently sent for this orb (0 none, else OrbIdleClip / OrbEnragedClip).</summary>
+        public uint ClipSent;
+        /// <summary>Awakened by the Maven's "Mine!" (Collapse Volatiles): purple lightning orb chasing the player.</summary>
+        public bool Lightning;
+        /// <summary>Area time the chase began (the 5 s chase clock and fast-to-slow speed both read it).</summary>
+        public double ChaseStarted;
     }
 
     internal sealed class Well
@@ -135,6 +148,12 @@ static partial class MavenEncounter
         public double NucleusAttackAt;
         /// <summary>The base angle of the current frost volley's 16 evenly spaced slots (orbs snap onto them).</summary>
         public double FrostVolleyBaseAngle;
+        /// <summary>Frost volley shots still in flight; each landing (QueueFrostOrbAt) decrements it.</summary>
+        public int FrostVolleyShotsInFlight;
+        /// <summary>A frost volley is being tracked: when its last shot has landed the orbs are woken.</summary>
+        public bool FrostVolleyAwakenPending;
+        /// <summary>Set once a landed volley should trigger the Maven body's "Mine!" cast (handled by MavenFight).</summary>
+        public bool AwakenRequested;
     }
 
     static readonly Store<InstanceState, Sync> States = new();
@@ -143,7 +162,8 @@ static partial class MavenEncounter
     // The module hot-reloads while the servers run; the static States table above is lost on reload, which used to
     // reset the shared phase machine (NucleusActive/NucleusDone/MavenBar) and leave the Nucleus stranded immune to
     // every hit including /kill. Persist the phase fields on the instance (it survives module reloads and saves).
-    sealed record PersistedOrb(uint Id, int Phase, double DetonateAt, int X, int Y, double Angle, bool OuterTrack);
+    sealed record PersistedOrb(uint Id, int Phase, double DetonateAt, int X, int Y, double Angle, bool OuterTrack,
+        bool Lightning, double ChaseStarted);
 
     sealed record Persisted(
         int MavenBar, int NucleusBar, bool BlastRunning, double BlastStart, double BlastAt, bool BlastHit,
@@ -186,6 +206,7 @@ static partial class MavenEncounter
                 {
                     Id = o.Id, Phase = (OrbPhase)Math.Clamp(o.Phase, 0, 1), DetonateAt = o.DetonateAt,
                     BlastAt = (o.X, o.Y), Angle = o.Angle, OuterTrack = o.OuterTrack,
+                    Lightning = o.Lightning, ChaseStarted = o.ChaseStarted,
                 };
         }
         catch (JsonException) { }
@@ -203,7 +224,7 @@ static partial class MavenEncounter
                 s.Uber, s.UberClassified, s.PlatformsKnown, s.PlatformA.X, s.PlatformA.Y,
                 s.PlatformB.X, s.PlatformB.Y, s.RingSpinStart, s.RingBaseAngle, s.RingFrozen,
                 [.. s.Orbs.Values.Select(o => new PersistedOrb(o.Id, (int)o.Phase, o.DetonateAt,
-                    o.BlastAt.X, o.BlastAt.Y, o.Angle, o.OuterTrack))]));
+                    o.BlastAt.X, o.BlastAt.Y, o.Angle, o.OuterTrack, o.Lightning, o.ChaseStarted))]));
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
     }
@@ -231,6 +252,7 @@ static partial class MavenEncounter
     internal static void QueueFrostOrbAt(Player player, (int X, int Y) at)
     {
         var s = Of(player);
+        if (s.FrostVolleyShotsInFlight > 0) s.FrostVolleyShotsInFlight--;
         if (s.Orbs.Count + s.PendingFrostOrbs.Count >= OrbMaxCount) return;
         s.PendingFrostOrbs.Add((at.X, at.Y));
     }
@@ -239,6 +261,9 @@ static partial class MavenEncounter
     internal static async Task ClearOrbs(Player player, Sync s)
     {
         s.PendingFrostOrbs.Clear();
+        s.FrostVolleyShotsInFlight = 0;
+        s.FrostVolleyAwakenPending = false;
+        s.AwakenRequested = false;
         if (s.Orbs.Count == 0) return;
         uint[] ids = [.. s.Orbs.Keys];
         s.Orbs.Clear();
@@ -452,9 +477,10 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 "0x02c9 MavenBossFightRules ring spin state");
             if (bound.BlastRunning && MavenArena.Of(player) is { } arena)
                 await arena.SetOuterPlatforms(player, true);
-            foreach (uint orbId in bound.Orbs.Keys)
-                await Send(player, InstanceProtocol.AnimationUpdate(orbId, 0, MavenEncounter.OrbIdleClip, 1),
-                    $"0x1b2 frost orb {orbId:x} idle clip");
+            foreach (var orb in bound.Orbs.Values)
+                await Send(player, InstanceProtocol.AnimationUpdate(orb.Id, 0,
+                        orb.Lightning ? MavenEncounter.OrbEnragedClip : MavenEncounter.OrbIdleClip, 1),
+                    $"0x1b2 frost orb {orb.Id:x} clip");
         }
 
         // The memory sequence belongs to this controller, so restore its visible progress without starting a second
@@ -882,6 +908,14 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         }
         if (debug.PauseRotation) return;
         if (mem != Memory.None) return;
+
+        // A new frost volley fired by the orbiting Nucleus has landed while orbs remain: cast "Mine!" first.
+        if (s.AwakenRequested)
+        {
+            await AwakenVolatiles(player, now, s);
+            busyUntil = Math.Max(busyUntil, now + 1.0);
+            return;
+        }
 
         if (s.Final && !s.FinalBeamsOn)
         {
@@ -1452,6 +1486,24 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         }
     }
 
+    /// <summary>Collapse Volatiles ("Mine!" / 我的!): when a new frost volley has landed and orbs are on the field,
+    /// the Maven body casts (clip 6 detonate_01) and every orb that is not already detonating wakes as a purple
+    /// lightning chaser (5 s, fast to slow). Orbited orbs already in their 1 s detonation countdown are left alone.</summary>
+    async Task AwakenVolatiles(Player player, double now, MavenEncounter.Sync s)
+    {
+        s.AwakenRequested = false;
+        if (s.Orbs.Count == 0) return;
+        CastClip(player, AtlasBosses.MavenCollapseVolatilesEffect, 6);
+        await Announce("Mine!");
+        foreach (var orbState in s.Orbs.Values)
+        {
+            if (orbState.Phase == MavenEncounter.OrbPhase.Detonating) continue;
+            orbState.Lightning = true;
+            orbState.ChaseStarted = now;
+        }
+        MavenEncounter.Save(player);
+    }
+
     // ---- Intermission: Maven bar depleted → Brain Blast → Nucleus bar ---------------------------------------------
 
     protected override async Task Intermission(Player player, double now)
@@ -1488,6 +1540,10 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         }
 
         if (!s.NucleusActive) return;
+
+        // The Nucleus' new frost volley has fully landed while orbs are still on the field: the Maven body casts
+        // "Mine!" and wakes every orb (the fresh ones included).
+        if (s.AwakenRequested) await AwakenVolatiles(player, now, s);
 
         // The Nucleus finished its bar (NucleusDone) or died in its final bar (its third bar has no gate: it runs from
         // 33 % straight to 0, so the death is what ends the phase).
@@ -2327,6 +2383,9 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         // slots ride the outer track, odd slots the inner track.
         double baseAngle = AreaRng(target).NextDouble() * Math.Tau;
         s.FrostVolleyBaseAngle = baseAngle;
+        // Collapse Volatiles trigger: once every shot of this volley has landed, the Maven body wakes all orbs.
+        s.FrostVolleyShotsInFlight = n;
+        s.FrostVolleyAwakenPending = true;
         if (debug.Trace)
             Console.WriteLine($"[MavenBrain] frost volley: {n} shots around the arena, base={baseAngle:0.000} t={now:0.000}");
         // Range keeps the shot flying past its aim to the terrain's blocked cells, so its end is at the arena edge.
@@ -2404,6 +2463,13 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             }
             MavenEncounter.Save(player);
         }
+        // The volley has fully landed: with any orb left on the field (the new ones included) the Maven body casts
+        // "Mine!" and wakes them all; with no orb on the field nothing is cast.
+        if (s.FrostVolleyAwakenPending && s.FrostVolleyShotsInFlight <= 0 && s.PendingFrostOrbs.Count == 0)
+        {
+            s.FrostVolleyAwakenPending = false;
+            if (s.Orbs.Count > 0) s.AwakenRequested = true;
+        }
         if (s.Orbs.Count == 0) return;
 
         bool god = MavenDebug.Read().PlayerGod;
@@ -2423,12 +2489,13 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 s.Orbs.Remove(oid);
                 continue;
             }
-            if (!orbState.IdleClipSent)
+            uint wantClip = orbState.Lightning ? MavenEncounter.OrbEnragedClip : MavenEncounter.OrbIdleClip;
+            if (orbState.ClipSent != wantClip)
             {
-                orbState.IdleClipSent = true;
+                orbState.ClipSent = wantClip;
                 foreach (var peer in Present())
-                    await Send(peer, InstanceProtocol.AnimationUpdate(oid, 0, MavenEncounter.OrbIdleClip, 1),
-                        $"0x1b2 frost orb {oid:x} idle clip");
+                    await Send(peer, InstanceProtocol.AnimationUpdate(oid, 0, wantClip, 1),
+                        $"0x1b2 frost orb {oid:x} clip {wantClip}");
             }
             var at = orb.Walk.Position(now);
 
@@ -2437,9 +2504,13 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 if (now < orbState.DetonateAt) continue;
                 if (!god)
                 {
-                    // Dev values: the video only says the orb's blast is a small cold hit with a chill; the
-                    // 11757/11759 stat sets expose no resolved damage numbers.
-                    var boom = DamagePacket.Of(DamageType.Cold, new DamageRange(2600, 3900));
+                    // Cold (frost orb): dev values 2600-3900 with a chill (the 11757/11759 stat sets expose no
+                    // resolved numbers). Lightning (woken "Mine!" chaser): reference card 84 = 7908-11863 lightning,
+                    // 5% penetration; 85 about +7% (8462-12693) and 20% penetration; no ailments (cannot shock).
+                    var boom = orbState.Lightning
+                        ? (higher ? DamagePacket.Of(DamageType.Lightning, new DamageRange(8462, 12693))
+                            : DamagePacket.Of(DamageType.Lightning, new DamageRange(7908, 11863)))
+                        : DamagePacket.Of(DamageType.Cold, new DamageRange(2600, 3900));
                     var attack = new MonsterAttack(
                         AtlasBosses.Skill(Variety, AtlasBosses.BrainSmallBarrageCastEffect), 1.0, 45, boom)
                     {
@@ -2451,16 +2522,19 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                         if (Distance(orbState.BlastAt, peer.Walk.Position(now)) <= MavenEncounter.OrbExplosionRadius)
                             await HitTraced(peer, attack, orbState.BlastAt);
                 }
-                await Effect(player, orbState.BlastAt, Art + "projectiles/volatile_explode.ao", 1.2, 1.4f);
+                await Effect(player, orbState.BlastAt,
+                    Art + (orbState.Lightning ? "projectiles/enraged_volatile_explode.ao" : "projectiles/volatile_explode.ao"),
+                    1.2, 1.4f);
                 await CampaignBossHelpers.RetireMonsters(player, [oid]);
                 s.Orbs.Remove(oid);
                 if (MavenDebug.Read().Trace)
-                    Console.WriteLine($"[MavenOrb] detonated 0x{oid:x} at {orbState.BlastAt}");
+                    Console.WriteLine($"[MavenOrb] detonated 0x{oid:x} at {orbState.BlastAt} lightning={orbState.Lightning}");
                 continue;
             }
 
-            double contact = orbState.OuterTrack
-                ? MavenEncounter.OrbOuterContactRadius : MavenEncounter.OrbContactRadius;
+            double contact = orbState.Lightning
+                ? MavenEncounter.LightningOrbContactRadius
+                : (orbState.OuterTrack ? MavenEncounter.OrbOuterContactRadius : MavenEncounter.OrbContactRadius);
             var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
             if (target is not null && Distance(at, target.Walk.Position(now)) <= contact)
             {
@@ -2473,6 +2547,37 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             }
             if (seconds <= 0) continue;
 
+            if (orbState.Lightning)
+            {
+                // Woken chaser: home on the nearest player, fast to slow over LightningOrbChaseSeconds; terrain never
+                // blocks it, so the player kites it in circles until the 5 s window runs out.
+                double elapsed = now - orbState.ChaseStarted;
+                if (elapsed >= MavenEncounter.LightningOrbChaseSeconds)
+                {
+                    // Give up: back to a normal cold orb; the orbit branch glides it home onto its track.
+                    orbState.Lightning = false;
+                    orbState.Angle = Math.Atan2(at.Y - centre.Y, at.X - centre.X);
+                    continue;
+                }
+                if (target is not null)
+                {
+                    double progress = Math.Clamp(elapsed / MavenEncounter.LightningOrbChaseSeconds, 0, 1);
+                    double speed = MavenEncounter.LightningOrbChaseStartSpeed
+                        + (MavenEncounter.LightningOrbChaseEndSpeed - MavenEncounter.LightningOrbChaseStartSpeed) * progress;
+                    var dest = target.Walk.Position(now);
+                    int dx = dest.X - at.X, dy = dest.Y - at.Y;
+                    double len = Math.Sqrt((double)dx * dx + (double)dy * dy);
+                    if (len > 1e-3)
+                    {
+                        double step = Math.Min(len, speed * seconds);
+                        var chaseTo = (X: at.X + (int)Math.Round(dx / len * step),
+                            Y: at.Y + (int)Math.Round(dy / len * step));
+                        if (chaseTo != at) await SlideOrb(player, oid, orb, at, chaseTo, seconds, now);
+                    }
+                }
+                continue;
+            }
+
             // Two concentric tracks at the arena rings' speed: the outer track turns clockwise (the screen math
             // angle grows), the inner track counter-clockwise (it shrinks).
             double direction = orbState.OuterTrack ? 1 : -1;
@@ -2481,7 +2586,19 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 ? MavenEncounter.OrbOuterTrackRadius : MavenEncounter.OrbInnerTrackRadius;
             (int X, int Y) to = (centre.X + (int)Math.Round(Math.Cos(orbState.Angle) * trackRadius),
                 centre.Y + (int)Math.Round(Math.Sin(orbState.Angle) * trackRadius));
-            if (to != at) await SlideOrb(player, oid, orb, at, to, seconds, now);
+            if (to != at)
+            {
+                // A cooled-down chaser may sit far off the rings: glide back toward its track point instead of
+                // snapping across the arena in one 0.25 s step.
+                double gap = MavenEncounter.Dist(at, to);
+                if (gap > 4.0)
+                {
+                    double step = Math.Min(gap, 24.0 * seconds);
+                    to = (at.X + (int)Math.Round((to.X - at.X) / gap * step),
+                        at.Y + (int)Math.Round((to.Y - at.Y) / gap * step));
+                }
+                if (to != at) await SlideOrb(player, oid, orb, at, to, seconds, now);
+            }
         }
     }
 
