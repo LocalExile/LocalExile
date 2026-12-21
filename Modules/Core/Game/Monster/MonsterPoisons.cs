@@ -153,7 +153,7 @@ public static partial class Game
         if (killingHit && target.Ailments.Shattered) return false;
         if (!TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
                 default, out _, out _, playerOwned: true, cursedBeforeHit: null, elementalSkillChance: 0, ownHit: true,
-                killingHit: killingHit))
+                killingHit: killingHit, targetId: id))
             return false;
         if (killingHit) target.Poisons.RememberDeath(now);
         ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
@@ -165,7 +165,7 @@ public static partial class Game
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
         bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false,
-        bool killingHit = false)
+        bool killingHit = false, uint targetId = 0)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -180,7 +180,7 @@ public static partial class Game
             poisonSkill, duration, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance, ownHit,
             wasNotChilledBefore, appliedPoisonDamage, scriptedAlly)) return false;
         // Here for every hit: a poison whose monster is not listed never ticks (TickPoisons), nor is its corpse's cleared.
-        if (MonsterIdOf(player, target) is > 0 and var id) player.Area.ActivePoisonMonsters.Add(id);
+        if (MonsterIdOf(player, target, targetId) is > 0 and var id) player.Area.ActivePoisonMonsters.Add(id);
         return true;
     }
 

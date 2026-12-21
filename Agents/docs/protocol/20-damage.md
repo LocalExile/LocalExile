@@ -1716,9 +1716,10 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   land on the corpse like its chill, freeze and shock (wiki Ailment), so its ignite spreads from there; a killing hit
   that shatters leaves no corpse, so it inflicts none, but an ignite it would have inflicted still makes it an ignited
   kill (`CreditShatteredIgniteLocked`, `DiedBurning`). Item and trigger hits poison the corpse the same way
-  (`AcceptedHitPoisonLocked`, refreshing the death snapshot). This is the player's own hits, their totems, traps, mines
-  and brands included; of minions' only Minion Instability and Affliction ignite the corpse.
-  A shattered or consumed corpse spreads nothing: its retained ignites retire (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
+  (`AcceptedHitPoisonLocked`, refreshing the death snapshot). This is the player's own hits, their totems, traps, mines,
+  brands, mirages and memory slams included; of minions' only Minion Instability and Affliction ignite the corpse.
+  A shattered or consumed corpse spreads nothing: its retained ignites retire (`MonsterIgnites.RetireCorpse`) and the
+  copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
 effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude changes: S→C

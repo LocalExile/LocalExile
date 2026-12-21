@@ -242,6 +242,9 @@ public static partial class Game
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
+            // The lethal damage recorded who bled it before this hit's own bleed ("Enemies you kill that are Bleeding").
+            if (target.Life == 0 && target.BleedSourcesAtDeath is { } bled && !bled.Contains(player.Id))
+                target.BleedSourcesAtDeath = [.. bled, player.Id];
             bool notChilledBefore = PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Bleed, now + duration / target.Bleeds.ExpiryRate,
                 countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);

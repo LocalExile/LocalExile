@@ -723,7 +723,7 @@ public static partial class Game
                     GainConvergenceOnHitLocked(player, m, now, playerStats);
                     if (hit.Life == 0)
                         ShatterKilledLocked(player, id, m, playerStats, null, now, rng, owned: true, sourceEffect: -1,
-                            chillsCauseShattering: false);
+                            playerStats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0);
                     if (canPoison)
                     {
                         var poisonOnTarget = added.IsZero

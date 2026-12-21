@@ -339,7 +339,7 @@ public static partial class Game
         var at = monster.Walk.Position(now);
         QueueDeathBurst(player, victimId, monster, at);
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
-        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, victimId, monster);
+        bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
             ProjectilesFor(player).EnqueueLater(async () =>
             {
@@ -360,6 +360,12 @@ public static partial class Game
         }
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient);
+        // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs). After ShareKill, which looks it up.
+        if (ShatterCorpseLocked(player, victimId, monster))
+        {
+            var (area, instance, epoch) = (player.Area, player.Instance, player.ProjectileEpoch);
+            ProjectilesFor(player).EnqueueLater(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
+        }
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);

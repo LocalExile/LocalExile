@@ -2446,7 +2446,7 @@ public static partial class Game
                 {
                     foreach (var packet in ignitePackets)
                         player.Minions.OutputQueue.Add(new(packet, "trap/mine ignite", id, m));
-                    if (!m.Dead && flameSurgeNewIgnite > 0)
+                    if (flameSurgeNewIgnite > 0)
                         ProjectilesFor(player).PlaceFlameSurgeGround(m, placed.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, placed.Own, playerStats, proxy: true);
                 }
