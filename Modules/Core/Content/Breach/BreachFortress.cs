@@ -135,7 +135,16 @@ public sealed class BreachFortress
         public int StalkX { get; set; }
         public int StalkY { get; set; }
         public float StalkRot { get; set; }
+        public float StalkScale { get; set; } = 1f;
+        public float? StalkHeight { get; set; }
+        public bool StalkFlipped { get; set; }
         public uint StabiliserId { get; set; }
+        /// <summary>The core's room placement, and the 2x visual scale live 2026-12-19 showed the Hive Fortress core
+        /// model and its minimap marker needed (the .arm line itself is 1; the model is the main landmark of the arena).</summary>
+        public float CoreRotation { get; set; }
+        public float CoreScale { get; set; } = 2f;
+        public bool CoreFlipped { get; set; }
+        public float? CoreHeight { get; set; }
         public uint AilithId { get; set; }
         /// <summary>The Ailith NPC position at the map-side Fortress entrance (the stalk).</summary>
         public int StalkAilithX { get; set; }
@@ -226,11 +235,38 @@ public sealed class BreachFortress
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     volatile bool _unloaded;
 
+    const float MaxFortressScale = 1000f;
+    static float FiniteRotation(float value) => float.IsFinite(value) ? value : 0f;
+    static float FiniteScale(float value, float fallback, double multiplier = 1d)
+    {
+        if (!float.IsFinite(value) || value <= 0f) return fallback;
+        double scaled = value * multiplier;
+        if (!double.IsFinite(scaled) || scaled <= 0d) return fallback;
+        return (float)Math.Clamp(scaled, 0.01d, MaxFortressScale);
+    }
+    static float? FiniteHeight(float? value) => value is float z && float.IsFinite(z) ? z : null;
+
+    // Transform values persisted in ContentState must be finite and usable by the JSON/object wire; layout records,
+    // legacy saves and malformed transform data are normalized before Save/Flush and again after Restore.
+    static void SanitizeTransforms(FortressState state)
+    {
+        state.CoreRotation = FiniteRotation(state.CoreRotation);
+        state.CoreScale = FiniteScale(state.CoreScale, 2f);
+        state.CoreHeight = FiniteHeight(state.CoreHeight);
+        state.StalkRot = FiniteRotation(state.StalkRot);
+        state.StalkScale = FiniteScale(state.StalkScale, 1f);
+        state.StalkHeight = FiniteHeight(state.StalkHeight);
+        state.StalkAilithRot = FiniteRotation(state.StalkAilithRot);
+        foreach (var wall in state.Walls) wall.Rotation = FiniteRotation(wall.Rotation);
+        foreach (var chest in state.Chests) chest.Rotation = FiniteRotation(chest.Rotation);
+        foreach (var hand in state.Hands) hand.Rotation = FiniteRotation(hand.Rotation);
+    }
+
     public void Clear()
     {
         _unloaded = true;
         foreach (var (instance, current) in _fortresses)
-            current.Checkpoint.Flush(instance, StateKey, _json, retire: true);
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true, normalize: SanitizeTransforms);
         _fortresses.Clear();
     }
 
@@ -242,6 +278,7 @@ public sealed class BreachFortress
         return _fortresses.GetValue(instance, _ =>
         {
             var restored = JsonSerializer.Deserialize<FortressState>(text, _json) ?? new();
+            SanitizeTransforms(restored);
             foreach (uint id in restored.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
             return restored;
         });
@@ -256,15 +293,17 @@ public sealed class BreachFortress
         if (instance is null)
         {
             foreach (var (owner, current) in _fortresses)
-                current.Checkpoint.Flush(owner, StateKey, _json);
+                current.Checkpoint.Flush(owner, StateKey, _json, normalize: SanitizeTransforms);
         }
         else if (_fortresses.TryGetValue(instance, out var current))
-            current.Checkpoint.Flush(instance, StateKey, _json);
+            current.Checkpoint.Flush(instance, StateKey, _json, normalize: SanitizeTransforms);
     }
 
     void Save(InstanceState instance, FortressState state)
     {
-        if (!_unloaded) state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
+        if (_unloaded) return;
+        SanitizeTransforms(state);
+        state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
     }
 
     void SavePreservingHeldLoot(InstanceState instance, FortressState state)
@@ -330,6 +369,10 @@ public sealed class BreachFortress
             WholeArea = whole,
             SubX0 = x0, SubY0 = y0, SubX1 = x1, SubY1 = y1,
             CoreX = core.X, CoreY = core.Y,
+            CoreRotation = FiniteRotation(coreStab?.Rotation ?? 0f),
+            CoreScale = FiniteScale(coreStab?.Scale ?? 1f, 2f, 2d),
+            CoreFlipped = coreStab?.Flip ?? false,
+            CoreHeight = FiniteHeight(coreStab?.Z),
             AilithX = ailith.X, AilithY = ailith.Y,
             ExitX = exitCell.Item1, ExitY = exitCell.Item2,
             StabiliserId = instance.World.TakeObjectId(),
@@ -343,7 +386,10 @@ public sealed class BreachFortress
             state.StalkId = instance.World.TakeObjectId();
             state.StalkX = stalkObj.X;
             state.StalkY = stalkObj.Y;
-            state.StalkRot = stalkObj.Rotation;
+            state.StalkRot = FiniteRotation(stalkObj.Rotation);
+            state.StalkScale = FiniteScale(stalkObj.Scale, 1f);
+            state.StalkFlipped = stalkObj.Flip;
+            state.StalkHeight = FiniteHeight(stalkObj.Z);
             // The entrance room's own Ailith (Metadata/NPC/League/Chayula/ChayulaFarmerWild), nearest the stalk.
             var entranceAilith = level?.RoomObjects.Where(o => o.Type == ChayulaFarmerNpcType && !InRect(o))
                 .OrderBy(o => double.Hypot(o.X - stalkObj.X, o.Y - stalkObj.Y)).FirstOrDefault();
@@ -448,6 +494,7 @@ public sealed class BreachFortress
             });
         }
 
+        SanitizeTransforms(state);
         _fortresses.AddOrUpdate(instance, state);
         Save(instance, state);
         await PresentObjects(player, state);
@@ -488,7 +535,7 @@ public sealed class BreachFortress
 
     static void SyncBlockers(Player player, FortressState state)
     {
-        if (state.Phase < PhaseEscaping && Spec(StabiliserType) is { Size: > 0 } stabSpec)
+        if (state.Phase < PhaseEscaping && Spec(StabiliserFortressType) is { Size: > 0 } stabSpec)
             player.SetObjectBlocker(state.StabiliserId, state.CoreX, state.CoreY, stabSpec.Size, false);
         if (Spec(BlockerType) is { Size: > 0 } wallSpec)
             foreach (var wall in state.Walls)
@@ -507,12 +554,14 @@ public sealed class BreachFortress
         foreach (var member in members)
             await EnsureFortressAiliths(member, state);
         if (state.StalkId != 0)
-            await CreateWorldObject(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY, state.StalkRot,
+            await CreateWorldObjectTransformed(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY, state.StalkRot,
+                scale: state.StalkScale > 0 ? state.StalkScale : 1f, height: state.StalkHeight, flipped: state.StalkFlipped,
                 states: [("fortress_complete", state.Phase is PhaseEscaping or PhaseComplete ? 1 : 0)]);
 
-        await CreateWorldObject(player, state.StabiliserId, StabiliserType, state.CoreX, state.CoreY,
-            blocked: state.Phase < PhaseEscaping,
+        await CreateWorldObjectTransformed(player, state.StabiliserId, StabiliserFortressType, state.CoreX, state.CoreY,
+            state.CoreRotation, blocked: state.Phase < PhaseEscaping,
             log: $"0x02bb Hive Fortress Core Stabiliser 0x{state.StabiliserId:x} at ({state.CoreX}, {state.CoreY})",
+            scale: state.CoreScale > 0 ? state.CoreScale : 2f, height: state.CoreHeight, flipped: state.CoreFlipped,
             states: [
                 ("interaction_state", state.Phase == PhaseIdle ? 0 : 1),
                 ("bomb_defence", state.Phase switch { PhaseDefense => 1, PhaseEscaping or PhaseComplete => 2, PhaseFailed => 3, _ => 0 }),
@@ -651,7 +700,7 @@ public sealed class BreachFortress
             state.EnvironmentOn = true;
         }
 
-        await SetObjectStates(player, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 1));
+        await SetObjectStates(player, state.StabiliserId, StabiliserFortressType, ("interaction_state", 1), ("bomb_defence", 1));
         if (Monsters.Find(ChayulaFarmerWildMonsterId) is { Supported: true } ailithVariety)
         {
             uint aid = await SpawnMonster(player, ailithVariety, AreaLevel(player), MonsterRarity.Unique, state.AilithX, state.AilithY,
@@ -1026,6 +1075,27 @@ public sealed class BreachFortress
         return teleported;
     }
 
+    /// <summary>Keeps a Wombgift rolled by a corridor chest opened before the Fortress ends with its held loot, so it
+    /// falls only when the Fortress ends; false once the encounter has ended.</summary>
+    bool TryHoldWombgift(Player player, FortressState state, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (state.HeldLoot)
+        {
+            if (_unloaded || state.LootReleased || state.Phase is not (PhaseIdle or PhaseDefense or PhaseEscaping)) return false;
+            state.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+            ItemDrops.Drop[] held = [.. state.HeldLoot];
+            Item[] prior = [.. state.SavedLoot ?? []];
+            if (!state.Checkpoint.Publish(0,
+                copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true))
+            {
+                state.HeldLoot.RemoveAt(state.HeldLoot.Count - 1);
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas, int banked)
@@ -1040,8 +1110,8 @@ public sealed class BreachFortress
             int gifts = atlas.RollWombgiftQuantity(2, rng);
             for (int g = 0; g < gifts; g++)
             {
-                string giftId = atlas.RollWombgiftBaseId(m, rng);
-                if (MakeWombgift(m, giftId, level, rng) is { } gift)
+                string? giftId = atlas.RollWombgiftBaseId(m, level, rng);
+                if (giftId is not null && MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }
             // ESTIMATED: estimated Gland chance until observed drop rates are available.
@@ -1093,7 +1163,7 @@ public sealed class BreachFortress
                 await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, bossId, null));
             }
         }
-        await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("bomb_defence", 3));
+        await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
         if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
         {
@@ -1142,8 +1212,8 @@ public sealed class BreachFortress
         state.LastInside.Clear();
         foreach (var m in members)
             if (m.PlayerLife > 0 && InSubArea(state, m.Walk.Position(now))) state.EscapingInside.Add(m.Id);
-        await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
-        await SetObjectBlocked(runner, state.StabiliserId, StabiliserType, blocked: false);
+        await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("interaction_state", 1), ("bomb_defence", 2));
+        await SetObjectBlocked(runner, state.StabiliserId, StabiliserFortressType, blocked: false);
         if (state.AilithId != 0)
             await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 2), ("shielded", 0));
         if (state.StalkId != 0)
@@ -1366,7 +1436,7 @@ public sealed class BreachFortress
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            isLarge: chest.Bonus, isFortress: true);
+            brokenSpawners: 0, isLarge: chest.Bonus, isFortress: true, holdWombgift: gift => TryHoldWombgift(player, state, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));
