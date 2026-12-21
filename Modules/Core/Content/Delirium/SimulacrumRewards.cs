@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -6,16 +8,184 @@ namespace GameServer.Modules.Delirium;
 public sealed partial class DeliriumModule
 {
     static IReadOnlySet<int> BasicOilRows = new HashSet<int>();
+    static IReadOnlySet<int> CachedFragmentStashRows = new HashSet<int>();
 
-    static void LoadRewardData() => BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
-        .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
+    static readonly ConditionalWeakTable<DropDataProvider.Snapshot, DropEligibility> EligibilityCache = new();
+    static readonly ConditionalWeakTable<ItemCatalog, CatalogPoolCache> PoolCaches = new();
+
+    static void LoadRewardData()
+    {
+        BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
+            .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
+        var fragments = new HashSet<int>();
+        if (ClientTables.Has("FragmentStashTabLayout"))
+            foreach (var row in ClientTables.Table("FragmentStashTabLayout"))
+                foreach (int baseRow in row.Ints("StoredItems"))
+                    fragments.Add(baseRow);
+        CachedFragmentStashRows = fragments;
+    }
+
+    static DropEligibility EligibilityFor(DropDataProvider.Snapshot snapshot) =>
+        EligibilityCache.GetValue(snapshot, static s => new DropEligibility(s));
+
+    readonly record struct WeightedBasePool(ItemCatalog.BaseType[] Items, double[]? Cumulative, double Total)
+    {
+        public ItemCatalog.BaseType? Pick(Random random)
+        {
+            if (Items.Length == 0) return null;
+            if (Cumulative is { } cum && Total > 0)
+            {
+                double pick = random.NextDouble() * Total;
+                int lo = 0, hi = cum.Length - 1;
+                while (lo < hi)
+                {
+                    int mid = (lo + hi) >>> 1;
+                    if (cum[mid] > pick) hi = mid;
+                    else lo = mid + 1;
+                }
+                return Items[lo];
+            }
+            return Items[random.Next(Items.Length)];
+        }
+    }
+
+    sealed class CatalogPoolCache
+    {
+        public readonly object Gate = new();
+        public DropDataProvider.Snapshot? Snapshot;
+        public IReadOnlySet<int>? OilRowsRef;
+        public IReadOnlySet<int>? FragmentRowsRef;
+        public IReadOnlySet<int>? GemDropPool;
+        public readonly ConcurrentDictionary<byte, LevelPools> ByLevel = new();
+
+        public LevelPools ForLevel(ItemCatalog catalog, DropDataProvider.Snapshot snapshot, byte level)
+        {
+            if (!ReferenceEquals(Snapshot, snapshot) || !ReferenceEquals(OilRowsRef, BasicOilRows)
+                || !ReferenceEquals(FragmentRowsRef, CachedFragmentStashRows))
+            {
+                lock (Gate)
+                {
+                    if (!ReferenceEquals(Snapshot, snapshot) || !ReferenceEquals(OilRowsRef, BasicOilRows)
+                        || !ReferenceEquals(FragmentRowsRef, CachedFragmentStashRows))
+                    {
+                        ByLevel.Clear();
+                        Snapshot = snapshot;
+                        OilRowsRef = BasicOilRows;
+                        FragmentRowsRef = CachedFragmentStashRows;
+                    }
+                }
+            }
+            return ByLevel.GetOrAdd(level, lvl => new LevelPools(catalog, snapshot, this, lvl));
+        }
+    }
+
+    sealed class LevelPools(ItemCatalog catalog, DropDataProvider.Snapshot snapshot, CatalogPoolCache parent, byte level)
+    {
+        readonly DropEligibility filter = EligibilityFor(snapshot);
+        readonly ItemCatalog.BaseType[] all =
+            [.. catalog.All.Where(t => t.Supported && t.DropLevel <= level && !t.Components.Contains("Quest"))];
+        readonly ConcurrentDictionary<int, WeightedBasePool> byKind = new();
+        WeightedBasePool? clusterJewels, deliriumOrbs, nonClusterDeliriumOrbs;
+
+        static WeightedBasePool Build(IEnumerable<ItemCatalog.BaseType> source, Func<ItemCatalog.BaseType, double>? weightOf)
+        {
+            var items = new List<ItemCatalog.BaseType>();
+            if (weightOf is null)
+            {
+                foreach (var item in source) items.Add(item);
+                return new([.. items], null, 0);
+            }
+            var weights = new List<double>();
+            double total = 0;
+            foreach (var item in source)
+            {
+                double w = weightOf(item);
+                if (w > 0)
+                {
+                    items.Add(item);
+                    total += w;
+                    weights.Add(total);
+                }
+                else
+                {
+                    items.Add(item);
+                    weights.Add(total);
+                }
+            }
+            if (total <= 0) return new([.. items], null, 0);
+            // Filter to positive-weight items so cumulative array is strictly non-decreasing with exact probabilities.
+            var posItems = new List<ItemCatalog.BaseType>(items.Count);
+            var posCum = new List<double>(items.Count);
+            double acc = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                double w = weightOf(items[i]);
+                if (w <= 0) continue;
+                posItems.Add(items[i]);
+                acc += w;
+                posCum.Add(acc);
+            }
+            return new([.. posItems], [.. posCum], acc);
+        }
+
+        public WeightedBasePool ClusterJewels => clusterJewels ??= Build(
+            all.Where(t => !filter.IsDisabled(t.Id) && (filter.HasPool("delirium_cluster_jewels")
+                ? filter.WeightInPool("delirium_cluster_jewels", t.Id, level) > 0
+                : t.Cluster is not null)),
+            filter.HasPool("delirium_cluster_jewels") ? t => filter.WeightInPool("delirium_cluster_jewels", t.Id, level) : null);
+
+        bool DeliriumOrbEligible(ItemCatalog.BaseType t) => !filter.IsDisabled(t.Id)
+            && DeliriumOrbs.Obtainable(t.Id)
+            && (!filter.HasCategory("delirium-orb") || filter.WeightInCategory("delirium-orb", t.Id) > 0);
+
+        public WeightedBasePool DeliriumOrbsPool => deliriumOrbs ??= Build(
+            all.Where(DeliriumOrbEligible),
+            filter.HasCategory("delirium-orb") ? t => filter.WeightInCategory("delirium-orb", t.Id) : null);
+
+        public WeightedBasePool NonClusterDeliriumOrbsPool => nonClusterDeliriumOrbs ??= Build(
+            all.Where(t => DeliriumOrbEligible(t) && t.Cluster is null),
+            filter.HasCategory("delirium-orb") ? t => filter.WeightInCategory("delirium-orb", t.Id) : null);
+
+        public WeightedBasePool ForKind(int kind) => byKind.GetOrAdd(kind, k =>
+        {
+            var gems = k == 2 ? parent.GemDropPool ??= GemSources.DropPool(catalog) : null;
+            var fragments = CachedFragmentStashRows;
+            bool weighted = k is 10 or 11 or 15 or 23 or 24;
+            return Build(all.Where(t => EligibleCatalog(k, t, gems, fragments)), weighted ? t => WeightOf(k, t) : null);
+        });
+
+        bool EligibleCatalog(int kind, ItemCatalog.BaseType t, IReadOnlySet<int>? gems, IReadOnlySet<int> fragments)
+        {
+            if (filter.IsDisabled(t.Id)) return false;
+            return kind switch
+            {
+                10 when filter.HasCategory("breachstone") => filter.WeightInCategory("breachstone", t.Id) > 0,
+                11 when filter.HasCategory("essence") => filter.WeightInCategory("essence", t.Id) > 0,
+                15 when filter.HasCategory("fossil") => filter.WeightInCategory("fossil", t.Id) > 0,
+                24 when filter.HasCategory("catalyst") => filter.WeightInCategory("catalyst", t.Id) > 0
+                    && t.Id != CurrencyEffects.TaintedCatalyst,
+                23 when filter.HasPool("blight_oils") => filter.WeightInPool("blight_oils", t.Id, level) > 0,
+                _ => Eligible(kind, t, gems, fragments),
+            };
+        }
+
+        double WeightOf(int kind, ItemCatalog.BaseType t) => kind switch
+        {
+            10 when filter.HasCategory("breachstone") => filter.WeightInCategory("breachstone", t.Id),
+            11 when filter.HasCategory("essence") => filter.WeightInCategory("essence", t.Id),
+            15 when filter.HasCategory("fossil") => filter.WeightInCategory("fossil", t.Id),
+            24 when filter.HasCategory("catalyst") => filter.WeightInCategory("catalyst", t.Id),
+            23 when filter.HasPool("blight_oils") => filter.WeightInPool("blight_oils", t.Id, level),
+            _ => 0,
+        };
+    }
 
     // The Interrogation drops from Kosis's world.db boss pool; The Front Line and Natural Affinity have no other
     // source (encounter_only with no boss/drop pool), so they stay in the Simulacrum encounter pool.
     static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
         "The Front Line", "Natural Affinity"];
 
-    /// <summary>The pools a reward roll draws from, built once for a batch of payouts (the item catalog is large).</summary>
+    /// <summary>The pools a reward roll draws from, backed by cached per-level weighted pools.</summary>
     sealed class RewardRolls(Player player, byte level)
     {
         public readonly Random Random = AreaRng(player);
@@ -24,96 +194,14 @@ public sealed partial class DeliriumModule
         public readonly UniqueCatalog Uniques = UniquesFor(player);
         public readonly ItemRolls Rolls = RollsFor(player);
         public readonly byte Level = level;
-        public readonly ItemCatalog.BaseType[] All =
-            [.. ItemsFor(player).All.Where(t => t.Supported && t.DropLevel <= level
-                && !t.Components.Contains("Quest"))];
-        IReadOnlySet<int>? gems;
-        public readonly IReadOnlySet<int> FragmentStashRows = FragmentStashRowsOf();
         public readonly MapMods? MapMods = global::Game.MapModsOf(player);
         public readonly int Voidstones = System.Numerics.BitOperations.PopCount((uint)global::Game.SocketedVoidstoneMask(player));
         public readonly bool CorruptEightModMaps = (global::Game.MapModsOf(player)?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
-        readonly DropEligibility Filter = new(DropDataProvider.Default.Current);
-
-        static IReadOnlySet<int> FragmentStashRowsOf()
-        {
-            var rows = new HashSet<int>();
-            if (ClientTables.Has("FragmentStashTabLayout"))
-                foreach (var row in ClientTables.Table("FragmentStashTabLayout"))
-                    foreach (int baseRow in row.Ints("StoredItems"))
-                        rows.Add(baseRow);
-            return rows;
-        }
+        readonly LevelPools Pools = PoolCaches.GetOrCreateValue(ItemsFor(player)).ForLevel(ItemsFor(player), DropDataProvider.Default.Current, level);
 
         /// <summary>Picks one enabled cluster jewel at this level, weighted by <c>delirium_cluster_jewels</c> when the
         /// pool is loaded (falling back to uniform across the catalog's clusters when absent).</summary>
-        public ItemCatalog.BaseType? PickClusterJewel()
-        {
-            var pool = All.Where(ClusterJewelEligible).ToArray();
-            return PickFrom(pool, Filter.HasPool("delirium_cluster_jewels") ? t => Filter.WeightInPool("delirium_cluster_jewels", t.Id, Level) : null);
-        }
-
-        bool ClusterJewelEligible(ItemCatalog.BaseType t) => !Filter.IsDisabled(t.Id)
-            && (Filter.HasPool("delirium_cluster_jewels")
-                ? Filter.WeightInPool("delirium_cluster_jewels", t.Id, Level) > 0
-                : t.Cluster is not null);
-
-        bool DeliriumOrbEligible(ItemCatalog.BaseType t) => !Filter.IsDisabled(t.Id)
-            && DeliriumOrbs.Obtainable(t.Id)
-            && (!Filter.HasCategory("delirium-orb") || Filter.WeightInCategory("delirium-orb", t.Id) > 0);
-
-        bool EligibleCatalog(int kind, ItemCatalog.BaseType t)
-        {
-            if (Filter.IsDisabled(t.Id)) return false;
-            return kind switch
-            {
-                10 when Filter.HasCategory("breachstone") => Filter.WeightInCategory("breachstone", t.Id) > 0,
-                11 when Filter.HasCategory("essence") => Filter.WeightInCategory("essence", t.Id) > 0,
-                15 when Filter.HasCategory("fossil") => Filter.WeightInCategory("fossil", t.Id) > 0,
-                24 when Filter.HasCategory("catalyst") => Filter.WeightInCategory("catalyst", t.Id) > 0
-                    && t.Id != CurrencyEffects.TaintedCatalyst,
-                23 when Filter.HasPool("blight_oils") => Filter.WeightInPool("blight_oils", t.Id, Level) > 0,
-                _ => Eligible(kind, t, kind == 2 ? gems ??= GemSources.DropPool(Catalog) : null, FragmentStashRows),
-            };
-        }
-
-        double WeightOf(int kind, ItemCatalog.BaseType t) => kind switch
-        {
-            10 when Filter.HasCategory("breachstone") => Filter.WeightInCategory("breachstone", t.Id),
-            11 when Filter.HasCategory("essence") => Filter.WeightInCategory("essence", t.Id),
-            15 when Filter.HasCategory("fossil") => Filter.WeightInCategory("fossil", t.Id),
-            24 when Filter.HasCategory("catalyst") => Filter.WeightInCategory("catalyst", t.Id),
-            23 when Filter.HasPool("blight_oils") => Filter.WeightInPool("blight_oils", t.Id, Level),
-            _ => 0,
-        };
-
-        ItemCatalog.BaseType? PickFrom(ItemCatalog.BaseType[] pool, Func<ItemCatalog.BaseType, double>? weightOf)
-        {
-            if (pool.Length == 0) return null;
-            if (weightOf is not null)
-            {
-                double total = 0;
-                for (int i = 0; i < pool.Length; i++)
-                {
-                    double w = weightOf(pool[i]);
-                    if (w > 0) total += w;
-                }
-                if (total > 0)
-                {
-                    double pick = Random.NextDouble() * total;
-                    ItemCatalog.BaseType? last = null;
-                    for (int i = 0; i < pool.Length; i++)
-                    {
-                        double w = weightOf(pool[i]);
-                        if (w <= 0) continue;
-                        last = pool[i];
-                        if (pick < w) return last;
-                        pick -= w;
-                    }
-                    return last;
-                }
-            }
-            return pool[Random.Next(pool.Length)];
-        }
+        public ItemCatalog.BaseType? PickClusterJewel() => Pools.ClusterJewels.Pick(Random);
 
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
         public Item? Kind(int kind, int orbChancePct = 0, bool allowDeliriumOrbs = true)
@@ -139,16 +227,11 @@ public sealed partial class DeliriumModule
                 {
                     type = PickClusterJewel();
                     if (type is null && allowDeliriumOrbs)
-                    {
-                        var orbs = All.Where(DeliriumOrbEligible).ToArray();
-                        type = PickFrom(orbs, Filter.HasCategory("delirium-orb") ? t => Filter.WeightInCategory("delirium-orb", t.Id) : null);
-                    }
+                        type = Pools.DeliriumOrbsPool.Pick(Random);
                 }
                 else
                 {
-                    var orbs = All.Where(t => DeliriumOrbEligible(t) && t.Cluster is null).ToArray();
-                    type = PickFrom(orbs, Filter.HasCategory("delirium-orb") ? t => Filter.WeightInCategory("delirium-orb", t.Id) : null)
-                        ?? PickClusterJewel();
+                    type = Pools.NonClusterDeliriumOrbsPool.Pick(Random) ?? PickClusterJewel();
                 }
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
@@ -156,9 +239,7 @@ public sealed partial class DeliriumModule
             }
             else
             {
-                var pool = All.Where(t => EligibleCatalog(kind, t)).ToArray();
-                bool weighted = kind is 10 or 11 or 15 or 23 or 24;
-                var type = PickFrom(pool, weighted ? t => WeightOf(kind, t) : null);
+                var type = Pools.ForKind(kind).Pick(Random);
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
                     item = Rolls.Roll(item with { ItemLevel = Level }, Random.Next(100) < 70 ? ItemRarity.Rare : ItemRarity.Magic, Random) with { Identified = false };

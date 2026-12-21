@@ -186,9 +186,15 @@ static class LegionStasis
 
     public static void ScaleFrozen(Player player, uint id, SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats, bool refill = true)
     {
-        int before = monster.Mods.Effects.Combine(monster.EncounterStats ?? new Dictionary<uint, int>()).MaxLife(100000, monster.Level);
-        int after = monster.Mods.Effects.Combine(stats).MaxLife(100000, monster.Level);
+        var previous = monster.EncounterStats;
         monster.EncounterStats = stats;
+        int before = monster.Mods.Effects.MaxLifeWithOverlay(100000, monster.Level, previous);
+        int after = monster.Mods.Effects.MaxLifeWithOverlay(100000, monster.Level, stats);
+        if (before == after)
+        {
+            if (refill && monster.Life != monster.MaxLife) monster.Life = monster.MaxLife;
+            return;
+        }
         monster.MaxLife = (uint)Math.Clamp((long)monster.MaxLife * after / Math.Max(1, before), 1, uint.MaxValue);
         monster.Life = refill ? monster.MaxLife : (uint)Math.Min(monster.MaxLife, (long)monster.Life * after / Math.Max(1, before));
         int life = (int)Math.Min(int.MaxValue, monster.MaxLife);
@@ -281,54 +287,116 @@ static class LegionStasis
         MapModsOf(player) is { } mods && mods.Get(Stat.MapAstrolabeLegionMonsterRewardAndDifficulty) > 0
             ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
 
-    public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
+    public readonly record struct PlannedMember(int Faction, int Row, MonsterRarity Rarity, int Tier,
+        bool Chest, bool Hoard, int From, int To, int[]? Rewards);
+
+    /// <summary>Holds a Legion monolith's planned hidden stasis spawns so BeginArmy can time-slice ~209 spawns
+    /// across the 45-frame charge window (~12-14/frame) instead of stalling one area frame for ~90 ms.</summary>
+    public sealed class StagedArmy
     {
-        var rng = global::Game.AreaRng(player);
-        var frozenStats = FrozenStats(frozenDamageTakenPct);
-        int astrolabe = AstrolabeTier(player);
-        int generalArmy = Array.FindIndex(plan.Factions, f => f.Squads.Any(s => s.Tier == 3));
-        double axis = generalArmy >= 0 && float.IsFinite(monolithRotation)
-            ? monolithRotation + (generalArmy == 0 ? -Math.PI / 2 : Math.PI / 2)
-            : rng.NextDouble() * Math.PI * 2;
-        // Cache MonsterVarieties lookups per army (~12 unique varieties instead of ~400 string allocations & lookups).
-        var varietyCache = new Dictionary<int, MonsterCatalog.Variety?>();
+        readonly IModuleContext module;
+        readonly LegionArmy.ArmyPlan plan;
+        readonly IReadOnlyDictionary<uint, int> frozenStats;
+        readonly int astrolabe;
+        readonly uint monolithId;
+        readonly int lifePerRewardPct, sextantLifePct;
+        readonly byte areaLevel;
+        readonly Func<Member, bool> keep;
+        readonly Func<Member, Task> standing;
+        readonly Dictionary<int, MonsterCatalog.Variety?> varietyCache;
+        readonly LegionFormation[] formations;
+        readonly List<PlannedMember> queue;
+        readonly int[] skippedBy, counts, skipReasons;
+        int cursor, skipped, sergeants, generals, chests;
+        bool stopped, logged;
+
+        internal StagedArmy(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
+            Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct, float monolithRotation,
+            uint monolithId, int lifePerRewardPct, int sextantLifePct)
+        {
+            this.module = module;
+            this.plan = plan;
+            this.keep = keep;
+            this.standing = standing;
+            this.monolithId = monolithId;
+            this.lifePerRewardPct = lifePerRewardPct;
+            this.sextantLifePct = sextantLifePct;
+            var rng = global::Game.AreaRng(player);
+            frozenStats = FrozenStats(frozenDamageTakenPct);
+            astrolabe = AstrolabeTier(player);
+            int generalArmy = Array.FindIndex(plan.Factions, f => f.Squads.Any(s => s.Tier == 3));
+            double axis = generalArmy >= 0 && float.IsFinite(monolithRotation)
+                ? monolithRotation + (generalArmy == 0 ? -Math.PI / 2 : Math.PI / 2)
+                : rng.NextDouble() * Math.PI * 2;
+            varietyCache = new Dictionary<int, MonsterCatalog.Variety?>();
+            formations = plan.Factions.Select((f, i) => new LegionFormation(player, rng, cx, cy, axis, i, f,
+                row => FindVariety(row) is { } v ? v.ObjectSize : 3)).ToArray();
+            areaLevel = (byte)Math.Clamp(level, 1, 100);
+            skippedBy = new int[plan.Factions.Length];
+            counts = new int[plan.Factions.Length];
+            skipReasons = new int[5];
+            queue = new List<PlannedMember>(256);
+            // Priority order: Generals first (rear-centre), then War Hoards and War Chests (never crowded out by
+            // soldiers on tight or juiced maps), then Sergeants, Elites, and regular soldiers.
+            for (int f = 0; f < plan.Factions.Length; f++)
+            {
+                var faction = plan.Factions[f];
+                foreach (var squad in faction.Squads.Where(q => q.Tier == 3))
+                    for (int i = 0; i < squad.Count; i++)
+                        queue.Add(new(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null));
+                foreach (var chest in faction.Chests.OrderByDescending(c => c.WarHoard))
+                    queue.Add(new(f, chest.Monster, MonsterRarity.Normal, 0, true, chest.WarHoard, chest.FromPct, chest.ToPct, chest.Rewards));
+                foreach (var squad in faction.Squads.Where(q => q.Tier < 3).OrderByDescending(q => q.Tier))
+                    for (int i = 0; i < squad.Count; i++)
+                        queue.Add(new(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null));
+            }
+        }
+
+        public bool Done => stopped || cursor >= queue.Count;
+
         MonsterCatalog.Variety? FindVariety(int row)
         {
             if (varietyCache.TryGetValue(row, out var cached)) return cached;
             return varietyCache[row] = Monsters.Find(row.ToString());
         }
-        // The formations (LegionFormation.cs): the block of each army from its member count and its bodies' size.
-        var formations = plan.Factions.Select((f, i) => new LegionFormation(player, rng, cx, cy, axis, i, f,
-            row => FindVariety(row) is { } v ? v.ObjectSize : 3)).ToArray();
-        byte areaLevel = (byte)Math.Clamp(level, 1, 100);
-        var skippedBy = new int[plan.Factions.Length];
-        int skipped = 0, sergeants = 0, generals = 0, chests = 0;
-        var counts = new int[plan.Factions.Length];
-        var skipReasons = new int[5];   // unsupported variety, area closing, no free spot, spawn failed; [4]: how many of those skips were chests
-        var hidden = new global::Game.HiddenMonsterBatch(player);
-        bool stopped = false;   // the timer ended while the army was being spawned
 
-        async Task Add(int faction, int row, MonsterRarity rarity, int tier, bool chest, bool hoard, int from, int to, int[]? rewards = null)
+        public async Task<bool> SpawnBatch(Player player, int maxCount)
+        {
+            if (Done) return true;
+            var hidden = new global::Game.HiddenMonsterBatch(player);
+            int target = maxCount == int.MaxValue ? queue.Count : Math.Min(queue.Count, cursor + maxCount);
+            while (cursor < target && !stopped)
+            {
+                var entry = queue[cursor++];
+                await SpawnOne(player, hidden, entry);
+            }
+            if (Done && !logged)
+            {
+                logged = true;
+                string names = string.Join(" + ", plan.Factions.Select((f, i) => $"{f.Id} {counts[i]}"));
+                module.Log($"army spawned: {names} ({sergeants} sergeants, {generals} general, {chests} chests), {skipped} skipped (unsupported {skipReasons[0]}, area closing {skipReasons[1]}, no free spot {skipReasons[2]}, spawn failed {skipReasons[3]}; {skipReasons[4]} of them chests), formations {string.Join(", ", formations.Select((f, i) => $"{f.Describe()} skipped {skippedBy[i]}"))}");
+            }
+            return Done;
+        }
+
+        async Task SpawnOne(Player player, global::Game.HiddenMonsterBatch hidden, PlannedMember e)
         {
             if (stopped) return;
-            // A general that starts mounted stands in stasis and breaks out mounted (Aukuna, E45): the plan keeps her form on foot.
-            if (FindVariety(LegionData.Current.SpawnRow(row)) is not { Supported: true } variety) { skipped++; skippedBy[faction]++; skipReasons[0]++; if (chest) skipReasons[4]++; return; }
-            if (player.Closed || player.LeavingArea) { skipped++; skippedBy[faction]++; skipReasons[1]++; if (chest) skipReasons[4]++; return; }
-            if (formations[faction].Place(from, to, variety.ObjectSize, tier == 3, guaranteed: tier == 3 || chest) is not { } at) { skipped++; skippedBy[faction]++; skipReasons[2]++; if (chest) skipReasons[4]++; return; }
-            // bulk: no wait for the client's birth per monster (a frame each, 5-8 s for 150-250). The action is in its create (hidden from the first frame).
+            if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; return; }
+            if (player.Closed || player.LeavingArea) { skipped++; skippedBy[e.Faction]++; skipReasons[1]++; if (e.Chest) skipReasons[4]++; return; }
+            if (formations[e.Faction].Place(e.From, e.To, variety.ObjectSize, e.Tier == 3, guaranteed: e.Tier == 3 || e.Chest) is not { } at) { skipped++; skippedBy[e.Faction]++; skipReasons[2]++; if (e.Chest) skipReasons[4]++; return; }
             ushort sequence = NextSequence();
-            var action = BreakoutAction(player, variety, row, sequence, Hidden, 100);
-            float facing = formations[faction].Facing;
-            uint id = await hidden.Spawn(variety, areaLevel, rarity, at.X, at.Y,
-                action, facing, RewardStats(rewards, true),
+            var action = BreakoutAction(player, variety, e.Row, sequence, Hidden, 100);
+            float facing = formations[e.Faction].Facing;
+            uint id = await hidden.Spawn(variety, areaLevel, e.Rarity, at.X, at.Y,
+                action, facing, RewardStats(e.Rewards, true),
                 shape: monolithId == 0 ? null : o => o with { StateMachine = (o.StateMachine ?? variety.StateMachine)?.Set("present", 0).Set("owning_initiator", (int)monolithId) });
-            if (id == 0) { skipped++; skippedBy[faction]++; skipReasons[3]++; if (chest) skipReasons[4]++; return; }
-            // Logistical Support (+50% more life per reward) & map_legion_monster_life_+%_final_from_sextant scale stasis MaxLife too.
+            if (id == 0) { skipped++; skippedBy[e.Faction]++; skipReasons[3]++; if (e.Chest) skipReasons[4]++; return; }
             uint baseLife = 0;
-            if (!chest && player.Area.Monsters.TryGetValue(id, out var spawned))
+            if (!e.Chest && player.Area.Monsters.TryGetValue(id, out var spawned))
             {
                 baseLife = spawned.MaxLife;
-                double mult = InitialLifeMultiplier(rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct)
+                double mult = InitialLifeMultiplier(e.Rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct)
                     * (1.0 + astrolabe * 0.30);
                 if (mult > 1.001)
                 {
@@ -336,29 +404,25 @@ static class LegionStasis
                     spawned.Life = spawned.MaxLife;
                 }
             }
-            ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[faction].Id), frozenStats);
-            var member = new Member(id, buff, faction, tier, chest, hoard, Sequence: sequence, Rewards: rewards is { Length: > 0 } ? rewards : null, Facing: facing,
+            ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
+            var member = new Member(id, buff, e.Faction, e.Tier, e.Chest, e.Hoard, Sequence: sequence, Rewards: e.Rewards is { Length: > 0 } ? e.Rewards : null, Facing: facing,
                 Variety: variety.Id, X: at.X, Y: at.Y, BaseLife: baseLife);
             if (!keep(member)) { stopped = true; await Remove(player, [member]); return; }
             await standing(member);
-            counts[faction]++;
-            if (chest) chests++; else if (tier == 2) sergeants++; else if (tier == 3) generals++;
+            counts[e.Faction]++;
+            if (e.Chest) chests++; else if (e.Tier == 2) sergeants++; else if (e.Tier == 3) generals++;
         }
+    }
 
-        for (int f = 0; f < plan.Factions.Length; f++)
-        {
-            var faction = plan.Factions[f];
-            // Priority order: Generals first (rear-centre), then War Hoards and War Chests (never crowded out by
-            // soldiers on tight or juiced maps), then Sergeants, Elites, and regular soldiers.
-            foreach (var squad in faction.Squads.Where(q => q.Tier == 3))
-                for (int i = 0; i < squad.Count; i++) await Add(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null);
-            foreach (var chest in faction.Chests.OrderByDescending(c => c.WarHoard))
-                await Add(f, chest.Monster, MonsterRarity.Normal, 0, true, chest.WarHoard, chest.FromPct, chest.ToPct, chest.Rewards);
-            foreach (var squad in faction.Squads.Where(q => q.Tier < 3).OrderByDescending(q => q.Tier))
-                for (int i = 0; i < squad.Count; i++) await Add(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null);
-        }
-        string names = string.Join(" + ", plan.Factions.Select((f, i) => $"{f.Id} {counts[i]}"));
-        module.Log($"army spawned: {names} ({sergeants} sergeants, {generals} general, {chests} chests), {skipped} skipped (unsupported {skipReasons[0]}, area closing {skipReasons[1]}, no free spot {skipReasons[2]}, spawn failed {skipReasons[3]}; {skipReasons[4]} of them chests), formations {string.Join(", ", formations.Select((f, i) => $"{f.Describe()} skipped {skippedBy[i]}"))}");
+    public static StagedArmy PrepareSpawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
+        Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN,
+        uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0) =>
+        new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct);
+
+    public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
+    {
+        var staged = PrepareSpawn(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct);
+        await staged.SpawnBatch(player, int.MaxValue);
     }
 
     /// <summary>The attack clip a hidden soldier is created in (R11 section 4): the server names the clip, the client picks the time inside it at

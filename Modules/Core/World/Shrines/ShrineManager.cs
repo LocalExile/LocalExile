@@ -48,7 +48,9 @@ public static class ShrineManager
         public SharedArea Area = area;
         public Dictionary<uint, ShrineInstance> Instances => Area.Instances;
         public readonly Dictionary<ushort, ActiveBuff> Buffs = [];
+        public readonly List<(ushort Row, ActiveBuff Buff)> BuffScratch = [];
         public readonly List<int> PendingKillShrineDurations = [];
+        public readonly List<int> PendingKillScratch = [];
         public double NextAscendancyShrineAt;
         public string? LastAscendancyShrine;
         public double NextPeriodicShrineAt;
@@ -79,6 +81,29 @@ public static class ShrineManager
     sealed record KeptLesser(string Type, int X, int Y, double Until);
     static Player[] Members(Player player) => States.Where(p => ReferenceEquals(p.Value.Area, Of(player).Area)
         && !p.Key.Closed && !p.Key.LeavingArea).Select(p => p.Key).ToArray();
+
+    static bool IsAreaShrineDriver(Player player, SharedArea area)
+    {
+        if (!player.Connection.PlayerSent) return false;
+        if (player.Instance is { } inst)
+        {
+            var snapshot = inst.Presence.PlayersSnapshot;
+            bool sawSelf = false;
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                var c = snapshot[i];
+                if (ReferenceEquals(c, player)) { sawSelf = true; continue; }
+                if (c.Id < player.Id && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent
+                    && States.TryGetValue(c, out var st) && ReferenceEquals(st.Area, area))
+                    return false;
+            }
+            if (sawSelf) return true;
+        }
+        foreach (var (c, st) in States)
+            if (c.Id < player.Id && ReferenceEquals(st.Area, area) && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent)
+                return false;
+        return true;
+    }
 
     public static async Task SpawnArea(Player player)
     {
@@ -382,7 +407,7 @@ public static class ShrineManager
     {
         var state = Of(player);
         var definition = shrine.Definition;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         int Stat(uint key) => playerStats.GetValueOrDefault(key);
         int duration = Stat(global::Stat.ShrineEffectDurationPlusPct) + (MapModsOf(player)?.Get(global::Stat.MapPlayerShrineEffectDurationPlusPct) ?? 0);
         if (mapGranted && !definition.Lesser) duration += MapModsOf(player)?.Get(global::Stat.MapShrineGrantedPlayerBuffDurationPlusPct) ?? 0;
@@ -517,7 +542,7 @@ public static class ShrineManager
         if (!kill.PlayerKill || kill.Player.PlayerLife == 0 || kill.Monster.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique))
             return;
         var player = kill.Player;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         int centiseconds = playerStats.GetValueOrDefault(Stat.GainShrineBuffOnRareOrUniqueKillCentiseconds);
         if (centiseconds <= 0) return;
         var state = Of(player);
@@ -567,40 +592,62 @@ public static class ShrineManager
             if (player.Closed || player.LeavingArea) return;
             double now = AreaTime(player);
             var ctx = new ShrineContext(player, now);
-            foreach (var expired in state.Instances.Values.Where(s => s.ExpiresAt <= now).ToArray())
+            if (state.Instances.Count > 0)
             {
-                expired.State = ShrineState.Used;
-                await Spent(player, expired, 0);
-                if (expired.Definition.Lesser) CleanupLesser(player, state.Area, expired);
-            }
-            // One driver for the physical area's hazards and auras, even when a party shares it.
-            if (ReferenceEquals(Members(player).Where(c => c.Connection.PlayerSent).MinBy(c => c.Id), player))
-                foreach (var shrine in state.Instances.Values.Where(s => s.State == ShrineState.Inactive))
-                {
-                    var (entered, left) = Proximity(player.Area, state.Area, shrine, now);
-                    foreach (var effect in shrine.Before)
+                List<ShrineInstance>? expired = null;
+                foreach (var s in state.Instances.Values)
+                    if (s.ExpiresAt <= now) (expired ??= []).Add(s);
+                if (expired is not null)
+                    for (int i = 0; i < expired.Count; i++)
                     {
-                        foreach (uint id in entered) await effect.OnNearbyMonsterEnter(ctx, shrine, id);
-                        foreach (uint id in left) await effect.OnNearbyMonsterLeave(ctx, shrine, id);
-                        await effect.Tick(ctx, shrine);
+                        var exp = expired[i];
+                        exp.State = ShrineState.Used;
+                        await Spent(player, exp, 0);
+                        if (exp.Definition.Lesser) CleanupLesser(player, state.Area, exp);
                     }
+                // One driver for the physical area's hazards and auras, even when a party shares it.
+                if (state.Instances.Count > 0 && IsAreaShrineDriver(player, state.Area))
+                    foreach (var shrine in state.Instances.Values)
+                    {
+                        if (shrine.State != ShrineState.Inactive) continue;
+                        var (entered, left) = Proximity(player.Area, state.Area, shrine, now);
+                        foreach (var effect in shrine.Before)
+                        {
+                            foreach (uint id in entered) await effect.OnNearbyMonsterEnter(ctx, shrine, id);
+                            foreach (uint id in left) await effect.OnNearbyMonsterLeave(ctx, shrine, id);
+                            await effect.Tick(ctx, shrine);
+                        }
+                    }
+            }
+            if (state.Buffs.Count > 0)
+            {
+                state.BuffScratch.Clear();
+                foreach (var kv in state.Buffs) state.BuffScratch.Add((kv.Key, kv.Value));
+                for (int i = 0; i < state.BuffScratch.Count; i++)
+                {
+                    var (row, buff) = state.BuffScratch[i];
+                    if (player.PlayerLife == 0 || buff.EndsAt <= now) await EndBuff(player, row, buff);
+                    else foreach (var effect in buff.Shrine.After) await effect.Tick(ctx, buff.Shrine);
                 }
-            foreach (var (row, buff) in state.Buffs.ToArray())
-                if (player.PlayerLife == 0 || buff.EndsAt <= now) await EndBuff(player, row, buff);
-                else foreach (var effect in buff.Shrine.After) await effect.Tick(ctx, buff.Shrine);
+                state.BuffScratch.Clear();
+            }
 
             if (player.PlayerLife > 0 && !InTown(player))
             {
-                int[] killDurations;
-                lock (state.PendingKillShrineDurations)
+                if (state.PendingKillShrineDurations.Count > 0)
                 {
-                    killDurations = [.. state.PendingKillShrineDurations];
-                    state.PendingKillShrineDurations.Clear();
+                    state.PendingKillScratch.Clear();
+                    lock (state.PendingKillShrineDurations)
+                    {
+                        state.PendingKillScratch.AddRange(state.PendingKillShrineDurations);
+                        state.PendingKillShrineDurations.Clear();
+                    }
+                    for (int i = 0; i < state.PendingKillScratch.Count; i++)
+                        await GrantRandomShrine(player, ShrineCatalog.Standard, state.PendingKillScratch[i], ctx, upgrade: true, ascendancy: false);
+                    state.PendingKillScratch.Clear();
                 }
-                foreach (int seconds in killDurations)
-                    await GrantRandomShrine(player, ShrineCatalog.Standard, seconds, ctx, upgrade: true, ascendancy: false);
 
-                var playerStats = CharacterPlayerStats(player);
+                var playerStats = PlayerStatValues(player);
                 int ascendancyMs = playerStats.GetValueOrDefault(Stat.GainShrineBuffEveryXMsFromAscendancy);
                 if (ascendancyMs <= 0)
                 {
@@ -683,7 +730,7 @@ public static class ShrineManager
             if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) continue;
             if (hit.Damage > 0)
             {
-                var stats = CharacterPlayerStats(player);
+                var stats = PlayerStatValues(player);
                 ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
                     false, hit.Blocked, AreaTime(player), stats);
             }

@@ -1195,7 +1195,12 @@ public static partial class MapStrongboxes
             plans.Add((afarud[random.Next(afarud.Count)], x, y, MonsterRarity.Normal));
         }
         double now = AreaTime(player);
-        var occupied = player.Area.Monsters.Values.Where(m => !m.Dead).Select(m => m.Walk.Position(now)).Append((box.X, box.Y));
+        var nearby = new List<EntityId>();
+        player.Area.Grid.NearWalkers((box.X, box.Y), 48 + GameArea.WalkSlack, nearby);
+        var occupied = new List<(int X, int Y)>(nearby.Count + 1) { (box.X, box.Y) };
+        for (int i = 0; i < nearby.Count; i++)
+            if (player.Area.Monsters.TryGetValue(nearby[i].Value, out var m) && !m.Dead)
+                occupied.Add(m.Walk.Position(now));
         var spawns = AreaPopulation.AtPacks(plans,
             (x, y) => player.Layout.WalkableFor(x, y, 1) && !player.Layout.InFeatureArea(x, y),
             row => Monsters.Find(row.ToString()) is { Supported: true }, random.Next(), MapModsOf(player)?.PackSizeFactor ?? 1, occupied);
@@ -1388,7 +1393,7 @@ public static partial class MapStrongboxes
             if (player.Closed || player.LeavingArea) break;
             bool pirate = box.WeylamGuards is not null && WeylamPirates(spawn);
             uint id = await SpawnPackMonster(0, player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, extraMods: extraMods, ownedCurrent: () => wave.Current(player),
+                unrisen: false, alone: false, extraMods: extraMods, bulk: true, ownedCurrent: () => wave.Current(player),
                 admit: wave.Admit, owned: (guard, monster) =>
                 {
                     wave.Commit(guard, pirate);

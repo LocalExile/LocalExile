@@ -21,8 +21,15 @@ public static partial class Game
         public int SlowPct;
         public bool Taking;
         public readonly Dictionary<uint, double[]> MinionCarry = [];
+        public readonly List<GolemState.Golem> MinionScratch = [];
+    }
+    sealed class AreaRemnantRoster
+    {
+        public int Version = -1;
+        public readonly List<RemnantAuraSource> Sources = [];
     }
     static readonly RuleTable<Player, RemnantAuraExposure> RemnantAuraExposures = new();
+    static readonly RuleTable<GameArea, AreaRemnantRoster> AreaRemnantRosters = new();
     static RemnantAura? RemnantAuraDefinition;
     internal static void LoadRemnantAuraData()
     {
@@ -36,14 +43,31 @@ public static partial class Game
             StatValue(Stat.BasePhysicalDamagePctOfMaximumEnergyShieldTakenPerMinute));
     }
 
+    static List<RemnantAuraSource> SyncAreaRemnantRosterLocked(GameArea area, bool force)
+    {
+        var roster = AreaRemnantRosters.GetOrCreateValue(area);
+        int ver = area.MonstersVersion;
+        if (!force && roster.Version == ver) return roster.Sources;
+        roster.Version = ver;
+        roster.Sources.Clear();
+        if (RemnantAuraDefinition is not { } aura) return roster.Sources;
+        var living = area.SyncLivingMonsters();
+        for (int i = 0; i < living.Count; i++)
+        {
+            var (id, monster) = living[i];
+            if (monster.Hostile && !monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
+                roster.Sources.Add(new(id, monster, aura));
+        }
+        return roster.Sources;
+    }
+
     public static void RefreshRemnantAuraSourcesLocked(Player conn)
     {
+        var sources = SyncAreaRemnantRosterLocked(conn.Area, force: true);
+        if (sources.Count == 0 && !RemnantAuraExposures.TryGetValue(conn, out _)) return;
         var state = RemnantAuraExposures.GetOrCreateValue(conn);
         state.Sources.Clear();
-        if (RemnantAuraDefinition is not { } aura) return;
-        foreach (var (id, monster) in conn.Area.Monsters)
-            if (monster.Hostile && !monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
-                state.Sources.Add(new(id, monster, aura));
+        for (int i = 0; i < sources.Count; i++) state.Sources.Add(sources[i]);
     }
 
     // No LINQ on the per-frame path: this runs over every monster of the area each tick.
@@ -122,6 +146,7 @@ public static partial class Game
         {
             foreach (var (conn, _) in RemnantAuraExposures)
                 ClearRemnantAuraExposure(conn);
+            AreaRemnantRosters.Clear();
         }
     }
 
@@ -163,14 +188,36 @@ public static partial class Game
     public static void TickRemnantAurasLocked(Player conn, double now)
     {
         if (conn.Closed) return;
-        RefreshRemnantAuraSourcesLocked(conn);
+        var sources = SyncAreaRemnantRosterLocked(conn.Area, force: false);
+        if (sources.Count == 0)
+        {
+            if (RemnantAuraExposures.TryGetValue(conn, out var existing))
+            {
+                existing.Sources.Clear();
+                existing.MinionLast = now;
+                if (existing.MinionCarry.Count > 0) existing.MinionCarry.Clear();
+            }
+            return;
+        }
         var state = RemnantAuraExposures.GetOrCreateValue(conn);
+        state.Sources.Clear();
+        for (int i = 0; i < sources.Count; i++) state.Sources.Add(sources[i]);
         double seconds = double.IsNaN(state.MinionLast) ? 0 : Math.Max(0, now - state.MinionLast);
         state.MinionLast = now;
         if (seconds <= 0 || conn.Paused || conn.Closed || conn.LeavingArea || InGracePeriod(conn)) return;
-        if (state.Sources.Count == 0) { state.MinionCarry.Clear(); return; }
-        foreach (var g in conn.Golems.All.Values.Concat(conn.Reservations.Fighters.Values).Concat(conn.Summons.Fighters.Values).ToArray())
+        if (conn.Golems.All.Count == 0 && conn.Reservations.Fighters.Count == 0 && conn.Summons.Fighters.Count == 0)
         {
+            if (state.MinionCarry.Count > 0) state.MinionCarry.Clear();
+            return;
+        }
+        var scratch = state.MinionScratch;
+        scratch.Clear();
+        foreach (var g in conn.Golems.All.Values) scratch.Add(g);
+        foreach (var g in conn.Reservations.Fighters.Values) scratch.Add(g);
+        foreach (var g in conn.Summons.Fighters.Values) scratch.Add(g);
+        for (int i = 0; i < scratch.Count; i++)
+        {
+            var g = scratch[i];
             var m = g.Monster;
             if (m.Dead || m.Life == 0 || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] != 0
                 || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
@@ -193,5 +240,6 @@ public static partial class Game
                 GolemDieLocked(conn, g, now);
             }
         }
+        scratch.Clear();
     }
 }

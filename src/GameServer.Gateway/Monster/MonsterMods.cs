@@ -340,6 +340,34 @@ public sealed class MonsterModEffects : IHasComponents
             * levelFactor * More(_moreLife)));
     }
 
+    /// <summary>Zero-allocation equivalent of <c>Combine(overlay).MaxLife(baseLife, level)</c>.</summary>
+    public int MaxLifeWithOverlay(int baseLife, int level, IReadOnlyDictionary<uint, int>? overlay)
+    {
+        if (overlay is null || overlay.Count == 0) return MaxLife(baseLife, level);
+        int StatVal(uint id) => this[id] + overlay.GetValueOrDefault(id);
+        double levelFactor = 1.0;
+        if (level > 0)
+        {
+            if (level <= 40 && StatVal(Stat.Level1To40LifePlusPctFinal) is int l40 and not 0)
+                levelFactor *= Math.Max(0, 1 + l40 / 100.0);
+            if (level is >= 41 and <= 57 && StatVal(Stat.Level41To57LifePlusPctFinal) is int l57 and not 0)
+                levelFactor *= Math.Max(0, 1 + l57 / 100.0);
+            if (level <= 33 && StatVal(Stat.Level33OrLowerLifePlusPctFinal) is int l33 and not 0)
+                levelFactor *= Math.Max(0, 1 + l33 / 100.0);
+        }
+        double more = 1.0;
+        var moreLife = _moreLife;
+        for (int i = 0; i < moreLife.Length; i++)
+        {
+            int v = StatVal(moreLife[i]);
+            if (v != 0) more *= Math.Max(0, 1 + v / 100.0);
+        }
+        return Math.Max(1, (int)Math.Floor(baseLife * (1 + StatVal(Stat.MaximumLifePlusPct) / 100.0)
+            * (1 + StatVal(Stat.MonsterLifePlusPctFinalFromRarity) / 100.0) * (1 + StatVal(MonsterModCatalog.RarityTableLifeStat) / 100.0)
+            * (1 + StatVal(MonsterModCatalog.MapHiddenLifeStat) / 100.0) * (1 + StatVal(MonsterModCatalog.EncounterLifeStat) / 100.0)
+            * levelFactor * more));
+    }
+
     // The more life and more damage stats modules handed over, in the order they were handed over.
     static volatile uint[] _moreLife = [], _moreDamage = [], _moreTaken = [];
     static readonly object MoreLock = new();

@@ -70,9 +70,16 @@ public static partial class MapBeyond
         public int PacksSpawned { get; set; }
         public bool BossSpawned { get; set; }
         public List<Portal> Portals { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal int PortalsVersion;
         // Only idle orbs participate. Preserve insertion order for eviction and equal-distance ties.
         internal List<Portal>? Idle;
         internal readonly Portal[] Nearest = new Portal[MergeThreshold];
+    }
+
+    sealed class PresentedPortals
+    {
+        public int Version = -1;
+        public readonly Dictionary<uint, byte> Shown = [];
     }
 
     sealed record KillEvent(Player Killer, MonsterRarity Rarity, (int X, int Y) At, int ChanceFinal);
@@ -85,7 +92,7 @@ public static partial class MapBeyond
     }
 
     static readonly Store<InstanceState, Area> Areas = new();
-    static readonly Store<Player, Dictionary<uint, byte>> Presented = new();
+    static readonly Store<Player, PresentedPortals> Presented = new();
 
     // Non-core / supporter / Mirage stats not acted on; reported once on map opening if present.
     static readonly uint[] Unsupported =
@@ -201,6 +208,7 @@ public static partial class MapBeyond
         if (area.State is not null) return;
         area.State = JsonSerializer.Deserialize<State>(saved) ?? new();
         foreach (var p in area.State.Portals) p.Published = true;
+        area.State.PortalsVersion = 1;
     }
 
     static void Keep(Player player, Area area) =>
@@ -383,6 +391,7 @@ public static partial class MapBeyond
                 changed = true;
             }
         }
+        if (changed) state.PortalsVersion++;
         return changed;
     }
 
@@ -570,7 +579,7 @@ public static partial class MapBeyond
     {
         var area = player.Area;
         uint id = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
-            extraMods: extraMods, unrisen: false);
+            extraMods: extraMods, unrisen: false, bulk: true);
         int dps = AreaStat(player, Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond);
         if (id != 0 && dps > 0 && ReferenceEquals(area, player.Area) && area.Monsters.TryGetValue(id, out var demon)
             && GroundKindOf("Desecration", variation: 1) is { ArtCells: > 0 } ground)
@@ -599,15 +608,33 @@ public static partial class MapBeyond
     static async Task Present(Player player, Area area)
     {
         if (player.Closed || player.LeavingArea || area.State is not { } state) return;
-        var shown = Presented.GetValue(player, _ => []);
-        if (state.Portals.Count == 0 && shown.Count == 0) return;
+        var presented = Presented.GetValue(player, static _ => new());
+        if (presented.Version == state.PortalsVersion) return;
+        var shown = presented.Shown;
+        if (state.Portals.Count == 0 && shown.Count == 0)
+        {
+            presented.Version = state.PortalsVersion;
+            return;
+        }
 
         // Remove portals that are no longer in state.Portals.
-        var live = new HashSet<uint>(state.Portals.Select(p => p.Id));
-        foreach (uint old in shown.Keys.Where(id => !live.Contains(id)).ToArray())
+        if (shown.Count > 0)
         {
-            shown.Remove(old);
-            await SendWorldRemoval(player, old, $"[beyond] portal 0x{old:x} removed");
+            HashSet<uint>? live = null;
+            if (state.Portals.Count > 0)
+            {
+                live = new HashSet<uint>(state.Portals.Count);
+                for (int i = 0; i < state.Portals.Count; i++) live.Add(state.Portals[i].Id);
+            }
+            List<uint>? stale = null;
+            foreach (uint id in shown.Keys)
+                if (live is null || !live.Contains(id)) (stale ??= []).Add(id);
+            if (stale is not null)
+                foreach (uint old in stale)
+                {
+                    shown.Remove(old);
+                    await SendWorldRemoval(player, old, $"[beyond] portal 0x{old:x} removed");
+                }
         }
 
         // Create new portals and transition any whose stage changed.
@@ -632,6 +659,7 @@ public static partial class MapBeyond
                 shown[p.Id] = p.Stage;
             }
         }
+        presented.Version = state.PortalsVersion;
     }
 
     public static void Describe(Player player, JsonObject state)

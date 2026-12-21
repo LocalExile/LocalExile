@@ -431,24 +431,52 @@ public static class BlightTowers
         _ => 1.00,
     };
 
+    sealed class CachedRingAnoints
+    {
+        public IReadOnlyDictionary<uint, int>? Source;
+        public IReadOnlyDictionary<uint, int> Stats = EmptyRingStats;
+    }
+
+    static readonly RuleTable<Player, CachedRingAnoints> RingAnointCache = new();
+
+    static IReadOnlyDictionary<uint, int> RingAnointStatsOf(Player member, IReadOnlySet<uint> ringIds)
+    {
+        var ps = PlayerStatValues(member);
+        var entry = RingAnointCache.GetOrCreateValue(member);
+        if (ReferenceEquals(entry.Source, ps)) return entry.Stats;
+        Dictionary<uint, int>? found = null;
+        foreach (uint key in ringIds)
+        {
+            if (ps.TryGetValue(key, out int value) && value != 0)
+                (found ??= new Dictionary<uint, int>())[key] = value;
+        }
+        entry.Source = ps;
+        entry.Stats = found ?? EmptyRingStats;
+        return entry.Stats;
+    }
+
     /// <summary>Aggregates all Blight Ring Anoint stats (<c>BlightEnchantment*</c>, dynamically loaded from all 91 recipes)
     /// from living players in the instance (zero-allocation empty dictionary when no player wears a ring anoint).</summary>
     public static IReadOnlyDictionary<uint, int> CollectRingAnointStats(IReadOnlyList<Player> members)
     {
         var ringIds = BlightTables.RingAnointStatIds;
-        if (ringIds.Count == 0) return EmptyRingStats;
-        Dictionary<uint, int>? merged = null;
-        foreach (var member in members)
+        if (ringIds.Count == 0 || members.Count == 0) return EmptyRingStats;
+        if (members.Count == 1)
         {
+            var single = members[0];
+            return single.Closed || single.LeavingArea ? EmptyRingStats : RingAnointStatsOf(single, ringIds);
+        }
+        Dictionary<uint, int>? merged = null;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var member = members[i];
             if (member.Closed || member.LeavingArea) continue;
-            var ps = CharacterPlayerStats(member);
-            foreach (var (key, value) in ps)
-            {
-                if (value == 0 || !ringIds.Contains(key)) continue;
-                merged ??= new Dictionary<uint, int>();
+            var own = RingAnointStatsOf(member, ringIds);
+            if (own.Count == 0) continue;
+            merged ??= new Dictionary<uint, int>();
+            foreach (var (key, value) in own)
                 if (!merged.TryGetValue(key, out int current) || value > current)
                     merged[key] = value;
-            }
         }
         return merged ?? EmptyRingStats;
     }
@@ -655,15 +683,25 @@ public static class BlightTowers
                     living.Add((id, d.Monsters[id].Lane, m, m.Walk.Position(now)));
         }
 
+        // Index the same position snapshot once per tick and reuse across burning grounds, storms, shock grounds, zone auras, and damage towers.
+        bool indexed = false;
+        void EnsureIndexed()
+        {
+            if (indexed) return;
+            for (int i = 0; i < living.Count; i++) d.TowerTargets.Set(new((uint)i), living[i].Pos);
+            d.TowerTargets.EndPass();
+            indexed = true;
+        }
+
         // 1. Expire timed control debuffs (Stone Gaze, Glacial Cage, Seismic stun, Brittle/Sap/Scorch) and step Meteor burning ground.
         ExpireTimedControls(d, player, now);
         StepPendingPetrifications(d, player, now);
-        await StepBurningGrounds(player, d, living, now);
+        await StepBurningGrounds(player, d, living, now, EnsureIndexed);
         await StepMeteors(player, d, living, now);
-        await StepLightningStorms(player, d, living, now, update);
+        await StepLightningStorms(player, d, living, now, update, EnsureIndexed);
 
         var members = membersOf(player);
-        await StepShockGrounds(player, d, living, now);
+        await StepShockGrounds(player, d, living, now, EnsureIndexed);
         var ringStats = CollectRingAnointStats(members);
         var areaStats = BlightEncounter.AreaStats(player);
 
@@ -687,7 +725,7 @@ public static class BlightTowers
 
         await UpdateEmpoweringVisuals(player, d, towers, update);
         await UpdatePlayerAuras(player, towers, ringStats, members);
-        await UpdateEnemyZoneAuras(player, d, living, towers, ringStats, now, update);
+        await UpdateEnemyZoneAuras(player, d, living, towers, ringStats, now, update, EnsureIndexed);
 
         // 4. Tower-wide damage multipliers: Sepia Oil, Cassia's Pride (+300% more from AtlasKeystoneCassiasPride or explicit stat),
         // Sturdy Construction (+% damage taken by Blight monsters), and Distinct Archetype Ring Anoint (Archetype >= 0 includes Fireball = 0!).
@@ -697,9 +735,6 @@ public static class BlightTowers
         if (atlasMorePct == 0 && areaStats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) atlasMorePct = 300;
         double atlasTowerMore = ComputeBlightTowerMoreMult(atlasMorePct);
         double sturdyTakeMore = ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage));
-        // Index the same position snapshot used by damage and secondary effects. Indices rather
-        // than monster ids preserve lane iteration order for the existing distance-sort ties.
-        bool indexed = false;
         foreach (var (spot, tower, empower, effectiveRadius) in towers.Finished)
         {
             if (EmpoweringTierOf(tower.Id) > 0 || tower.Id is "BuffPlayersTower" or "WeakenEnemiesTower" or "TemporalTower")
@@ -727,12 +762,7 @@ public static class BlightTowers
             bool isPureControl = tower.Id is "IcePrisonTower" or "PetrificationTower";
 
             var inRange = new List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)>();
-            if (!indexed)
-            {
-                for (int i = 0; i < living.Count; i++) d.TowerTargets.Set(new((uint)i), living[i].Pos);
-                d.TowerTargets.EndPass();
-                indexed = true;
-            }
+            EnsureIndexed();
             d.NearbyTargets.Clear();
             d.TowerTargets.Near((spot.X, spot.Y), (int)Math.Ceiling(effectiveRadius), d.NearbyTargets);
             d.NearbyTargets.Sort();
@@ -1194,28 +1224,51 @@ public static class BlightTowers
     }
 
     static async Task StepShockGrounds(Player player, Defence d,
-        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now,
+        Action? ensureIndexed = null)
     {
         lock (d)
             if (d.ShockGrounds.Count == 0) return;
+        if (living.Count > 0) ensureIndexed?.Invoke();
         List<uint> expired = [];
         using (ProjectileMutation(player))
         {
             lock (d)
             {
+                int searchRadius = (int)Math.Ceiling(ShockGroundRadius);
                 for (int i = d.ShockGrounds.Count - 1; i >= 0; i--)
                 {
                     var patch = d.ShockGrounds[i];
                     bool active = now < patch.Until;
                     var covered = new HashSet<uint>();
-                    if (active)
-                        foreach (var enemy in living)
-                            if (!enemy.M.Dead && !enemy.M.Invulnerable && !enemy.M.EntranceGrace && enemy.M.Life > 0
-                                && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
-                                && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
-                                && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
-                                    patch.Until, now, patch.Attacker, key => enemy.M.Effects[key], patch.Id, default, patch.BaseMagnitude))
-                                covered.Add(enemy.Id);
+                    if (active && living.Count > 0)
+                    {
+                        if (ensureIndexed is not null)
+                        {
+                            d.NearbyTargets.Clear();
+                            d.TowerTargets.Near(patch.Position, searchRadius, d.NearbyTargets);
+                            for (int j = 0; j < d.NearbyTargets.Count; j++)
+                            {
+                                var enemy = living[(int)d.NearbyTargets[j].Value];
+                                if (!enemy.M.Dead && !enemy.M.Invulnerable && !enemy.M.EntranceGrace && enemy.M.Life > 0
+                                    && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
+                                    && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
+                                    && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
+                                        patch.Until, now, patch.Attacker, key => enemy.M.Effects[key], patch.Id, default, patch.BaseMagnitude))
+                                    covered.Add(enemy.Id);
+                            }
+                        }
+                        else
+                        {
+                            foreach (var enemy in living)
+                                if (!enemy.M.Dead && !enemy.M.Invulnerable && !enemy.M.EntranceGrace && enemy.M.Life > 0
+                                    && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
+                                    && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
+                                    && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
+                                        patch.Until, now, patch.Attacker, key => enemy.M.Effects[key], patch.Id, default, patch.BaseMagnitude))
+                                    covered.Add(enemy.Id);
+                        }
+                    }
                     foreach (uint id in patch.Targets)
                         if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
                             previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id);
@@ -1279,7 +1332,7 @@ public static class BlightTowers
 
     static async Task StepLightningStorms(Player player, Defence d,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now,
-        Func<Player, uint, Func<byte[]>, string, Task> update)
+        Func<Player, uint, Func<byte[]>, string, Task> update, Action ensureIndexed)
     {
         List<(LightningStormZone Storm, int Strikes)>? due = null;
         lock (d)
@@ -1294,13 +1347,24 @@ public static class BlightTowers
                 (due ??= []).Add((storm, strikes));
             }
         }
-        if (due is null) return;
+        if (due is null || living.Count == 0) return;
+        ensureIndexed();
+        var targets = new List<((uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos) Enemy, double Distance)>();
+        var centres = new List<(int X, int Y)>();
         foreach (var (storm, strikes) in due)
         {
-            var targets = living.Select(enemy => (Enemy: enemy, Distance: Dist(storm.X, storm.Y, enemy.Pos.X, enemy.Pos.Y)))
-                .Where(target => target.Distance <= storm.Radius + storm.ImpactRadius)
-                .OrderBy(target => target.Distance).ThenBy(target => target.Enemy.Id).ToArray();
-            var centres = new List<(int X, int Y)>(storm.TargetCount);
+            targets.Clear();
+            d.NearbyTargets.Clear();
+            double totalRadius = storm.Radius + storm.ImpactRadius;
+            d.TowerTargets.Near((storm.X, storm.Y), (int)Math.Ceiling(totalRadius), d.NearbyTargets);
+            for (int j = 0; j < d.NearbyTargets.Count; j++)
+            {
+                var enemy = living[(int)d.NearbyTargets[j].Value];
+                double dist = Dist(storm.X, storm.Y, enemy.Pos.X, enemy.Pos.Y);
+                if (dist <= totalRadius) targets.Add((enemy, dist));
+            }
+            if (targets.Count == 0) continue;
+            targets.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Enemy.Id.CompareTo(b.Enemy.Id));
             for (int strike = 0; strike < strikes; strike++)
             {
                 centres.Clear();
@@ -1330,9 +1394,9 @@ public static class BlightTowers
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
-        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now, Action ensureIndexed)
     {
-        List<(int X, int Y, int Dps)> active = [];
+        List<(int X, int Y, int Dps)>? active = null;
         lock (d)
         {
             for (int i = d.BurningGrounds.Count - 1; i >= 0; i--)
@@ -1342,14 +1406,20 @@ public static class BlightTowers
                 if (now >= bg.NextTick)
                 {
                     d.BurningGrounds[i] = bg with { NextTick = now + 0.5 };
-                    active.Add((bg.X, bg.Y, Math.Max(1, bg.Dps / 2)));
+                    (active ??= []).Add((bg.X, bg.Y, Math.Max(1, bg.Dps / 2)));
                 }
             }
         }
+        if (active is null || living.Count == 0) return;
+        ensureIndexed();
         foreach (var (gx, gy, tickDmg) in active)
         {
-            foreach (var enemy in living)
+            d.NearbyTargets.Clear();
+            d.TowerTargets.Near((gx, gy), 18, d.NearbyTargets);
+            d.NearbyTargets.Sort();
+            for (int j = 0; j < d.NearbyTargets.Count; j++)
             {
+                var enemy = living[(int)d.NearbyTargets[j].Value];
                 if (enemy.M.Dead || enemy.M.Life == 0) continue;
                 // Burning Ground is Fire DoT (bypasses Fire-lane tower immunity and does not break Stone Gaze petrification!).
                 if (Dist(gx, gy, enemy.Pos.X, enemy.Pos.Y) <= 18.0)
@@ -1706,8 +1776,9 @@ public static class BlightTowers
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living,
         TowerLayout towers,
         IReadOnlyDictionary<uint, int> ringStats, double now,
-        Func<Player, uint, Func<byte[]>, string, Task> update)
+        Func<Player, uint, Func<byte[]>, string, Task> update, Action ensureIndexed)
     {
+        if (living.Count == 0) return;
         double smothMult = Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerBuffEffectPlusPct) / 100.0);
         int smothExtraDmg = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerGrantDamagePlusPct);
         int smothExtraMs = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerGrantMovementSpeedPlusPct);
@@ -1719,48 +1790,82 @@ public static class BlightTowers
         int smothKey = HashCode.Combine(smothMult, smothExtraDmg, smothExtraMs, smothAilment);
         IReadOnlyDictionary<uint, int>?[]? smothByTier = null;
 
-        foreach (var (id, lane, m, pos) in living)
+        int n = living.Count;
+        int[]? smotherScores = null;
+        int[]? temporalScores = null;
+        int[]? invigCounts = null;
+        if (towers.Smothering.Count > 0 || towers.Temporal.Count > 0 || towers.Invigorating.Count > 0)
         {
-            // Smothering Tower aura (exact 3.29.3c BuffDefinitions 1396..1399: +25% dmg taken; _buff1 -20% dmg; _buff2 -20% all res; _buff3 15% action speed slow).
-            int bestSmother = -1;
-            if (towers.Smothering.Count > 0 && m.Effects[Stat.UnaffectedByWeakeningTower] == 0)
+            ensureIndexed();
+            if (towers.Smothering.Count > 0)
             {
+                smotherScores = new int[n];
+                Array.Fill(smotherScores, -1);
                 foreach (var (s, empower, radius) in towers.Smothering)
                 {
-                    if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius && empower > bestSmother)
-                        bestSmother = empower;
+                    d.NearbyTargets.Clear();
+                    d.TowerTargets.Near((s.X, s.Y), (int)Math.Ceiling(radius), d.NearbyTargets);
+                    for (int j = 0; j < d.NearbyTargets.Count; j++)
+                    {
+                        int idx = (int)d.NearbyTargets[j].Value;
+                        if (empower <= smotherScores[idx]) continue;
+                        var pos = living[idx].Pos;
+                        if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius) smotherScores[idx] = empower;
+                    }
                 }
             }
+            if (towers.Temporal.Count > 0)
+            {
+                temporalScores = new int[n];
+                Array.Fill(temporalScores, -1);
+                foreach (var (s, empower, radius) in towers.Temporal)
+                {
+                    d.NearbyTargets.Clear();
+                    d.TowerTargets.Near((s.X, s.Y), (int)Math.Ceiling(radius), d.NearbyTargets);
+                    for (int j = 0; j < d.NearbyTargets.Count; j++)
+                    {
+                        int idx = (int)d.NearbyTargets[j].Value;
+                        if (empower <= temporalScores[idx]) continue;
+                        var pos = living[idx].Pos;
+                        if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius) temporalScores[idx] = empower;
+                    }
+                }
+            }
+            if (towers.Invigorating.Count > 0)
+            {
+                invigCounts = new int[n];
+                foreach (var (s, empower, radius) in towers.Invigorating)
+                {
+                    d.NearbyTargets.Clear();
+                    d.TowerTargets.Near((s.X, s.Y), (int)Math.Ceiling(radius), d.NearbyTargets);
+                    for (int j = 0; j < d.NearbyTargets.Count; j++)
+                    {
+                        int idx = (int)d.NearbyTargets[j].Value;
+                        var pos = living[idx].Pos;
+                        if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius) invigCounts[idx]++;
+                    }
+                }
+            }
+        }
+
+        for (int idx = 0; idx < n; idx++)
+        {
+            var (id, lane, m, _) = living[idx];
+            int bestSmother = smotherScores is not null && smotherScores[idx] >= 0 && m.Effects[Stat.UnaffectedByWeakeningTower] == 0
+                ? smotherScores[idx] : -1;
 
             // Temporal Tower has no effect on its immune lane type.
             MonsterZoneAuras.TryGetValue(m, out var state);
-            bool canBeSlowed = (towers.Temporal.Count > 0 || state?.TemporalFullSlow > 0) && CanApplyTemporalSlow(d, lane, m);
+            int rawTemporal = temporalScores is not null ? temporalScores[idx] : -1;
+            bool canBeSlowed = (rawTemporal >= 0 || state?.TemporalFullSlow > 0) && CanApplyTemporalSlow(d, lane, m);
             int wantTemporalSlow = 0;
-            if (canBeSlowed && towers.Temporal.Count > 0)
+            if (canBeSlowed && rawTemporal >= 0)
             {
-                int bestTemporal = -1;
-                foreach (var (s, empower, radius) in towers.Temporal)
-                {
-                    if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius && empower > bestTemporal)
-                        bestTemporal = empower;
-                }
-                if (bestTemporal >= 0)
-                {
-                    int baseSlow = bestTemporal switch { 0 => 70, 1 => 80, 2 => 90, _ => 100 };
-                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 0, 100);
-                }
+                int baseSlow = rawTemporal switch { 0 => 70, 1 => 80, 2 => 90, _ => 100 };
+                wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 0, 100);
             }
 
-            // Blight Scarab of Invigoration: Empowering towers & upgrades enhance enemies in range (Buff 2462) and boost their drops.
-            int invigoration = 0;
-            if (towers.Invigorating.Count > 0)
-            {
-                foreach (var (s, empower, radius) in towers.Invigorating)
-                {
-                    if (Dist(s.X, s.Y, pos.X, pos.Y) <= radius)
-                        invigoration++;
-                }
-            }
+            int invigoration = invigCounts is not null ? invigCounts[idx] : 0;
 
             if (state is null)
             {

@@ -86,6 +86,8 @@ public static class MavenWitnessing
         public bool FirstWitness;
         public bool SpectatorSpawned;
         public uint SpectatorId;
+        public uint BossId;
+        public int BossSearchVersion = -1;
         public bool BossBuffed;
         public bool BossHealed;
         public bool ExtraBossesSpawned;
@@ -482,10 +484,11 @@ public static class MavenWitnessing
 
     static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
     {
+        if (state.SpectatorSpawned) return;
         bool hasObserver;
         lock (player.Npcs)
             hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
-        if (hasObserver) return;
+        if (hasObserver) { state.SpectatorSpawned = true; return; }
         if (global::Game.Npcs.Find(MavenObserverNpcId) is not { Supported: true } observer) return;
         var boss = player.Area.Monsters.Values.FirstOrDefault(m => !m.Dead && m.Rarity == MonsterRarity.Unique);
         var at = boss is not null
@@ -529,22 +532,39 @@ public static class MavenWitnessing
             await EnsureMavenSpectatorSpawned(p, state);
             if (state.BossBuffed && state.BossHealed) return;
 
-            var node = AtlasProgress.OfArea(p.Layout.Id);
-            KeyValuePair<uint, SpawnedMonster> target = default;
-            foreach (var kv in p.Area.Monsters)
+            uint targetKey = 0;
+            SpawnedMonster? boss = null;
+            AtlasProgress.Node? node = null;
+            if (state.BossId != 0 && p.Area.Monsters.TryGetValue(state.BossId, out var cachedBoss)
+                && !cachedBoss.Dead && cachedBoss.Life > 0 && cachedBoss.Rarity == MonsterRarity.Unique)
             {
-                var m = kv.Value;
-                if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
-                if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
-                target = kv;
-                break;
+                targetKey = state.BossId;
+                boss = cachedBoss;
             }
-            if (target.Key == 0) return;
-            var boss = target.Value;
-            if (boss.MaxLife == 0) return;
+            else
+            {
+                int ver = p.Area.MonstersVersion;
+                if (state.BossId == 0 && state.BossSearchVersion == ver) return;
+                state.BossId = 0;
+                state.BossSearchVersion = ver;
+                node = AtlasProgress.OfArea(p.Layout.Id);
+                var living = p.Area.SyncLivingMonsters();
+                for (int i = 0; i < living.Count; i++)
+                {
+                    var (id, m) = living[i];
+                    if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
+                    if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
+                    targetKey = id;
+                    boss = m;
+                    state.BossId = id;
+                    break;
+                }
+            }
+            if (boss is null || boss.MaxLife == 0) return;
 
             if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
             {
+                node ??= AtlasProgress.OfArea(p.Layout.Id);
                 state.ExtraBossesSpawned = true;
                 int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
                 if (Quantities.HasOverrides)
@@ -581,9 +601,9 @@ public static class MavenWitnessing
             {
                 state.BossBuffed = true;
                 ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven's Grace buff on boss 0x{target.Key:x}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossBuffRow, state.SpectatorId),
+                    $"0x01c1 Maven's Grace buff on boss 0x{targetKey:x}");
                 await PlayMavenDialog(p, "MavenGuardSkill", state.SpectatorId);
             }
             else if (!state.BossHealed && boss.Life < boss.MaxLife * 60L / 100L)
@@ -592,12 +612,12 @@ public static class MavenWitnessing
                 uint heal = Math.Max(1u, boss.MaxLife * 15u / 100u);
                 boss.Life = Math.Min(boss.MaxLife, boss.Life + heal);
                 ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossHealBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven boss heal buff on boss 0x{target.Key:x}");
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceProtocol.LifeUpdate(target.Key, boss.Life),
-                    $"0x01b1 Maven heals witnessed boss 0x{target.Key:x} to {boss.Life}/{boss.MaxLife}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossHealBuffRow, state.SpectatorId),
+                    $"0x01c1 Maven boss heal buff on boss 0x{targetKey:x}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceProtocol.LifeUpdate(targetKey, boss.Life),
+                    $"0x01b1 Maven heals witnessed boss 0x{targetKey:x} to {boss.Life}/{boss.MaxLife}");
                 await PlayMavenDialog(p, "MavenHealSkill", state.SpectatorId);
             }
         };

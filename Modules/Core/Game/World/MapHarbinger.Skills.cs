@@ -829,8 +829,12 @@ public static partial class MapHarbinger
 
     static double AuraRadius(double basis, int radiusMore) => basis * Math.Max(0, 1 + radiusMore / 100d);
 
+    sealed record CurseEmitterSpec(string EffectId, ushort BuffRow, double Radius, Dictionary<uint, int> Stats);
     sealed record CurseEmitter(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos,
         double Radius, Dictionary<uint, int> Stats);
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog,
+        System.Collections.Concurrent.ConcurrentDictionary<(string VarietyId, byte Level), CurseEmitterSpec[]>> CurseEmitterCache = new();
 
     static async Task SyncPlayerCurses(Player player, Area area, Player[] members, (int X, int Y)[] positions)
     {
@@ -863,7 +867,7 @@ public static partial class MapHarbinger
 
             if (active is not null)
             {
-                var stats = CharacterPlayerStats(member);
+                var stats = PlayerStatValues(member);
                 if (CurseImmune(member, now, stats))
                     active = null;
                 else if (stats.GetValueOrDefault(Stat.Hexproof) != 0 || stats.GetValueOrDefault(Stat.VirtualHexproof) != 0)
@@ -909,7 +913,7 @@ public static partial class MapHarbinger
 
     static Dictionary<uint, int> EnfeebleOnPlayer(Player player, Dictionary<uint, int> curse)
     {
-        var stats = CharacterPlayerStats(player);
+        var stats = PlayerStatValues(player);
         double factor = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d);
         if (factor == 1) return curse;
@@ -917,15 +921,16 @@ public static partial class MapHarbinger
             : (int)Math.Clamp(kv.Value * factor, int.MinValue, int.MaxValue));
     }
 
-    static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
-        ref List<CurseEmitter>? emitters)
+    static CurseEmitterSpec[] CurseEmitterSpecsFor(SkillCatalog skills, string varietyId, byte level)
     {
-        if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
-        var kit = HarbingerCatalog.KitFor(actor.Variety.Id);
+        var byVariety = CurseEmitterCache.GetOrCreateValue(skills);
+        if (byVariety.TryGetValue((varietyId, level), out var cached)) return cached;
+        var kit = HarbingerCatalog.KitFor(varietyId);
+        List<CurseEmitterSpec>? built = null;
         foreach (var skill in kit.Skills)
         {
             if (skill.Role != SkillRole.PlayerCurseAura) continue;
-            var native = GolemData.Skill(SkillsFor(player), skill.EffectRow, level);
+            var native = GolemData.Skill(skills, skill.EffectRow, level);
             int Raw(uint k) => native.Stats.GetValueOrDefault(k);
             var curseStats = new Dictionary<uint, int>();
             void Put(uint key, int val) { if (val != 0) curseStats[key] = val; }
@@ -956,8 +961,26 @@ public static partial class MapHarbinger
                 default:
                     continue;
             }
-            (emitters ??= []).Add(new(actorId, skill.EffectId, buffRow, actor.Walk.Position(now),
+            (built ??= []).Add(new(skill.EffectId, buffRow,
                 AuraRadius(CurseAuraDefaultRadius, Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)), curseStats));
+        }
+        var result = built is null ? [] : built.ToArray();
+        byVariety.TryAdd((varietyId, level), result);
+        return result;
+    }
+
+    static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
+        ref List<CurseEmitter>? emitters)
+    {
+        if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
+        var specs = CurseEmitterSpecsFor(SkillsFor(player), actor.Variety.Id, level);
+        if (specs.Length == 0) return;
+        var pos = actor.Walk.Position(now);
+        emitters ??= [];
+        for (int i = 0; i < specs.Length; i++)
+        {
+            var spec = specs[i];
+            emitters.Add(new(actorId, spec.EffectId, spec.BuffRow, pos, spec.Radius, spec.Stats));
         }
     }
 

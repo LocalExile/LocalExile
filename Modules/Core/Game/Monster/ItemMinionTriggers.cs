@@ -72,7 +72,41 @@ public static partial class Game
         SummonCatalog.Definition Definition, (int X, int Y) From, int Epoch, GameServer.Modding.IModuleLifetime? Rules,
         PassiveGrantedSkills.Grant? Passive = null);
 
+    sealed class EquippedItemMinionCache
+    {
+        public IReadOnlyList<WornGrantedSkills.Grant>? Grants;
+        public WornGrantedSkills.Grant CorpseWalk;
+        public bool HasKill, HasWolfCrit, HasFlask, HasCorpse, HasVoidSpawn, HasSpectralSpirit, HasArbalist, HasCeaselessFlesh;
+    }
+
     static readonly RuleTable<Player, Queue<ItemMinionTrigger>> WeaponMinionTriggers = new();
+    static readonly RuleTable<Player, EquippedItemMinionCache> EquippedItemMinionCaches = new();
+
+    static EquippedItemMinionCache EquippedItemMinionsOf(Player player)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        var cache = EquippedItemMinionCaches.GetOrCreateValue(player);
+        if (ReferenceEquals(cache.Grants, worn)) return cache;
+        cache.Grants = worn;
+        cache.CorpseWalk = default;
+        cache.HasKill = cache.HasWolfCrit = cache.HasFlask = cache.HasCorpse
+            = cache.HasVoidSpawn = cache.HasSpectralSpirit = cache.HasArbalist = cache.HasCeaselessFlesh = false;
+        for (int i = 0; i < worn.Count; i++)
+        {
+            var g = worn[i];
+            if (cache.CorpseWalk.Host == 0 && g.EffectId == "CorpseWalk") cache.CorpseWalk = g;
+            if (IsWolfKillMod(g.ModId) || IsSpiritKillMod(g.ModId) || g.ModId is SpiderKill or VolatileKill) cache.HasKill = true;
+            if (g.ModId == WolfCritical) cache.HasWolfCrit = true;
+            if (g.EffectId == ItemTauntingContraption.Id) cache.HasFlask = true;
+            var def = TriggeredItemMinion(g);
+            if (def == ItemSoulwrestPhantasm) cache.HasCorpse = true;
+            else if (def == ItemVoidSpawn) cache.HasVoidSpawn = true;
+            else if (def == ItemSpectralSpirit) cache.HasSpectralSpirit = true;
+            else if (def == ItemArbalist) cache.HasArbalist = true;
+            else if (def == ItemCeaselessFlesh) cache.HasCeaselessFlesh = true;
+        }
+        return cache;
+    }
 
     static bool IsPassiveSpectralCompanion(string effect) => effect is CompanionWolfEffect or CompanionTigerEffect;
 
@@ -108,20 +142,31 @@ public static partial class Game
         }
     }
 
-    static (uint Id, SpawnedMonster Corpse)[] SpiderCorpses(Player player, (int X, int Y) from, double now, int count) =>
-        player.Area.SyncDeadMonsters()
-            .Where(pair => IsCorpse(pair.Monster) && !pair.Monster.Ailments.Shattered)
-            .Select(pair => (pair.Id, pair.Monster, Distance: Dist(pair.Monster.Walk.Position(now), from)))
-            .Where(pair => pair.Distance <= SpiderCorpseRadius)
-            .OrderBy(pair => pair.Distance).ThenBy(pair => pair.Id)
-            .Take(count).Select(pair => (pair.Id, pair.Monster)).ToArray();
+    static (uint Id, SpawnedMonster Corpse)[] SpiderCorpses(Player player, (int X, int Y) from, double now, int count)
+    {
+        var nearby = MonsterSkills.CollectCorpsesNear(player.Area, from, SpiderCorpseRadius, now);
+        if (nearby.Count == 0) return [];
+        var matches = new List<(uint Id, SpawnedMonster Corpse, double Distance)>(nearby.Count);
+        for (int i = 0; i < nearby.Count; i++)
+        {
+            var (id, corpse) = nearby[i];
+            if (!IsCorpse(corpse) || corpse.Ailments.Shattered) continue;
+            double d = Dist(corpse.Walk.Position(now), from);
+            if (d <= SpiderCorpseRadius) matches.Add((id, corpse, d));
+        }
+        if (matches.Count == 0) return [];
+        matches.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Id.CompareTo(b.Id));
+        int take = Math.Min(count, matches.Count);
+        var result = new (uint Id, SpawnedMonster Corpse)[take];
+        for (int i = 0; i < take; i++) result[i] = (matches[i].Id, matches[i].Corpse);
+        return result;
+    }
 
     public static void ItemMinionsOnKill(KillContext kill)
     {
         var player = kill.Player;
         if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || !AllWornGrantedSkillsOf(player).Any(grant => IsWolfKillMod(grant.ModId) || IsSpiritKillMod(grant.ModId)
-                || grant.ModId is SpiderKill or VolatileKill)) return;
+            || !EquippedItemMinionsOf(player).HasKill) return;
         double now = AreaTime(player);
         foreach (var skill in GemSkillEffects(player))
         {
@@ -142,7 +187,7 @@ public static partial class Game
 
     static void ItemMinionsOnWeaponCriticalLocked(Player player, Item? weapon, SpawnedMonster target, double now)
     {
-        if (weapon is null || !target.Hostile || player.PlayerLife == 0) return;
+        if (weapon is null || !target.Hostile || player.PlayerLife == 0 || !EquippedItemMinionsOf(player).HasWolfCrit) return;
         var equipment = ItemsOf(player).EquipmentSnapshot();
         int chance = ItemModStats.LocalValue(weapon, ItemsFor(player).Mods, Stat.LocalUseSkillOnCritPct);
         if (chance <= 0 || !equipment.Any(e => ReferenceEquals(e.Item.Item, weapon))) return;
@@ -180,13 +225,9 @@ public static partial class Game
     internal static int TriggerTauntingContraptionOnFlaskUseLocked(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-            || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !EquippedItemMinionsOf(player).HasFlask)
             return 0;
-        var worn = AllWornGrantedSkillsOf(player);
-        bool hasContraption = false;
-        for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId == ItemTauntingContraption.Id) { hasContraption = true; break; }
-        if (!hasContraption) return 0;
 
         int triggered = 0;
         foreach (var row in GemSkillEffects(player))
@@ -209,7 +250,7 @@ public static partial class Game
 
     static void QueueSoulwrestPhantasmLocked(Player player, SpawnedMonster corpse, double now)
     {
-        if (player.PlayerLife == 0 || !AllWornGrantedSkillsOf(player).Any(grant => TriggeredItemMinion(grant) == ItemSoulwrestPhantasm))
+        if (player.PlayerLife == 0 || !EquippedItemMinionsOf(player).HasCorpse)
             return;
         foreach (var row in GemSkillEffects(player))
         {
@@ -225,15 +266,15 @@ public static partial class Game
     static async Task TickEquippedItemMinions(Player player, double now)
     {
         if (player.Closed || player.LeavingArea || player.Paused) return;
-        var worn = AllWornGrantedSkillsOf(player);
-        var corpseWalk = worn.FirstOrDefault(grant => grant.EffectId == "CorpseWalk");
+        var cache = EquippedItemMinionsOf(player);
+        var corpseWalk = cache.CorpseWalk;
         if (corpseWalk.Host != 0 || CorpseWalks.TryGetValue(player, out _))
             await TickCorpseWalk(player, corpseWalk, now);
         TickItemWalkTriggersLocked(player, now);
-        bool maySummonVoid = worn.Any(grant => TriggeredItemMinion(grant) == ItemVoidSpawn);
-        bool maySummonSpectral = worn.Any(grant => TriggeredItemMinion(grant) == ItemSpectralSpirit);
-        bool maySummonArbalists = worn.Any(grant => TriggeredItemMinion(grant) == ItemArbalist);
-        bool maySummonCeaseless = worn.Any(grant => TriggeredItemMinion(grant) == ItemCeaselessFlesh);
+        bool maySummonVoid = cache.HasVoidSpawn;
+        bool maySummonSpectral = cache.HasSpectralSpirit;
+        bool maySummonArbalists = cache.HasArbalist;
+        bool maySummonCeaseless = cache.HasCeaselessFlesh;
         if (!maySummonVoid && !maySummonSpectral && !maySummonArbalists && !maySummonCeaseless
             && !VoidSpawnTimers.TryGetValue(player, out _) && !CeaselessFleshTimers.TryGetValue(player, out _))
             return;
