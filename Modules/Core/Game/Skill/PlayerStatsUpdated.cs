@@ -1,9 +1,5 @@
 public static partial class Game
 {
-    /// <summary>
-    /// The player's stats changed (or a life, mana or moving condition flipped), after the area's Stats phase: the systems
-    /// that take their configuration from the stats read them here, once, instead of inside the steps that compute them.
-    /// </summary>
     static bool IsResonanceOnlyChange(IReadOnlyCollection<uint> changed)
     {
         if (changed.Count == 0) return false;
@@ -14,6 +10,10 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>
+    /// The player's stats changed (or a life, mana or moving condition flipped), after the area's Stats phase: the systems
+    /// that take their configuration from the stats read them here, once, instead of inside the steps that compute them.
+    /// </summary>
     static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats, IReadOnlyCollection<uint>? changed = null)
     {
         PresentStats(player);

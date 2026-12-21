@@ -43,12 +43,30 @@ public static partial class Game
         public double MaxConsecratedRadius;
         public double NextExpiry = double.PositiveInfinity;
         public bool HasDynamic;
-        public bool HasConsecrated;
+        bool hasConsecrated;
         public int MutationCount;
         int syncedMutation = -1;
         int syncedCount = -1;
 
         public bool NeedsSync(int liveCount) => syncedMutation != Volatile.Read(ref MutationCount) || syncedCount != liveCount;
+
+        public void Clear()
+        {
+            int startMutation = Volatile.Read(ref MutationCount);
+            foreach (var list in StaticChunks.Values) { list.Clear(); pool.Push(list); }
+            StaticChunks.Clear();
+            foreach (var list in ConsecratedChunks.Values) { list.Clear(); pool.Push(list); }
+            ConsecratedChunks.Clear();
+            Dynamic.Clear();
+            Fire.Clear();
+            MaxStaticRadius = 0;
+            MaxConsecratedRadius = 0;
+            NextExpiry = double.PositiveInfinity;
+            HasDynamic = false;
+            hasConsecrated = false;
+            syncedMutation = startMutation;
+            syncedCount = 0;
+        }
 
         public void Sync(ConcurrentDictionary<uint, MonsterPlacedObjects.Ground> grounds, ushort fireRow, ushort consecrationRow)
         {
@@ -63,7 +81,7 @@ public static partial class Game
             MaxConsecratedRadius = 0;
             NextExpiry = double.PositiveInfinity;
             HasDynamic = false;
-            HasConsecrated = false;
+            hasConsecrated = false;
             int visited = 0;
             foreach (var ground in grounds.Values)
             {
@@ -81,7 +99,7 @@ public static partial class Game
                     if (consecrationRow != 0 && ground.BuffRow == consecrationRow
                         && ground.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct) > 0)
                     {
-                        HasConsecrated = true;
+                        hasConsecrated = true;
                         if (ground.Radius > MaxConsecratedRadius) MaxConsecratedRadius = ground.Radius;
                         AddToChunk(ConsecratedChunks, ground);
                     }
@@ -122,36 +140,49 @@ public static partial class Game
             }
         }
 
-        public int ConsecratedRateAt((int X, int Y) pos, double now, string? charName)
+        public bool HasActiveConsecratedFor(double now, string? charName)
         {
             lock (Gate)
             {
-                if (ConsecratedChunks.Count == 0) return 0;
-                int r = (int)Math.Ceiling(MaxConsecratedRadius) + 1;
-                int cx0 = (pos.X - r) >> Shift, cx1 = (pos.X + r) >> Shift;
-                int cy0 = (pos.Y - r) >> Shift, cy1 = (pos.Y + r) >> Shift;
-                int best = 0;
-                for (int cx = cx0; cx <= cx1; cx++)
-                {
-                    long hi = (long)cx << 32;
-                    for (int cy = cy0; cy <= cy1; cy++)
+                if (!hasConsecrated || ConsecratedChunks.Count == 0) return false;
+                foreach (var list in ConsecratedChunks.Values)
+                    for (int i = 0; i < list.Count; i++)
                     {
-                        if (!ConsecratedChunks.TryGetValue(hi | (uint)cy, out var list)) continue;
-                        for (int i = 0; i < list.Count; i++)
+                        var cg = list[i];
+                        if (now < cg.Until && (charName is null || cg.CombatParticipants?.Contains(charName) != false))
+                            return true;
+                    }
+                return false;
+            }
+        }
+
+        public int ConsecratedRateAtLocked((int X, int Y) pos, double now, string? charName)
+        {
+            if (ConsecratedChunks.Count == 0) return 0;
+            int r = (int)Math.Ceiling(MaxConsecratedRadius) + 1;
+            int cx0 = (pos.X - r) >> Shift, cx1 = (pos.X + r) >> Shift;
+            int cy0 = (pos.Y - r) >> Shift, cy1 = (pos.Y + r) >> Shift;
+            int best = 0;
+            for (int cx = cx0; cx <= cx1; cx++)
+            {
+                long hi = (long)cx << 32;
+                for (int cy = cy0; cy <= cy1; cy++)
+                {
+                    if (!ConsecratedChunks.TryGetValue(hi | (uint)cy, out var list)) continue;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var cg = list[i];
+                        if (now < cg.Until
+                            && (charName is null || cg.CombatParticipants?.Contains(charName) != false)
+                            && Dist(pos, cg.At) <= cg.Radius)
                         {
-                            var cg = list[i];
-                            if (now < cg.Until
-                                && (charName is null || cg.CombatParticipants?.Contains(charName) != false)
-                                && Dist(pos, cg.At) <= cg.Radius)
-                            {
-                                int rate = cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
-                                if (rate > best) best = rate;
-                            }
+                            int rate = cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
+                            if (rate > best) best = rate;
                         }
                     }
                 }
-                return best;
             }
+            return best;
         }
 
         static long ChunkKey(int cx, int cy) => (long)cx << 32 | (uint)cy;
@@ -574,15 +605,11 @@ public static partial class Game
         return specs;
     }
 
-    internal static void StepConsecratedGroundRegen(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground> consecrated,
-        double now, Action<uint, uint> onLifeChanged) =>
-        StepConsecratedGroundRegenCore(area, consecrated, null, null, now, onLifeChanged);
-
-    static void StepConsecratedGroundRegenCore(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground>? extraConsecrated,
+    static void StepConsecratedGroundRegen(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground>? extraConsecrated,
         HostileGroundIndex? indexed, string? charName, double now, Action<uint, uint> onLifeChanged)
     {
         bool hasExtra = extraConsecrated is { Count: > 0 };
-        bool hasIndexed = indexed is { HasConsecrated: true };
+        bool hasIndexed = indexed is not null && indexed.HasActiveConsecratedFor(now, charName);
         if (!hasExtra && !hasIndexed) return;
         double dt = 0;
         var areaState = MapGroundStates.GetOrCreateValue(area);
@@ -599,41 +626,50 @@ public static partial class Game
         if (dt <= 0) return;
         double from = now - dt;
         var living = area.SyncLivingMonsters();
-        for (int li = 0; li < living.Count; li++)
+        bool lockTaken = false;
+        try
         {
-            var (id, m) = living[li];
-            if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
-                || m.Life == 0 || m.Life >= m.MaxLife
-                || m.Effects[Stat.CannotRecoverLife] != 0
-                || PanelStats.ZealotsOath(key => m.Effects[key])) continue;
-            var pos = m.Walk.Position(now);
-            int bestRate = hasIndexed ? indexed!.ConsecratedRateAt(pos, now, charName) : 0;
-            if (hasExtra)
+            if (hasIndexed) Monitor.Enter(indexed!.Gate, ref lockTaken);
+            for (int li = 0; li < living.Count; li++)
             {
-                for (int ci = 0; ci < extraConsecrated!.Count; ci++)
+                var (id, m) = living[li];
+                if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
+                    || m.Life == 0 || m.Life >= m.MaxLife
+                    || m.Effects[Stat.CannotRecoverLife] != 0
+                    || PanelStats.ZealotsOath(key => m.Effects[key])) continue;
+                var pos = m.Walk.Position(now);
+                int bestRate = hasIndexed ? indexed!.ConsecratedRateAtLocked(pos, now, charName) : 0;
+                if (hasExtra)
                 {
-                    var cg = extraConsecrated[ci];
-                    if (Dist(pos, cg.At) <= cg.Radius)
-                        bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
+                    for (int ci = 0; ci < extraConsecrated!.Count; ci++)
+                    {
+                        var cg = extraConsecrated[ci];
+                        if (Dist(pos, cg.At) <= cg.Radius)
+                            bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
+                    }
+                }
+                if (bestRate <= 0) continue;
+                double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
+                if (regenFactor <= 0) continue;
+                double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
+                if (elapsed <= 0) continue;
+                double recovery = (double)m.MaxLife * bestRate / 6000.0 * regenFactor * elapsed;
+                double total = m.Regen + recovery;
+                uint whole = (uint)Math.Min(uint.MaxValue, Math.Truncate(total));
+                m.Regen = total - whole;
+                if (whole == 0) continue;
+                uint after = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+                if (after >= m.MaxLife) m.Regen = 0;
+                if (after != m.Life)
+                {
+                    m.Life = after;
+                    onLifeChanged(id, after);
                 }
             }
-            if (bestRate <= 0) continue;
-            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
-            if (regenFactor <= 0) continue;
-            double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
-            if (elapsed <= 0) continue;
-            double recovery = (double)m.MaxLife * bestRate / 6000.0 * regenFactor * elapsed;
-            double total = m.Regen + recovery;
-            uint whole = (uint)Math.Min(uint.MaxValue, Math.Truncate(total));
-            m.Regen = total - whole;
-            if (whole == 0) continue;
-            uint after = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
-            if (after >= m.MaxLife) m.Regen = 0;
-            if (after != m.Life)
-            {
-                m.Life = after;
-                onLifeChanged(id, after);
-            }
+        }
+        finally
+        {
+            if (lockTaken) Monitor.Exit(indexed!.Gate);
         }
     }
 
@@ -857,6 +893,13 @@ public static partial class Game
                     }
                 }
             }
+            else if (groundIndex is not null)
+            {
+                lock (groundIndex.Gate)
+                {
+                    if (groundIndex.NeedsSync(0)) groundIndex.Clear();
+                }
+            }
             if (shared is { IsEmpty: false })
             {
                 string charName = CharacterName(player);
@@ -948,8 +991,8 @@ public static partial class Game
                         [Stat.BaseChaosDamageTakenPerMinute] = ActorScale.Saturate(sporeDamage),
                     },
                 };
-            if (extraConsecrated is not null || groundIndex is { HasConsecrated: true })
-                StepConsecratedGroundRegenCore(area, extraConsecrated, groundIndex, CharacterName(player), now, (id, life) =>
+            if (extraConsecrated is { Count: > 0 } || groundIndex is not null)
+                StepConsecratedGroundRegen(area, extraConsecrated, groundIndex, CharacterName(player), now, (id, life) =>
                 {
                     if (area.Owned)
                         area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, life));

@@ -1593,17 +1593,6 @@ public sealed class MonsterModCatalog
     public string Describe(MonsterModSet set) => string.Join(", ", set.Affixes.Select(a => mods.ByHash(a.Hash) is { } m
         ? $"{m.Name.Trim()} ({m.Id}{(PoolSupport(m) == Support.None ? ", no effect" : "")})" : $"0x{a.Hash:x4}"));
 
-    static T Pick<T>(IReadOnlyList<(T Item, int Weight)> choices, Random rng)
-    {
-        long pick = rng.NextInt64(choices.Sum(c => (long)c.Weight));
-        foreach (var (item, weight) in choices)
-        {
-            if (pick < weight) return item;
-            pick -= weight;
-        }
-        return choices[^1].Item;
-    }
-
     static List<string> LoadTagNames(string folder)
     {
         if (!ClientTables.Has("Tags")) return [];

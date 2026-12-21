@@ -443,13 +443,6 @@ public static class PanelStats
         return total;
     }
 
-    /// <summary>
-    /// The Offence tab's per-hand damage rows (issue #75): the hit the server actually swings with, per damage type and
-    /// in total. The client shows whole numbers, so each range is rounded down. An empty packet adds no rows, which
-    /// leaves those rows blank, as the game does for an attack that cannot happen.
-    /// </summary>
-    /// <summary>The twelve damage row names of a hand context (main_hand, off_hand, secondary): total then each type,
-    /// minimum then maximum, for callers that clear or fill every row.</summary>
     sealed class HandDamageStats
     {
         public readonly uint[] Rows;
@@ -491,6 +484,13 @@ public static class PanelStats
         _ => null,
     };
 
+    /// <summary>
+    /// The Offence tab's per-hand damage rows (issue #75): the hit the server actually swings with, per damage type and
+    /// in total. The client shows whole numbers, so each range is rounded down. An empty packet adds no rows, which
+    /// leaves those rows blank, as the game does for an attack that cannot happen.
+    /// </summary>
+    /// <summary>The twelve damage row names of a hand context (main_hand, off_hand, secondary): total then each type,
+    /// minimum then maximum, for callers that clear or fill every row.</summary>
     public static IEnumerable<uint> DamageRows(string hand)
     {
         if (HandDamageStatsFor(hand) is { } cached) return cached.Rows;

@@ -838,7 +838,6 @@ static partial class LegionMonolith
             }
             else if (step == 2)
             {
-                await DrainPendingArmy(module, player, e);
                 await Finish(module, player, e, pulse, "timer");
             }
             else if (step == 3)
@@ -872,6 +871,7 @@ static partial class LegionMonolith
     {
         try
         {
+            await DrainPendingArmy(module, player, e, runEarlyEnd: false);
             bool alertMode;
             lock (e) alertMode = e.AlertMode;
             if (alertMode) await SendAlertGauge(player, e);

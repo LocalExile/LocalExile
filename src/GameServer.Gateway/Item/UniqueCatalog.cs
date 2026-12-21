@@ -359,9 +359,6 @@ public sealed partial class UniqueCatalog
             ? (hardMode ? weight.Ruthless ?? weight.Normal : weight.Normal)
             : null;
 
-    bool IsOverlayUnique(Definition definition) =>
-        CurrentSnapshot().OverlayNames.Contains(NameKey(definition.Name));
-
     internal bool HasStockDefinition(string name)
     {
         long rev = GameDataCatalog.Revision;

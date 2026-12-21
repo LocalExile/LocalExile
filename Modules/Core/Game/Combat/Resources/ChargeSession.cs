@@ -111,22 +111,15 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     /// the stats the session reads between events (the periodic gains, the gain-to-maximum chances, the duration
     /// stats), kept until the next observation.
     /// </summary>
-    public void Observe(IReadOnlyDictionary<uint, int> stats) => Observe(stats, immutable: false, statsVersion: -1);
+    public void Observe(IReadOnlyDictionary<uint, int> stats) => Observe(stats, statsVersion: -1);
 
-    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable) => Observe(stats, immutable, statsVersion: -1);
-
-    public void Observe(IReadOnlyDictionary<uint, int> stats, long statsVersion) => Observe(stats, immutable: false, statsVersion: statsVersion);
-
-    void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable, long statsVersion)
+    public void Observe(IReadOnlyDictionary<uint, int> stats, long statsVersion)
     {
         long qVer = Quantities.Version;
         uint ownerLife = Owner?.PlayerLife ?? 0;
-        bool versionMatches = statsVersion >= 0
-            ? statsVersion == lastObservedVersion
-            : (immutable && lastObservedVersion < 0);
-        if (observedOnce && !Degeneration.Active
+        if (statsVersion >= 0 && observedOnce && !Degeneration.Active
             && ReferenceEquals(lastObservedRef, stats)
-            && versionMatches
+            && statsVersion == lastObservedVersion
             && lastQuantitiesVersion == qVer
             && lastOwnerLife == ownerLife
             && State.Held(ChargeType.Endurance) == lastObservedHeld0
@@ -138,7 +131,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             Observe(key => dict.TryGetValue(key, out int v) ? v : 0);
         else
             Observe(stats.GetValueOrDefault);
-        if (statsVersion >= 0 || immutable)
+        if (statsVersion >= 0)
         {
             lastObservedRef = stats;
             lastObservedVersion = statsVersion;
