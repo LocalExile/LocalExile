@@ -1967,6 +1967,12 @@ public static partial class Game
         for (int i = 0; i < SourceOnslaughtPredicates.Length; i++)
             if (phaseInputs.GetValueOrDefault(SourceOnslaughtPredicates[i].Stat) != 0) { hasConditionalOnslaught = true; break; }
         int fullLifeThresh = phaseInputs.GetValueOrDefault(Stat.FullLifeThresholdPctOverride) is int fv and > 0 and < 100 ? fv : 100;
+        int GetChargeSource(uint key) => sources.GetValueOrDefault(key);
+        Func<uint, int> chargeSourceGet = GetChargeSource;
+        ChargeConditionProfile CaptureChargeProfile(ChargeType type) => new(
+            ChargeMaxima.LimitsOf(type, chargeSourceGet),
+            sources.GetValueOrDefault(Charges.ConversionFlag(type)) != 0,
+            ChargeScaling.CountsAsMaximum(type, chargeSourceGet));
         if (sourcesKey.Flags is ReadFlags finalReadFlags)
             RecordFlagRecentEventReads(player.RecentEvents, finalReadFlags);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
@@ -2002,6 +2008,9 @@ public static partial class Game
             FullLifeThresholdPct = fullLifeThresh,
             HasMageblood = MagebloodBounds(player, phaseInputs) != (0, 0),
             HasUtilityFlasksDisabled = UtilityFlasksDisabled(player, phaseInputs),
+            EnduranceCharges = CaptureChargeProfile(ChargeType.Endurance),
+            FrenzyCharges = CaptureChargeProfile(ChargeType.Frenzy),
+            PowerCharges = CaptureChargeProfile(ChargeType.Power),
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -2467,7 +2476,12 @@ public static partial class Game
         internal int FullLifeThresholdPct { get; init; } = 100;
         internal bool HasMageblood { get; init; }
         internal bool HasUtilityFlasksDisabled { get; init; }
+        internal ChargeConditionProfile EnduranceCharges { get; init; }
+        internal ChargeConditionProfile FrenzyCharges { get; init; }
+        internal ChargeConditionProfile PowerCharges { get; init; }
     }
+
+    internal readonly record struct ChargeConditionProfile(Charges.Limits Limits, bool Converted, bool CountsAsMax);
 
     static bool WornMatches(InventoryItem[] a, InventoryItem[] b, ItemCatalog? catalog)
     {
@@ -2894,7 +2908,7 @@ public static partial class Game
             case "_if_havent_summoned_totem_in_past_2_seconds":
                 return !player.RecentEvents.HappenedUntracked(TotemSummonedInPastTwoSeconds, now) ? 1 : 0;
             default:
-                return TryEvaluateFastChargeFlag(player, alive, key);
+                return TryEvaluateFastChargeFlag(player, cached, alive, key);
         }
     }
 
@@ -2910,7 +2924,7 @@ public static partial class Game
             events.NoteWindowRead(TotemSummonedInPastTwoSeconds);
     }
 
-    static int TryEvaluateFastChargeFlag(Player player, bool alive, string key)
+    static int TryEvaluateFastChargeFlag(Player player, StatSourcesResult cached, bool alive, string key)
     {
         ChargeType type;
         int kind; // 0=none, 1=any, 2=atMax, 3=atMin
@@ -2937,18 +2951,20 @@ public static partial class Game
             default: return -2;
         }
         if (!alive) return 0;
-        var charges = ChargesOf(player);
-        var limits = charges.Limits(type);
-        int effective = charges.Effective(type);
-        bool converted = charges.Converted(type);
-        bool countsAsMax = ChargeScaling.CountsAsMaximum(type, charges.ObservedStat);
-        int standard = countsAsMax && limits.Maximum >= 0 ? limits.Maximum : (converted ? 0 : effective);
+        var profile = type switch
+        {
+            ChargeType.Endurance => cached.EnduranceCharges,
+            ChargeType.Frenzy => cached.FrenzyCharges,
+            _ => cached.PowerCharges,
+        };
+        int effective = ChargesOf(player).State.Effective(type, profile.Limits);
+        int standard = profile.CountsAsMax && profile.Limits.Maximum >= 0 ? profile.Limits.Maximum : (profile.Converted ? 0 : effective);
         return kind switch
         {
             0 => standard == 0 ? 1 : 0,
             1 => standard > 0 ? 1 : 0,
-            2 => StandardChargesAtMaximum(effective, limits.Maximum, converted, countsAsMax) ? 1 : 0,
-            _ => StandardChargesAtMinimum(standard, limits.Minimum, limits.Maximum, converted) ? 1 : 0,
+            2 => StandardChargesAtMaximum(effective, profile.Limits.Maximum, profile.Converted, profile.CountsAsMax) ? 1 : 0,
+            _ => StandardChargesAtMinimum(standard, profile.Limits.Minimum, profile.Limits.Maximum, profile.Converted) ? 1 : 0,
         };
     }
 

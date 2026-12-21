@@ -1412,18 +1412,33 @@ public static class BlightTowers
         }
         if (active is null || living.Count == 0) return;
         ensureIndexed();
+        var hits = new List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)>();
         foreach (var (gx, gy, tickDmg) in active)
         {
-            d.NearbyTargets.Clear();
-            d.TowerTargets.Near((gx, gy), 18, d.NearbyTargets);
-            d.NearbyTargets.Sort();
-            for (int j = 0; j < d.NearbyTargets.Count; j++)
+            hits.Clear();
+            try
             {
-                var enemy = living[(int)d.NearbyTargets[j].Value];
+                d.NearbyTargets.Clear();
+                d.TowerTargets.Near((gx, gy), 18, d.NearbyTargets);
+                d.NearbyTargets.Sort();
+                for (int j = 0; j < d.NearbyTargets.Count; j++)
+                {
+                    var enemy = living[(int)d.NearbyTargets[j].Value];
+                    if (enemy.M.Dead || enemy.M.Life == 0) continue;
+                    if (Dist(gx, gy, enemy.Pos.X, enemy.Pos.Y) <= 18.0)
+                        hits.Add(enemy);
+                }
+            }
+            finally
+            {
+                d.NearbyTargets.Clear();
+            }
+            for (int j = 0; j < hits.Count; j++)
+            {
+                var enemy = hits[j];
                 if (enemy.M.Dead || enemy.M.Life == 0) continue;
                 // Burning Ground is Fire DoT (bypasses Fire-lane tower immunity and does not break Stone Gaze petrification!).
-                if (Dist(gx, gy, enemy.Pos.X, enemy.Pos.Y) <= 18.0)
-                    await HitBlightMonster(player, d, enemy.Id, enemy.M, tickDmg, DamageType.Fire, now, "Meteor Burning Ground", countsAsHit: false);
+                await HitBlightMonster(player, d, enemy.Id, enemy.M, tickDmg, DamageType.Fire, now, "Meteor Burning Ground", countsAsHit: false);
             }
         }
     }

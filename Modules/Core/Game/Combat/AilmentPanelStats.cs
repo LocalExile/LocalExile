@@ -95,11 +95,17 @@ public static class AilmentPanelStats
         var arr = new uint[4 * 3 * 8];
         for (int h = 0; h < 4; h++)
             for (int a = 0; a < 3; a++)
+            {
+                if (a == 0 && h >= 2) continue;
                 for (int c = 0; c < 2; c++)
                     for (int m = 0; m < 2; m++)
                         for (int ch = 0; ch < 2; ch++)
+                        {
+                            if (ch != 0 && a != 2) continue;
                             arr[(h * 3 + a) * 8 + (c << 2) + (m << 1) + ch] =
                                 Stat.Of($"{(m != 0 ? "maximum" : "minimum")}_{ailments[a]}_damage_to_{(ch != 0 ? "always_" : "")}deal_per_minute_from_{(c != 0 ? "critical" : "non_critical")}_{hands[h]}_damage");
+                        }
+            }
         return arr;
     }
 
@@ -124,7 +130,10 @@ public static class AilmentPanelStats
         int h = hand switch { "main_hand" => 0, "off_hand" => 1, "spell" => 2, "secondary" => 3, _ => -1 };
         int a = ailment switch { "bleeding" => 0, "ignite" => 1, "poison" => 2, _ => -1 };
         if (h >= 0 && a >= 0)
-            return PrecomputedRowStats[(h * 3 + a) * 8 + (critical ? 4 : 0) + (maximum ? 2 : 0) + (chaosOnly ? 1 : 0)];
+        {
+            uint id = PrecomputedRowStats[(h * 3 + a) * 8 + (critical ? 4 : 0) + (maximum ? 2 : 0) + (chaosOnly ? 1 : 0)];
+            if (id != 0) return id;
+        }
         var key = (hand, ailment, critical, maximum, chaosOnly);
         if (RowStatIds.TryGetValue(key, out uint found)) return found;
         string name = $"{(maximum ? "maximum" : "minimum")}_{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{(critical ? "critical" : "non_critical")}_{hand}_damage";

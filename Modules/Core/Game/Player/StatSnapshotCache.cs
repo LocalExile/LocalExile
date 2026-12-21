@@ -82,7 +82,8 @@ public static partial class Game
     public static bool VerifyStatSnapshotTail = Environment.GetEnvironmentVariable("Game_STAT_SNAPSHOT_VERIFY") == "1";
     static readonly Dictionary<uint, int> EmptyLocalStats = [];
 
-    // Reads the tail's inputs. Called where the tail starts, after the head; stats is the head's (not copied).
+    // Standalone/compatibility helper that reads the tail's inputs after the head (stats is not copied);
+    // the hot frame pipeline uses PlayerTailInputs in PlayerStatSteps.cs.
     public static StatSnapshotTailInputs ReadStatSnapshotTailInputs(Player player, StatMap stats,
         Dictionary<uint, int> mainLocal, Dictionary<uint, int> offLocal,
         double lifeRegenerationToEnergyShield, bool moving)

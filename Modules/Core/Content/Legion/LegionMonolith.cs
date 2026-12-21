@@ -165,6 +165,7 @@ static partial class LegionMonolith
 
     static readonly ConditionalWeakTable<object, Encounter[]> Encounters = new();
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    static volatile bool unloaded;
 
     static QuestObjectTypes.Info? Info, FlashLightInfo, ChestBaseInfo;
     static StateMachineData? Defaults, FlashLightDefaults, ChestBaseStates;
@@ -211,9 +212,11 @@ static partial class LegionMonolith
             module.Log($"the monolith's type {InitiatorType} is not in the client data or cannot be written: no monolith");
             return;
         }
+        unloaded = false;
         LegionStasis.BatchKills();
         module.Lifetime.Own(new Cleanup(() =>
         {
+            unloaded = true;
             foreach (var (key, all) in Encounters)
             {
                 if (key is not InstanceState instance) continue;
@@ -335,6 +338,7 @@ static partial class LegionMonolith
                         e.Spawning = true;
                         e.GeneralLinked = e.GeneralId != 0;
                         e.PendingSpawn = CreateStagedArmy(module, player, e, e.Plan, e.SpawnCursor, e.SpawnAxis, e.Army);
+                        e.SpawnAxis = e.PendingSpawn.Axis;
                     }
                 }
             }
@@ -367,6 +371,7 @@ static partial class LegionMonolith
     /// <c>flush: false</c> so <see cref="Tick"/> coalesces JSON serialization across all monoliths in the area.</summary>
     static void Keep(Player player, Encounter e, bool flush = true)
     {
+        if (unloaded) return;
         if (!flush) { e.Dirty = true; return; }
         e.Commit();
         e.LastFlushAt = global::Game.AreaTime(player);
@@ -377,6 +382,7 @@ static partial class LegionMonolith
 
     static void KeepAll(Player player, Encounter[] all)
     {
+        if (unloaded) return;
         lock (all)
             player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(x => x.Snapshot).ToArray(), Json);
     }
@@ -713,6 +719,7 @@ static partial class LegionMonolith
                 "0x02c9 LegionRules mode 0 (sync duration)");
         }
         foreach (var member in Members(player)) member.RemoveBlocker(e.Id);
+        if (!module.Lifetime.IsActive) return true;
         await BeginArmy(module, player, e);
         return true;
     }
@@ -875,7 +882,21 @@ static partial class LegionMonolith
     {
         try
         {
-            await DrainPendingArmy(module, player, e, runEarlyEnd: false);
+            LegionStasis.StagedArmy? pending;
+            lock (e) pending = e.PendingSpawn;
+            if (pending is not null)
+            {
+                await pending.StopAndWaitAsync();
+                if (!module.Lifetime.IsActive) return;
+                lock (e)
+                {
+                    e.SpawnCursor = pending.Cursor;
+                    e.PendingSpawn = null;
+                    e.Spawning = false;
+                    e.SpawnComplete = true;
+                    Keep(player, e, flush: true);
+                }
+            }
             bool alertMode;
             lock (e) alertMode = e.AlertMode;
             if (alertMode) await SendAlertGauge(player, e);
@@ -1045,6 +1066,7 @@ static partial class LegionMonolith
     /// so activation does not stall a single frame for ~90 ms.</summary>
     static async Task BeginArmy(IModuleContext module, Player player, Encounter e)
     {
+        if (!module.Lifetime.IsActive) return;
         LegionArmy.ArmyPlan? plan;
         Phase phase;
         lock (e)
@@ -1078,6 +1100,7 @@ static partial class LegionMonolith
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
+            if (!module.Lifetime.IsActive) return;
             var fallback = ResolveRunner(player, inst);
             lock (e)
             {
@@ -1091,10 +1114,12 @@ static partial class LegionMonolith
             lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
             throw;
         }
+        if (!module.Lifetime.IsActive) return;
         lock (e) e.SpawnCursor = staged.Cursor;
         // Link the General (spawned first in Batch 0) and persist the initial army snapshot + cursor immediately.
         var live = ResolveRunner(player, inst) ?? player;
         await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
         if (done)
         {
             await FinishArmySpawn(module, live, e);
@@ -1105,6 +1130,7 @@ static partial class LegionMonolith
 
     static async Task ContinueArmySpawn(IModuleContext module, Player player, Encounter e)
     {
+        if (!module.Lifetime.IsActive) return;
         LegionStasis.StagedArmy? staged;
         Phase phase;
         lock (e)
@@ -1124,6 +1150,7 @@ static partial class LegionMonolith
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
+            if (!module.Lifetime.IsActive) return;
             var fallback = ResolveRunner(player, inst);
             lock (e)
             {
@@ -1137,6 +1164,7 @@ static partial class LegionMonolith
             lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
             throw;
         }
+        if (!module.Lifetime.IsActive) return;
         var live = ResolveRunner(player, inst) ?? player;
         lock (e)
         {
@@ -1147,12 +1175,14 @@ static partial class LegionMonolith
             }
         }
         await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
         if (done)
             await FinishArmySpawn(module, live, e);
     }
 
     static async Task DrainPendingArmy(IModuleContext module, Player player, Encounter e, bool runEarlyEnd = true)
     {
+        if (!module.Lifetime.IsActive) return;
         LegionStasis.StagedArmy? staged;
         lock (e) staged = e.PendingSpawn;
         if (staged is null) return;
@@ -1166,6 +1196,7 @@ static partial class LegionMonolith
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
+            if (!module.Lifetime.IsActive) return;
             var fallback = ResolveRunner(player, inst);
             lock (e)
             {
@@ -1179,9 +1210,11 @@ static partial class LegionMonolith
             lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
             throw;
         }
+        if (!module.Lifetime.IsActive) return;
         var live = ResolveRunner(player, inst) ?? player;
         lock (e) e.SpawnCursor = staged.Cursor;
         await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
         if (done)
             await FinishArmySpawn(module, live, e, runEarlyEnd);
         else
@@ -1190,6 +1223,7 @@ static partial class LegionMonolith
 
     static async Task LinkGeneralIfPresent(Player player, Encounter e)
     {
+        if (unloaded) return;
         uint generalId = 0;
         Phase phase;
         lock (e)
@@ -1212,6 +1246,7 @@ static partial class LegionMonolith
 
     static async Task FinishArmySpawn(IModuleContext module, Player player, Encounter e, bool runEarlyEnd = true)
     {
+        if (!module.Lifetime.IsActive || unloaded) return;
         lock (e)
         {
             if (!e.Spawning) return;

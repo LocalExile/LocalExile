@@ -356,16 +356,30 @@ static class LegionStasis
             counts = new int[plan.Factions.Length];
             skipReasons = new int[5];
             queue = new List<PlannedMember>(256);
-            // Priority order: Generals first (rear-centre), then War Hoards and War Chests (never crowded out by
-            // soldiers on tight or juiced maps), then Sergeants, Elites, and regular soldiers.
+            // Priority order across all factions: Generals first (rear-centre), then War Hoards and War Chests
+            // (never crowded out by soldiers on tight or juiced maps), then Sergeants, Elites, and regular soldiers.
             for (int f = 0; f < plan.Factions.Length; f++)
             {
                 var faction = plan.Factions[f];
                 foreach (var squad in faction.Squads.Where(q => q.Tier == 3))
                     for (int i = 0; i < squad.Count; i++)
                         queue.Add(new(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null));
-                foreach (var chest in faction.Chests.OrderByDescending(c => c.WarHoard))
-                    queue.Add(new(f, chest.Monster, MonsterRarity.Normal, 0, true, chest.WarHoard, chest.FromPct, chest.ToPct, chest.Rewards));
+            }
+            for (int f = 0; f < plan.Factions.Length; f++)
+            {
+                var faction = plan.Factions[f];
+                foreach (var chest in faction.Chests.Where(c => c.WarHoard))
+                    queue.Add(new(f, chest.Monster, MonsterRarity.Normal, 0, true, true, chest.FromPct, chest.ToPct, chest.Rewards));
+            }
+            for (int f = 0; f < plan.Factions.Length; f++)
+            {
+                var faction = plan.Factions[f];
+                foreach (var chest in faction.Chests.Where(c => !c.WarHoard))
+                    queue.Add(new(f, chest.Monster, MonsterRarity.Normal, 0, true, false, chest.FromPct, chest.ToPct, chest.Rewards));
+            }
+            for (int f = 0; f < plan.Factions.Length; f++)
+            {
+                var faction = plan.Factions[f];
                 foreach (var squad in faction.Squads.Where(q => q.Tier < 3).OrderByDescending(q => q.Tier))
                     for (int i = 0; i < squad.Count; i++)
                         queue.Add(new(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null));
@@ -383,23 +397,43 @@ static class LegionStasis
             return varietyCache[row] = Monsters.Find(row.ToString());
         }
 
+        /// <summary>Stops further stasis spawns without spawning new monsters and waits for any in-flight spawn to settle.</summary>
+        public async Task StopAndWaitAsync()
+        {
+            Volatile.Write(ref stopped, true);
+            await gate.WaitAsync();
+            try
+            {
+                Volatile.Write(ref completed, true);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
         public async Task<bool> SpawnBatch(Func<Player?> resolveRunner, int maxCount, bool waitForInFlight = true, long frame = -1)
         {
             if (Done) return true;
-            if (!module.Lifetime.IsActive) return false;
+            if (!module.Lifetime.IsActive || Volatile.Read(ref stopped)) return false;
             if (waitForInFlight) await gate.WaitAsync();
             else if (!gate.Wait(0)) return false;
             try
             {
                 if (Done) return true;
                 if (!module.Lifetime.IsActive) return false;
+                if (Volatile.Read(ref stopped))
+                {
+                    Volatile.Write(ref completed, true);
+                    return true;
+                }
                 if (frame >= 0 && frame == lastFrame) return false;
                 if (frame >= 0) lastFrame = frame;
                 Player? active = resolveRunner();
                 if (active is null || active.Closed || active.LeavingArea) return false;
                 var hidden = new global::Game.HiddenMonsterBatch(active);
                 int target = maxCount == int.MaxValue ? queue.Count : Math.Min(queue.Count, cursor + maxCount);
-                while (cursor < target && !stopped)
+                while (cursor < target && !Volatile.Read(ref stopped))
                 {
                     if (!module.Lifetime.IsActive) return false;
                     if (active.Closed || active.LeavingArea)
@@ -411,9 +445,9 @@ static class LegionStasis
                     }
                     var entry = queue[cursor];
                     bool advanced = await SpawnOne(active, hidden, entry, cursor);
-                    if (!advanced) return false;
+                    if (!advanced) return Volatile.Read(ref stopped) && Volatile.Read(ref completed);
                 }
-                if (stopped || cursor >= queue.Count)
+                if (Volatile.Read(ref stopped) || cursor >= queue.Count)
                 {
                     Volatile.Write(ref completed, true);
                     if (!logged)
@@ -461,7 +495,11 @@ static class LegionStasis
         async Task<bool> SpawnOne(Player player, global::Game.HiddenMonsterBatch hidden, PlannedMember e, int entryIndex)
         {
             if (!module.Lifetime.IsActive) return false;
-            if (stopped) { AdvanceCursor(entryIndex + 1); return true; }
+            if (Volatile.Read(ref stopped))
+            {
+                Volatile.Write(ref completed, true);
+                return false;
+            }
             if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
             if (player.Closed || player.LeavingArea) return false;
             if (formations[e.Faction].Place(e.From, e.To, variety.ObjectSize, e.Tier == 3, guaranteed: e.Tier == 3 || e.Chest) is not { } at) { skipped++; skippedBy[e.Faction]++; skipReasons[2]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
@@ -478,9 +516,10 @@ static class LegionStasis
                 AdvanceCursor(entryIndex + 1);
                 return true;
             }
-            if (!module.Lifetime.IsActive)
+            if (!module.Lifetime.IsActive || Volatile.Read(ref stopped))
             {
                 await CleanupOrphanedSpawn(player, id);
+                if (Volatile.Read(ref stopped)) Volatile.Write(ref completed, true);
                 return false;
             }
             bool committed = false;
@@ -500,10 +539,11 @@ static class LegionStasis
                     }
                 }
                 ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
-                if (!module.Lifetime.IsActive)
+                if (!module.Lifetime.IsActive || Volatile.Read(ref stopped))
                 {
                     committed = true;
                     await CleanupOrphanedSpawn(player, id);
+                    if (Volatile.Read(ref stopped)) Volatile.Write(ref completed, true);
                     return false;
                 }
                 member = new Member(id, buff, e.Faction, e.Tier, e.Chest, e.Hoard, Sequence: sequence, Rewards: e.Rewards is { Length: > 0 } ? e.Rewards : null, Facing: facing,
@@ -516,7 +556,7 @@ static class LegionStasis
                         await CleanupOrphanedSpawn(player, id);
                         return false;
                     }
-                    stopped = true;
+                    Volatile.Write(ref stopped, true);
                     committed = true;
                     AdvanceCursor(entryIndex + 1);
                     await Remove(player, [member]);

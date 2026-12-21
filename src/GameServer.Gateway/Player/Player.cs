@@ -659,7 +659,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    public bool NonBlocking
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }

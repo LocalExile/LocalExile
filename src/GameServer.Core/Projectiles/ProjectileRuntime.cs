@@ -998,7 +998,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 || a.Key == p.Use.Owner || a.Key == p.TurnaroundTarget) continue;
             var pos = a.Position(Now);
             double distFromOrigin = (pos - origin).Length;
-            if (distFromOrigin > range + Math.Max(0, a.Size)) continue;
+            if (!(distFromOrigin <= range + Math.Max(0, a.Size))) continue;
 
             int priority = 0;
             if (shared is not null)
@@ -1009,6 +1009,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
 
             double dist = byAim ? (pos - aim).Length : distFromOrigin;
+            if (!double.IsFinite(dist)) continue;
             if (priority == bestPriority)
             {
                 if (dist > bestDist) continue;
