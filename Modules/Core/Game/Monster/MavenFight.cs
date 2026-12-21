@@ -37,8 +37,10 @@ static partial class MavenEncounter
     internal const double FrostVolleyFirstShotSeconds = 1.1;   // epic_barrage_01 contact (monster_contacts: 1100 ms)
     internal const double FrostVolleyShotInterval = 0.15;      // dev value: spacing of the 16 shots inside the cast
     internal const double OrbTrackAngularSpeed = OrbitAngularSpeed; // same angular speed as the rotating arena rings
-    internal const int OrbOuterTrackRadius = 110;              // dev value: outer track at the arena's very edge (~113-114)
-    internal const int OrbInnerTrackRadius = 86;               // dev value: inner track just outside the walkable disc (~81)
+    // The two tracks follow the arena's own ring bands (reference: frost orbs ride the decorative ring inside the
+    // outer rim and the inner ring on the arena floor; inner/outer radius ratio ~0.7 in the reference shot).
+    internal const int OrbOuterTrackRadius = 100;              // outer track, just inside the arena rim
+    internal const int OrbInnerTrackRadius = 72;               // inner track on the floor
     internal const double OrbDetonationDelay = 1.0;            // video: about 1 s after the player comes close
     internal const double OrbContactRadius = 6.0;              // dev value: how close a player arms the explosion
     internal const double OrbExplosionRadius = 7.0;            // dev value: blast radius of the orb explosion
@@ -2353,13 +2355,15 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         double angle = s.FrostVolleyBaseAngle + slot * Math.Tau / n;
         bool outer = slot % 2 == 0;
         int radius = outer ? MavenEncounter.OrbOuterTrackRadius : MavenEncounter.OrbInnerTrackRadius;
-        var cell = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(angle) * radius),
-            centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
+        // Exact track cell: the orbs ride outside the walkable floor, so snapping to a walkable cell (Layout.Near)
+        // would pull the outer track inward onto the floor edge. Established keeps the exact cell.
+        var cell = (X: centre.X + (int)Math.Round(Math.Cos(angle) * radius),
+            Y: centre.Y + (int)Math.Round(Math.Sin(angle) * radius));
         uint oid = 0;
         // Scripted: the orb monster runs no AI of its own (it neither chases nor uses its own explode skill);
         // TickOrbs drives its track slide and its approach detonation.
         await SpawnMonster(player, v, boss.Level, MonsterRarity.Normal, cell.X, cell.Y, log: true,
-            scripted: true,
+            scripted: true, placement: MonsterPlacement.Established,
             owned: (_, m) =>
             {
                 m.NoRewards = true; m.Aggro = false;

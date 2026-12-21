@@ -348,14 +348,16 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 #### 冰霜绕场球最终行为修正（2026-12-20 七轮，用户实机纠正）
 
 - 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
-- 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 106`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 86`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
+- 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 100`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 72`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
+- 落点必须精确：`SpawnFrostOrb` 用 `MonsterPlacement.Established` 直接按坐标生成，不走 `Layout.Near()`。`Near` 会把非东西楔形方向的外轨落点吸附到可行走地面边缘（约 r≈90）导致扎堆，看起来像另一条内轨。
+- 半径按用户对照参考图实机迭代收小：外轨 131 → 110 → **100**，内轨 86 → **72**（参考图中内/外轨半径比约 0.7；外轨在竞技场边缘装饰环内侧，内轨落在主地面环带上）。
 
 #### 竞技场环平台与旋转机制（2026-12-20 八轮，十轮修正）
 
 - 藏身处（`hub`，瓦片集 `maven_arena`）的外平台会动，是因为它的 `maven_arena.tmd` 用**合并模型** `MavenPlatform.ao`，`idle_01` 是 96 s 循环（3 圈 × 32 s = π/16 rad/s），纯客户端动画。
 - Boss 竞技场（`hub_alt`，瓦片集 `maven_arena_active`）的 `tmd` 里 3 个 `MavenPlatform_1/2/3` 记录带 `server_only`（`MavenPlatform_Base.ot`），客户端地形阶段不会实例化它们，必须由服务端 `MavenArena.Populate` 创建 3 个对象（`rings[0..2]`）；删掉它们场地和阻挡会一起消失（此前试过，已回退）。
 - 旋转来自 ruleset 112 `MavenBossFightRules`：`0x02c9 row 112 sub-id 0` = `u8 state + 4×f32 (angle, speed, accel, elapsed)`，客户端每帧写 `globals.inner_ring/middle_ring/outer_ring` 三个平台对象的朝向（哈希已验证：`inner_ring/middle_ring/outer_ring` 的 Murmur2 UTF-16）。`MavenFight.TickRingSpin` 每 0.5 s 发 state 1 快照（角度由 `Sync.RingSpinStart/RingBaseAngle` 推算，逆时针 π/16）。发速度 0 时平台环静止（实机对照验证）。
-- 绕场球轨道半径：`OrbOuterTrackRadius = 110`（竞技场最边缘，地形边缘约 113–114），`OrbInnerTrackRadius = 86`（内轨），外轨顺时针、内轨逆时针、π/16 rad/s。
+- 绕场球轨道半径：`OrbOuterTrackRadius = 100`（外轨，竞技场边缘装饰环内侧），`OrbInnerTrackRadius = 72`（内轨，主地面环带），外轨顺时针、内轨逆时针、π/16 rad/s。
 
 #### 转阶段流程与整块泛金（2026-12-20 九/十轮，实机确认）
 

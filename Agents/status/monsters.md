@@ -508,13 +508,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `MavenPlatform_01.ao`'s hull leaves the east/west wedges open, `_02` closes the full ring) instead of the ruleset
   events; `OnPlatform` mirrors those wedges. The Memory Game's pink circle keeps the 18,846/s tri-element DoT (no
   penetration) and a wrong step now multiplies the expansion speed by 2.5 (cap 6.0, `MemoryWrongSpeedup`) so green/red
-  farming is no longer viable. Live verification is pending. The Volatile Orb chain now follows the video: the
+  farming is no longer viable. Live verification is pending. The Volatile Orb chain follows the video: the
   Nucleus fires a 16-projectile piercing cold volley (11729, `always_pierce`, `epic_barrage_01`) every 35 s; a
-  projectile that reaches the arena edge leaves an orb that orbits the rim at 0.10 rad/s and explodes for cold +
-  chill after a 0.45 s contact delay; a new volley wakes orbiting orbs to chase with a 10->40 cells/s ramp over
-  5 s and explode for lightning (5%/20% penetration at 84/85); `Collapse Volatiles` (11761) is now only a debug
-  entry; orb state persists with the encounter and `ClearOrbs` covers every cleanup path. Live verification is
-  pending.
+  projectile that reaches the arena edge leaves an orb on one of two counter-rotating tracks (outer r 100
+  clockwise, inner r 72 counter-clockwise, both at pi/16 rad/s; exact cells via `MonsterPlacement.Established`
+  so the outer track is not snapped onto the floor edge; `scripted: true`, `Aggro = false` so the orb runs no
+  AI). A player within 6 cells stops the orb; it explodes 1 s later for cold 2600-3900 dev damage with 5%/20%
+  penetration at 84/85 and chill, in a 7-cell radius. Orbs never chase; a frost volley does not wake them.
+  `Collapse Volatiles` (11761) is now only a debug entry; orb state persists with the encounter and `ClearOrbs`
+  covers every cleanup path. Live verification is pending.
   `Config/maven-debug.json` drives the per-skill test harness (`scripts/dev/maven_iterate.ps1`).
   Existing suites pass
   (50/570/47). Infinite Hunger has its drown swamp; Black Star its astral polarity; Eater its energising orbs; Exarch
