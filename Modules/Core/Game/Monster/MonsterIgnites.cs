@@ -422,7 +422,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool ailmentOwned = true)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true, bool spreadsOnKill = true)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
@@ -463,7 +463,8 @@ public static partial class Game
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
         // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
-        if (killed && playerIgnite && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+        // spreadsOnKill false: a minion's hit, whose kill spreads nothing.
+        if (killed && spreadsOnKill && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
             IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {

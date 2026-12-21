@@ -258,6 +258,7 @@ public static partial class Game
                     InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
                         stats.GetValueOrDefault, stat => target.Effects[stat]),
                         countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned, wasNotChilledBefore: true);
+                CountKillingHitChillLocked(target, now);
             }
         }
         if (impaleToken != 0 && target.Hostile)

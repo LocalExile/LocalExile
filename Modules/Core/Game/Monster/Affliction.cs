@@ -234,7 +234,7 @@ public static partial class Game
             {
                 if (target.Life == 0 && ignite.Max > 0
                     && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, default, out _,
-                        playerIgnite: false, ailmentOwned: false) is { } packets)
+                        playerIgnite: false, ailmentOwned: false, spreadsOnKill: false) is { } packets)
                     foreach (var packet in packets)
                         player.Minions.OutputQueue.Add(new(packet, "Affliction ignite", id, target));
             }

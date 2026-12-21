@@ -308,6 +308,7 @@ public static partial class Game
             || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
         InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10),
             countAsInflicted: true, playerStats: playerStats, recoverOnNewChill: recoverOnNewChill);
+        CountKillingHitChillLocked(target, now);
     }
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,

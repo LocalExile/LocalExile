@@ -327,7 +327,7 @@ public static partial class Game
             {
                 if (ignite.Max > 0
                     && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
-                        playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
+                        playerIgnite: false, ailmentOwned: false, spreadsOnKill: false) is { } ignitePackets)
                     foreach (var packet in ignitePackets)
                         player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
             }

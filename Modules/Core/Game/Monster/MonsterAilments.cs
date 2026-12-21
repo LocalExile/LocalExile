@@ -960,6 +960,12 @@ public static partial class Game
         m.ChilledAtDeath |= m.Ailments.Magnitude(Kind.Chill, now) > 0;
     }
 
+    // As above for the chill that the killing hit's own poison or bleed inflicts, which comes later.
+    static void CountKillingHitChillLocked(SpawnedMonster m, double now)
+    {
+        if (m.Dead || m.Life == 0) m.ChilledAtDeath |= m.Ailments.Magnitude(Kind.Chill, now) > 0;
+    }
+
     static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
         monster is { Hostile: true, Dead: false, Life: > 0 } && monster.Ailments.Magnitude(Kind.Shock, now) <= 0;
 
