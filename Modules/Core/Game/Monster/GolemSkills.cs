@@ -1828,12 +1828,7 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
         }
         hash.Add(LivingZombieCorpse(golem, playerStats));
-        if (golem.Definition.Kind == "Zombie")
-        {
-            hash.Add(GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct));
-            hash.Add(GolemStat(playerStats, Stat.ZombieSlamAreaOfEffectPlusPct));
-            hash.Add(GolemStat(playerStats, Stat.ZombieSlamCooldownSpeedPlusPct));
-        }
+        if (golem.Definition.Kind == "Zombie") hash.Add(GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct));
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
