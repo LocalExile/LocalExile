@@ -77,6 +77,13 @@ public sealed partial class AccountStash
         [17] = ("FlaskStash", 250, 4), [18] = ("GemStash", 250, 2), [22] = ("BreachStash", 1, 1),
     };
 
+    /// <summary>The hidden sub-stash key of a page (Map, Unique or Breach child) the client binds to its inventory
+    /// (S→C 0xc0 flag bit 3, raw u64 LE); 0 for an ordinary tab.</summary>
+    public ulong SubTabKey(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.UniqueCategory : 0;
+    }
+
     /// <summary>The tabs every account starts with: two normal tabs, two premium tabs, a quad tab and the special tabs
     /// whose StashType the client supports (StashAvailabilities lists Divination, Delve, Blight and Ultimatum as not).</summary>
     static readonly SavedTab[] StarterTabs =
@@ -951,11 +958,20 @@ public sealed partial class AccountStash
         {
             var t = _tabs[tab];
             var slot = InstanceStash.TabSlot(t.Grid.W, t.Grid.H);
-            // StashType.__col5: the native stack limit/display uses the inventory kind, not its shared row 26.
-            slot = slot with { Kind = t.Saved.Type switch
-            {
-                StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
-            } };
+            // Hidden Map/Unique/Breach pages use their own InventoryType so the client accepts a manually dropped item
+            // against the page key (0x1424819e0). StashType.__col5: other special tabs use their kind for stacks/display.
+            slot = slot with { Kind = (byte)(t.Saved.UniqueCategory != 0
+                ? t.Saved.Type switch
+                {
+                    StashRules.Map => InstanceStash.MapSubStashKind,
+                    StashRules.Unique => InstanceStash.UniqueSubStashKind,
+                    StashRules.Breach => InstanceStash.BreachSubStashKind,
+                    _ => slot.Kind,
+                }
+                : t.Saved.Type switch
+                {
+                    StashRules.Fragment => 0x16, StashRules.Delirium => 0x1e, StashRules.Divination => 0x14, StashRules.Ultimatum => 0x21, _ => slot.Kind,
+                }) };
             return (slot, [.. t.Items]);
         }
     }
@@ -980,12 +996,14 @@ public sealed partial class AccountStash
         return it;
     }
 
-    /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/> under one lock,
-    /// returning null without mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/>
-    /// is set, or <paramref name="match"/> rejects the current tab name and item.</summary>
+    /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/>: the tab state and
+    /// item are checked before the caller predicate and rechecked under a second lock after it, returning null without
+    /// mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/> is set, renamed,
+    /// <paramref name="match"/> rejects the captured name and item, or the item changed.</summary>
     public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false)
     {
-        InventoryItem it;
+        string name;
+        InventoryItem candidate;
         lock (_lock)
         {
             if (tab < 0 || tab >= _tabs.Count) return null;
@@ -994,13 +1012,44 @@ public sealed partial class AccountStash
             if (requirePublic && !t.Saved.Public) return null;
             int at = t.Items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
-            it = t.Items[at];
-            if (!match(t.Saved.Name, it)) return null;
+            candidate = t.Items[at];
+            name = t.Saved.Name;
+        }
+        // Never call a caller predicate while holding an index into a mutable tab: it may reenter the stash.
+        if (!match(name, candidate)) return null;
+        InventoryItem? taken = null;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0) return null;
+            if (requirePublic && !t.Saved.Public) return null;
+            if (!string.Equals(t.Saved.Name, name, StringComparison.Ordinal)) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            var current = t.Items[at];
+            if (!ReferenceEquals(current.Item, candidate.Item) || current.X != candidate.X || current.Y != candidate.Y) return null;
+            taken = current;
             t.Items.RemoveAt(at);
-            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+            if (taken.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
         }
         Persist(tab);
-        return it;
+        return taken;
+    }
+
+    /// <summary>Puts an exact inventory item back into a tab when a paired debit fails; no-op when its id already exists.</summary>
+    public bool RestoreItem(int tab, InventoryItem item)
+    {
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count || item is null) return false;
+            var t = _tabs[tab];
+            if (t.Items.Any(i => i.Id == item.Id)) return false;
+            t.Items.Add(item);
+            if (item.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return true;
     }
 
     /// <summary>The free input cell beside the blight tab's anoint cell that Ctrl + click on <paramref name="oilId"/>
