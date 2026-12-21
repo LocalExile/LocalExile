@@ -1659,7 +1659,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   for 4 s through the usual duration modifiers and immunity; the shock spreads like any other the player inflicts.
   Whether the 4 s takes duration modifiers is not verified.
 - **Shock on kill.** `enemy_shock_on_kill` (Within the Tempest) shocks a monster the player kills
-  (`ShockOnKillLocked`: from `AilmentsOnHitLocked` after a killing hit's own ailments, and from Righteous Fire's burn):
+  (`ShockOnKillLocked`: from `AilmentsOnHitLocked` after a killing hit's own ailments, from `KilledByOwnHitLocked` for
+  item, trigger and explosion hits that do not go through it, and from Righteous Fire's burn):
   15% base (wiki Shock: shocks without damage) and 2 s, through the player's shock effect and duration modifiers and
   the monster's own, at most the shock cap. Skill-local shock modifiers of the killing skill are not counted; whether the game
   counts them is not verified. The killing hit's own shock stays on the corpse too; the stronger one applies to it, and

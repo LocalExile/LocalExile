@@ -282,9 +282,13 @@ public static partial class Game
         if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
-            player.Area.Monsters.Remove(corpseId);
-            session.WorldRecords(corpseId, () => [InstanceProtocol.RemoveObject(corpseId)],
-                $"{skill} consumes corpse", remove: true);
+            // A shattered one is removed by its kill (ShatterCorpseLocked, SendShatter).
+            if (!corpse.Ailments.Shattered)
+            {
+                player.Area.Monsters.Remove(corpseId);
+                session.WorldRecords(corpseId, () => [InstanceProtocol.RemoveObject(corpseId)],
+                    $"{skill} consumes corpse", remove: true);
+            }
         }
         var packet = resolveHit(basis);
         var ownerStats = source?.Caster ?? playerStats;
