@@ -79,7 +79,7 @@ public static partial class Game
             : SkitterHexRadius(player, hex);
         var at = fighter.Monster.Walk.Position(now);
         int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
-        if (hex is null && MonsterElementalAilments.CannotInflict(cold ? "chill" : "shock", AilmentStat))
+        if (hex is null && ailment is not null && MonsterElementalAilments.CannotInflict(cold ? "chill" : "shock", AilmentStat))
         {
             ClearSkitterAuraLocked(player, fighter, now);
             return;
