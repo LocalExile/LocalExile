@@ -15,9 +15,9 @@ public static partial class Game
         internal const uint TransitionClip = 4;
         const string TransitionArt =
             "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/decelerating_projectile/rig.ao";
-        const double ChaseStartSpeed = 20;    // cells/s at the transition
-        const double ChaseDeceleration = 4;   // cells/s^2 while homing
-        const double ChaseMinSpeed = 5;       // cells/s floor, still slower than a running player
+        const double ChaseStartSpeed = 38;    // cells/s at the transition (was 20; the small orb felt too slow)
+        const double ChaseDeceleration = 5;   // cells/s^2 while homing
+        const double ChaseMinSpeed = 16;      // cells/s floor, still slightly slower than a running player
         const double ChaseSeconds = 8;        // longest homing flight before it bursts where it is
         const double TurnStepCells = 3;       // leg length while homing: re-aims at the player this often
 

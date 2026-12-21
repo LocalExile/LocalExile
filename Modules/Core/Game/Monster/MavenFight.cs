@@ -2045,7 +2045,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             }
             if (now >= nextDecel)
             {
-                nextDecel = now + 11;
+                nextDecel = now + 20; // video observation: Decelerating Projectiles about every 20 s
                 ShootBlip(target, AtlasBosses.BrainDecelProjEffect, 4);
                 return;
             }
@@ -2095,7 +2095,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         }
         if (now >= nextDecel)
         {
-            nextDecel = now + 11;
+            nextDecel = now + 20; // video observation: Decelerating Projectiles about every 20 s
             ShootBlip(target, AtlasBosses.BrainDecelProjEffect, 4);
             return;
         }

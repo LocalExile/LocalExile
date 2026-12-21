@@ -330,7 +330,7 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 
 #### 贤主之核技能轮转恢复（2026-12-20 五轮）
 
-Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢复完整轮转：Nucleus 阶段 = 召唤地图 Boss（`AddSummonedBoss`，每 12 s，最多 3 个，Rare 避免顶出额外血条）+ Ion Cannon（`NucleusBar >= 1`，15 s）+ Ball Lightning（11727，10 s）+ Decelerating Projectiles（11752，11 s）+ Volatile Orbs（3 个 / 18 s）+ Small Barrage filler（3.5 s）；Maven 阶段轨道上 = Ball Lightning（8.5 s）+ Decelerating（11 s）+ Ion Cannon（`MavenBar >= 1`，16 s）+ Volatile Orbs（18 s）+ Small Barrage filler（3.5 s）。两段细光束（11723）与 Brain Blast 通道不受影响。
+Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢复完整轮转：Nucleus 阶段 = 召唤地图 Boss（`AddSummonedBoss`，每 12 s，最多 3 个，Rare 避免顶出额外血条）+ Ion Cannon（`NucleusBar >= 1`，15 s）+ Ball Lightning（11727，10 s）+ Decelerating Projectiles（11752，20 s）+ Volatile Orbs（3 个 / 18 s）+ Small Barrage filler（3.5 s）；Maven 阶段轨道上 = Ball Lightning（8.5 s）+ Decelerating（20 s）+ Ion Cannon（`MavenBar >= 1`，16 s）+ Volatile Orbs（18 s）+ Small Barrage filler（3.5 s）。两段细光束（11723）与 Brain Blast 通道不受影响。
 
 #### 冰霜绕场球链路重做（2026-12-20 六轮，依据视频解析 + 数据表）
 
@@ -516,5 +516,7 @@ BV1R142147ts（bilibili），作者 **Lvanb**，API `pubdate=1721838093`（2024-
 
 ## 8.1.11 重力井减速不叠加与减速投射物追踪（2026-12-21 晚间）
 
+- 轮转间隔：`nextDecel` 由开发值 11 s 改为 **20 s**（用户查看参考视频记录到的两次施放间隔约 20 s；客户端表 `Cooldown = 0`，原版节奏在服务端 AI，视频是目前的唯一观测依据）；首次进入核阶段仍为恢复攻击后 3 s。
+
 - **重力井 50% Action Speed slow 不再与冰缓叠加**：`AtlasBosses.PlayerStats` 里先读取 `player.ElementalAilments.Magnitude(Chill, now)`，只补 `max(0, 50 - chill)` 的 `ActionSpeedMinusPct`，合计取 `max(50%, chill)`；此前重力井 50 + 冰缓（最高 30）在同一个 action speed 桶相加，玩家只剩约 20% 动作速度。
-- **Decelerating Projectiles（11752/11753/11754）行为**：`ProjectileHostile` 在 `nativeEffect is BrainDecelProjEffect or 11753 or 11754` 时调用 `MavenDeceleratingProjectile.Shape`：`Legs` 首段以发射速度直线飞到瞄准点（玩家施放时刻所在格）；到达后 `FormChange`（`Distance = 落点距离`）触发 `Redirect` → `UpdateForm` 发 `0x1b2 AnimationUpdate(visual, 0, 3, 1)` 把大球换成小球 `proj_ground`（ParticleEffects 1-based 顺序：1 `chargeup`、2 `proj` 大球、3 `proj_ground` 小球、4 `proj_transition`）；同时 `ProjectilePresentation.EventEffect` 在首次 `Redirect`（即落点变小瞬间）用 `EventEffectStartClip = 4` 在落点生成同 AO 的 `proj_transition` 过渡爆闪（含 0.62 s 的 `proj_transition_ping`，对象存活 1.6 s）。随后 `Flight.NextTurn` 每 3 格一段朝玩家当前位置重新瞄准，速度从 20 cells/s 按 4 cells/s² 衰减到 5 cells/s 下限，最长追踪 8 s；接触玩家即结束飞行（命中 + `OnEnd` 在接触格 `QueueGravityWell` 留下重力井），若超时/被挡则原地结束同样落井。
+- **Decelerating Projectiles（11752/11753/11754）行为**：`ProjectileHostile` 在 `nativeEffect is BrainDecelProjEffect or 11753 or 11754` 时调用 `MavenDeceleratingProjectile.Shape`：`Legs` 首段以发射速度直线飞到瞄准点（玩家施放时刻所在格）；到达后 `FormChange`（`Distance = 落点距离`）触发 `Redirect` → `UpdateForm` 发 `0x1b2 AnimationUpdate(visual, 0, 3, 1)` 把大球换成小球 `proj_ground`（ParticleEffects 1-based 顺序：1 `chargeup`、2 `proj` 大球、3 `proj_ground` 小球、4 `proj_transition`）；同时 `ProjectilePresentation.EventEffect` 在首次 `Redirect`（即落点变小瞬间）用 `EventEffectStartClip = 4` 在落点生成同 AO 的 `proj_transition` 过渡爆闪（含 0.62 s 的 `proj_transition_ping`，对象存活 1.6 s）。随后 `Flight.NextTurn` 每 3 格一段朝玩家当前位置重新瞄准，速度从 38 cells/s 按 5 cells/s² 衰减到 16 cells/s 下限（首版 20/4/5 被用户反馈“太慢”后调高），最长追踪 8 s；接触玩家即结束飞行（命中 + `OnEnd` 在接触格 `QueueGravityWell` 留下重力井），若超时/被挡则原地结束同样落井。
