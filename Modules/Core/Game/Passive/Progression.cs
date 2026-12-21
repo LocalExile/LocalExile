@@ -2339,13 +2339,13 @@ public static partial class Game
                     return false;
             return true;
         }
-        internal bool TryReadSameWith(Func<string, (bool Supported, long Value)> eval)
+        internal bool TryReadSameWith(Func<string, (bool Supported, long Value)> evaluator)
         {
             var r = Volatile.Read(ref read);
             if (r is null || r.IsEmpty) return true;
             foreach (var (key, _) in r)
             {
-                var (supported, theirs) = eval(key);
+                var (supported, theirs) = evaluator(key);
                 if (!supported || !values.TryGetValue(key, out long mine) || mine != theirs) return false;
             }
             return true;
@@ -2416,14 +2416,14 @@ public static partial class Game
                     return key;
             return null;
         }
-        /// <summary>Validates every recorded read flag against <paramref name="eval"/> without building a full flag map.
-        /// Return value of <paramref name="eval"/>: 1=true, 0=false, -1=absent, -2=cannot evaluate fast (fall back).</summary>
-        internal bool TryValidateReads(Func<string, bool, int> eval)
+        /// <summary>Validates every recorded read flag against <paramref name="evaluator"/> without building a full flag map.
+        /// Return value of <paramref name="evaluator"/>: 1=true, 0=false, -1=absent, -2=cannot evaluate fast (fall back).</summary>
+        internal bool TryValidateReads(Func<string, bool, int> evaluator)
         {
             foreach (var (key, _) in read)
             {
                 bool present = values.TryGetValue(key, out bool mine);
-                int live = eval(key, mine);
+                int live = evaluator(key, mine);
                 if (live == -2) return false;
                 if (live == -1) { if (present) return false; }
                 else if (!present || mine != (live != 0)) return false;
