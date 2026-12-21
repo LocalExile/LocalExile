@@ -101,7 +101,6 @@ public sealed partial class DelveModule : IModule
         public (int X, int Y) CrawlerCell;
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
-        public readonly Dictionary<uint, (int X, int Y)> Checkpoints = [];
         public uint Generator;
         public bool GeneratorOpen;
         public (int X, int Y) GeneratorCell = GeneratorAt;
@@ -902,7 +901,6 @@ public sealed partial class DelveModule : IModule
     static (int X, int Y)? ChartTarget(State state, uint id)
     {
         if (state.MineNodes.TryGetValue(id, out var node)) return (node.X, node.Y);
-        if (state.Checkpoints.TryGetValue(id, out var checkpoint)) return checkpoint;
         return id != 0 && id == state.Crawler ? state.CrawlerCell : null;
     }
 
@@ -1052,20 +1050,23 @@ public sealed partial class DelveModule : IModule
         var crawlerPlayer = PlayerOf(player);
         ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
         state.CrawlerLight = 0;
-        if (state.Crawler != 0)
-            await RemoveSceneObject(player, state.Crawler, state.CrawlerMinimapIndex ?? 4);
+        // A walk to the old body can finish while its attachments are being removed.
+        uint previous = state.Crawler;
+        state.Crawler = 0;
+        if (previous != 0)
+            await RemoveSceneObject(player, previous, state.CrawlerMinimapIndex ?? 4);
         foreach (uint part in state.Attachments)
             await RemoveSceneObject(player, part);
         state.Attachments.Clear();
         // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
         // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
         uint id = world.NewObjectId();
-        state.Crawler = id;
-        state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
             robot ? (new DelveRobotObject(x, y, rotation) { LightRadius = state.CrawlerLightRadius }).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
             $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
+        state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
+        state.Crawler = id;
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Delve Crawler 0x{id:x} enters wake zone");
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.
         // Explicitly select idle_01 (rig index 0), which loops the running engine's shake and sound.

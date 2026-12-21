@@ -133,7 +133,6 @@ public sealed partial class DelveModule
         state.CrawlerLightRadius = 60;
         state.Attachments.Clear();
         state.Blockers.Clear();
-        state.Checkpoints.Clear();
         state.Generator = 0;
 
         state.GeneratorOpen = false;
