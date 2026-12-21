@@ -2201,8 +2201,11 @@ public sealed class BlobWriter
     {
         U32((uint)s.Length);
         if (s.Length == 0) return this;
-        if (BitConverter.IsLittleEndian) return Bytes(MemoryMarshal.AsBytes(s.AsSpan()));
-        return Bytes(Encoding.Unicode.GetBytes(s));
+        int byteCount = checked(s.Length * 2);
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, checked(start + byteCount));
+        Encoding.Unicode.GetBytes(s.AsSpan(), CollectionsMarshal.AsSpan(_b).Slice(start, byteCount));
+        return this;
     }
     /// <summary>Unsigned compact int (stat keys and counts, 0x141e655b0), matching <see cref="InstanceProtocol.CompactUInt"/>.</summary>
     public BlobWriter CompactU(uint v)

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Data;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -34,7 +33,12 @@ public sealed class SaveDatabase : IDisposable
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
-    static readonly ConcurrentDictionary<Type, bool> StatelessConfiguratorTargets = new();
+    static readonly ConditionalWeakTable<Type, object> StatelessConfiguratorTargets = new();
+    static readonly object BoxedTrue = new();
+    static readonly object BoxedFalse = new();
+    const string ProbeSize1 = "a";
+    const string ProbeSize2 = "ab";
+    static readonly object BoxedZero = 0;
     readonly Dictionary<(string Sql, MethodInfo? Configurator), (SqliteCommand Command, ConfiguredParameter[] Configured)> _preparedCommands = new();
     readonly Dictionary<SqliteCommand, PreparedCheckoutState> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
     bool _disposed;
@@ -383,10 +387,14 @@ public sealed class SaveDatabase : IDisposable
     internal readonly record struct ConfiguredParameter(
         SqliteParameter Parameter,
         string Name,
+        bool HasExplicitType,
         SqliteType Type,
+        bool HasExplicitSize,
         int Size,
         ParameterDirection Direction,
-        bool IsNullable);
+        bool IsNullable,
+        bool InitialDbNull,
+        DbType DbType);
 
     internal sealed class PreparedCheckoutState(string sql, MethodInfo? configurator, bool poolable, SqliteCommand command, ConfiguredParameter[] configured)
     {
@@ -433,11 +441,35 @@ public sealed class SaveDatabase : IDisposable
         if (!configureParameters.HasSingleTarget) return false;
         if (configureParameters.Target is null) return true;
         var type = configureParameters.Target.GetType();
-        return StatelessConfiguratorTargets.GetOrAdd(type, static t =>
-            t.IsSealed
-            && t.BaseType == typeof(object)
-            && Attribute.IsDefined(t, typeof(CompilerGeneratedAttribute), inherit: false)
-            && t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0);
+        return ReferenceEquals(
+            StatelessConfiguratorTargets.GetValue(type, static t => IsStatelessClosureType(t) ? BoxedTrue : BoxedFalse),
+            BoxedTrue);
+    }
+
+    static bool IsStatelessClosureType(Type t) =>
+        t.IsSealed
+        && t.BaseType == typeof(object)
+        && Attribute.IsDefined(t, typeof(CompilerGeneratedAttribute), inherit: false)
+        && t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
+
+    static void ProbeParameter(
+        SqliteParameter parameter,
+        out bool hasExplicitSize,
+        out int explicitSize,
+        out bool hasExplicitType,
+        out SqliteType explicitType)
+    {
+        parameter.Value = ProbeSize1;
+        int s1 = parameter.Size;
+        SqliteType tStr = parameter.SqliteType;
+        parameter.Value = ProbeSize2;
+        int s2 = parameter.Size;
+        parameter.Value = BoxedZero;
+        SqliteType tInt = parameter.SqliteType;
+        hasExplicitSize = s1 == s2;
+        explicitSize = hasExplicitSize ? s1 : 0;
+        hasExplicitType = tStr == tInt;
+        explicitType = hasExplicitType ? tStr : default;
     }
 
     /// <summary>Checks out a prepared <see cref="SqliteCommand"/> for <paramref name="sql"/>, preparing it once per
@@ -490,7 +522,11 @@ public sealed class SaveDatabase : IDisposable
                                         poolable = false;
                                         break;
                                     }
-                                    snapshot[i] = new ConfiguredParameter(p, p.ParameterName, p.SqliteType, p.Size, p.Direction, p.IsNullable);
+                                    bool initialDbNull = p.Value is DBNull;
+                                    ProbeParameter(p, out bool hasSize, out int size, out bool hasType, out SqliteType type);
+                                    p.Value = initialDbNull ? DBNull.Value : null;
+                                    snapshot[i] = new ConfiguredParameter(
+                                        p, p.ParameterName, hasType, type, hasSize, size, p.Direction, p.IsNullable, initialDbNull, p.DbType);
                                 }
                                 if (poolable) configured = snapshot;
                             }
@@ -535,12 +571,21 @@ public sealed class SaveDatabase : IDisposable
                 {
                     var actual = parameters[i];
                     var expected = configured[i];
-                    if (!ReferenceEquals(actual, expected.Parameter)
+                    if (!ReferenceEquals(actual, expected.Parameter))
+                    {
+                        broken = true;
+                        break;
+                    }
+                    ProbeParameter(actual, out bool hasSize, out int size, out bool hasType, out SqliteType type);
+                    actual.Value = expected.InitialDbNull ? DBNull.Value : null;
+                    if (hasSize != expected.HasExplicitSize
+                        || (hasSize && size != expected.Size)
+                        || hasType != expected.HasExplicitType
+                        || (hasType && type != expected.Type)
                         || !string.Equals(actual.ParameterName, expected.Name, StringComparison.Ordinal)
-                        || actual.SqliteType != expected.Type
-                        || actual.Size != expected.Size
                         || actual.Direction != expected.Direction
-                        || actual.IsNullable != expected.IsNullable)
+                        || actual.IsNullable != expected.IsNullable
+                        || actual.DbType != expected.DbType)
                     {
                         broken = true;
                         break;
@@ -552,8 +597,6 @@ public sealed class SaveDatabase : IDisposable
                 command.CommandTimeout = _db.DefaultTimeout;
                 while (parameters.Count > configured.Length)
                     parameters.RemoveAt(parameters.Count - 1);
-                for (int i = 0; i < configured.Length; i++)
-                    parameters[i].Value = DBNull.Value;
             }
             if (broken || _preparedCommands.Count >= 64
                 || !_preparedCommands.TryAdd((state.Sql, state.Configurator), (command, configured)))
